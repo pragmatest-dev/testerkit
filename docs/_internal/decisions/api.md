@@ -56,7 +56,7 @@ Saved results from 0.7.0 on still open. Stay: `dt` and `t0` of a `Waveform`, `st
 Another unit needs its own decision, and its name is written out as well (`_milliseconds`, not `_ms`). *Why:* a
 YAML key or a column has no other place for its unit, and tools on the same bench differ (PyVISA's `timeout`
 is in milliseconds). Kubernetes and Prometheus write it out too. *Not built yet: #316; the saved names once
-the timing is agreed with Cloud. The options of `testerkit forward` are not covered.*
+the timing is agreed with Cloud. The options of `testerkit forward` follow in Y370.*
 
 **Y358 – A point in time ends in `_at` (2026-12-29):** the event in the past tense, then `_at`, as in
 `started_at`. So a reading's `timestamp`, also called `measurement_timestamp`, becomes `measured_at`
@@ -86,3 +86,10 @@ by the names in the request. Those are saved as `agent_relayed`, every other val
 (Y280). The list is required as soon as the agent sends such a value, and it can be empty; without it the
 start is refused, and the message says what to add. *Why:* a forgotten mark must never claim that a
 person gave a value.
+
+**Y370 – Durations in command options end in `-seconds` too (2026-12-29).** `testerkit connect --timeout` and
+`testerkit forward --timeout` become `--timeout-seconds`; `--interval`, `--channel-flush-age`,
+`--event-flush-age`, `--live-min-interval-s` and `--live-keepalive-after` become `--interval-seconds`,
+`--channel-flush-age-seconds`, `--event-flush-age-seconds`, `--live-min-interval-seconds` and
+`--live-keepalive-after-seconds`. Their environment variables follow. *Why:* one word everywhere (Y357); a short
+form can be added later without breaking anything.
