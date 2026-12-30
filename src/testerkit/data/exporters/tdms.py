@@ -47,6 +47,7 @@ from testerkit.data.exporters._helpers import (
     PlainStepOutputs,
     StepEnds,
     discover_dynamic_columns,
+    group_paths,
 )
 from testerkit.data.subscribers._output_file import OutputFile
 
@@ -284,12 +285,12 @@ class TdmsSubscriber(EventSubscriber):
             all_indices = sorted(
                 set(self._step_starts) | set(self._step_ends),
             )
+            paths = group_paths(self._step_starts)
             for idx in all_indices:
                 ss = self._step_starts.get(idx)
                 se = self._step_ends.get(idx)
                 step_name = ss.step_name if ss else f"step_{idx}"
-                step_path = ss.step_path if ss else ""
-                grp_name = _group_name(step_path, step_name)
+                grp_name = _group_name(paths.get(idx, ""), step_name)
 
                 grp_props: dict[str, object] = {
                     "step_name": step_name,

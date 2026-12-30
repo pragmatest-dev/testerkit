@@ -31,7 +31,7 @@ import pytest
 
 from testerkit.data.backends._row_helpers import RunParquetRow, encode_io_structs
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.events import Observation
+from testerkit.data.events import OutputRecorded
 from testerkit.data.models import TestVector
 from testerkit.data.run_store import RunStore
 from testerkit.data.schemas import RUN_ROW_SCHEMA
@@ -95,8 +95,8 @@ def _ctx_with_logger(_event_log: _FakeEventLog) -> Iterator[Context]:
         harness_mod.get_current_run_scope = orig  # type: ignore[attr-defined]
 
 
-def _observation_events(log: _FakeEventLog) -> list[Observation]:
-    return [e for e in log.events if isinstance(e, Observation)]
+def _observation_events(log: _FakeEventLog) -> list[OutputRecorded]:
+    return [e for e in log.events if isinstance(e, OutputRecorded)]
 
 
 # ---------------------------------------------------------------------------

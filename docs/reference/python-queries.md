@@ -3,6 +3,8 @@
 Every class and method of `testerkit.queries`.
 
 <!-- GENERATED:python-queries:start -->
+While the [index](../data/manage-data.md#index-rebuild) of a store is being built, a query waits, gives one warning, and raises `testerkit.IndexNotReadyError` if no further file is read for 60 seconds. `index_built()` says whether it is complete, without waiting.
+
 ## Runs
 
 ### `RunsQuery`
@@ -53,7 +55,7 @@ Return the run `run_id` names; `None` if there is none.
 
 `RunsQuery.index_built() → bool`
 
-Whether the index has read every run file once.
+Whether the runs index is built, without waiting for it.
 
 #### `RunsQuery.list_for_session`
 
@@ -135,7 +137,7 @@ Return the condition-point (vector) rows for a run.
 
 `StepsQuery.pareto(*, top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[dict[str, Any]]`
 
-Failure pareto of failing steps grouped by `step_path`.
+Failure pareto of failing steps grouped by `step_path`, and without a sequence by `step_target` too.
 
 #### `StepsQuery.tree_for_run`
 
@@ -352,6 +354,12 @@ Get or create the EventLog of a session this process runs.
 `EventStore.get_shared(data_dir: Path | None = None) → EventStore`
 
 Return a process-wide shared instance for `data_dir`.
+
+#### `EventStore.index_built`
+
+`EventStore.index_built() → bool`
+
+Whether the events index is built, without waiting for it.
 
 #### `EventStore.ingest_files`
 

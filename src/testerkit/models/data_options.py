@@ -202,8 +202,8 @@ class StreamTuning(BaseModel):
     lifecycle events and the reaper couldn't tell a live stream from a dead one.
     The producer emits one checkpoint (carrying offset-so-far) when this long has
     elapsed since its last spine event — bounded to one per cadence regardless of
-    sample rate. Shared by the channel producer (``ChannelCheckpoint``, carrying
-    ``sample_offset``) and the file sink (``FileCheckpoint``, carrying
+    sample rate. Shared by the channel producer (``ChannelCheckpointed``, carrying
+    ``sample_offset``) and the file sink (``FileCheckpointed``, carrying
     ``byte_offset``).
     """
 

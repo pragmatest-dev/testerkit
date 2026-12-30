@@ -39,7 +39,7 @@ def _wal_table(rows: list[dict[str, object]]) -> pa.Table:
     n = len(rows)
     data: dict[str, list[object]] = {name: [None] * n for name in EVENT_WAL_SCHEMA.names}
     data["id"] = [r["id"] for r in rows]
-    data["event_type"] = [r.get("event_type", "test.measurement") for r in rows]
+    data["event_type"] = [r.get("event_type", "measurement.recorded") for r in rows]
     data["occurred_at"] = [now] * n
     data["received_at"] = [now] * n
     data["session_id"] = [r["session_id"] for r in rows]
@@ -89,7 +89,7 @@ def test_stamp_replicated_sets_flag_preserving_payload() -> None:
                 "writer_key": "w0",
                 "event_offset": 0,
                 "session_id": "s1",
-                "json": '{"event_type": "test.measurement", "value": 3}',
+                "json": '{"event_type": "measurement.recorded", "value": 3}',
             },
         ]
     )
@@ -153,8 +153,8 @@ def test_roundtrip_read_then_ingest_is_exactly_once(tmp_path: Path) -> None:
                     "writer_key": "w0",
                     "event_offset": 1,
                     "session_id": sid,
-                    "event_type": "test.measurement",
-                    "json": '{"event_type": "test.measurement"}',
+                    "event_type": "measurement.recorded",
+                    "json": '{"event_type": "measurement.recorded"}',
                 },
             ]
         ),
@@ -212,8 +212,8 @@ def test_ingest_replicated_rides_the_terminal_fence(tmp_path: Path) -> None:
                     "writer_key": "w0",
                     "event_offset": 1,
                     "session_id": sid,
-                    "event_type": "test.measurement",
-                    "json": '{"event_type": "test.measurement"}',
+                    "event_type": "measurement.recorded",
+                    "json": '{"event_type": "measurement.recorded"}',
                 },
             ]
         )

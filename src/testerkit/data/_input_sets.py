@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from testerkit.data._json_numbers import plain_json
-from testerkit.data.backends._row_helpers import int_value
+from testerkit.data.backends._row_helpers import int_value, is_json_kind
 from testerkit.data.read_models import InputSetsCatalogRow
 
 NO_VALUE = "(none)"
@@ -27,19 +27,19 @@ class InputSetInfo:
 def _entry_value(entry: dict[str, Any]) -> Any:
     """The value of one input entry, picked by its ``value_type`` the way the projection does."""
     vtype = entry.get("value_type") or ""
-    if vtype in ("list", "dict"):
+    if is_json_kind(vtype):
         text = entry.get("value_json")
         return None if text is None else plain_json(text)
-    if vtype == "scalar:bool":
+    if vtype == "bool":
         return entry.get("value_bool")
-    if vtype == "scalar:int":
-        return int_value(entry.get("value_int"), entry.get("value_text"))
-    if vtype == "scalar:float":
-        value = entry.get("value_double")
+    if vtype == "int":
+        return int_value(entry.get("value_int"), entry.get("value_str"))
+    if vtype == "float":
+        value = entry.get("value_float")
         return None if value is None else float(value)  # NaN and infinity are words here
-    if vtype == "scalar:datetime":
-        return entry.get("value_timestamp")
-    return entry.get("value_text")
+    if vtype == "datetime":
+        return entry.get("value_datetime")
+    return entry.get("value_str")
 
 
 def parse_input_set(row: InputSetsCatalogRow) -> InputSetInfo:

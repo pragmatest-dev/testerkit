@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field, PrivateAttr
 
 from testerkit.data._json_numbers import SPELLED, Number
 from testerkit.data.event_store import EventStore
+from testerkit.data.index_wait import IndexNotReadyError
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,8 @@ def load_run_warnings(run_id: str, *, data_dir: Path | str | None = None) -> lis
             events = store.events(run_id=UUID(run_id), event_type="warning.raised")
         finally:
             store.close()
+    except IndexNotReadyError:
+        raise
     except Exception:  # noqa: BLE001 — the run is shown without them
         logger.warning("The warnings of run %s could not be read", run_id, exc_info=True)
         return []
@@ -123,7 +126,7 @@ class MeasurementView(BaseModel):
     """
 
     measurement_name: str = Field(description="Name of the measurement.")
-    measurement_timestamp: datetime | None = Field(
+    measured_at: datetime | None = Field(
         default=None, description="When the value was read, in UTC."
     )
     measurement_value: Number | None = Field(default=None, description="Value that was read.")
@@ -195,6 +198,9 @@ class StepView(BaseModel):
             "list) or `cleanup`; empty without a sequence."
         ),
     )
+    step_target: str | None = Field(
+        default=None, description="What the step runs, such as a test function with its file."
+    )
     step_retry: int = Field(
         default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
     )
@@ -206,7 +212,7 @@ class StepView(BaseModel):
     )
     started_at: datetime | None = Field(default=None, description="When the step started, in UTC.")
     ended_at: datetime | None = Field(default=None, description="When the step ended, in UTC.")
-    duration_s: float | None = Field(default=None, description="Duration in seconds.")
+    duration_seconds: float | None = Field(default=None, description="Duration in seconds.")
     outcome: str | None = Field(default=None, description="Result of the step.")
     message: str | None = Field(
         default=None,
@@ -358,7 +364,7 @@ def _measurements_for_step(
 def _measurement_view(row: dict[str, Any]) -> MeasurementView:
     view = MeasurementView(
         measurement_name=row.get("measurement_name") or "",
-        measurement_timestamp=row.get("measurement_timestamp"),
+        measured_at=row.get("measured_at"),
         measurement_value=row.get("measurement_value"),
         measurement_unit=row.get("measurement_unit"),
         measurement_outcome=row.get("measurement_outcome"),
@@ -426,7 +432,13 @@ def build_run_view(
     # is None) and shouldn't show up as a measurement in the view.
     ordered = sorted(steps, key=lambda s: s.step_index or 0)
     records = {
-        (int(s.step_index or 0), s.step_path, s.step_retry or 0, s.vector_outer_index): i
+        (
+            int(s.step_index or 0),
+            s.step_path,
+            s.step_target,
+            s.step_retry or 0,
+            s.vector_outer_index,
+        ): i
         for i, s in enumerate(ordered)
     }
     at_index = {int(s.step_index or 0): i for i, s in enumerate(ordered)}
@@ -438,6 +450,7 @@ def build_run_view(
         key = (
             step_idx,
             row.get("step_path"),
+            row.get("step_target"),
             row.get("step_retry") or 0,
             row.get("vector_outer_index"),
         )
@@ -450,6 +463,7 @@ def build_run_view(
         (
             int(row.get("step_index") or 0),
             row.get("step_path"),
+            row.get("step_target"),
             row.get("step_retry") or 0,
             row.get("vector_outer_index"),
         ): row
@@ -462,18 +476,25 @@ def build_run_view(
             continue
         step_idx = int(step.step_index or 0)
         step_rows = rows_by_record.get(record, [])
-        key = (step_idx, step.step_path, step.step_retry or 0, step.vector_outer_index)
+        key = (
+            step_idx,
+            step.step_path,
+            step.step_target,
+            step.step_retry or 0,
+            step.vector_outer_index,
+        )
         step_views.append(
             StepView(
                 step_name=step.step_name or "",
                 step_index=step_idx,
                 step_path=step.step_path or "",
                 step_section=step.step_section,
+                step_target=step.step_target,
                 step_retry=step.step_retry or 0,
                 vector_outer_index=step.vector_outer_index,
                 started_at=step.started_at,
                 ended_at=step.ended_at,
-                duration_s=step.duration_s,
+                duration_seconds=step.duration_seconds,
                 outcome=step.outcome,
                 message=step.message,
                 instruments=_instruments_from_step_rows([used.get(key, {})]),

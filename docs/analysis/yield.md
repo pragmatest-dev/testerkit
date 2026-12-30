@@ -11,7 +11,7 @@ First-pass and final yield differ when units are tested again. If a board fails 
 - **Final yield:** units that passed on any attempt, divided by all units. A later failed or errored run does not take a pass back.
 - **Total yield:** passed runs, divided by attempts.
 - **Runs per unit:** attempts, divided by the units that have one.
-- **[Rolled throughput yield](https://en.wikipedia.org/wiki/Rolled_throughput_yield) (RTY):** the yields of all steps, multiplied. A [step](../sequences/steps.md) is one named part of a test. TesterKit takes the yield of a step from all its attempts, retests included. A skipped step counts as not passed.
+- **[Rolled throughput yield](https://en.wikipedia.org/wiki/Rolled_throughput_yield) (RTY):** the yields of all steps, multiplied. A [step](../sequences/steps.md) is one named part of a test. Without a sequence, tests of one name in different files are different steps. TesterKit takes the yield of a step from all its attempts, retests included. A skipped step counts as not passed.
 - **Yield trend:** total yield for each day, week or month, one line for each sequence.
 
 ## Counted runs

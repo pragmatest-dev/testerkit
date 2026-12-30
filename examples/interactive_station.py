@@ -312,10 +312,10 @@ def _build_scope_card(
             val = sample.value
             if isinstance(val, dict):
                 samples = val.get("samples", [])
-                dt = val.get("sample_interval", 0)
+                dt = val.get("sample_interval_seconds", 0)
             elif isinstance(val, list):
                 samples = val
-                dt = sample.sample_interval or 0
+                dt = sample.sample_interval_seconds or 0
             else:
                 return
             if not samples:

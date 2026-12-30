@@ -22,6 +22,7 @@ from testerkit.analysis.steps_query import StepsQuery
 from testerkit.api.schemas import RunWarning, instruments_from_records, load_run_view
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.measurement_text import (
     bound_value,
     conditions_text,
@@ -33,6 +34,7 @@ from testerkit.data.measurement_text import (
 )
 from testerkit.data.models import Outcome, station_label
 from testerkit.data.outcome_colors import outcome_css
+from testerkit.data.step_names import with_files
 
 
 @dataclass
@@ -120,7 +122,9 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
 
     # Flatten steps → per-measurement dicts, adding step context for template compat.
     measurements: list[dict[str, Any]] = []
-    for step in run_view.steps:
+    # A step is named with its file where tests of two files share its name.
+    step_labels = with_files([(s.step_name, s.step_target) for s in run_view.steps])
+    for step, step_label in zip(run_view.steps, step_labels, strict=True):
         for meas in step.measurements:
             flat = meas.model_dump(mode="json")
             # The report works with numbers. A JSON dump spells a NaN or infinite one as a word,
@@ -137,8 +141,9 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
             # The report files keep their short names; the API uses the stored ones (Y208).
             for name in ("value", "unit", "outcome"):
                 flat[name] = flat.pop(f"measurement_{name}")
-            flat["step_name"] = step.step_name
+            flat["step_name"] = step_label
             flat["step_path"] = step.step_path
+            flat["step_target"] = step.step_target
             flat["step_index"] = step.step_index
             flat["step_section"] = step.step_section
             flat["vector_index"] = meas._vector_index
@@ -160,7 +165,9 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
     skipped = sum(1 for o in outcomes if o == "skipped")
     errored = sum(1 for o in outcomes if o == "errored")
     total = len(measurements)
-    step_names = sorted(s.step_name for s in run_view.steps if s.step_name)
+    step_names = sorted(
+        label for s, label in zip(run_view.steps, step_labels, strict=True) if s.step_name
+    )
 
     return ReportData(
         run_id=run_view.run_id,
@@ -231,8 +238,9 @@ def _load_step_notes(run_id: str, data_dir: str, *, run_ended: bool) -> list[dic
     notes = []
     # Setup and cleanup are named only when the run has them, as ``testerkit show`` does.
     with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
-    for step in sorted(steps, key=lambda s: s.step_index or 0):
-        name = step.step_name or step.step_path or ""
+    ordered = sorted(steps, key=lambda s: s.step_index or 0)
+    names = with_files([(s.step_name or s.step_path or "", s.step_target) for s in ordered])
+    for step, name in zip(ordered, names, strict=True):
         if with_sections and step.step_section:
             name += f" [{step.step_section}]"
         if step.step_retry:
@@ -276,6 +284,8 @@ def _load_extras_from_parquet(run_id: str, data_dir: str) -> dict[str, str]:
     store = RunStore(_data_dir=Path(data_dir))
     try:
         rows = store.get_measurements(run_id)
+    except IndexNotReadyError:
+        raise
     except Exception:  # noqa: BLE001 — extras are optional; daemon unavailable is fine
         return {}
     finally:
@@ -423,8 +433,8 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
     # datetime carried in measurement records); copy so ReportData is untouched.
     measurements = [
         (
-            {**m, "measurement_timestamp": _to_report_ts(m["measurement_timestamp"], utc=utc)}
-            if m.get("measurement_timestamp")
+            {**m, "measured_at": _to_report_ts(m["measured_at"], utc=utc)}
+            if m.get("measured_at")
             else m
         )
         for m in kept
@@ -466,7 +476,7 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
             "error": data.error_measurements,
             "pass_rate": data.pass_rate,
         },
-        # Measurements are JSON-safe (model_dump(mode="json")); measurement_timestamp
+        # Measurements are JSON-safe (model_dump(mode="json")); measured_at
         # localized above to the report's zone.
         "measurements": measurements,
         "instruments": data.instruments,
@@ -591,15 +601,16 @@ def _write_pdf(
 
 def _conditions_filter(measurements: list[dict[str, Any]]) -> Callable[[dict[str, Any]], str]:
     """What tells one reading of a step from another: the vector's inputs and the attempt."""
-    vectors: dict[str, set[int]] = {}
+    vectors: dict[tuple[str, str | None], set[int]] = {}
     for m in measurements:
         if m.get("vector_index") is not None:
-            vectors.setdefault(m["step_path"], set()).add(m["vector_index"])
+            step = (m["step_path"], m.get("step_target"))
+            vectors.setdefault(step, set()).add(m["vector_index"])
 
     def text(m: dict[str, Any]) -> str:
         at = conditions_text(m.get("inputs") or {})
         # A vector without inputs is named by its number, as on the run page.
-        if not at and len(vectors.get(m["step_path"], ())) > 1:
+        if not at and len(vectors.get((m["step_path"], m.get("step_target")), ())) > 1:
             at = f"vector {m['vector_index']}"
         if retry := m.get("retry"):
             at = f"{at}, retry {retry}" if at else f"retry {retry}"

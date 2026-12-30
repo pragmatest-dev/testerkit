@@ -71,7 +71,7 @@ The column `measurements` is a list. Each entry is one [measurement](../tests/me
 |---|---|
 | `name`, `value` (double), `unit` | the reading |
 | `outcome` | `passed`, `failed`, `errored` for an empty reading or a limit that can't judge it, or `done` for a reading that wasn't judged |
-| `timestamp` | when it was taken (time in UTC) |
+| `measured_at` | when it was taken (time in UTC) |
 | `limit_low`, `limit_high`, `limit_nominal` (double), `limit_comparator` | the [limit](../limits/limits.md) it was compared with |
 | `characteristic`, `spec_ref` | the [specified property](../parts/characteristics.md) and the reference to its source |
 | `uut_pin`, `fixture_connection`, `instrument_role`, `instrument_channel` | the [connection](../fixtures/connections.md) it was taken through |
@@ -82,23 +82,26 @@ The columns `inputs` and `outputs` are lists of named values. Each entry has a `
 
 | `value_type` | Field |
 |---|---|
-| `scalar:int` | `value_int`, or `value_text` for a number that doesn't fit in 64 bits |
-| `scalar:float` | `value_double` |
-| `scalar:bool` | `value_bool` |
-| `scalar:str` | `value_text` |
-| `scalar:datetime` | `value_timestamp` |
-| `uri` | `value_text`, a link to a [channel](channels-schema.md) or a [file](files-schema.md) |
-| `list`, `dict` | `value_json` |
+| `int` | `value_int`, or `value_str` for a number that doesn't fit in 64 bits |
+| `float` | `value_float` |
+| `bool` | `value_bool` |
+| `str` | `value_str` |
+| `datetime` | `value_datetime` |
+| `uri` | `value_str`, a link to a [channel](channels-schema.md) or a [file](files-schema.md) |
+| `list[float]`, `list[list[float]]` and the like, `list`, `dict` | `value_json` |
+| `other:<type>` | `value_str`, the value as text |
+
+`value_type` is the type as Python writes it. A `float` has 64 bits here; some data tools use the word for 32 bits. A list of one type says which, such as `list[int]` or `list[str]`; a list of mixed values, or an empty one, is `list`.
 
 JSON has no `NaN` and no infinity. In `value_json`, such a number is `{"$numberDouble": "NaN"}`, with `"Infinity"` or `"-Infinity"` for the others.
 
-`value_int` is a signed 64-bit integer, from -2⁶³ to 2⁶³ - 1. A whole number outside that range, such as the register value `0xFFFFFFFFFFFFFFFF`, leaves `value_int` empty and is written as its decimal digits in `value_text`, still with the type `scalar:int`. So read `value_int`, and when it is empty, `value_text`:
+`value_int` is a signed 64-bit integer, from -2⁶³ to 2⁶³ - 1. A whole number outside that range, such as the register value `0xFFFFFFFFFFFFFFFF`, leaves `value_int` empty and is written as its decimal digits in `value_str`, still with the type `int`. So read `value_int`, and when it is empty, `value_str`:
 
 ```python
 def whole_number(entry):
     if entry["value_int"] is not None:
         return entry["value_int"]
-    return int(entry["value_text"])
+    return int(entry["value_str"])
 ```
 
 In `value_json`, such a number is a plain number with all its digits.
@@ -126,7 +129,7 @@ import pyarrow.parquet as pq
 path = sorted(Path("data/runs/runs").glob("*/*_SN002.parquet"))[-1]
 
 for row in pq.read_table(path).to_pylist():
-    conditions = {i["name"]: i["value_double"] for i in row["inputs"] or []}
+    conditions = {i["name"]: i["value_float"] for i in row["inputs"] or []}
     for m in row["measurements"] or []:
         print(row["step_name"], conditions, m["name"], m["value"], m["unit"], m["outcome"])
 ```

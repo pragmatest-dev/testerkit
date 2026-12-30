@@ -43,7 +43,7 @@ def test_assets_counts_only_connected_emissions(
     t2 = datetime(2026, 1, 1, 12, 1, 0, tzinfo=UTC)
     store = _FakeStore(
         {
-            "fixture.instrument_connected": [
+            "instrument.connected": [
                 # declared at run start: not a connect
                 {
                     "session_id": "s1",
@@ -60,7 +60,7 @@ def test_assets_counts_only_connected_emissions(
                     "occurred_at": t1,
                 },
             ],
-            "fixture.instrument_disconnected": [
+            "instrument.disconnected": [
                 {"session_id": "s1", "role": "dmm", "occurred_at": t2},
             ],
         }
@@ -69,7 +69,7 @@ def test_assets_counts_only_connected_emissions(
 
     rows = metrics_page._compute_instrument_utilization(str(tmp_path), None, None)
 
-    assert store.asked == ["fixture.instrument_connected", "fixture.instrument_disconnected"]
+    assert store.asked == ["instrument.connected", "instrument.disconnected"]
     assert len(rows) == 1
     assert rows[0]["role"] == "dmm"
     assert rows[0]["sessions"] == 1
@@ -96,8 +96,8 @@ def _rows(
     (tmp_path / "events").mkdir()
     store = _FakeStore(
         {
-            "fixture.instrument_connected": [_event(at, connected=True) for at in connects],
-            "fixture.instrument_disconnected": [_event(at) for at in disconnects],
+            "instrument.connected": [_event(at, connected=True) for at in connects],
+            "instrument.disconnected": [_event(at) for at in disconnects],
         }
     )
     monkeypatch.setattr(metrics_page.EventStore, "get_shared", lambda base: store)

@@ -506,12 +506,14 @@ def test_a_run_whose_events_are_gone_leaves_the_list(
     "event_type, payload",
     [
         pytest.param(
-            "test.observation",
-            '{"event_type": "test.observation", "value": ' + "9" * 5000 + "}",
+            "output.recorded",
+            '{"event_type": "output.recorded", "value": ' + "9" * 5000 + "}",
             id="too long a number",
         ),
-        pytest.param("test.measurement", '{"event_type": "test.measurement"', id="cut short"),
-        pytest.param("test.step_ended", '{"event_type": "test.step_ended"}', id="wrong shape"),
+        pytest.param(
+            "measurement.recorded", '{"event_type": "measurement.recorded"', id="cut short"
+        ),
+        pytest.param("step.ended", '{"event_type": "step.ended"}', id="wrong shape"),
         pytest.param("run.ended", '{"event_type": "run.ended"', id="the end itself"),
     ],
 )
@@ -642,11 +644,11 @@ def test_only_a_run_saved_as_aborted_is_written_again_for_its_real_end(
 def test_an_event_delivered_twice_counts_once(events: _Events) -> None:
     _finished_run(events)
     pool = AccumulatorPool()
-    step_end = next(e for e in events.replay() if e["event_type"] == "test.step_ended")
+    step_end = next(e for e in events.replay() if e["event_type"] == "step.ended")
     measured = {
         **step_end,
         "id": str(uuid4()),
-        "event_type": "test.measurement",
+        "event_type": "measurement.recorded",
         "measurement_name": "v",
         "value": 1.0,
     }
@@ -1003,7 +1005,7 @@ def test_the_events_service_looks_for_lost_runs_when_it_starts(
     assert len(looked) == 1
 
 
-_HUGE = '{"event_type": "test.observation", "value": ' + "9" * 5000 + "}"
+_HUGE = '{"event_type": "output.recorded", "value": ' + "9" * 5000 + "}"
 
 
 def test_too_long_a_number_is_skipped_by_every_reader(tmp_path: Path) -> None:
@@ -1012,7 +1014,7 @@ def test_too_long_a_number_is_skipped_by_every_reader(tmp_path: Path) -> None:
     log.emit(RunStarted(session_id=session, run_id=uuid4()))
     log.flush()
     [path] = tmp_path.glob("*/*.arrow")
-    log._ipc.buffer.append({"json": _HUGE, "event_type": "test.observation", "id": str(uuid4())})
+    log._ipc.buffer.append({"json": _HUGE, "event_type": "output.recorded", "id": str(uuid4())})
     found = log.events()
     log._ipc.buffer.clear()
     log.close()

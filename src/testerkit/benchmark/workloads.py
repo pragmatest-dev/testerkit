@@ -381,7 +381,7 @@ def _setup_channels_block(scale: int) -> Callable[[BenchContext], Callable[[], o
         block = [25.0 + (i % 100) * 0.01 for i in range(scale)]
 
         def write_block() -> None:
-            store.write("scope.ch1", block, sample_interval=1e-6)
+            store.write("scope.ch1", block, sample_interval_seconds=1e-6)
 
         return write_block
 

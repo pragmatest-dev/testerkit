@@ -113,7 +113,7 @@ def _history(
         ):
             rows = query.parametric(
                 y=value,
-                x="measurement_timestamp",
+                x="measured_at",
                 group_by=column,
                 filters=filters,
                 limit=kit.ALL,

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
+from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
 from testerkit.instruments.observers.ophyd import OphydObserver
 
 from .conftest import make_observer
@@ -56,14 +56,14 @@ class TestOphydConfigure:
         obs, log = make_observer(OphydObserver, role="det")
         obs.on_call("trigger", (), {}, None)
         assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentConfigure)
+        assert isinstance(log.events[0], InstrumentConfigured)
         assert log.events[0].method == "trigger"
 
     def test_stage(self):
         obs, log = make_observer(OphydObserver, role="det")
         obs.on_call("stage", (), {}, None)
         assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentConfigure)
+        assert isinstance(log.events[0], InstrumentConfigured)
 
 
 class TestOphydSilent:

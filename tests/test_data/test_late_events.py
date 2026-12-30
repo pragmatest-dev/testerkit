@@ -61,7 +61,7 @@ class _Row(BaseModel):
     writer: str
     offset: int
     at: int
-    event_type: str = "test.measurement"
+    event_type: str = "measurement.recorded"
     run_id: str | None = None
     payload: str = "{}"
 

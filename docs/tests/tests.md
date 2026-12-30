@@ -99,7 +99,7 @@ Step Results:
 
 ## Tests and steps
 
-A [sequence](../sequences/sequences.md) is a YAML file that lists what to run, in order. Each entry is a [step](../sequences/steps.md), which can name a test and hold its settings, such as limits. Several sequences can use the same test. Without a sequence, a test's step has the name of its test function, as in the output above.
+A [sequence](../sequences/sequences.md) is a YAML file that lists what to run, in order. Each entry is a [step](../sequences/steps.md), which can name a test and hold its settings, such as limits. Several sequences can use the same test. Without a sequence, a test's step has the name of its test function, as in the output above. Tests with one name in different files are [different steps](../data/step-records.md#step-record).
 
 ## Related pages
 

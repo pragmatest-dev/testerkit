@@ -79,7 +79,7 @@ no_load_voltage v_rail at no conditions: 3.47220779 V [failed]
 
 ## Empty state
 
-An empty tab says why, such as "This run recorded no channels." A wrong address gives "Run not found."
+An empty tab says why, such as "This run recorded no channels." A wrong address gives "Run not found." While the [runs index is built](../data/manage-data.md#index-rebuild), a run that isn't read yet gives "The runs index is still being built." with the files read and the total, and the page loads again when the index is built.
 
 ## Related pages
 

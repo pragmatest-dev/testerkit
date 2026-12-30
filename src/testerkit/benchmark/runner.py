@@ -134,7 +134,7 @@ def _measure_storage(data_dir: Path) -> StorageFootprint | None:
         ch = ChannelStore(data_dir, uuid4(), flush_threshold=100, serve=True)
         ch.open()
         wf = [25.0 + (i % 100) * 0.01 for i in range(100_000)]
-        ch.write("scope.ch1", wf, sample_interval=1e-6)
+        ch.write("scope.ch1", wf, sample_interval_seconds=1e-6)
         ch.close()
         point_bytes = max(0, _dir_bytes(ch_dir) - b0) / 100_000
 

@@ -60,7 +60,7 @@ class TestEventModels:
             limit_low=3.0,
             limit_high=3.6,
         )
-        assert e.event_type == "test.measurement"
+        assert e.event_type == "measurement.recorded"
         assert e.value == 3.3
         assert e.unit == "V"
         assert e.run_id == run_id
@@ -72,14 +72,14 @@ class TestEventModels:
             resource_name="GPIB::16::INSTR",
             mocked=True,
         )
-        assert e.event_type == "fixture.instrument_connected"
+        assert e.event_type == "instrument.connected"
         assert e.mocked is True
 
     def test_step_events(self):
         s = StepStarted(step_name="step1", step_index=0)
-        assert s.event_type == "test.step_started"
+        assert s.event_type == "step.started"
         e = StepEnded(step_name="step1", step_index=0, outcome="passed")
-        assert e.event_type == "test.step_ended"
+        assert e.event_type == "step.ended"
 
     def test_run_ended(self):
         e = RunEnded(outcome="failed")
@@ -221,7 +221,7 @@ class TestVectorEvents:
             retry=1,
             inputs={"vin": 3.3},
         )
-        assert e.event_type == "test.vector_started"
+        assert e.event_type == "vector.started"
         assert e.vector_index == 2
         assert e.retry == 1
         assert e.inputs == {"vin": 3.3}
@@ -234,7 +234,7 @@ class TestVectorEvents:
             outcome="PASSED",
             outputs={"temp": 24.8},
         )
-        assert e.event_type == "test.vector_ended"
+        assert e.event_type == "vector.ended"
         assert e.outcome == "PASSED"
         assert e.outputs == {"temp": 24.8}
 
@@ -266,8 +266,8 @@ class TestVectorEvents:
     def test_accumulator_pool_reconstructs_vector_events(self):
         from testerkit.data._accumulator_pool import _EVENT_CLASSES
 
-        assert _EVENT_CLASSES["test.vector_started"] is VectorStarted
-        assert _EVENT_CLASSES["test.vector_ended"] is VectorEnded
+        assert _EVENT_CLASSES["vector.started"] is VectorStarted
+        assert _EVENT_CLASSES["vector.ended"] is VectorEnded
 
 
 @pytest.mark.parametrize("bad", ["two", "0", "-1", ""])

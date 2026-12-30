@@ -51,8 +51,9 @@ from testerkit.data._sql_helpers import (
     sequence_expr,
     sql_escape,
 )
-from testerkit.data.backends._row_helpers import _coerce_io_map_value
+from testerkit.data.backends._row_helpers import _coerce_io_map_value, is_json_kind
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.measurement_projection import identity_target_expr
 from testerkit.data.models import ensure_utc
 from testerkit.data.read_models import (
     InputSetCell,
@@ -111,6 +112,7 @@ _VECTOR_KEY = (
     "{a}.run_id = m.run_id"
     " AND {a}.step_index = m.step_index"
     " AND {a}.step_path IS NOT DISTINCT FROM m.step_path"
+    " AND {a}.step_target IS NOT DISTINCT FROM m.step_target"
     " AND {a}.step_retry IS NOT DISTINCT FROM m.step_retry"
     " AND {a}.vector_index IS NOT DISTINCT FROM m.vector_index"
     " AND {a}.vector_outer_index IS NOT DISTINCT FROM m.vector_outer_index"
@@ -128,7 +130,7 @@ _FIXED_COLUMNS: frozenset[str] = frozenset(
         "run_ended_at",
         "step_started_at",
         "step_ended_at",
-        "measurement_timestamp",
+        "measured_at",
         "limit_low",
         "limit_high",
         "limit_nominal",
@@ -161,7 +163,7 @@ _PLOTTABLE_FIXED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("run_ended_at", "TIMESTAMPTZ"),
     ("step_started_at", "TIMESTAMPTZ"),
     ("step_ended_at", "TIMESTAMPTZ"),
-    ("measurement_timestamp", "TIMESTAMPTZ"),
+    ("measured_at", "TIMESTAMPTZ"),
     ("vector_index", "BIGINT"),
     ("vector_retry", "BIGINT"),
     ("step_index", "INTEGER"),
@@ -226,22 +228,20 @@ def _eav_typed_expr(ref: FieldRef, alias: str) -> str:
     ``IS NOT NULL`` filters yield empty results rather than a SQL type error.
     """
     vt = ref.value_type or ""
-    if vt == "scalar:bool":
+    if vt == "bool":
         return f"{alias}.value_bool"
-    if vt == "scalar:int":
-        # A number outside 64 bits is digits in value_text; rounded here, as for a plot.
-        return (
-            f"COALESCE(CAST({alias}.value_int AS DOUBLE), TRY_CAST({alias}.value_text AS DOUBLE))"
-        )
-    if vt == "scalar:float":
-        return f"{alias}.value_double"
-    if vt == "scalar:datetime":
-        return f"{alias}.value_timestamp"
-    if vt in ("list", "dict"):
+    if vt == "int":
+        # A number outside 64 bits is digits in value_str; rounded here, as for a plot.
+        return f"COALESCE(CAST({alias}.value_int AS DOUBLE), TRY_CAST({alias}.value_str AS DOUBLE))"
+    if vt == "float":
+        return f"{alias}.value_float"
+    if vt == "datetime":
+        return f"{alias}.value_datetime"
+    if is_json_kind(vt):
         return plain_json_sql(f"{alias}.value_json")
     if not vt:
         return "CAST(NULL AS DOUBLE)"
-    return f"{alias}.value_text"
+    return f"{alias}.value_str"
 
 
 # Which table a role-scoped EAV read hits — the table IS the role
@@ -730,6 +730,7 @@ history AS (
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
         {sequence_expr()} AS sequence,
+        sequence_id,
         uut_lot_number AS lot,
         profile_id AS profile,
         COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit,
@@ -821,10 +822,10 @@ run_counts AS (
         COUNT(DISTINCT (part, unit)) FILTER (
             WHERE (part, unit) NOT IN (SELECT (part, unit) FROM results)
         ) AS units_without_attempt,
-        ROUND(AVG({_DURATION}), 2) AS avg_duration_s,
-        ROUND(QUANTILE_CONT({_DURATION}, 0.95), 2) AS p95_duration_s,
-        ROUND(MIN({_DURATION}), 2) AS min_duration_s,
-        ROUND(MAX({_DURATION}), 2) AS max_duration_s
+        ROUND(AVG({_DURATION}), 2) AS avg_duration_seconds,
+        ROUND(QUANTILE_CONT({_DURATION}, 0.95), 2) AS p95_duration_seconds,
+        ROUND(MIN({_DURATION}), 2) AS min_duration_seconds,
+        ROUND(MAX({_DURATION}), 2) AS max_duration_seconds
     FROM ranged
     {group_by}
     HAVING COUNT(*) > 0
@@ -837,7 +838,7 @@ step_agg AS (
     FROM steps AS s
     JOIN ranged USING (run_id)
     WHERE s.step_path IS NOT NULL AND s.outcome IS NOT NULL
-    GROUP BY {select_keys}s.step_path
+    GROUP BY {select_keys}s.step_path, {{step_target}}
 ),
 step_rty AS (
     -- RTY = product of step yields over distinct steps. LN has no value at zero, so a step
@@ -866,7 +867,7 @@ SELECT
     COALESCE(unit_counts.total, 0) AS first_pass_total,
     COALESCE(unit_counts.first_good, 0) AS first_pass_passed,
     COALESCE(unit_counts.final_good, 0) AS final_passed,
-    c.avg_duration_s, c.p95_duration_s, c.min_duration_s, c.max_duration_s,
+    c.avg_duration_seconds, c.p95_duration_seconds, c.min_duration_seconds, c.max_duration_seconds,
     step_rty.rty,
     meas_agg.dpmo
 FROM run_counts AS c
@@ -889,6 +890,7 @@ SELECT
     COALESCE(station_hostname, 'unknown') AS station,
     COALESCE(NULLIF(step_path, ''), step_name) AS step_path,
     ANY_VALUE(step_name) AS step_name,
+    {step_target} AS step_target,
     measurement_name,
     COUNT(*) AS total_count,
     COUNT(*) FILTER (WHERE measurement_outcome = 'failed') AS fail_count,
@@ -897,7 +899,7 @@ SELECT
 FROM measurements
 WHERE true
     {and_clauses}
-GROUP BY part, station, COALESCE(NULLIF(step_path, ''), step_name), measurement_name
+GROUP BY part, station, COALESCE(NULLIF(step_path, ''), step_name), {step_target}, measurement_name
 HAVING COUNT(*) FILTER (WHERE measurement_outcome = 'failed') > 0
 ORDER BY fail_count DESC
 LIMIT {top_n}
@@ -914,7 +916,7 @@ SELECT
     measurement_unit,
     limit_low,
     limit_high,
-    COALESCE(measurement_timestamp, run_started_at) AS taken_at
+    COALESCE(measured_at, run_started_at) AS taken_at
 FROM measurement_facts
 WHERE isfinite(measurement_value)
     {and_clauses}
@@ -966,7 +968,7 @@ _PPK_SQL = _PPK_ROWS_SQL.format(
 )
 
 # What one Ppk row holds, apart from part, station and unit of measure.
-_PPK_MEASURED = "step_path, measurement_name, characteristic, uut_pin, input_set_code"
+_PPK_MEASURED = "step_path, step_target, measurement_name, characteristic, uut_pin, input_set_code"
 
 _PPK_UNIT = "COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR))"
 
@@ -977,12 +979,17 @@ _PPK_UNIT_READINGS_SQL = f"""
 SELECT
     COALESCE(uut_part_number, 'unknown') AS part,
     COALESCE(station_hostname, 'unknown') AS station,
-    {_PPK_MEASURED},
+    step_path,
+    {identity_target_expr()} AS step_target,
+    measurement_name,
+    characteristic,
+    uut_pin,
+    input_set_code,
     measurement_value,
     measurement_unit,
     limit_low,
     limit_high,
-    COALESCE(measurement_timestamp, run_started_at) AS taken_at,
+    COALESCE(measured_at, run_started_at) AS taken_at,
     {_PPK_UNIT} AS unit,
     {_PHASE_EXPR} AS phase,
     {sequence_expr()} AS sequence,
@@ -1086,7 +1093,7 @@ WITH ended AS (
         CAST(outcome AS VARCHAR) AS run_outcome,
         started_at AS run_started_at,
         station_utc_offset_minutes,
-        EPOCH(ended_at::TIMESTAMP - started_at::TIMESTAMP) AS duration_s
+        EPOCH(ended_at::TIMESTAMP - started_at::TIMESTAMP) AS duration_seconds
     FROM runs
     WHERE started_at IS NOT NULL AND ended_at IS NOT NULL
 ),
@@ -1100,10 +1107,10 @@ SELECT
     station,
     phase,
     period_day AS period,
-    ROUND(SUM(duration_s), 2) AS total_time_s,
-    ROUND(SUM(duration_s) FILTER (WHERE run_outcome = 'passed'), 2) AS pass_time_s,
-    ROUND(SUM(duration_s) FILTER (WHERE run_outcome = 'failed'), 2) AS fail_time_s,
-    ROUND(SUM(duration_s) FILTER (WHERE run_outcome = 'errored'), 2) AS error_time_s
+    ROUND(SUM(duration_seconds), 2) AS total_time_seconds,
+    ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'passed'), 2) AS pass_time_seconds,
+    ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'failed'), 2) AS fail_time_seconds,
+    ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'errored'), 2) AS error_time_seconds
 FROM timed
 {where}
 GROUP BY part, station, phase, period_day
@@ -1342,7 +1349,10 @@ class MeasurementsQuery:
             sequence=sequence,
         )
         sql = _YIELD_SQL.format(
-            period_expr=_period_col(period), where=where, range_where=range_where
+            period_expr=_period_col(period),
+            where=where,
+            range_where=range_where,
+            step_target=identity_target_expr("s.", "ranged."),
         )
         return [YieldRow(**r) for r in self._query_dicts(sql)]
 
@@ -1383,7 +1393,10 @@ class MeasurementsQuery:
             sequence=sequence,
         )
         sql = _YIELD_OVERALL_SQL.format(
-            day_expr=_period_col("day"), where=where, range_where=range_where
+            day_expr=_period_col("day"),
+            where=where,
+            range_where=range_where,
+            step_target=identity_target_expr("s.", "ranged."),
         )
         rows = self._query_dicts(sql)
         if not rows:
@@ -1415,7 +1428,10 @@ class MeasurementsQuery:
             sequence=sequence,
         )
         sql = _YIELD_BY_SEQUENCE_SQL.format(
-            day_expr=_period_col("day"), where=where, range_where=range_where
+            day_expr=_period_col("day"),
+            where=where,
+            range_where=range_where,
+            step_target=identity_target_expr("s.", "ranged."),
         )
         return [YieldRow(**r) for r in self._query_dicts(sql)]
 
@@ -1438,6 +1454,7 @@ class MeasurementsQuery:
         path, so one that two calls of a sequence share has a row for each.
         """
         sql = _PARETO_SQL.format(
+            step_target=identity_target_expr(),
             and_clauses=_build_and_clauses(
                 part=part,
                 station=station,
@@ -1612,11 +1629,11 @@ class MeasurementsQuery:
             + _PPK_ROWS_SQL.format(
                 source="kept",
                 columns=(
-                    "\n    step_path,\n    input_set_code,"
+                    "\n    step_path,\n    step_target,\n    input_set_code,"
                     f"\n    '{readings}' AS readings,"
                     "\n    ANY_VALUE(left_out) AS readings_left_out,"
                 ),
-                groups=", step_path, input_set_code",
+                groups=", step_path, step_target, input_set_code",
                 mean=_significant("AVG(measurement_value)"),
                 sigma=_significant("STDDEV_SAMP(measurement_value)"),
                 min_samples=int(min_samples),
@@ -1641,7 +1658,7 @@ class MeasurementsQuery:
         labels = {code: set_label(info) for code, info in sets.items()}
 
         def shown(row: dict[str, Any]) -> tuple[Any, ...]:
-            keys = ("step_path", "measurement_name", "characteristic", "uut_pin")
+            keys = ("step_path", "step_target", "measurement_name", "characteristic", "uut_pin")
             return (*(row[key] for key in keys), labels[row["input_set_code"]])
 
         # Sets that differ only in digits the short form drops would read the same.
@@ -1972,7 +1989,7 @@ class MeasurementsQuery:
         readings = f"""
             SELECT m.measurement_name, {field_col} AS value, {group_expr} AS "group",
                 {unit_col} AS measurement_unit,
-                COALESCE(m.measurement_timestamp, m.run_started_at) AS taken_at
+                COALESCE(m.measured_at, m.run_started_at) AS taken_at
             FROM {frm}{where}
         """
 
@@ -2168,8 +2185,8 @@ class MeasurementsQuery:
             else:
                 typed = ref.model_copy(update={"value_type": vt})
                 alias = joins.register(typed)
-                if vt == "scalar:int":
-                    expr = f"COALESCE(CAST({alias}.value_int AS VARCHAR), {alias}.value_text)"
+                if vt == "int":
+                    expr = f"COALESCE(CAST({alias}.value_int AS VARCHAR), {alias}.value_str)"
                     whole.add(column)
                 else:
                     expr = _eav_typed_expr(typed, alias)

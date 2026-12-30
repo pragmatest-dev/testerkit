@@ -73,7 +73,7 @@ A [capability](capabilities.md) covers a characteristic when all of these fit:
 - **Direction:** the opposite one. A part's `output` needs an instrument's `input`. A `bidir` instrument fits `input`, `output` and `bidir`; a part's `bidir` fits nothing else.
 - **Signal:** the same name, such as `voltage`, if the part gives a value or range for it under `signals`.
 - **Range:** the part's `value` or whole `range` lies inside the instrument's. An end that a [`comparator`](../limits/comparators.md) leaves out, on either side, counts as left out: `{low: 0, high: 10, comparator: GELT}` doesn't cover 10, and a part's range of that kind needs no cover there. If a [band](capabilities.md#bands) of the instrument holds and has a range, that one is used.
-- **Conditions:** what the part states under `conditions`, or under `when` in a band, lies inside what the instrument states, the whole range of it. Where the part states none, the instrument's `default` for the condition or setting is assumed.
+- **Conditions:** what the part states under `conditions`, or under `when` in a band, lies inside what the instrument states, the whole range of it. Where the part states none, the instrument's `default` for the condition or setting is assumed. [Temperature and humidity](#temperature-and-humidity) are different.
 
 The part's signals choose among the instrument's bands too: a band for 10 to 100 kHz applies to a signal of 500 V at a `frequency` of 50 kHz. A unit can be written on a range or beside it, as in `{unit: kHz, range: {low: 0, high: 10}}`.
 
@@ -85,7 +85,9 @@ An instrument without a [definition](instrument-definitions.md) covers nothing. 
 
 ## One instrument, several characteristics
 
-A channel that measures can serve several characteristics. A supply channel, or another source, serves one. So a part with two inputs needs two supply channels, while one multimeter channel covers two rails.
+A channel that measures can serve characteristics on any pins. A supply channel, or another source, is wired to one pin and serves what is asked of that pin: it supplies the voltage, delivers the current and reads both back, and a source that also measures, such as a source-measure unit, measures there. So a part with inputs on two pins needs two supply channels, while one multimeter channel covers two rails.
+
+Characteristics are at one pin if they name the same [pin](../parts/pins.md), or pins with the same `net`. One with several `pins` shares a supply channel only with one that names the same pins. Two voltages at one pin, such as 5 V and 12 V, share the channel too: a test sets them one after the other. Each value is checked by itself, so a supply that delivers 30 V or 5 A but not both together still counts.
 
 The result is still `compatible`. If the characteristics are on different pins, `notes` says how the meter gets to them; those on one pin need no note, and of several on one pin it names one. With a switch in the station, an instrument of `type: switch`:
 
@@ -105,7 +107,8 @@ The choice covers as many characteristics as possible, so the order in the files
 
 - A meter comes before the [readback of a supply](capabilities.md#function-and-direction). A readback is used only when nothing else can measure, and `notes` says so: `rail_3v3 is read by the readback of psu channel CH1`.
 - The fewest gaps, and then the fewest [unchecked points](#unchecked-conditions), over all characteristics together.
-- Meters that are free are used before one serves a second characteristic.
+- A pin takes as few supply channels as can serve it, and a source that also measures takes the reading at its pin.
+- Meters that are free are used before one serves a second characteristic, also at one pin, such as a voltage and a current. Of the characteristics that have to share, those of one pin do.
 
 ## Result words
 
@@ -159,11 +162,37 @@ If the part calls the condition `switching_frequency`, TesterKit can't compare t
 dmm ac_voltage_input voltage: can't check: the instrument's bands use `frequency`; the part gives `switching_frequency`, `voltage`
 ```
 
-The same holds for a condition of the part that the instrument doesn't mention, such as `temperature`. `unchecked` doesn't change the result word, so a `compatible` station can have both lists. Read them before you rely on it.
+The same holds for a condition of the part that the instrument doesn't mention, such as `load`. `unchecked` doesn't change the result word, so a `compatible` station can have both lists. Read them before you rely on it.
 
 **A signal with a `range`, `accuracy` or `resolution` outside its bands isn't checked for gaps.** That value counts for every condition that no band covers.
 
 To stop a run with anything under `problems`, use the policy [`require_band_coverage`](../profiles/policies.md#instrument-coverage).
+
+## Temperature and humidity
+
+A part's `temperature` and `humidity` are those of the unit, such as in a chamber. What an instrument states about them, under `conditions` or in the `when` of a band, is about the air around the instrument. So the two aren't compared. `unchecked` names the range that the instrument's data holds in:
+
+```yaml
+# instruments/handheld_dmm.yaml (under capabilities:)
+- function: dc_voltage
+  direction: input
+  signals:
+    voltage:
+      range: {low: -600, high: 600, unit: V}
+      bands:
+        - when: {temperature: {low: 18, high: 28, unit: degC}}
+          accuracy: {pct_reading: 0.5}
+```
+
+```text
+dmm dc_voltage_input voltage: the instrument's data holds at temperature 18 to 28 degC around it; check that it stands in that range
+```
+
+You get this line also when the part gives 25 °C or no temperature, because TesterKit doesn't know where the instrument stands. If the instrument is in the chamber with the unit, this line is all that tells you to check it.
+
+The bands of a signal can give several temperature ranges. All values of the signal are then compared in one of them: the widest whose bands cover them, and the line names it. Bands of two ranges are never used together. Humidity works the same way.
+
+Compared like any other condition are a temperature or humidity that the instrument measures, sources or sets, as a signal or under `controls`, and a condition with another name, such as `ambient_temperature`. Only the names `temperature` and `humidity`, written like this, are treated as the surroundings.
 
 ## Related pages
 

@@ -87,5 +87,5 @@ def test_projection_runs_over_measurement_grain_rows() -> None:
     assert row["sequence_id"] == "seq"
     assert row["profile_id"] == "prof"
     assert row["num_steps"] == 1
-    assert row["duration_s"] == 60.0
+    assert row["duration_seconds"] == 60.0
     con.close()

@@ -55,6 +55,8 @@ implementation detail, not something to promote into that surface. See
 
 from __future__ import annotations
 
+from testerkit.data._sql_helpers import json_kind_sql
+
 # ``steps`` flat-row columns, in order — MUST match `steps_projection_select`'s
 # SELECT list order exactly (drift-guarded). Denormalized run/UUT/station context
 # (constant per run) + the step's own identity, timing, and rollups.
@@ -102,7 +104,7 @@ STEPS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("message", "STRING"),
     ("started_at", "TIMESTAMP"),
     ("ended_at", "TIMESTAMP"),
-    ("duration_s", "FLOAT64"),
+    ("duration_seconds", "FLOAT64"),
     ("measurement_count", "INTEGER"),
     ("markers", "STRING"),
     ("step_type", "STRING"),
@@ -157,6 +159,7 @@ MEASUREMENTS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_retry", "INTEGER"),
     ("step_name", "STRING"),
     ("step_section", "STRING"),
+    ("step_target", "STRING"),
     ("step_outcome", "STRING"),
     ("step_started_at", "TIMESTAMP"),
     ("step_ended_at", "TIMESTAMP"),
@@ -170,7 +173,7 @@ MEASUREMENTS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("measurement_value", "FLOAT64"),
     ("measurement_outcome", "STRING"),
     ("measurement_unit", "STRING"),
-    ("measurement_timestamp", "TIMESTAMP"),
+    ("measured_at", "TIMESTAMP"),
     ("limit_low", "FLOAT64"),
     ("limit_high", "FLOAT64"),
     ("limit_nominal", "FLOAT64"),
@@ -200,7 +203,7 @@ def _duration_s_expr(*, started_at: str, ended_at: str) -> str:
                 THEN EPOCH({ended_at}) - EPOCH({started_at})
                 ELSE NULL
             END, 6
-        ) AS duration_s"""
+        ) AS duration_seconds"""
 
 
 # Worst-wins collapse of `step_outcome` across a swept step's grouped variant
@@ -299,13 +302,15 @@ def steps_projection_select(source_sql: str) -> str:
             SELECT
                 run_id,
                 step_path,
+                step_target,
                 COALESCE(step_retry, 0) AS step_retry,
                 COALESCE(vector_outer_index, -1) AS vector_outer_index_key,
                 CAST(COALESCE(SUM(len(measurements)), 0) AS INTEGER) AS vector_measurement_count
             FROM {source_sql}
             WHERE run_id IS NOT NULL AND record_type = 'vector'
             GROUP BY
-                run_id, step_path, COALESCE(step_retry, 0), COALESCE(vector_outer_index, -1)
+                run_id, step_path, step_target, COALESCE(step_retry, 0),
+                COALESCE(vector_outer_index, -1)
         ),
         grain AS (
             SELECT
@@ -326,11 +331,11 @@ def steps_projection_select(source_sql: str) -> str:
                 ANY_VALUE(step_markers) AS markers,
                 ANY_VALUE(step_type) AS step_type,
                 ANY_VALUE(step_section) AS step_section,
-                ANY_VALUE(step_target) AS step_target
+                step_target
             FROM {source_sql}
             WHERE run_id IS NOT NULL AND record_type = 'step'
             GROUP BY
-                filename, run_id, step_path, COALESCE(step_retry, 0),
+                filename, run_id, step_path, step_target, COALESCE(step_retry, 0),
                 vector_outer_index, step_index, step_name
         )
         SELECT
@@ -349,6 +354,7 @@ def steps_projection_select(source_sql: str) -> str:
         FROM grain g
         LEFT JOIN vector_measurement_counts vc
             ON vc.run_id = g.run_id AND vc.step_path = g.step_path
+            AND vc.step_target IS NOT DISTINCT FROM g.step_target
             AND vc.step_retry = g.step_retry_norm
             AND vc.vector_outer_index_key = COALESCE(g.vector_outer_index, -1)"""
 
@@ -402,11 +408,12 @@ VECTORS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("vector_retry", "INTEGER"),
     ("step_index", "INTEGER"),
     ("step_name", "STRING"),
+    ("step_target", "STRING"),
     ("outcome", "STRING"),
     ("message", "STRING"),
     ("started_at", "TIMESTAMP"),
     ("ended_at", "TIMESTAMP"),
-    ("duration_s", "FLOAT64"),
+    ("duration_seconds", "FLOAT64"),
     ("measurement_count", "INTEGER"),
 )
 
@@ -445,6 +452,7 @@ def vectors_projection_select(source_sql: str) -> str:
                 COALESCE(vector_retry, 0) AS vector_retry_norm,
                 ANY_VALUE(step_index) AS step_index,
                 ANY_VALUE(step_name) AS step_name,
+                step_target,
                 ANY_VALUE(vector_outcome) AS outcome,
                 ANY_VALUE(vector_message) AS message,
                 ANY_VALUE(vector_started_at) AS vector_started_at,
@@ -453,7 +461,7 @@ def vectors_projection_select(source_sql: str) -> str:
             FROM {source_sql}
             WHERE run_id IS NOT NULL AND record_type = 'vector'
             GROUP BY
-                filename, run_id, step_path, COALESCE(step_retry, 0),
+                filename, run_id, step_path, step_target, COALESCE(step_retry, 0),
                 vector_outer_index, vector_index, COALESCE(vector_retry, 0)
         )
         SELECT
@@ -462,7 +470,7 @@ def vectors_projection_select(source_sql: str) -> str:
             run_outcome,
             step_path, step_retry_norm AS step_retry, vector_outer_index,
             vector_index, vector_retry_norm AS vector_retry,
-            step_index, step_name,
+            step_index, step_name, step_target,
             outcome,
             message,
             vector_started_at AS started_at, vector_ended_at AS ended_at,
@@ -556,19 +564,19 @@ def _io_value_json_expr(alias: str) -> str:
     every entry — scalar or nested — has one JSON-text representation.
     """
     return f"""CASE
-                WHEN {alias}.value_type IN ('list', 'dict') THEN {alias}.value_json
-                WHEN {alias}.value_type = 'scalar:bool' THEN to_json({alias}.value_bool)
-                WHEN {alias}.value_type = 'scalar:int'
-                    THEN COALESCE(to_json({alias}.value_int), CAST({alias}.value_text AS JSON))
-                WHEN {alias}.value_type = 'scalar:float' AND NOT isfinite({alias}.value_double)
+                WHEN {json_kind_sql(alias + ".value_type")} THEN {alias}.value_json
+                WHEN {alias}.value_type = 'bool' THEN to_json({alias}.value_bool)
+                WHEN {alias}.value_type = 'int'
+                    THEN COALESCE(to_json({alias}.value_int), CAST({alias}.value_str AS JSON))
+                WHEN {alias}.value_type = 'float' AND NOT isfinite({alias}.value_float)
                     THEN '{{"$numberDouble":"'
-                        || CASE WHEN isnan({alias}.value_double) THEN 'NaN'
-                                WHEN {alias}.value_double > 0 THEN 'Infinity'
+                        || CASE WHEN isnan({alias}.value_float) THEN 'NaN'
+                                WHEN {alias}.value_float > 0 THEN 'Infinity'
                                 ELSE '-Infinity' END
                         || '"}}'
-                WHEN {alias}.value_type = 'scalar:float' THEN to_json({alias}.value_double)
-                WHEN {alias}.value_type = 'scalar:datetime' THEN to_json({alias}.value_timestamp)
-                ELSE to_json({alias}.value_text)
+                WHEN {alias}.value_type = 'float' THEN to_json({alias}.value_float)
+                WHEN {alias}.value_type = 'datetime' THEN to_json({alias}.value_datetime)
+                ELSE to_json({alias}.value_str)
             END"""
 
 
@@ -600,7 +608,7 @@ def _io_unnest_select(source_sql: str, *, col: str, role: str) -> str:
             '{role}' AS role,
             u.name AS name,
             {_io_value_json_expr("u")} AS value_json,
-            CASE WHEN u.value_type = 'scalar:float' THEN u.value_double END AS number,
+            CASE WHEN u.value_type = 'float' THEN u.value_float END AS number,
             u.unit
         FROM {source_sql} AS v, UNNEST(v.{col}) AS t(u)
         WHERE v.run_id IS NOT NULL AND v.record_type IN ('step', 'vector')"""
@@ -670,6 +678,7 @@ IO_TABLE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("run_id", "VARCHAR"),
     ("step_index", "INTEGER"),
     ("step_path", "VARCHAR"),
+    ("step_target", "VARCHAR"),
     ("step_retry", "BIGINT"),
     ("vector_index", "BIGINT"),
     ("vector_outer_index", "BIGINT"),
@@ -679,10 +688,10 @@ IO_TABLE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("name", "VARCHAR NOT NULL"),
     ("value_type", "VARCHAR"),
     ("value_int", "BIGINT"),
-    ("value_double", "DOUBLE"),
+    ("value_float", "DOUBLE"),
     ("value_bool", "BOOLEAN"),
-    ("value_text", "VARCHAR"),
-    ("value_timestamp", "TIMESTAMPTZ"),
+    ("value_str", "VARCHAR"),
+    ("value_datetime", "TIMESTAMPTZ"),
     ("value_json", "VARCHAR"),
     ("unit", "VARCHAR"),
     ("uut_pin", "VARCHAR"),
@@ -694,8 +703,8 @@ IO_TABLE_COLUMNS: tuple[tuple[str, str], ...] = (
 # newer call an auto answer ``stand_in`` (Y272); it is read as ``auto_answer`` here, for the
 # local index and the cloud alike, and the files stay as they were written.
 _IO_TABLE_SELECT = (
-    "u.name, u.value_type, u.value_int, u.value_double, u.value_bool, "
-    "u.value_text, u.value_timestamp, u.value_json, u.unit, u.uut_pin, "
+    "u.name, u.value_type, u.value_int, u.value_float, u.value_bool, "
+    "u.value_str, u.value_datetime, u.value_json, u.unit, u.uut_pin, "
     "CASE u.source_method WHEN 'stand_in' THEN 'auto_answer' ELSE u.source_method END "
     "AS source_method"
 )
@@ -747,6 +756,7 @@ def io_table_select(
     return f"""
         SELECT
             {file_path_expr} AS file_path, ctx.run_id, ctx.step_index, ctx.step_path,
+            ctx.step_target,
             COALESCE(ctx.step_retry, 0) AS step_retry,
             ctx.vector_index, ctx.vector_outer_index,
             CASE WHEN ctx.vector_index IS NOT NULL THEN COALESCE(ctx.vector_retry, 0) END
@@ -755,7 +765,7 @@ def io_table_select(
             {index_expr} AS index,
             {_IO_TABLE_SELECT}
         FROM (
-            SELECT {prefix}run_id, step_index, step_path, step_retry, vector_index,
+            SELECT {prefix}run_id, step_index, step_path, step_target, step_retry, vector_index,
                    vector_outer_index, vector_retry, {col}
             FROM {source_sql}
             WHERE record_type IN ('step', 'vector')
@@ -781,6 +791,16 @@ def outputs_projection_select(source_sql: str) -> str:
     return io_table_select(
         source_sql, col="outputs", file_path_expr="ctx.filename", with_filename=True
     )
+
+
+def identity_target_expr(prefix: str = "", sequence_prefix: str | None = None) -> str:
+    """The ``step_target`` that, with the ``step_path``, identifies a step across runs.
+
+    A test of a run without a sequence is identified by its name and its file, so its
+    ``step_target`` counts; a step of a sequence keeps its name as identity, whatever it runs, so
+    this is NULL there. Every grouping across runs takes this beside ``step_path``."""
+    run = prefix if sequence_prefix is None else sequence_prefix
+    return f"CASE WHEN {run}sequence_id IS NULL THEN {prefix}step_target END"
 
 
 def _occurrence_index_expr(
@@ -851,13 +871,15 @@ def measurements_projection_select(source_sql: str) -> str:
             SELECT
                 run_id,
                 step_path,
+                step_target,
                 COALESCE(step_retry, 0) AS step_retry,
                 COALESCE(vector_outer_index, -1) AS vector_outer_index_key,
                 {WORST_STEP_OUTCOME_EXPR}
             FROM {source_sql}
             WHERE run_id IS NOT NULL AND record_type = 'step'
             GROUP BY
-                run_id, step_path, COALESCE(step_retry, 0), COALESCE(vector_outer_index, -1)
+                run_id, step_path, step_target, COALESCE(step_retry, 0),
+                COALESCE(vector_outer_index, -1)
         )
         SELECT
             v.run_id, v.filename AS file_path,
@@ -867,6 +889,7 @@ def measurements_projection_select(source_sql: str) -> str:
             v.step_index, v.step_path, COALESCE(v.step_retry, 0) AS step_retry,
             v.step_name,
             v.step_section,
+            v.step_target,
             so.outcome AS step_outcome,
             v.step_started_at, v.step_ended_at,
             {proj_vi} AS vector_index,
@@ -880,7 +903,7 @@ def measurements_projection_select(source_sql: str) -> str:
             m.value AS measurement_value,
             m.outcome AS measurement_outcome,
             m.unit AS measurement_unit,
-            m.timestamp AS measurement_timestamp,
+            m.measured_at AS measured_at,
             m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
             m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
             m.instrument_role, m.instrument_channel,
@@ -890,6 +913,7 @@ def measurements_projection_select(source_sql: str) -> str:
         CROSS JOIN UNNEST(v.measurements) WITH ORDINALITY AS t(m, ord)
         LEFT JOIN step_outcomes so
             ON so.run_id = v.run_id AND so.step_path = v.step_path
+            AND so.step_target IS NOT DISTINCT FROM v.step_target
             AND so.step_retry = COALESCE(v.step_retry, 0)
             AND so.vector_outer_index_key = COALESCE(v.vector_outer_index, -1)
         WHERE v.run_id IS NOT NULL AND v.record_type IN ('step', 'vector')"""

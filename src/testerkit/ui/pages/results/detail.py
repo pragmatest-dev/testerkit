@@ -30,6 +30,7 @@ from testerkit.ui.components.artifact_grid import (
     files_by_step,
     render_artifact_grid,
     step_labels,
+    step_names,
 )
 from testerkit.ui.editor.marks import reading_places
 from testerkit.ui.pages.channels.list import build_channels_table, channel_row
@@ -43,8 +44,10 @@ from testerkit.ui.shared.components import (
     format_number,
     format_values,
     info_field,
+    look_up,
     page_layout,
     push_url_state,
+    render_index_building,
     render_no_data_card,
     render_skeleton,
     stat_card,
@@ -71,9 +74,9 @@ logger = logging.getLogger(__name__)
 _LIVE_EVENT_TYPES = [
     "run.started",  # another site of the launch
     "run.ended",
-    "test.step_started",
-    "test.step_ended",
-    "test.measurement",
+    "step.started",
+    "step.ended",
+    "measurement.recorded",
     "warning.raised",
 ]
 
@@ -113,13 +116,19 @@ async def result_detail_page(
 
         drawn_at = datetime.now(UTC)  # before the snapshot read, for the live subscribe below
         try:
-            run_obj, steps, measurements, is_multi_site = await run.io_bound(get_run_detail, run_id)
+            found, building = await run.io_bound(
+                look_up, "runs", partial(get_run_detail, run_id), lambda d: d[0] is not None
+            )
         except AmbiguousRunIdError as exc:
             loading.delete()
             _render_not_found(str(exc))
             return
         loading.delete()
+        run_obj, steps, measurements, is_multi_site = found
 
+        if not run_obj and building is not None:
+            render_index_building("runs", building)
+            return
         if not run_obj:
             _render_not_found("Run not found.")
             return
@@ -493,7 +502,12 @@ async def result_detail_page(
 
         async def _load_channels() -> None:
             streams = await run.io_bound(get_run_channels, chosen, multi_site=is_multi_site)
-            rows = sorted((channel_row(s) for s in streams), key=lambda r: r["key"])
+            names = {
+                r.site_index: r.site_name
+                for r in chosen
+                if r.site_index is not None and r.site_name
+            }
+            rows = sorted((channel_row(s, names) for s in streams), key=lambda r: r["key"])
             table = opened.get("Channels")
             if table is not None:
                 table.rows = rows
@@ -704,6 +718,7 @@ def _collapse_unrun(steps: list, expanded: frozenset[str]) -> list[Any]:
             and steps[j].vector_index is not None
             and _did_not_run(steps[j])
             and steps[j].step_path == s.step_path
+            and steps[j].step_target == s.step_target
             and steps[j].outcome == s.outcome  # skipped ones show apart from those not started
         ):
             j += 1
@@ -711,7 +726,7 @@ def _collapse_unrun(steps: list, expanded: frozenset[str]) -> list[Any]:
         if len(points) == 1:
             out.append(s)
         else:
-            key = f"{s.step_path}#{s.vector_index}"
+            key = f"{s.step_path}#{s.vector_index}#{s.step_target or ''}"
             out.append((key, points))
             if key in expanded:
                 out.extend(points)
@@ -726,6 +741,11 @@ def _build_step_rows(
     show: str = "all",
     expanded: frozenset[str] = frozenset(),
 ) -> list[dict]:
+    names = step_names(steps)
+
+    def name_of(s: Any) -> str:
+        return names[s.step_path or s.step_name or "", s.step_target]
+
     if show == "ran":
         steps = [s for s in steps if not _did_not_run(s)]
     elif show == "not_run":
@@ -735,7 +755,7 @@ def _build_step_rows(
         if isinstance(s, tuple):
             key, points = s
             first = points[0]
-            display = first.step_path or first.step_name or ""
+            display = name_of(first)
             rows.append(
                 {
                     "row_key": f"group:{key}",
@@ -751,7 +771,7 @@ def _build_step_rows(
                         parent_ended_at=parent_ended_at,
                         column="outcome",
                     ),
-                    "duration_s": "—",
+                    "duration_seconds": "—",
                     "measurement_count": 0,
                     "message": _unrun_summary(points),
                     "inputs": "",
@@ -759,7 +779,7 @@ def _build_step_rows(
                 }
             )
             continue
-        rows.append(_step_row(s, ordinal, parent_ended_at))
+        rows.append(_step_row(s, name_of(s), ordinal, parent_ended_at))
     return rows
 
 
@@ -769,12 +789,10 @@ def _shown_message(s: Any) -> str:
     return shown_reason(message, "not_started") if not_started else message
 
 
-def _step_row(s: Any, ordinal: int, parent_ended_at: Any) -> dict:
-    """One steps-table row for a step or vector record."""
-    # Display step identity: prefer step_path (sequence-qualified, e.g.
-    # ``TestPowerSequence/test_efficiency``); fall back to step_name for
-    # rows where the path isn't populated.
-    display = s.step_path or s.step_name or ""
+def _step_row(s: Any, display: str, ordinal: int, parent_ended_at: Any) -> dict:
+    """One steps-table row for a step or vector record. ``display`` is its step_path
+    (sequence-qualified, e.g. ``TestPowerSequence/test_efficiency``; the step_name where there
+    is no path), with the file where two files share it."""
     if s.step_index is None:
         # Surfaced as a warning so broken data is visible — historically
         # this fallback masked an indexing bug silently.
@@ -804,7 +822,7 @@ def _step_row(s: Any, ordinal: int, parent_ended_at: Any) -> dict:
             parent_ended_at=parent_ended_at,
             column="outcome",
         ),
-        "duration_s": f"{s.duration_s:.3f}" if s.duration_s is not None else "—",
+        "duration_seconds": f"{s.duration_seconds:.3f}" if s.duration_seconds is not None else "—",
         "measurement_count": s.measurement_count if s.measurement_count is not None else 0,
         "message": _shown_message(s),
         # Per-vector inputs / outputs — surfaced as compact "k=v"
@@ -825,11 +843,12 @@ class _Saved(NamedTuple):
     files: SavedGroups
     captures: SavedGroups
     labels: dict[SavedBy, str]
+    names: dict[tuple[str, str | None], str] = {}
 
 
 def _saved(steps: list, vectors: list) -> _Saved:
     rows = [*steps, *vectors]
-    return _Saved(files_by_step(rows), captures_by_step(rows), step_labels(rows))
+    return _Saved(files_by_step(rows), captures_by_step(rows), step_labels(rows), step_names(rows))
 
 
 class _RunData(NamedTuple):
@@ -995,6 +1014,7 @@ def _build_meas_rows(measurements: list, saved: _Saved) -> list[dict]:
     def beside(m: dict) -> dict:
         label = saved.labels.get(SavedBy.of(m), "")
         step = m.get("step_path") or m.get("step_name") or ""
+        step = saved.names.get((step, m.get("step_target")), step)
         value = m.get("measurement_value")
         return {
             "saved_by": label,
@@ -1071,7 +1091,12 @@ _STEP_COLUMNS = [
     # Message = the stated reason the record ended as it did (skip reason, error
     # text, why a record never started).
     {"name": "message", "label": "Message", "field": "message", "align": "left", **_NOT_PHONE},
-    {"name": "duration_s", "label": "Duration (s)", "field": "duration_s", "align": "right"},
+    {
+        "name": "duration_seconds",
+        "label": "Duration (s)",
+        "field": "duration_seconds",
+        "align": "right",
+    },
     {
         "name": "measurement_count",
         "label": "Measurements",

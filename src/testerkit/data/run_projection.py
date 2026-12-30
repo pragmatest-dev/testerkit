@@ -124,4 +124,4 @@ DURATION_S_EXPR = """ROUND(
                 THEN EPOCH(ended_at) - EPOCH(started_at)
                 ELSE NULL
             END, 6
-        ) AS duration_s"""
+        ) AS duration_seconds"""

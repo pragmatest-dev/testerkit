@@ -23,6 +23,7 @@ from testerkit.data._flight_errors import (
     classify,
     wrap,
 )
+from testerkit.data.index_wait import IndexNotReadyError
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,8 @@ def with_retry(
     for attempt in range(max_attempts):
         try:
             return fn()
+        except IndexNotReadyError:
+            raise  # the wait for the index has already said what it could
         except Exception as exc:  # noqa: BLE001 — we re-raise after classify
             kind = classify(exc)
             last_exc = exc

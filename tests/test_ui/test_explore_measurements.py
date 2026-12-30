@@ -669,9 +669,9 @@ def test_parse_input_set_reads_typed_values() -> None:
         measurement_name="m",
         input_set_code="abc",
         input_set=(
-            '[{"name":"vin","uut_pin":null,"value_type":"scalar:float","value_double":5.0,'
+            '[{"name":"vin","uut_pin":null,"value_type":"float","value_float":5.0,'
             '"unit":"V"},{"name":"mode","uut_pin":"P1","value_type":"scalar:text",'
-            '"value_text":"fast"}]'
+            '"value_str":"fast"}]'
         ),
     )
     info = parse_input_set(row)

@@ -4,15 +4,15 @@
 produces them (``POST /ingest/live/channels``). Channels are streaming data: the source
 is the channels daemon's batch fan-out (``ChannelClient.on_channel_batch("*")``), whose
 batches follow :func:`testerkit.data.channels.models.sample_schema` — including its
-``wiring`` and ``site`` columns, which name each row's stream: the outbox keys replay and gap
+``wiring`` and ``site_index`` columns, which name each row's stream: the outbox keys replay and gap
 tracking by (channel, session, wiring) because each stream counts its own ``sample_offset``,
-and every wire document carries the same ``wiring`` (8-hex tag, ``""`` unwired) and ``site``
-(``""`` outside a multi-site launch) the local batch carries (Y218 (90), (104), (124)). Three
+and every wire document carries the same ``wiring`` (8-hex tag, ``""`` unwired) and ``site_index``
+(null outside a multi-site launch) the local batch carries (Y218 (90), (104), (124)). Three
 lists:
 
 * ``channels`` — one descriptor per stream ``(channel_id, session_id, wiring)``: the local
   registry columns (``value_type``, ``unit``, ``hostname``, ``instrument_role``,
-  ``instrument_resource_name``, ``instrument_channel``, ``uut_pin``, ``site``), the stream's
+  ``instrument_resource_name``, ``instrument_channel``, ``uut_pin``, ``site_index``), the stream's
   ``wiring`` tag and the channel's ``attributes``. Sent when a stream is first seen or changes.
 * ``chunks`` — columnar runs of consecutive samples of one stream, under the local column
   names. ``lo`` / ``hi`` are the inclusive ``sample_offset`` range.
@@ -35,12 +35,20 @@ from datetime import datetime
 from typing import Any
 
 import pyarrow as pa
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from testerkit.data._catalog_keys import SAMPLE_WIRING_COL
-from testerkit.data.channels.models import wiring_tag
+from testerkit.data.channels.models import site_label_of, wiring_tag
+from testerkit.data.models import refuse_old_value_type
 
-LIVE_CHANNELS_WIRE_VERSION = 2
+LIVE_CHANNELS_WIRE_VERSION = 3
 """``v`` in every body; bumped only by a breaking wire change."""
 
 LIVE_CHANNELS_PATH = "/ingest/live/channels"
@@ -81,8 +89,8 @@ class LiveChannelDescriptor(BaseModel):
     session_id: str = Field(min_length=1)
     wiring: str = ""
     """The stream's wiring tag (8 hex, ``""`` = unwired), as the local live batch's ``wiring``."""
-    site: str = ""
-    """The producing site of a multi-site launch (``""`` = none)."""
+    site_index: int | None = None
+    """The number of the producing site of a multi-site launch (null = none)."""
     value_type: str
     unit: str | None = None
     hostname: str
@@ -91,6 +99,12 @@ class LiveChannelDescriptor(BaseModel):
     instrument_channel: str | None = None
     uut_pin: str | None = None
     attributes: dict[str, Any] | None = None
+
+    @field_validator("value_type")
+    @classmethod
+    def _current_value_type(cls, value_type: str) -> str:
+        refuse_old_value_type(cls.__name__, value_type)
+        return value_type
 
     @property
     def key(self) -> StreamId:
@@ -105,16 +119,16 @@ class LiveChannelChunk(BaseModel):
     channel_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
     wiring: str = ""
-    site: str = ""
+    site_index: int | None = None
     lo: int = Field(ge=0)
     hi: int
     sample_offset: list[int]
     received_at: list[AwareDatetime]
     sampled_at: list[AwareDatetime | None]
     value: list[str]
-    source_method: list[str]
+    driver_method: list[str]
     unit: list[str | None]
-    sample_interval: list[float | None]
+    sample_interval_seconds: list[float | None]
 
     @model_validator(mode="after")
     def _check_shape(self) -> LiveChannelChunk:
@@ -123,9 +137,9 @@ class LiveChannelChunk(BaseModel):
             self.received_at,
             self.sampled_at,
             self.value,
-            self.source_method,
+            self.driver_method,
             self.unit,
-            self.sample_interval,
+            self.sample_interval_seconds,
         )
         if n == 0 or any(len(c) != n for c in columns):
             raise ValueError("chunk columns must be non-empty and of equal length")
@@ -145,7 +159,7 @@ class LiveChannelGap(BaseModel):
     channel_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
     wiring: str = ""
-    site: str = ""
+    site_index: int | None = None
     lo: int = Field(ge=0)
     hi: int
 
@@ -189,12 +203,12 @@ def descriptor_from_registry(
 ) -> LiveChannelDescriptor:
     """The wire descriptor of one ``ChannelClient.channel_registry()`` row (its
     ``channel_id`` / ``session_id`` / ``hostname`` / ``value_type`` / ``instrument_role`` /
-    ``instrument_resource_name`` / ``instrument_channel`` / ``uut_pin`` / ``site`` / ``unit``
+    ``instrument_resource_name`` / ``instrument_channel`` / ``uut_pin`` / ``site_index`` / ``unit``
     columns). Its ``wiring`` is the tag of that wiring and site, as the local live batch
     stamps it. ``attributes`` is the channel's
     ``ChannelDescriptor.attributes`` (the registry table does not carry it); empty means
     none."""
-    site = str(row.get("site") or "")
+    site_index = row.get("site_index")
     return LiveChannelDescriptor(
         channel_id=str(row["channel_id"]),
         session_id=str(row.get("session_id") or ""),
@@ -202,10 +216,10 @@ def descriptor_from_registry(
             row.get("instrument_role") or "",
             row.get("instrument_channel") or "",
             row.get("uut_pin") or "",
-            site,
+            site_label_of(site_index, str(row.get("site") or "")),
         )
         or "",
-        site=site,
+        site_index=site_index,
         value_type=str(row.get("value_type") or ""),
         unit=row.get("unit") or None,
         hostname=str(row.get("hostname") or ""),
@@ -225,29 +239,29 @@ class _Chunk:
         "data_bytes",
         "nbytes",
         "received_at",
-        "sample_interval",
+        "sample_interval_seconds",
         "sample_offset",
         "sampled_at",
         "session_id",
-        "site",
-        "source_method",
+        "site_index",
+        "driver_method",
         "unit",
         "value",
         "wiring",
     )
 
-    def __init__(self, stream: StreamId, site: str) -> None:
+    def __init__(self, stream: StreamId, site_index: int | None) -> None:
         self.channel_id, self.session_id, self.wiring = stream
-        self.site = site
+        self.site_index = site_index
         self.data_bytes = 0
-        self.nbytes = _CHUNK_OVERHEAD_BYTES + len(json.dumps([*stream, site]))
+        self.nbytes = _CHUNK_OVERHEAD_BYTES + len(json.dumps([*stream, site_index]))
         self.sample_offset: list[int] = []
         self.received_at: list[datetime] = []
         self.sampled_at: list[datetime | None] = []
         self.value: list[str] = []
-        self.source_method: list[str] = []
+        self.driver_method: list[str] = []
         self.unit: list[str | None] = []
-        self.sample_interval: list[float | None] = []
+        self.sample_interval_seconds: list[float | None] = []
 
     @property
     def hi(self) -> int:
@@ -259,18 +273,18 @@ class _Chunk:
         received_at: datetime,
         sampled_at: datetime | None,
         value: str,
-        source_method: str,
+        driver_method: str,
         unit: str | None,
-        sample_interval: float | None,
+        sample_interval_seconds: float | None,
         nbytes: int,
     ) -> None:
         self.sample_offset.append(offset)
         self.received_at.append(received_at)
         self.sampled_at.append(sampled_at)
         self.value.append(value)
-        self.source_method.append(source_method)
+        self.driver_method.append(driver_method)
         self.unit.append(unit)
-        self.sample_interval.append(sample_interval)
+        self.sample_interval_seconds.append(sample_interval_seconds)
         self.data_bytes += nbytes
         self.nbytes += nbytes
 
@@ -279,27 +293,27 @@ class _Chunk:
             channel_id=self.channel_id,
             session_id=self.session_id,
             wiring=self.wiring,
-            site=self.site,
+            site_index=self.site_index,
             lo=self.sample_offset[0],
             hi=self.sample_offset[-1],
             sample_offset=self.sample_offset,
             received_at=self.received_at,
             sampled_at=self.sampled_at,
             value=self.value,
-            source_method=self.source_method,
+            driver_method=self.driver_method,
             unit=self.unit,
-            sample_interval=self.sample_interval,
+            sample_interval_seconds=self.sample_interval_seconds,
         )
 
 
 _Item = LiveChannelDescriptor | _Chunk | LiveChannelGap
 
 
-def _row_bytes(value: str, source_method: str, unit: str | None) -> int:
+def _row_bytes(value: str, driver_method: str, unit: str | None) -> int:
     """Upper bound of one row's encoded size inside a chunk."""
     return (
         len(json.dumps(value))
-        + len(json.dumps(source_method))
+        + len(json.dumps(driver_method))
         + (len(json.dumps(unit)) if unit else 4)
         + _ROW_OVERHEAD_BYTES
     )
@@ -369,8 +383,8 @@ class ChannelsOutbox:
         }
         if missing:
             return missing
-        sampled, methods = cols["sampled_at"], cols["source_method"]
-        units, intervals = cols["unit"], cols["sample_interval"]
+        sampled, methods = cols["sampled_at"], cols["driver_method"]
+        units, intervals = cols["unit"], cols["sample_interval_seconds"]
         for i, key_session in enumerate(session_ids):
             if not key_session:
                 self.no_session += 1
@@ -390,7 +404,7 @@ class ChannelsOutbox:
             self._announce(descriptor)
             self._add_row(
                 stream,
-                descriptor.site,
+                descriptor.site_index,
                 offset,
                 received[i],
                 sampled[i],
@@ -409,44 +423,51 @@ class ChannelsOutbox:
     def _add_row(  # noqa: PLR0913
         self,
         key: StreamId,
-        site: str,
+        site_index: int | None,
         offset: int,
         received_at: datetime,
         sampled_at: datetime | None,
         value: str,
-        source_method: str,
+        driver_method: str,
         unit: str | None,
-        sample_interval: float | None,
+        sample_interval_seconds: float | None,
     ) -> None:
         expected = self._expected.get(key)
         if expected is not None:
             if offset < expected:
                 return  # already covered (a replay)
             if offset > expected:
-                self._add_gap(key, site, expected, offset - 1)
+                self._add_gap(key, site_index, expected, offset - 1)
         self._expected[key] = offset + 1
-        nbytes = _row_bytes(value, source_method, unit)
+        nbytes = _row_bytes(value, driver_method, unit)
         if self._buffered + nbytes > self._max_buffer:
             self.overflowed += 1
-            self._add_gap(key, site, offset, offset)
+            self._add_gap(key, site_index, offset, offset)
             return
         tail = self._tail.get(key)
         if not isinstance(tail, _Chunk) or tail.nbytes + nbytes > self._chunk_max:
-            tail = _Chunk(key, site)
+            tail = _Chunk(key, site_index)
             self._items.append(tail)
             self._tail[key] = tail
         tail.append(
-            offset, received_at, sampled_at, value, source_method, unit, sample_interval, nbytes
+            offset,
+            received_at,
+            sampled_at,
+            value,
+            driver_method,
+            unit,
+            sample_interval_seconds,
+            nbytes,
         )
         self._buffered += nbytes
 
-    def _add_gap(self, key: StreamId, site: str, lo: int, hi: int) -> None:
+    def _add_gap(self, key: StreamId, site_index: int | None, lo: int, hi: int) -> None:
         tail = self._tail.get(key)
         if isinstance(tail, LiveChannelGap) and tail.hi == lo - 1:
             tail.hi = hi
             return
         gap = LiveChannelGap(
-            channel_id=key[0], session_id=key[1], wiring=key[2], site=site, lo=lo, hi=hi
+            channel_id=key[0], session_id=key[1], wiring=key[2], site_index=site_index, lo=lo, hi=hi
         )
         self._items.append(gap)
         self._tail[key] = gap

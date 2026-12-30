@@ -28,7 +28,9 @@ from testerkit.data._sql_helpers import io_map_select
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import RunSummary
+from testerkit.data.old_names import upgrade_run_table
 from testerkit.data.run_ids import in_run
 
 logger = logging.getLogger(__name__)
@@ -233,8 +235,10 @@ class RunStore:
                 {io_join.format(alias="outputs_agg", io_select=io_select("outputs", "outputs_map"))}
                 {io_join.format(alias="live", io_select=f"{live_io} WHERE {this_run}")}
                 WHERE m.{this_run}
-                ORDER BY m.step_index, m.measurement_timestamp, m.measurement_name
+                ORDER BY m.step_index, m.measured_at, m.measurement_name
             """)
+        except IndexNotReadyError:
+            raise  # no rows would read as a run without measurements
         except Exception as exc:
             logger.debug("Failed to query measurements for %s: %s", run_id, exc)
             return []
@@ -254,7 +258,7 @@ class RunStore:
             SELECT step_index, step_name, step_path, outcome, message,
                    CAST(started_at AT TIME ZONE 'UTC' AS VARCHAR) AS started_at,
                    CAST(ended_at AT TIME ZONE 'UTC' AS VARCHAR) AS ended_at,
-                   duration_s, measurement_count, step_retry, markers,
+                   duration_seconds, measurement_count, step_retry, markers,
                    step_type, step_section, step_target
             FROM steps
             WHERE {in_run(run_id, self._flight_query)}
@@ -302,7 +306,7 @@ class RunStore:
 
         try:
             table = pq.read_table(pq_file, filters=filters)
-            return table.to_pylist()
+            return upgrade_run_table(table).to_pylist()
         except Exception as exc:
             logger.debug(
                 "Failed to read measurement %r from %s: %s", measurement_name, pq_file, exc

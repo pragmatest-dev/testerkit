@@ -522,6 +522,54 @@ def test_empty_step_targets_do_not_collide() -> None:
     _lockstep(events)
 
 
+def test_tests_of_one_name_in_two_files_are_two_steps_live() -> None:
+    """One path, two ``step_target``s: the live run keeps a step, its reading and its outcome
+    for each, as the saved run does. A reading names no target: its ``step_index`` tells."""
+    targets = [f"tests/test_{f}.py::test_voltage" for f in "ab"]
+    events: list[Any] = [
+        run_started(),
+        _discovered(*(_item("test_voltage", t, i) for i, t in enumerate(targets))),
+    ]
+    for i, (target, outcome) in enumerate(zip(targets, ("failed", "passed"), strict=True)):
+        kw = _step_kwargs("test_voltage", i, RUN_ID)
+        events += [
+            StepStarted(**kw, vector_index=None, step_target=target, occurred_at=ts(1 + i)),
+            MeasurementRecorded(
+                **kw,
+                vector_index=None,
+                measurement_name="v_out",
+                value=float(i),
+                unit="V",
+                outcome=outcome,
+                occurred_at=ts(1.1 + i),
+            ),
+            StepEnded(
+                **kw,
+                vector_index=None,
+                outcome=outcome,
+                step_target=target,
+                occurred_at=ts(1.2 + i),
+            ),
+        ]
+    _lockstep(events)
+
+    pool = AccumulatorPool(PartitionedAccumulator)
+    for evt in as_dicts(events):
+        pool.dispatch(evt)
+    acc = pool.get(RID)
+    assert acc is not None
+    saved = project_run(acc, con=_con())
+    assert saved is not None
+    assert [(s.step_target, s.outcome) for s in saved.steps] == [
+        (targets[0], "failed"),
+        (targets[1], "passed"),
+    ]
+    assert [(m.step_target, m.measurement_value) for m in saved.measurements] == [
+        (targets[0], 0.0),
+        (targets[1], 1.0),
+    ]
+
+
 def test_a_never_ran_row_differs_between_indexes_only_in_step_index() -> None:
     """The invariant behind caching never-ran rows: the projected ``StepRow`` of one
     collected item depends on its ``index`` through ``step_index`` alone."""

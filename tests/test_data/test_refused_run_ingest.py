@@ -176,7 +176,8 @@ def test_a_second_file_with_a_stored_run_id_is_refused_and_not_counted_twice(
     assert outcome is IngestOutcome.REFUSED
     assert row is not None
     assert (row["status"], row["reason"]) == ("quarantined", "not_stored")
-    assert first.name in str(row["error"]) and "will not help" not in str(row["error"])
+    assert first.name in str(row["error"]) and copy.name in str(row["error"])
+    assert "will not help" not in str(row["error"])
     assert "remove one copy" in str(row["error"]) and "rename" not in str(row["error"])
     assert row["next_retry_at"] is None
     assert _count(conn, "measurements_materialized") == measurements

@@ -45,6 +45,7 @@ from testerkit.api.models import (
     SaveRequest,
 )
 from testerkit.api.params import (
+    SITE_IS_SITE_INDEX,
     BaseUrl,
     ChannelId,
     ChannelInstrumentChannel,
@@ -52,7 +53,7 @@ from testerkit.api.params import (
     ChannelPin,
     ChannelRole,
     ChannelSession,
-    ChannelSite,
+    ChannelSiteIndex,
     DaySince,
     DayUntil,
     EventRole,
@@ -159,6 +160,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
+from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
 from testerkit.data.models import Outcome, Waveform
 from testerkit.data.read_models import (
     InputSetCell,
@@ -184,6 +186,7 @@ from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
+    IndexNotReadyResponse,
     RequestNotValidResponse,
     is_problem,
     problem,
@@ -331,7 +334,17 @@ class _DefinitionAwareRoute(APIRoute):
 
         async def guarded(request: Request) -> Response:
             try:
-                return await handler(request)
+                # Copied into the thread that a route runs on.
+                with using(SERVER):
+                    return await handler(request)
+            except IndexNotReadyError as exc:
+                body = IndexNotReadyResponse.from_error(exc)
+                return JSONResponse(
+                    body.body(),
+                    status_code=body.status,
+                    media_type="application/problem+json",
+                    headers={"Retry-After": str(int(SERVER.limit_seconds or 0))},
+                )
             except ConfigError as exc:
                 body = DefinitionProblemResponse.from_error(exc)
                 return JSONResponse(
@@ -500,6 +513,8 @@ def reject_unknown_query_parameters(request: Request) -> None:
         return  # a renamed address says its new one, whatever it is asked with
     known = {param.alias for param in route.dependant.query_params}
     unknown = sorted(set(request.query_params) - known)
+    if "site" in unknown and "site_index" in known:
+        raise HTTPException(status_code=400, detail=SITE_IS_SITE_INDEX)
     if unknown:
         raise HTTPException(
             status_code=400,
@@ -770,6 +785,8 @@ def create_api_router() -> APIRouter:
                     result = load_ref(uri, parquet_path=parquet_path, channel_store=client)
             else:
                 result = load_ref(uri, parquet_path=parquet_path, channel_store=None)
+        except IndexNotReadyError:
+            raise  # answered as 503 with Retry-After, not as a ref that can't be loaded
         except Exception as exc:  # noqa: BLE001 — surface load failures uniformly
             raise HTTPException(status_code=502, detail=f"Failed to load ref: {exc}") from exc
 
@@ -1025,16 +1042,16 @@ def create_api_router() -> APIRouter:
         instrument_role: ChannelRole = None,
         instrument_channel: ChannelInstrumentChannel = None,
         uut_pin: ChannelPin = None,
-        site: ChannelSite = None,
+        site_index: ChannelSiteIndex = None,
         kind: ChannelKind = None,
     ):
         """Query channel data.
 
         A name read through several wirings is several streams; the name returns
-        every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site``
+        every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site_index``
         (the producing site of a multi-site launch) narrow it (``uut_pin=`` empty selects
-        the stream with no pin, ``site=`` empty the streams outside a multi-site launch).
-        ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``array`` or ``record``.
+        the stream with no pin, ``site_index=`` empty the streams outside a multi-site launch).
+        ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``list`` or ``dict``.
         """
         from testerkit.mcp.tools import channels_query
 
@@ -1049,7 +1066,7 @@ def create_api_router() -> APIRouter:
                 instrument_role=instrument_role,
                 instrument_channel=instrument_channel,
                 uut_pin=uut_pin,
-                site=site,
+                site_index=site_index,
                 kind=kind,
                 data_dir=data_dir,
             )
@@ -1889,7 +1906,9 @@ def create_app():
     import testerkit.ui.app  # noqa: F401
 
     # Add the API routes, once: NiceGUI has one app for the whole process.
-    if not any(getattr(route, "path", None) == "/api/runs" for route in app.routes):
+    # Not read from the routes: newer FastAPI lists an included router as one entry.
+    if not getattr(app.state, "testerkit_api", False):
+        app.state.testerkit_api = True
         app.include_router(create_api_router())
         register_problem_handlers(app)
 

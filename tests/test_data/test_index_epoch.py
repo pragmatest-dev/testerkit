@@ -11,6 +11,7 @@ daemon spawn, no Flight server, no threads.
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -292,6 +293,40 @@ def test_open_index_existing_complete_build_opens_normally_keeping_rows(tmp_path
         assert row[0] == 1
     finally:
         conn2.close()
+
+
+@pytest.mark.parametrize("how", ["moved", "copied"])
+def test_open_index_in_another_folder_is_built_again(tmp_path: Path, how: str) -> None:
+    """Its rows name files by their full path: after a copy or a move they name files elsewhere."""
+    folder = tmp_path / "project"
+    folder.mkdir()
+    conn, _ = _open(folder / "_index.duckdb")
+    conn.execute("INSERT INTO probe (marker) VALUES (?)", [str(folder / "a.parquet")])
+    conn.close()
+    other = tmp_path / "other"
+    if how == "moved":
+        folder.rename(other)
+    else:
+        shutil.copytree(folder, other)
+
+    conn, is_fresh = _open(other / "_index.duckdb")
+    try:
+        assert is_fresh is True
+        assert conn.execute("SELECT count(*) FROM probe").fetchone() == (0,)
+    finally:
+        conn.close()
+
+
+def test_open_index_reached_by_a_link_is_the_same_folder(tmp_path: Path) -> None:
+    folder = tmp_path / "project"
+    folder.mkdir()
+    _open(folder / "_index.duckdb")[0].close()
+    (tmp_path / "link").symlink_to(folder)
+
+    conn, is_fresh = _open(tmp_path / "link" / "_index.duckdb")
+    conn.close()
+
+    assert is_fresh is False
 
 
 def test_open_index_build_incomplete_marker_absent_triggers_rebuild(tmp_path: Path) -> None:

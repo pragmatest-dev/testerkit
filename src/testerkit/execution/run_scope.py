@@ -698,31 +698,38 @@ class RunScope:
         # second call (e.g. pytest_sessionfinish finalizing on KeyboardInterrupt
         # before the run fixture's teardown) does not double-emit.
         self._finalized: bool = False
-        # Per-(step_path, vector_outer_index, vector_index) execution count.
+        # Per-(step_path, step_target, vector_outer_index, vector_index) execution count.
         # Survives pytest reruns (RunScope is session-scoped, set once per run),
         # so it counts every occurrence of a vector point across the whole run —
         # in-body retries AND outer item reruns alike. Sourced as the event-time
         # ``vector_retry`` (the occurrence ordinal) at VectorStarted emit.
-        self._vector_occurrences: dict[tuple[str, int | None, int], int] = {}
+        self._vector_occurrences: dict[tuple[str, str | None, int | None, int], int] = {}
         # A step whose items loop over their vectors gives out its vector indexes as they are
-        # taken: per-(step_path, vector_outer_index), where each (item, part) starts, and the
-        # index after the last one given out.
-        self._index_starts: dict[tuple[str, int | None], dict[tuple[str | None, str], int]] = {}
-        self._index_ends: dict[tuple[str, int | None], int] = {}
+        # taken: per-(step_path, step_target, vector_outer_index), where each (item, part) starts,
+        # and the index after the last one given out.
+        self._index_starts: dict[
+            tuple[str, str | None, int | None], dict[tuple[str | None, str], int]
+        ] = {}
+        self._index_ends: dict[tuple[str, str | None, int | None], int] = {}
         # The vector of such an item itself, not yet announced: it becomes one of the step's
         # vectors only if something is recorded in it, outside the loop.
         self._unannounced_vector: TestVector | None = None
 
     def next_vector_occurrence(
-        self, step_path: str, vector_outer_index: int | None, vector_index: int
+        self,
+        step_path: str,
+        step_target: str | None,
+        vector_outer_index: int | None,
+        vector_index: int,
     ) -> int:
-        """Return the 0-based ordinal of ``(step_path, vector_outer_index, vector_index)``.
+        """Return the 0-based ordinal of this run of one point of a step.
 
         Returns the current count then increments. The outer index keeps
         distinct outer-sweep executions of the same inner point from being
-        counted as retries of each other.
+        counted as retries of each other, and the step's target does the same for
+        tests of the same name in different files.
         """
-        key = (step_path, vector_outer_index, vector_index)
+        key = (step_path, step_target, vector_outer_index, vector_index)
         n = self._vector_occurrences.get(key, 0)
         self._vector_occurrences[key] = n + 1
         return n
@@ -738,7 +745,7 @@ class RunScope:
         if step is None:
             return 0
         enc = self._step_enclosing[-1] if self._step_enclosing else None
-        key = (step.step_path, enc.index if enc is not None else None)
+        key = (step.step_path, step.step_target, enc.index if enc is not None else None)
         starts = self._index_starts.setdefault(key, {})
         taker = (step._item_id, part)
         if taker not in starts:
@@ -1195,7 +1202,7 @@ class RunScope:
                 retry=event_retry,
                 # Measurement fields
                 measurement_name=measurement.name,
-                measurement_timestamp=measurement.timestamp,
+                measured_at=measurement.measured_at,
                 value=measurement.value,
                 unit=measurement.unit,
                 outcome=measurement.outcome.value if measurement.outcome else None,
@@ -1390,7 +1397,8 @@ class RunScope:
         # measurement never falls off its own vector onto the step row.
         enc = self._step_enclosing[-1] if self._step_enclosing else None
         enc_outer = enc.index if enc is not None else None
-        occurrence = self.next_vector_occurrence(step_path, enc_outer, vector.index)
+        step_target = getattr(step, "step_target", None) if step else None
+        occurrence = self.next_vector_occurrence(step_path, step_target, enc_outer, vector.index)
         vector.retry = occurrence
         self._event_log.emit(
             VectorStarted(

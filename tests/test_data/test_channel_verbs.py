@@ -78,12 +78,12 @@ def test_live_window_latest_and_query_give_a_list_channel_the_same_value() -> No
     ]
     try:
         time.sleep(0.3)  # let the subscriptions attach
-        store.write(ch, [1.0, 2.0, 3.0], sample_interval=0.5)
+        store.write(ch, [1.0, 2.0, 3.0], sample_interval_seconds=0.5)
         assert _wait(lambda: lived and windowed and latest and channels.query(ch).num_rows)
         for batch in (lived[0], windowed[0], channels.query(ch)):
             assert batch.column("value").to_pylist() == [[1.0, 2.0, 3.0]]
-            assert batch.column("sample_interval").to_pylist() == [0.5]
-        assert (latest[0].value, latest[0].sample_interval) == ([1.0, 2.0, 3.0], 0.5)
+            assert batch.column("sample_interval_seconds").to_pylist() == [0.5]
+        assert (latest[0].value, latest[0].sample_interval_seconds) == ([1.0, 2.0, 3.0], 0.5)
     finally:
         for unsub in unsubs:
             unsub()
@@ -408,8 +408,8 @@ def test_recent_rows_carry_only_their_own_streams_samples() -> None:
         store.close()
 
 
-def _site_producer(site: str) -> ChannelStore:
-    store = ChannelStore(resolve_data_dir(), uuid4(), serve=True, site=site)
+def _site_producer(site_index: int) -> ChannelStore:
+    store = ChannelStore(resolve_data_dir(), uuid4(), serve=True, site_index=site_index)
     store.open()
     return store
 
@@ -439,11 +439,11 @@ def test_the_gauge_keeps_the_newest_batch_of_each_stream() -> None:
 
 def test_live_rows_carry_their_site_and_live_narrows_by_site() -> None:
     ch = f"verbtest.site_{uuid4().hex[:8]}"
-    left, right = _site_producer("left"), _site_producer("right")
+    left, right = _site_producer(0), _site_producer(1)
     everything: list[pa.RecordBatch] = []
     only_left: list[pa.RecordBatch] = []
     unsub_all = channels.live(ch, everything.append)
-    unsub_left = channels.live(ch, only_left.append, site="left")
+    unsub_left = channels.live(ch, only_left.append, site_index=0)
     try:
         time.sleep(0.3)
         left.write(ch, 1.0)
@@ -456,13 +456,13 @@ def test_live_rows_carry_their_site_and_live_narrows_by_site() -> None:
         unsub_left()
         left.close()
         right.close()
-    assert sorted(s for b in everything for s in b.column("site").to_pylist()) == ["left", "right"]
-    assert [s for b in only_left for s in b.column("site").to_pylist()] == ["left"]
+    assert sorted(s for b in everything for s in b.column("site_index").to_pylist()) == [0, 1]
+    assert [s for b in only_left for s in b.column("site_index").to_pylist()] == [0]
 
 
 def test_latest_and_window_narrow_by_site_and_by_wiring() -> None:
     ch = f"verbtest.narrow_{uuid4().hex[:8]}"
-    left, right = _site_producer("left"), _site_producer("right")
+    left, right = _site_producer(0), _site_producer(1)
     seen: list[ChannelSample] = []
     windowed: list[pa.RecordBatch] = []
     pinned: list[pa.RecordBatch] = []
@@ -470,8 +470,8 @@ def test_latest_and_window_narrow_by_site_and_by_wiring() -> None:
         left.write(ch, 1.0, instrument_role="dmm", uut_pin="TP1")
         right.write(ch, 2.0, instrument_role="dmm", uut_pin="TP1")
         assert _wait(lambda: channels.query(ch).num_rows >= 2)
-        unsub_latest = channels.latest(ch, seen.append, site="right")
-        unsub_window = channels.window(ch, windowed.append, duration=3600.0, site="left")
+        unsub_latest = channels.latest(ch, seen.append, site_index=1)
+        unsub_window = channels.window(ch, windowed.append, duration=3600.0, site_index=0)
         unsub_pin = channels.live(ch, pinned.append, uut_pin="TP2")
         try:
             time.sleep(0.3)
@@ -488,16 +488,16 @@ def test_latest_and_window_narrow_by_site_and_by_wiring() -> None:
     finally:
         left.close()
         right.close()
-    assert {s.site for s in seen} == {"right"}
+    assert {s.site_index for s in seen} == {1}
     assert sorted(v for b in windowed for v in b.column("value").to_pylist()) == [1.0, 3.0]
     assert [v for b in pinned for v in b.column("value").to_pylist()] == [5.0]
 
 
 def test_window_history_rows_carry_the_site_of_their_own_stream() -> None:
     """The history prefill names each row's site from its wiring tag, not from the filter."""
-    left = stream_key("v", "dmm", "", "TP1", "left").tag
-    right = stream_key("v", "dmm", "", "TP1", "right").tag
+    left = stream_key("v", "dmm", "", "TP1", 0).tag
+    right = stream_key("v", "dmm", "", "TP1", 1).tag
     table = pa.table({"value": [1.0, 2.0, 3.0], "wiring": [left, right, ""]})
-    batch = _history_to_wire_batch("v", table, {left: "left", right: "right"})
+    batch = _history_to_wire_batch("v", table, {left: 0, right: 1})
     assert batch is not None
-    assert batch.column("site").to_pylist() == ["left", "right", ""]
+    assert batch.column("site_index").to_pylist() == [0, 1, None]

@@ -19,7 +19,6 @@ import math
 import random
 import statistics
 import sys
-import time
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -34,6 +33,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import SPELLED, Number, plain_json
 from testerkit.data._sql_helpers import sql_escape
 from testerkit.data.backends._row_helpers import int_value
+from testerkit.data.backends.parquet import read_run_level_values
 from testerkit.data.measurement_text import conditions_text, limit_text, number_text
 from testerkit.data.read_models import (
     InputSetValuesRequest,
@@ -42,6 +42,7 @@ from testerkit.data.read_models import (
 )
 from testerkit.data.run_counts import counts_sql
 from testerkit.data.run_ids import short_run_id
+from testerkit.data.step_names import with_files
 from testerkit.models.names_and_units import (
     check_units_meet,
     converted,
@@ -139,6 +140,7 @@ class ReadingHistory(BaseModel):
 
     measurement_name: str
     step_path: str | None = None
+    step_target: str | None = None
     characteristic: str | None = None
     uut_pin: str | None = None
     conditions: str
@@ -327,7 +329,7 @@ def _order(row: MeasurementRow) -> tuple[datetime, datetime, str, int, int, int]
     never = datetime.min.replace(tzinfo=UTC)
     return (
         row.run_started_at or never,
-        row.measurement_timestamp or never,
+        row.measured_at or never,
         row.run_id,
         row.step_index or 0,
         row.vector_index or 0,
@@ -506,6 +508,7 @@ def reading_history(
     return ReadingHistory(
         measurement_name=row.measurement_name or "",
         step_path=row.step_path,
+        step_target=row.step_target,
         characteristic=row.characteristic,
         uut_pin=row.uut_pin,
         conditions=target.conditions,
@@ -618,10 +621,10 @@ class _InputEntry(BaseModel):
     unit: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: float | None = None
+    value_float: float | None = None
     value_bool: bool | None = None
-    value_text: str | None = None
-    value_timestamp: str | None = None
+    value_str: str | None = None
+    value_datetime: str | None = None
     value_json: str | None = None
 
 
@@ -631,17 +634,17 @@ _INPUT_SET = TypeAdapter(list[_InputEntry])
 def _input_set_values(input_set: str) -> dict[str, object]:
     values: dict[str, object] = {}
     for entry in _INPUT_SET.validate_json(input_set):
-        if entry.value_type == "scalar:int":
-            entry.value_int = int_value(entry.value_int, entry.value_text)
+        if entry.value_type == "int":
+            entry.value_int = int_value(entry.value_int, entry.value_str)
         value = next(
             (
                 v
                 for v in (
                     entry.value_int,
-                    entry.value_double,
+                    entry.value_float,
                     entry.value_bool,
-                    entry.value_text,
-                    entry.value_timestamp,
+                    entry.value_str,
+                    entry.value_datetime,
                     None if entry.value_json is None else plain_json(entry.value_json),
                 )
                 if v is not None
@@ -660,27 +663,47 @@ def input_set_conditions(input_set: str) -> str:
     return conditions_text(_input_set_values(input_set))
 
 
-def _identity(
-    name: str, characteristic: str | None, uut_pin: str | None, step_path: str | None
-) -> MeasurementIdentity:
-    """Which readings are "the same measurement": step, name, characteristic ID and pin, the
-    identity the measurement queries take."""
-    return MeasurementIdentity(
+class _Measured(BaseModel, frozen=True):
+    """Which readings are "the same measurement": step, name, characteristic ID and pin (the
+    identity the measurement queries take), and ``target`` (:func:`_target`)."""
+
+    identity: MeasurementIdentity
+    target: str | None
+
+
+def _target(sequence_id: str | None, step_target: str | None) -> str | None:
+    """What tells tests of one name apart: the file and function a test run without a sequence
+    holds in ``step_target``. A step of a sequence is known by its own name."""
+    return None if sequence_id else step_target
+
+
+def _measured(
+    name: str,
+    characteristic: str | None,
+    uut_pin: str | None,
+    step_path: str | None,
+    target: str | None,
+) -> _Measured:
+    identity = MeasurementIdentity(
         step_path=step_path or "",
         measurement_name=name,
         characteristic=characteristic,
         uut_pin=uut_pin,
     )
+    return _Measured(identity=identity, target=target)
 
 
 def _readings_of(
-    query: MeasurementsQuery, identity: MeasurementIdentity, run: RunRow
+    query: MeasurementsQuery, measured: _Measured, run: RunRow
 ) -> list[ConditionedReading]:
-    """Every finalized final-attempt reading of ``identity`` on the run's part and test
+    """Every finalized final-attempt reading of ``measured`` on the run's part and test
     phase, at every condition. Rehearsals are left out, except ``run`` itself. The input-set
     values call is per input set, so the set a row came back for is the set it was taken at."""
+    identity = measured.identity
     readings: list[ConditionedReading] = []
     for input_set in query.input_sets(identity):
+        if input_set.step_target != measured.target:
+            continue
         rows = query.input_set_values(
             InputSetValuesRequest(
                 **identity.model_dump(),
@@ -697,7 +720,9 @@ def _readings_of(
                 input_set_code=input_set.input_set_code, conditions=conditions, row=row
             )
             for row in rows
-            if row.uut_part_number == run.uut_part_number and row.test_phase == run.test_phase
+            if row.uut_part_number == run.uut_part_number
+            and row.test_phase == run.test_phase
+            and _target(row.sequence_id, row.step_target) == measured.target
         )
     return readings
 
@@ -705,7 +730,7 @@ def _readings_of(
 class _Check(BaseModel, frozen=True):
     """One column of the overview: a measurement at one set of conditions."""
 
-    measurement: MeasurementIdentity
+    measurement: _Measured
     input_set_code: str | None
 
 
@@ -721,8 +746,9 @@ def _differs(value: float, others: Sequence[float]) -> float:
 
 def _check_names(checks: dict[_Check, dict[str, Any]]) -> dict[_Check, str]:
     """A short name for each check: its measurement and the conditions that tell it apart from
-    the measurement's other checks, then its pin and step if two would still read the same."""
-    alike: dict[MeasurementIdentity, list[dict[str, object]]] = {}
+    the measurement's other checks, then its pin and step (with its file, where two files have
+    that step) if two would still read the same."""
+    alike: dict[_Measured, list[dict[str, object]]] = {}
     for check, row in checks.items():
         alike.setdefault(check.measurement, []).append(_input_set_values(row["input_set"] or "[]"))
     names: dict[_Check, str] = {}
@@ -734,12 +760,19 @@ def _check_names(checks: dict[_Check, dict[str, Any]]) -> dict[_Check, str]:
                 if any(other.get(name) != value for other in alike[check.measurement])
             }
         )
-        names[check] = " ".join(filter(None, (check.measurement.measurement_name, conditions)))
-    for part in ("uut_pin", "step_path"):
+        name = check.measurement.identity.measurement_name
+        names[check] = " ".join(filter(None, (name, conditions)))
+    steps = with_files(
+        [(row["step_path"] or "", c.measurement.target) for c, row in checks.items()]
+    )
+    for told_by in (
+        {check: row["uut_pin"] for check, row in checks.items()},
+        dict(zip(checks, steps, strict=True)),
+    ):
         taken = list(names.values())
         names = {
-            check: f"{name} [{checks[check][part]}]"
-            if taken.count(name) > 1 and checks[check][part]
+            check: f"{name} [{told_by[check]}]"
+            if taken.count(name) > 1 and told_by[check]
             else name
             for check, name in names.items()
         }
@@ -759,7 +792,7 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
     same.append(f"({counts_sql(None)} OR run_id = '{sql_escape(run.run_id or '')}')")
     history = query._query_dicts(
         "SELECT run_id, started_at, station_utc_offset_minutes, uut_serial_number, "
-        "uut_lot_number, station_definition, fixture_serial_number FROM runs "
+        "uut_lot_number, station_definition, fixture_serial_number, sequence_id FROM runs "
         f"WHERE {' AND '.join(same)} AND outcome IS NOT NULL ORDER BY started_at, run_id"
     )
     here = next((i for i, r in enumerate(history) if r["run_id"] == run.run_id), None)
@@ -769,19 +802,25 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
     history = history[start : start + _TABLE_READINGS]
 
     ids = ", ".join(f"'{sql_escape(r['run_id'])}'" for r in history)
+    sequences = {r["run_id"]: r["sequence_id"] for r in history}
     checks: dict[_Check, dict[str, Any]] = {}
     read: dict[tuple[str, _Check], dict[str, Any]] = {}
     # In the order they were taken, so a retry replaces the attempt before it.
     for row in query._query_dicts(
-        "SELECT run_id, step_path, measurement_name, characteristic, uut_pin, input_set, "
+        "SELECT run_id, step_path, step_target, measurement_name, characteristic, uut_pin, "
+        "input_set, "
         "input_set_code, measurement_value, measurement_unit, measurement_outcome "
         # The table under the ``measurements`` view, which leaves the conditions out.
         f"FROM measurements_materialized WHERE run_id IN ({ids}) AND measurement_value IS NOT NULL "
-        "ORDER BY measurement_timestamp, step_retry, vector_retry, ordinal"
+        "ORDER BY measured_at, step_retry, vector_retry, ordinal"
     ):
         check = _Check(
-            measurement=_identity(
-                row["measurement_name"], row["characteristic"], row["uut_pin"], row["step_path"]
+            measurement=_measured(
+                row["measurement_name"],
+                row["characteristic"],
+                row["uut_pin"],
+                row["step_path"],
+                _target(sequences[row["run_id"]], row["step_target"]),
             ),
             input_set_code=row["input_set_code"],
         )
@@ -858,9 +897,9 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
 def _entry_value(entry: dict[str, Any]) -> Recorded | None:
     """The plain value of an ``inputs`` / ``outputs`` row; ``None`` for a stored file, a
     waveform or a structure."""
-    if entry["value_type"] == "scalar:int":
-        return int_value(entry["value_int"], entry["value_text"])
-    for name in ("value_int", "value_double", "value_bool", "value_text"):
+    if entry["value_type"] == "int":
+        return int_value(entry["value_int"], entry["value_str"])
+    for name in ("value_int", "value_float", "value_bool", "value_str"):
         value = entry[name]
         if value is not None:
             return None if isinstance(value, str) and "://" in value else value
@@ -877,20 +916,13 @@ def _run_facts(runs: RunsQuery, run_ids: Sequence[str]) -> dict[str, dict[str, R
         if run["config_hash"]:
             by_run.setdefault(run["run_id"], {})["config_hash"] = run["config_hash"][:8]
     # What a run recorded for itself is in its file only; the index holds the steps' values.
-    files = ", ".join(
-        f"'{sql_escape(run['file_path'])}'"
-        for run in runs._query_dicts(f"SELECT file_path FROM runs WHERE run_id IN ({ids})")
-        if run["file_path"] and Path(run["file_path"]).exists()
-    )
-    if files:
-        for run in runs._query_dicts(
-            f"SELECT run_id, inputs, outputs FROM read_parquet([{files}], union_by_name=true) "
-            "WHERE record_type = 'run'"
-        ):
-            for entry in [*(run["inputs"] or []), *(run["outputs"] or [])]:
-                value = _entry_value(entry)
-                if value is not None:
-                    by_run.setdefault(run["run_id"], {})[entry["name"]] = value
+    for run in runs._query_dicts(f"SELECT run_id, file_path FROM runs WHERE run_id IN ({ids})"):
+        if not run["file_path"] or not Path(run["file_path"]).exists():
+            continue
+        for entry in read_run_level_values(Path(run["file_path"])):
+            value = _entry_value(entry)
+            if value is not None:
+                by_run.setdefault(run["run_id"], {})[entry["name"]] = value
     mocked: dict[str, list[str]] = {}
     for used in runs._query_dicts(
         "SELECT DISTINCT run_id, role, serial_number, resource_name, firmware, cal_due, mocked "
@@ -926,8 +958,8 @@ def _add_recorded(
 
     observed: dict[tuple[Any, ...], dict[str, Recorded]] = {}
     for entry in runs._query_dicts(
-        "SELECT run_id, step_path, step_retry, vector_index, vector_outer_index, "
-        "vector_retry, name, value_type, value_int, value_double, value_bool, value_text "
+        "SELECT run_id, step_path, step_target, step_retry, vector_index, vector_outer_index, "
+        "vector_retry, name, value_type, value_int, value_float, value_bool, value_str "
         f"FROM outputs WHERE run_id IN ({ids}) ORDER BY name"
     ):
         value = _entry_value(entry)
@@ -943,6 +975,7 @@ def _add_recorded(
 _VECTOR = (
     "run_id",
     "step_path",
+    "step_target",
     "step_retry",
     "vector_index",
     "vector_outer_index",
@@ -966,8 +999,6 @@ def load_history(
         run = runs.get(run_id)
         if run is None:
             return None
-        while not runs.index_built():  # a half-read index would hide earlier units
-            time.sleep(0.25)
     full_id = run.run_id or run_id
 
     def nothing(message: str) -> RunHistory:
@@ -982,10 +1013,16 @@ def load_history(
         return nothing(f"Run {full_id} has not finished. Diagnose it when it has.")
     view = load_run_view(full_id, data_dir=data_dir)
     steps = view.steps if view else []
-    recorded = [(step.step_path, m) for step in steps for m in step.measurements]
+    recorded = [(step, m) for step in steps for m in step.measurements]
     wanted = dict.fromkeys(
-        _identity(m.measurement_name, m.characteristic, m.uut_pin, step_path)
-        for step_path, m in recorded
+        _measured(
+            m.measurement_name,
+            m.characteristic,
+            m.uut_pin,
+            step.step_path,
+            _target(run.sequence_id, step.step_target),
+        )
+        for step, m in recorded
         if (
             m.measurement_name == measurement_name
             if measurement_name

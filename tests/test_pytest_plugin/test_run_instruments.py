@@ -168,7 +168,7 @@ def _no_run(serial: str) -> bool:
 
 def _connected_events(serial: str) -> dict[str, list[bool]]:
     events = EventStore.get_shared().events(
-        run_id=_run_id(serial), event_type="fixture.instrument_connected"
+        run_id=_run_id(serial), event_type="instrument.connected"
     )
     by_role: dict[str, list[bool]] = {}
     for event in events:

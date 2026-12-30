@@ -3,6 +3,8 @@
 Every tool and prompt of the MCP server.
 
 <!-- GENERATED:mcp-tools:start -->
+While an [index is built](../data/manage-data.md#index-rebuild), a tool that reads it waits up to 10 seconds, then answers with an error that has `files_read` and `files_total`.
+
 ## Project
 
 See [MCP server](../ai-agents/mcp-server.md).
@@ -151,12 +153,12 @@ Query channel data from the streaming channel store.
 | <a id="channel_id"></a>`channel_id` | string | required |  | Name of the channel, such as `scope.ch1_waveform`. |
 | <a id="instrument_channel"></a>`instrument_channel` | string |  |  | Only samples from this channel of the instrument. |
 | <a id="instrument_role"></a>`instrument_role` | string |  |  | Only samples that the instrument with this role read. |
-| <a id="kind"></a>`kind` | string |  |  | Only samples of one kind: `number`, `bool`, `text`, `array` or `record`. |
+| <a id="kind"></a>`kind` | string |  |  | Only samples of one kind: `number`, `bool`, `text`, `list` or `dict`. |
 | <a id="last_n"></a>`last_n` | integer |  |  | Only the newest samples, at most this many. |
 | <a id="max_points"></a>`max_points` | integer |  |  | Reduce the answer to at most this many samples that keep the shape of the curve. |
 | <a id="testerkit_channels-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_channels-session_id"></a>`session_id` | string |  |  | Only samples of this session. |
-| <a id="testerkit_channels-site"></a>`site` | string |  |  | Only samples of this site in a run with several sites; an empty text selects samples from outside one. |
+| <a id="site_index"></a>`site_index` | integer or string |  |  | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
 | <a id="uut_pin"></a>`uut_pin` | string |  |  | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
 
 ### `testerkit_events`
@@ -275,6 +277,7 @@ Cells of one measurement over a window of station days (each station's local cal
 | <a id="testerkit_input_set_cells-since"></a>`since` | string | required |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |
 | <a id="testerkit_input_set_cells-station_hostname"></a>`station_hostname` | string |  |  | Only the station with this computer name. |
 | <a id="step_path"></a>`step_path` | string | required |  | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="step_target"></a>`step_target` | string |  |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="testerkit_input_set_cells-test_phase"></a>`test_phase` | list of string |  |  | Only these phases; left out or empty, every phase. |
 | <a id="testerkit_input_set_cells-until"></a>`until` | string |  |  | Last station day, `YYYY-MM-DD`, itself included; left out, there is no end. |
 | <a id="testerkit_input_set_cells-uut_part_number"></a>`uut_part_number` | string |  |  | Only this part number. |
@@ -295,6 +298,7 @@ The cells of `testerkit_input_set_cells` one station day at a time, oldest first
 | <a id="testerkit_input_set_days-since"></a>`since` | string | required |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |
 | <a id="testerkit_input_set_days-station_hostname"></a>`station_hostname` | string |  |  | Only the station with this computer name. |
 | <a id="testerkit_input_set_days-step_path"></a>`step_path` | string | required |  | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="testerkit_input_set_days-step_target"></a>`step_target` | string |  |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="testerkit_input_set_days-test_phase"></a>`test_phase` | list of string |  |  | Only these phases; left out or empty, every phase. |
 | <a id="testerkit_input_set_days-until"></a>`until` | string |  |  | Last station day, `YYYY-MM-DD`, itself included; left out, there is no end. |
 | <a id="testerkit_input_set_days-uut_part_number"></a>`uut_part_number` | string |  |  | Only this part number. |
@@ -322,6 +326,7 @@ Raw measurement rows of one cell, from a `testerkit_input_set_cells` row.
 | <a id="testerkit_input_set_values-since"></a>`since` | string | required |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |
 | <a id="testerkit_input_set_values-station_hostname"></a>`station_hostname` | string |  |  | Only the station with this computer name. |
 | <a id="testerkit_input_set_values-step_path"></a>`step_path` | string | required |  | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="testerkit_input_set_values-step_target"></a>`step_target` | string |  |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="testerkit_input_set_values-test_phase"></a>`test_phase` | list of string |  |  | Only these phases; left out or empty, every phase. |
 | <a id="testerkit_input_set_values-until"></a>`until` | string |  |  | Last station day, `YYYY-MM-DD`, itself included; left out, there is no end. |
 | <a id="testerkit_input_set_values-uut_part_number"></a>`uut_part_number` | string |  |  | Only this part number. |
@@ -337,6 +342,7 @@ The input sets seen on one measurement.
 | <a id="testerkit_input_sets-measurement_name"></a>`measurement_name` | string | required |  | Name of the measurement. |
 | <a id="testerkit_input_sets-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_input_sets-step_path"></a>`step_path` | string | required |  | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="testerkit_input_sets-step_target"></a>`step_target` | string |  |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="testerkit_input_sets-uut_pin"></a>`uut_pin` | string |  |  | Pin of the measurement; left out, only measurements without one. |
 
 ### `testerkit_measurement_identities`

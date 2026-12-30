@@ -12,6 +12,7 @@ from typing import Any, Generic, TypeVar
 from pydantic import BaseModel, Field, ValidationError
 
 from testerkit.config_errors import ConfigError, ImpossibleValue
+from testerkit.data.index_wait import IndexNotReadyError
 
 _T = TypeVar("_T")
 
@@ -183,6 +184,28 @@ class DefinitionProblemResponse(BaseModel):
 
     def body(self) -> dict[str, Any]:
         """The JSON body: ``problems`` appears only when a config file is the cause."""
+        return self.model_dump(mode="json", exclude_none=True)
+
+
+class IndexNotReadyResponse(BaseModel):
+    """RFC 9457 body for a query of an index that is still being built (HTTP 503)."""
+
+    type: str = Field(default="index-not-ready", description="Kind of problem, as a short name.")
+    title: str = Field(
+        default="The index is being built", description="Summary of the kind of problem."
+    )
+    status: int = Field(default=503, description="HTTP status of the answer.")
+    detail: str = Field(description="What is wrong in this case.")
+    files_read: int = Field(description="Files that the index has read.")
+    files_total: int | None = Field(
+        default=None, description="Files that it has to read; left out while they are listed."
+    )
+
+    @classmethod
+    def from_error(cls, exc: IndexNotReadyError) -> IndexNotReadyResponse:
+        return cls(detail=str(exc), files_read=exc.files_read, files_total=exc.files_total)
+
+    def body(self) -> dict[str, Any]:
         return self.model_dump(mode="json", exclude_none=True)
 
 

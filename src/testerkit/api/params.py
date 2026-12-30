@@ -204,18 +204,19 @@ ChannelPin = Annotated[
         )
     ),
 ]
-ChannelSite = Annotated[
-    str | None,
+SITE_IS_SITE_INDEX = "`site` is now `site_index`, the number of the site (the first is 0)"
+ChannelSiteIndex = Annotated[
+    int | Literal[""] | None,
     Field(
         description=(
-            "Only samples of this site in a run with several sites; an empty text selects "
-            "samples from outside one."
+            "Only samples of the site with this number in a run with several sites (the first "
+            "is 0); an empty text selects samples from outside one."
         )
     ),
 ]
 ChannelKind = Annotated[
     str | None,
-    Field(description="Only samples of one kind: `number`, `bool`, `text`, `array` or `record`."),
+    Field(description="Only samples of one kind: `number`, `bool`, `text`, `list` or `dict`."),
 ]
 FileUriFilter = Annotated[
     str | None, Field(description="Only the file with this `file://` address.")

@@ -64,5 +64,5 @@ def test_step_times_count_both_calls() -> None:
     stats = timing_stats(
         [row("cold/rail_5v", "00", "01"), row("warm/rail_5v", "02", "12")], by="step"
     )
-    assert (stats["count"], stats["max_s"]) == (2, 10.0)
+    assert (stats["count"], stats["max_seconds"]) == (2, 10.0)
     assert sorted(stats["per_step"]) == ["cold/rail_5v", "warm/rail_5v"]

@@ -124,11 +124,11 @@ def test_run_file_gives_each_number_back(run_file: Path, column: str, name: str)
     entries = _entries(run_file, column, name)
     read = [decode_io_structs([e])[name] for e in entries]
     assert sorted(read) == sorted(ALL)
-    assert {(e["value_type"], e["unit"]) for e in entries} == {("scalar:int", "LSB")}
+    assert {(e["value_type"], e["unit"]) for e in entries} == {("int", "LSB")}
     for entry, number in zip(entries, read, strict=True):
         fits = number in FITS
         assert entry["value_int"] == (number if fits else None)
-        assert entry["value_text"] == (None if fits else str(number))
+        assert entry["value_str"] == (None if fits else str(number))
 
 
 def test_the_shared_map_and_its_reader(run_file: Path) -> None:
@@ -166,9 +166,9 @@ def test_a_text_that_only_looks_like_the_number_is_read_as_before() -> None:
 def test_an_axis_holds_the_point() -> None:
     from testerkit.analysis.measurements_query import FieldRef
 
-    expr = _eav_typed_expr(FieldRef.input("reg", value_type="scalar:int"), "e")
+    expr = _eav_typed_expr(FieldRef.input("reg", value_type="int"), "e")
     with duckdb.connect() as db:
-        db.execute("CREATE TABLE e (value_int BIGINT, value_text VARCHAR)")
+        db.execute("CREATE TABLE e (value_int BIGINT, value_str VARCHAR)")
         db.execute("INSERT INTO e VALUES (5, NULL), (NULL, ?)", [str(2**64)])
         assert db.execute(f"SELECT {expr} FROM e").fetchall() == [(5.0,), (float(2**64),)]
 
@@ -186,11 +186,11 @@ def test_projected_rows_hold_the_digits_and_fitting_numbers_are_as_before(run_fi
 def _input_set_row(number: int) -> InputSetsCatalogRow:
     entry = _io_entry("reg", number)
     literal = (
-        "[{'name': 'reg', 'uut_pin': NULL, 'value_type': 'scalar:int', "
+        "[{'name': 'reg', 'uut_pin': NULL, 'value_type': 'int', "
         f"'value_int': {entry['value_int'] if entry['value_int'] is not None else 'NULL'}::BIGINT, "
-        "'value_double': NULL::DOUBLE, 'value_bool': NULL, "
-        f"'value_text': {repr(entry['value_text']) if entry['value_text'] else 'NULL'}::VARCHAR, "
-        "'value_timestamp': CAST(NULL AS TIMESTAMPTZ), 'value_json': NULL, 'unit': NULL}]"
+        "'value_float': NULL::DOUBLE, 'value_bool': NULL, "
+        f"'value_str': {repr(entry['value_str']) if entry['value_str'] else 'NULL'}::VARCHAR, "
+        "'value_datetime': CAST(NULL AS TIMESTAMPTZ), 'value_json': NULL, 'unit': NULL}]"
     )
     row = duckdb.execute(f"SELECT {input_set_text_expr(literal)}").fetchone()
     assert row is not None
@@ -338,10 +338,11 @@ def test_history_reads_an_observed_number_from_the_outputs_table() -> None:
     reading = ConditionedReading.model_construct(row=row, recorded={})
     with duckdb.connect() as db:
         db.execute(
-            "CREATE TABLE outputs AS SELECT 'r' AS run_id, 't' AS step_path, 0 AS step_retry, "
+            "CREATE TABLE outputs AS SELECT 'r' AS run_id, 't' AS step_path, "
+            "NULL::VARCHAR AS step_target, 0 AS step_retry, "
             "0 AS vector_index, NULL::INTEGER AS vector_outer_index, row.vector_retry AS "
-            "vector_retry, 'read' AS name, 'scalar:int' AS value_type, NULL::BIGINT AS value_int, "
-            "NULL::DOUBLE AS value_double, NULL::BOOLEAN AS value_bool, ? AS value_text "
+            "vector_retry, 'read' AS name, 'int' AS value_type, NULL::BIGINT AS value_int, "
+            "NULL::DOUBLE AS value_float, NULL::BOOLEAN AS value_bool, ? AS value_str "
             "FROM (SELECT NULL::INTEGER AS vector_retry) row",
             [str(2**64)],
         )

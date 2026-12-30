@@ -1097,7 +1097,7 @@ def _open_session_for_pytest(session) -> None:
         is_multi_site_worker,
         is_xdist_worker_of_launched_session,
         resolve_station_id,
-        stream_site,
+        stream_site_index,
     )
     from testerkit.store import load_project_config
 
@@ -1141,7 +1141,7 @@ def _open_session_for_pytest(session) -> None:
         checkpoint_interval_seconds=project.stream.resolve_cadence(
             project.session.idle_lease_seconds
         ),
-        site=stream_site(session.config),
+        site_index=stream_site_index(session.config),
     )
     scope.attach_channel_store(channel_store)
 

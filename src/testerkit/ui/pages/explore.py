@@ -19,7 +19,7 @@ import logging
 import math
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, TypeVar
 
 from fastapi import Request
 from nicegui import run, ui
@@ -35,12 +35,14 @@ from testerkit.data.models import Outcome
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
+    InputSetsCatalogRow,
     InputSetValueRow,
     InputSetValuesRequest,
     MeasurementCombinationsCatalogRow,
     MeasurementDaySummaryRow,
     MeasurementIdentity,
 )
+from testerkit.data.step_names import with_files
 from testerkit.ui.pages.explore_chart import (
     ChartPlan,
     build_option,
@@ -125,10 +127,12 @@ _PHASE_STORAGE_KEY = "testerkit.explore.phases"
 
 
 def identity_key(identity: MeasurementIdentity) -> str:
-    """A stable text key for a measurement identity (step + name + characteristic + pin)."""
+    """A stable text key for a measurement identity (step, its test, name, characteristic and
+    pin)."""
     return "\x1f".join(
         [
             identity.step_path,
+            identity.step_target or "",
             identity.measurement_name,
             identity.characteristic or "",
             identity.uut_pin or "",
@@ -138,13 +142,15 @@ def identity_key(identity: MeasurementIdentity) -> str:
 
 def identity_options(rows: list[MeasurementCombinationsCatalogRow]) -> dict[str, str]:
     """The picker's options, ``{key: label}``, sorted by label: ``v_out · OUT1`` (name, then
-    pin, then characteristic). A name that is not unique across steps carries its step."""
+    pin, then characteristic). A name that is not unique across steps carries its step, with
+    the file where two files have that step."""
     seen: dict[str, MeasurementIdentity] = {}
     for r in rows:
         if r.step_path is None or r.measurement_name is None:
             continue
         ident = MeasurementIdentity(
             step_path=r.step_path,
+            step_target=r.step_target,
             measurement_name=r.measurement_name,
             characteristic=r.characteristic,
             uut_pin=r.uut_pin,
@@ -157,23 +163,31 @@ def identity_options(rows: list[MeasurementCombinationsCatalogRow]) -> dict[str,
     labels: dict[str, list[str]] = {}
     for key, ident in seen.items():
         labels.setdefault(base(ident), []).append(key)
+    steps = dict(
+        zip(seen, with_files([(i.step_path, i.step_target) for i in seen.values()]), strict=True)
+    )
     options = {
-        key: base(ident) if len(labels[base(ident)]) == 1 else f"{base(ident)} ({ident.step_path})"
+        key: base(ident) if len(labels[base(ident)]) == 1 else f"{base(ident)} ({steps[key]})"
         for key, ident in seen.items()
     }
     return dict(sorted(options.items(), key=lambda kv: (kv[1], kv[0])))
 
 
 def identity_from_key(key: str) -> MeasurementIdentity:
-    step, name, char, pin = key.split("\x1f")
+    step, target, name, char, pin = key.split("\x1f")
     return MeasurementIdentity(
-        step_path=step, measurement_name=name, characteristic=char or None, uut_pin=pin or None
+        step_path=step,
+        step_target=target or None,
+        measurement_name=name,
+        characteristic=char or None,
+        uut_pin=pin or None,
     )
 
 
 def state_identity(state: ExploreState) -> MeasurementIdentity:
     return MeasurementIdentity(
         step_path=state.step_path,
+        step_target=state.step_target or None,
         measurement_name=state.measurement_name,
         characteristic=state.characteristic,
         uut_pin=state.uut_pin,
@@ -182,10 +196,17 @@ def state_identity(state: ExploreState) -> MeasurementIdentity:
 
 def pick_identity(state: ExploreState, options: dict[str, str]) -> MeasurementIdentity | None:
     """The identity the page shows: the URL's when it exists, else the first by label (the
-    picker's catalog is count-free, so the default is alphabetical)."""
+    picker's catalog is count-free, so the default is alphabetical). A URL that names no test
+    takes the first one of its step."""
     if state.step_path and state.measurement_name:
-        if identity_key(state_identity(state)) in options:
-            return state_identity(state)
+        wanted = state_identity(state)
+        if identity_key(wanted) in options:
+            return wanted
+        if not wanted.step_target:
+            for key in options:
+                found = identity_from_key(key)
+                if found.model_copy(update={"step_target": None}) == wanted:
+                    return found
     return identity_from_key(next(iter(options))) if options else None
 
 
@@ -211,6 +232,7 @@ class ViewData:
     window: tuple[str, str | None]
     request: InputSetCellsRequest
     day_label: str  # the trend axis name: how the stations in view cut their days
+    step_target: str | None = None  # the test shown, for a run without a sequence
 
 
 def _fetch_catalog(data_dir: str):
@@ -251,6 +273,7 @@ def cells_request(
 ) -> InputSetCellsRequest:
     return InputSetCellsRequest(
         step_path=state.step_path,
+        step_target=state.step_target or None,
         measurement_name=state.measurement_name,
         characteristic=state.characteristic,
         uut_pin=state.uut_pin,
@@ -263,6 +286,15 @@ def cells_request(
     )
 
 
+_Row = TypeVar("_Row", InputSetCell, InputSetsCatalogRow, MeasurementDaySummaryRow)
+
+
+def _of_shown(rows: list[_Row], target: str | None) -> list[_Row]:
+    """The rows of the shown test. A request names a test by its ``step_target``; a sequence
+    step has none, which a request can't ask for, so its rows are kept here."""
+    return rows if target else [r for r in rows if r.step_target is None]
+
+
 def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -> ViewData:
     """Read the cells and input sets of the state's measurement. The reads apply no default
     phase filter, so with no phase picked the page reads every phase and applies the
@@ -270,8 +302,11 @@ def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -
     window = window_of(state, today)
     request = cells_request(state, window, picked_phases(state.phases))
     with MeasurementsQuery(_data_dir=data_dir) as q:
-        read = q.input_set_cells(request)
-        sets = {s.code: s for s in map(parse_input_set, q.input_sets(state_identity(state)))}
+        identity = state_identity(state)
+        target = identity.step_target
+        read = _of_shown(q.input_set_cells(request), target)
+        catalog = _of_shown(q.input_sets(identity), target)
+        sets = {s.code: s for s in map(parse_input_set, catalog)}
         day_label = q.station_day_label(
             part=state.part or None,
             station=state.station or None,
@@ -286,6 +321,7 @@ def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -
         window=window,
         request=request,
         day_label=day_label,
+        step_target=target,
     )
 
 
@@ -296,7 +332,8 @@ def _fetch_days(data_dir: str, request: InputSetCellsRequest) -> list[Measuremen
 
 def fetch_day_rows(data_dir: str, view: ViewData) -> list[MeasurementDaySummaryRow]:
     """The per-day rows of the view's cells, with the development rule applied the same way."""
-    return drop_development(_fetch_days(data_dir, view.request), view.development)
+    rows = _fetch_days(data_dir, view.request)
+    return drop_development(_of_shown(rows, view.step_target), view.development)
 
 
 def raw_request(
@@ -316,6 +353,7 @@ def raw_request(
     base = view.request
     fields: dict[str, Any] = {
         "step_path": base.step_path,
+        "step_target": base.step_target,
         "measurement_name": base.measurement_name,
         "characteristic": base.characteristic,
         "uut_pin": base.uut_pin,
@@ -376,6 +414,8 @@ def fetch_cell_rows(
     )
     if isinstance(result, str):
         return result
+    if not view.step_target:  # see _of_shown: a sequence step's rows
+        result = [r for r in result if r.sequence_id or r.step_target is None]
     rows = drop_development(result, view.development)
     rows = rows_of_group(rows, group_by, cell.group)
     return keep_outcomes(rows, state.outcomes)
@@ -506,6 +546,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
         chosen = pick_identity(state, options)
     assert chosen is not None
     state.step_path, state.measurement_name = chosen.step_path, chosen.measurement_name
+    state.step_target = chosen.step_target or ""
     state.characteristic, state.uut_pin = chosen.characteristic, chosen.uut_pin
     state.phases = [p for p in state.phases if p in [PHASE_ALL, *catalog.phases]]
 
@@ -1093,6 +1134,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
 
     def _switch_identity(ident: MeasurementIdentity) -> None:
         state.step_path, state.measurement_name = ident.step_path, ident.measurement_name
+        state.step_target = ident.step_target or ""
         state.characteristic, state.uut_pin = ident.characteristic, ident.uut_pin
         state.selection.clear()
         state.x = state.facet = ""

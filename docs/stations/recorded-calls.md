@@ -23,7 +23,7 @@ TesterKit goes by how the method's name starts:
 |---|---|---|
 | `measure_`, `read_`, `get_`, `query_`, `fetch_` | A reading: a sample in a [channel](../data/channels.md), a signal recorded over time | `3.31` in the channel `dmm.dc_voltage` |
 | `set_`, `write_` | A setting: a sample in a channel, and an [event](../data/events.md), an entry in the log of what happened | `5.0` in the channel `psu.voltage`, and an `instrument.set` event |
-| `configure_`, `setup_`, `init_` | A configuration: an `instrument.configure` event | |
+| `configure_`, `setup_`, `init_` | A configuration: an `instrument.configured` event | |
 | Anything else | Not recorded | `enable_output` |
 
 The channel's name is the instrument's name, a dot and the method's name without its start.
