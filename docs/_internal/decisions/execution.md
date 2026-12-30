@@ -84,3 +84,8 @@ line means the same in both kinds of test, and the value may be one that must no
 
 See also: `on_fail`, `on_error` and `timeout_seconds` in [sequences](sequences.md); mocks and rehearsals
 in [phases](phases.md).
+
+**Y388 – `pytest.fail()` in a test is `failed` (2026-12-30),** for the step and the run, in place of `errored`.
+*Why:* whoever writes it means the unit; pytest reports a failed test, too. As `errored`, a damaged board was
+missing from the failed units and the yield looked better than it was. TesterKit's own calls, such as for an
+instrument that isn't reserved, stay `errored`. Saved runs stay as they are. *Decides #127.*
