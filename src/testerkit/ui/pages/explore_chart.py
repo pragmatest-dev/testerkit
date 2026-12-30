@@ -9,6 +9,7 @@ values panel, from :func:`raw_box_option`.
 
 from __future__ import annotations
 
+import math
 import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -173,6 +174,14 @@ def _cell_tip(cell: Cell, label: str) -> str:
     return "<br/>".join(lines)
 
 
+def _condition_value(value: Any) -> tuple:
+    """Order numbers by value, then other inputs by text, with missing values last."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        if not (isinstance(value, float) and math.isnan(value)):
+            return (0, value)
+    return (1, value is None, value_key(value))
+
+
 def build_parametric_plan(
     cells: Sequence[Cell],
     sets: dict[str, InputSetInfo],
@@ -210,6 +219,18 @@ def build_parametric_plan(
         raw_x = info.values[x_input]
         x: float | str = float(raw_x) if numeric else x_labels[value_key(raw_x)]
         drawn.append(DrawCell(c, panel, series, color_key, x, _cell_tip(c, set_label(info))))
+
+    def series_order(d: DrawCell) -> tuple:
+        # Colours and the legend follow the first appearance of each series. Order by
+        # the inputs that define it, independent of the X value, panel and query order.
+        conditions = tuple(
+            (name, _condition_value(value))
+            for name, value in sorted(sets[d.cell.code].values.items())
+            if name not in (x_input, facet_by)
+        )
+        return (d.color_key if group_by else "", conditions, d.series)
+
+    drawn.sort(key=series_order)
     panels = sorted({d.panel for d in drawn})
     if facet_by:
         order = list(value_options(all_sets, facet_by))

@@ -797,6 +797,42 @@ def _dx(series: list[dict]) -> list[float]:
     return [i["value"][9] for s in series if s["type"] == "custom" for i in s["data"]]
 
 
+def test_conditions_keep_their_legend_order_and_colours_after_a_reload() -> None:
+    sets, cells = _grid((3, 3, 3))
+    for code, info in sets.items():
+        info.values["load"] = (10, 0.5, 2)[int(code[1])]
+        info.units["load"] = "A"
+    expected = [f"load={load} A, temp={temp}" for load in (0.5, 2, 10) for temp in (0, 20, 40)]
+    for rows in (cells, cells[::-1]):
+        plan = build_parametric_plan(
+            rows, sets, x_input="vin", facet_by=None, group_by=None, y_name="v"
+        )
+        option = build_option(plan)
+        assert option["legend"]["data"] == expected
+        assert [(s["name"], s["itemStyle"]["color"]) for s in option["series"]] == [
+            (label, _PALETTE[i % len(_PALETTE)]) for i, label in enumerate(expected)
+        ]
+        for series in option["series"]:
+            for item in series["data"]:
+                assert plan.cells[item["cell"]].color_key == series["name"]
+
+
+def test_panels_share_the_legend_order_even_when_their_first_values_differ() -> None:
+    sets, cells = _grid((1, 3, 2))
+    for code, info in sets.items():
+        info.values["load"] = (None, "off", 2)[int(code[1])]
+    # The first panel lacks the numeric load, which still comes first in the shared legend.
+    rows = [c for c in cells if c.code != "020"]
+    plan = build_parametric_plan(
+        rows, sets, x_input="vin", facet_by="temp", group_by=None, y_name="v"
+    )
+    option = build_option(plan)
+    labels = ["load=2", "load=off", f"load={model.NO_VALUE}"]
+    assert option["legend"]["data"] == labels
+    for series in option["series"]:
+        assert series["itemStyle"]["color"] == _PALETTE[labels.index(series["name"])]
+
+
 def test_cells_sit_at_their_x_and_the_jitter_counts_only_the_panels_own_series() -> None:
     sets, cells = _grid((3, 3, 3))
 

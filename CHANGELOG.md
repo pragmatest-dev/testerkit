@@ -131,6 +131,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- The Measurements chart keeps the same legend order and colours when reloaded with the same conditions. Numeric inputs are ordered by value ([#395](https://github.com/pragmatest-dev/testerkit/issues/395)).
 - A sequence step with `retry` now retries a failed or errored `unittest` subtest even when the method calls `skipTest` afterwards ([#371](https://github.com/pragmatest-dev/testerkit/issues/371)). Before, the step recorded the failure but stopped after one attempt.
 - The bell is amber while a question waits for an answer. It stayed blue, and only its shape changed.
 - **Breaking:** a value marked `skip`, or `skipif` with a true condition, is left out of a test's own `vectors` loop, and its vector is listed as skipped with the reason (Y350). Before, the mark was ignored and the test ran the value. Any other mark on a value of such a loop, such as `xfail`, is now an error. A `{value, id, marks}` entry in the `sweeps` of a sequence or of its steps now means what it means in a profile (Y350); before, the test got the dictionary.
