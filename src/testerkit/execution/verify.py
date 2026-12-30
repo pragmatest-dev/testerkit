@@ -186,22 +186,37 @@ def refuse(reason: str) -> NoReturn:
     raise _Refusal(reason, pytrace=False)
 
 
+# Where pytest calls ``pytest.fail`` for a check the test wrote, by module and function. Everything
+# else it fails is a complaint about how the test is written.
+_PYTEST_CHECKS = frozenset(
+    {
+        ("_pytest.raises", "__exit__"),  # raises, RaisesGroup (pytest 8.4 and later)
+        ("_pytest.python_api", "raises"),  # the call form, before 8.4
+        ("_pytest.python_api", "__exit__"),  # the with block, before 8.4
+        ("_pytest.recwarn", "__exit__"),  # warns, deprecated_call
+        ("_pytest.unittest", "addUnexpectedSuccess"),
+    }
+)
+
+
 def _raised_by_a_tool(exc: BaseException) -> bool:
-    """Whether ``pytest.fail`` was called by pytest itself (``pytest.raises`` with nothing
-    raised, ``pytest.warns`` with no warning, a ``unittest`` unexpected success) or by the
-    pytest-timeout plugin, whose timeout is errored (Y320)."""
-    tb, caller = exc.__traceback__, ""
+    """Whether ``pytest.fail`` was called by pytest for something other than a check of the
+    test's, or by the pytest-timeout plugin, whose timeout is errored (Y320)."""
+    tb, module, function = exc.__traceback__, "", ""
     while tb is not None:
-        module = tb.tb_frame.f_globals.get("__name__", "")
-        if module != "_pytest.outcomes":  # where ``pytest.fail`` itself is
-            caller = module
+        name = tb.tb_frame.f_globals.get("__name__", "")
+        if name != "_pytest.outcomes":  # where ``pytest.fail`` itself is
+            module, function = name, tb.tb_frame.f_code.co_name
         tb = tb.tb_next
-    return caller.startswith("_pytest.") or caller == "pytest_timeout"
+    if module == "pytest_timeout":
+        return True
+    return module.startswith("_pytest.") and (module, function) not in _PYTEST_CHECKS
 
 
 def is_failed_check(exc: BaseException) -> bool:
-    """Whether *exc*, raised in a test, says the unit failed: a false ``assert`` or the test's
-    own ``pytest.fail`` (``pytest.xfail``, a subclass of it, is neither)."""
+    """Whether *exc*, raised in a test, says the unit failed: a check the test wrote that does
+    not hold, such as a false ``assert``, the test's own ``pytest.fail`` or an expected error
+    that is missing (``pytest.xfail``, a subclass of ``pytest.fail``'s, is none)."""
     if isinstance(exc, AssertionError):
         return True
     if not isinstance(exc, pytest.fail.Exception):

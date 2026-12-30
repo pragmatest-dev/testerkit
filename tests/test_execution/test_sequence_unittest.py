@@ -340,7 +340,7 @@ def test_each_way_a_method_can_end_is_saved_as_pytest_reports_it(
         ("skipped", 0): "skipped",
         ("absent", 0): "skipped",
         ("known", 0): "passed",
-        ("fixed", 0): "errored",  # an unexpected success, as in a run without a sequence
+        ("fixed", 0): "failed",  # an unexpected success, as in a run without a sequence
         ("hangs", 0): "errored",
         ("known_hangs", 0): "errored",
         ("again", 0): "failed",
