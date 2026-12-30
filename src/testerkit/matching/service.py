@@ -47,7 +47,7 @@ from testerkit.models.capability import (
     select_band,
     to_standard_unit,
 )
-from testerkit.models.enums import Direction, MatchDepth, MeasurementFunction
+from testerkit.models.enums import Comparator, Direction, MatchDepth, MeasurementFunction
 from testerkit.models.names_and_units import (
     names_looked_up_once,
     project_names_and_units,
@@ -500,7 +500,7 @@ def _build_operating_point(
 
 def _middle(range_: RangeSpec | None, need: _Need) -> float:
     """The middle of a range with both ends, else the one value or end."""
-    low, high = float(need[0]), float(need[1])
+    low, high = (_written(end) if isinstance(end, float) else float(end) for end in need)
     if range_ is None or (range_.low is not None and range_.high is not None):
         return (low + high) / 2
     return low
@@ -596,10 +596,41 @@ def _base(value: str | float | bool, unit: str | None) -> str | float | bool:
     return to_standard_unit(value, unit)
 
 
+class _Excluded(float):
+    """An end a range leaves out: the nearest number inside the range, which keeps the
+    written end for messages. Comparing two ranges by their ends then needs no other rule."""
+
+    end: float
+
+    def __new__(cls, end: float, inwards: float) -> _Excluded:
+        number = super().__new__(cls, math.nextafter(end, inwards))
+        number.end = end
+        return number
+
+
+def _written(number: float) -> float:
+    return number.end if isinstance(number, _Excluded) else number
+
+
+def _shown(number: float) -> str:
+    if isinstance(number, _Excluded):
+        return f"{'below' if number < number.end else 'above'} {number.end:g}"
+    return f"{number:g}"
+
+
+# The comparators that leave out the low end, and those that leave out the high end.
+_LOW_EXCLUDED = {Comparator.GT, Comparator.GTLE, Comparator.GTLT}
+_HIGH_EXCLUDED = {Comparator.LT, Comparator.GELT, Comparator.GTLT}
+
+
 def _bounds(range_: RangeSpec, unit: str | None) -> tuple[float | None, float | None]:
     unit = range_.unit or unit
     low = None if range_.low is None else to_standard_unit(range_.low, unit)
     high = None if range_.high is None else to_standard_unit(range_.high, unit)
+    if low is not None and range_.comparator in _LOW_EXCLUDED:
+        low = _Excluded(low, math.inf)
+    if high is not None and range_.comparator in _HIGH_EXCLUDED:
+        high = _Excluded(high, -math.inf)
     return low, high
 
 
@@ -864,19 +895,19 @@ def _within(need: _Need, stated: list[_Need]) -> bool:
 def _beyond(name: str, need: _Need, stated: list[_Need]) -> str:
     """Why *need* is not covered: what it asks for, and what the instrument states."""
     if isinstance(need, tuple) and not isinstance(need[0], str):
-        low, high = float(need[0]), float(need[1])
-        asked = f"{low:g}" if low == high else f"{low:g} to {high:g}"
+        first, last = (_shown(end) for end in need if isinstance(end, float))
+        asked = first if first == last else f"{first} to {last}"
     else:
         asked = " or ".join(str(member) for member in need)
     low, high, words = _span(stated)
     if words:
         has = ", ".join(sorted(str(word) for word in words))
     elif math.isinf(low):
-        has = f"up to {high:g}"
+        has = _shown(high) if isinstance(high, _Excluded) else f"up to {high:g}"
     elif math.isinf(high):
-        has = f"from {low:g}"
+        has = _shown(low) if isinstance(low, _Excluded) else f"from {low:g}"
     else:
-        has = f"{low:g} to {high:g}"
+        has = f"{_shown(low)} to {_shown(high)}"
     return f"not covered at {name}={asked}; the instrument states {name} {has}"
 
 
@@ -885,12 +916,14 @@ def _samples(need: _Need, name: str, bands: Sequence[SpecBand]) -> list[Any]:
     one value between each two of those."""
     if isinstance(need, list):
         return need
-    low, high = float(need[0]), float(need[1])
+    low, high = (end for end in need if isinstance(end, float))
     edges = {low, high}
     for band in bands:
         if name in band.when:
             found = _reading(band.when[name])
-            edges.update(float(v) for v in found or () if not isinstance(v, str) and low < v < high)
+            for end in found or ():
+                if isinstance(end, float):  # an excluded edge: both sides of it, and itself
+                    edges.update(v for v in (end, _written(end)) if low < v < high)
     ordered = sorted(edges)
     return sorted(edges | {(a + b) / 2 for a, b in zip(ordered, ordered[1:])})
 
@@ -969,7 +1002,10 @@ def _sweep_bands(
         if band is None and bands and not fallback and used <= given.keys():
             uncovered.append(tuple(_lowest_bit(mask) for mask in region))
     if uncovered:
-        point = {name: axis[k] for name, axis, k in zip(names, axes, min(uncovered))}
+        point = {
+            name: _shown(sample) if isinstance(sample := axis[k], _Excluded) else sample
+            for name, axis, k in zip(names, axes, min(uncovered))
+        }
         fit.gaps.append(
             f"{label}unspecified at {describe_values(point)}; no band covers this point"
         )

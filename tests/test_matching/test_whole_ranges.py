@@ -216,3 +216,122 @@ def test_the_work_does_not_grow_with_the_product_of_the_band_edges(
     assert calls["find_project_root"] <= 1
     # 20 characteristics; the product of the samples of three axes would be thousands each.
     assert calls["_cells"] < 20 * 200
+
+
+_TWO_SIDED = {"GELE": (True, True), "GELT": (True, False), "GTLE": (False, True)}
+_TWO_SIDED["GTLT"] = (False, False)
+_ONE_SIDED = {
+    "LE": ("high", True),
+    "LT": ("high", False),
+    "GE": ("low", True),
+    "GT": ("low", False),
+}
+
+
+def _bounded(comparator: str, low: float = 0, high: float = 10) -> dict[str, Any]:
+    ends = {"low": low, "high": high}
+    if comparator in _ONE_SIDED:
+        side = _ONE_SIDED[comparator][0]
+        ends = {side: ends[side]}
+    return ends | {"comparator": comparator, "unit": "V"}
+
+
+def _ends() -> list[tuple[str, int, bool]]:
+    """Every comparator at each end it states, and whether that end belongs to it."""
+    found = [
+        (name, end, kept) for name, keeps in _TWO_SIDED.items() for end, kept in zip((0, 10), keeps)
+    ]
+    return found + [
+        (name, 10 if side == "high" else 0, kept) for name, (side, kept) in _ONE_SIDED.items()
+    ]
+
+
+def _meter_of(where: str, range_: dict[str, Any]) -> StationCapability:
+    signal = {"voltage": {"range": range_}}
+    if where == "signal":
+        return _capability(signals=signal)
+    return _capability(
+        signals={"voltage": {"range": {"low": -100, "high": 100, "unit": "V"}}},
+        conditions={"bias": {"range": range_}},
+    )
+
+
+def _asking(where: str, spec: dict[str, Any]) -> PartDefinition:
+    if where == "signal":
+        return _part(v={"signals": {"voltage": spec}})
+    condition = (
+        spec if "range" in spec else {"range": {"low": spec["value"], "high": spec["value"]}}
+    )
+    return _part(v={"signals": {"voltage": {"value": 1}}, "conditions": {"bias": condition}})
+
+
+@pytest.mark.parametrize("where", ["signal", "condition"])
+@pytest.mark.parametrize(("comparator", "end", "kept"), _ends())
+def test_an_end_the_instrument_leaves_out_is_not_covered(
+    comparator: str, end: int, kept: bool, where: str
+) -> None:
+    meter = _meter_of(where, _bounded(comparator))
+    spec = {"value": end, "unit": "V"} if where == "signal" else {"value": end}
+
+    assert _match(_asking(where, spec), meter).compatible is kept
+
+
+@pytest.mark.parametrize("where", ["signal", "condition"])
+@pytest.mark.parametrize("instrument", [*_TWO_SIDED])
+@pytest.mark.parametrize("part", [*_TWO_SIDED])
+def test_a_part_range_that_leaves_out_an_end_needs_no_cover_there(
+    part: str, instrument: str, where: str
+) -> None:
+    covered = all(has or not asks for asks, has in zip(_TWO_SIDED[part], _TWO_SIDED[instrument]))
+
+    result = _match(
+        _asking(where, {"range": _bounded(part)}), _meter_of(where, _bounded(instrument))
+    )
+
+    assert result.compatible is covered
+
+
+_SAME_SIDE = [
+    (part, instrument)
+    for part, (side, _) in _ONE_SIDED.items()
+    for instrument, (other, _) in _ONE_SIDED.items()
+    if side == other
+]
+
+
+@pytest.mark.parametrize("where", ["signal", "condition"])
+@pytest.mark.parametrize(("part", "instrument"), _SAME_SIDE)
+def test_one_sided_ranges_compare_their_end(part: str, instrument: str, where: str) -> None:
+    covered = _ONE_SIDED[instrument][1] or not _ONE_SIDED[part][1]
+
+    result = _match(
+        _asking(where, {"range": _bounded(part)}), _meter_of(where, _bounded(instrument))
+    )
+
+    assert result.compatible is covered
+
+
+@pytest.mark.parametrize(("upper", "gap"), [("GELE", False), ("GTLE", True)])
+def test_an_edge_that_no_band_holds_is_a_gap(upper: str, gap: bool) -> None:
+    bands = [
+        {"when": {"frequency": {"low": 0, "high": 8, "comparator": "GELT"}}},
+        {"when": {"frequency": {"low": 8, "high": 20, "comparator": upper}}},
+    ]
+    meter = _capability(signals={"voltage": {"bands": bands}}, conditions={"frequency": _hz(0, 20)})
+    part = _part(v={"signals": {"voltage": {"value": 1}}, "conditions": {"frequency": _hz(0, 20)}})
+
+    problems = _match(part, meter).problems
+
+    assert bool(problems) is gap
+    assert all("frequency=8;" in text for text in problems)
+
+
+def test_the_reason_names_the_excluded_end() -> None:
+    meter = _meter_of("condition", _bounded("GELT"))
+
+    result = _match(_asking("condition", {"value": 10}), meter)
+
+    assert result.problems == [
+        "x dc_voltage_input voltage: not covered at bias=10; "
+        "the instrument states bias 0 to below 10"
+    ]

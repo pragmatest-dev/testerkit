@@ -57,7 +57,7 @@ A power supply can often measure its own output. Mark such a capability with `re
 
 ## Range
 
-`range` is the span from `low` to `high` that the instrument can measure or supply, with both ends included. Without one of them, that side is open. Units are converted: 500 mA in a part is compared with 3 A here.
+`range` is the span from `low` to `high` that the instrument can measure or supply, with both ends included unless a [`comparator`](../limits/comparators.md) leaves one out. Without one of them, that side is open. Units are converted: 500 mA in a part is compared with 3 A here.
 
 If the instrument measures both polarities, write a negative `low`. With `low: 0`, a part's -12 V rail is outside the range.
 
