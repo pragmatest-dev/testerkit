@@ -106,5 +106,5 @@ A way to switch dark on: asked separately. The dark values stay complete.
   replaces the paper ground, Selawik titles and lines without shadows above; the Selawik font files are gone. New names:
   line-control, action, action-hover, radius, radius-small, shadow-raised. Field and button edges are 3 to 1, the focus ring
   shows on every control (the side menu's in menu-mark), and test_theme.py measures both and the unchosen tab. Heights:
-  tabbed detail pages are up to 23 pixels shorter. Docs screenshots follow in a commit of their own. Open: in dark, Quasar writes white on the
+  tabbed detail pages are up to 23 pixels shorter. Open: in dark, Quasar writes white on the
   light accent (notifications, the date picker); no page turns dark by itself, because no dark setting is passed to NiceGUI.

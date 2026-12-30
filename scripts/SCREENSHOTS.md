@@ -16,11 +16,11 @@ unshare --user --map-root-user --uts sh -c \
 `--pages` needs no seeding. It copies `examples/07-profiles` to a temporary folder, adds the
 files of `scripts/ui-screenshots/`, records the runs of `PAGE_RUNS` and takes every picture from
 them, also those that need a run in progress. `unshare` (Linux) keeps the name of your computer
-out of the pictures.
+out of the pictures. The script refuses any other name.
 
 `files.png` is the exception. It is in `MANIFEST`, from
-`examples/10-artifacts-and-byte-streams`. Run `uv run pytest` in that example, then the script
-without `--pages`.
+`examples/10-artifacts-and-byte-streams`. Run `uv run pytest` in that example, then the command
+above without `--pages`.
 
 Requires `playwright>=1.58` (already a dev dep) with a Chromium install:
 
