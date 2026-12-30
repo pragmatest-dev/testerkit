@@ -3939,7 +3939,7 @@ requires-dist = [
     { name = "h5py", marker = "extra == 'hdf5'", specifier = ">=3.0" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "jinja2", specifier = ">=3.1" },
-    { name = "nicegui", specifier = ">=2.0" },
+    { name = "nicegui", specifier = ">=3.5" },
     { name = "nidaqmx", marker = "extra == 'ni'", specifier = ">=0.9" },
     { name = "nisyscfg", marker = "extra == 'ni'", specifier = ">=0.2" },
     { name = "nptdms", marker = "extra == 'tdms'", specifier = ">=1.0" },

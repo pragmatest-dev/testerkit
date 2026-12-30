@@ -63,7 +63,7 @@ def render_execution_gantt(
                 existing["outcome"] = "errored"
 
     if not sites:
-        ui.label("No multi-site execution data available.").classes("text-slate-500 italic")
+        ui.label("No multi-site execution data available.").classes("text-muted italic")
         return None
 
     # Reference time and duration
@@ -197,5 +197,5 @@ def render_execution_gantt(
 def _stat(label: str, value: str) -> None:
     """Render a small stat badge."""
     with ui.column().classes("items-center"):
-        ui.label(value).classes("text-xl font-bold text-slate-700")
-        ui.label(label).classes("text-xs text-slate-500")
+        ui.label(value).classes("text-xl font-bold text-text")
+        ui.label(label).classes("text-xs text-muted")

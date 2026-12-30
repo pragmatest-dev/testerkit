@@ -43,13 +43,13 @@ async def test_the_header_button_opens_the_folded_sidebar() -> None:
 
 def test_the_stylesheet_folds_at_the_same_width() -> None:
     at = layout._SIDEBAR_FOLDS_AT
-    assert re.search(rf"max-width: {at}px\) {{\s*\.q-header {{ left: 0", _CSS)
+    assert re.search(rf"max-width: {at}px\) {{\s*\.q-header\.testerkit-header {{ left: 0", _CSS)
     assert re.search(rf"min-width: {at + 1}px\) {{\s*\.testerkit-menu-button", _CSS)
 
 
 async def test_a_short_window_keeps_rows_of_a_table_and_scrolls_the_page() -> None:
     assert re.search(r"\.testerkit-page \{[^}]*overflow: auto !important", _CSS)
-    assert re.search(r"\.testerkit-data-table \{ min-height: ", _CSS)
+    assert re.search(r"\.testerkit-data-table \{ --rows: 1; min-height: calc\(", _CSS)
     assert re.search(r"\.testerkit-run > \.q-tab-panels \{ min-height: ", _CSS)
     async with user_simulation(root=lambda: data_table([], [], row_key="id")) as user:
         await user.open("/")

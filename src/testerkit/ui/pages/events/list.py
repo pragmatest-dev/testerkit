@@ -16,12 +16,14 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.old_names import check_event_type
 from testerkit.ui.shared.components import (
     data_table,
+    filter_row,
     format_datetime,
     format_session_label,
     multi_select_filter,
     page_header,
     page_layout,
     push_url_state,
+    refresh_button,
     render_no_data_card,
 )
 from testerkit.ui.shared.layout import create_layout
@@ -90,7 +92,7 @@ async def events_page(
         ui.label(
             "Browse every event the platform recorded — session lifecycle, "
             "instrument reads, test measurements, prompts."
-        ).classes("text-sm text-slate-500")
+        ).classes("text-sm text-muted")
 
         filters = _Filters()
 
@@ -145,13 +147,13 @@ async def events_page(
         # Filters render FIRST (above the table) so they read in
         # natural top-down order. The table slot is reserved second.
         with ui.card().classes("w-full").props('data-testid="events-filters"'):
-            with ui.row().classes("items-end gap-3 flex-wrap p-2"):
+            with filter_row("w-full p-2"):
                 filters.session_select = multi_select_filter(
                     "Session",
                     _session_options(chosen),
                     chosen,
                     lambda _: refresh(),
-                    classes="w-64 sm:w-80",
+                    classes="w-64 sm:w-80 testerkit-wide",
                 )
                 filters.event_type_select = ui.select(
                     type_options,
@@ -176,11 +178,9 @@ async def events_page(
                     step=50,
                     on_change=lambda _: refresh(),
                 ).classes("w-28")
-                ui.button("Refresh", icon="refresh", on_click=lambda: reload()).props(
-                    "color=primary"
-                )
+                refresh_button(lambda: reload())
 
-        count_label = ui.label().classes("text-sm text-slate-600 px-2 py-1")
+        count_label = ui.label().classes("text-sm text-muted px-2 py-1")
         table_slot = (
             ui.column().classes("w-full flex-1 min-h-96 gap-0").props('data-testid="events-table"')
         )
@@ -289,10 +289,10 @@ class _Filters:
             return 100
 
 
-# A warning is marked in amber; it is not an error.
+# A warning is marked with ``warn``; it is not an error.
 _TYPE_CELL = r"""
 <q-td :props="props">
-  <q-badge v-if="props.value === 'warning.raised'" color="amber-8" :label="props.value" />
+  <q-badge v-if="props.value === 'warning.raised'" color="warning" :label="props.value" />
   <span v-else>{{ props.value }}</span>
 </q-td>
 """
@@ -370,7 +370,7 @@ def _show_detail_dialog(event: dict[str, Any]) -> None:
             sanitize=False,
         )
         with ui.row().classes("w-full justify-end mt-2"):
-            ui.button("Close", on_click=dialog.close).props("flat")
+            ui.button("Close", on_click=dialog.close).classes("testerkit-button").props("flat")
     dialog.open()
 
 

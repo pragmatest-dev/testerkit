@@ -9,6 +9,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_prompts, prompts_ready
 from testerkit.ui.shared.services import LaunchSite, get_running_runs, get_running_sites
+from testerkit.ui.shared.theme import load_theme
 
 logger = logging.getLogger(__name__)
 
@@ -102,22 +103,23 @@ def create_sidebar() -> ui.left_drawer:
     On a narrow window it folds away, and :func:`sidebar_button` opens it over the page.
     """
     # The browser decides (show-if-above); with value=None the server would ask it on every load.
-    with ui.left_drawer(value=False).classes("bg-slate-900 text-white") as drawer:
+    load_theme()
+    with ui.left_drawer(value=False).classes("text-menu-text") as drawer:
         drawer.props(f"width=240 breakpoint={_SIDEBAR_FOLDS_AT} show-if-above bordered")
 
         # Logo — the primary wordmark (cream text + green accent, transparent)
         # is the variant meant for a dark ground, which the drawer already is.
-        with ui.column().classes("p-4"):
-            ui.image("/static/branding/testerkit-wordmark.svg").classes("w-40").props(
+        with ui.column().classes("px-3 pt-3 pb-2 gap-1"):
+            ui.image("/static/branding/testerkit-wordmark.svg").classes("w-36 -ml-2").props(
                 'fit=contain no-spinner alt="TesterKit"'
             )
-            ui.label("Hardware Test Platform").classes("text-xs text-slate-400")
+            ui.label("Hardware Test Platform").classes("text-xs text-menu-muted")
 
-        ui.separator().classes("bg-slate-700")
+        ui.separator().classes("bg-menu-line")
 
         # Navigation
-        with ui.column().classes("p-2 gap-1"):
-            ui.label("NAVIGATION").classes("text-xs text-slate-500 px-3 pt-2")
+        with ui.column().classes("pt-2 gap-0 w-full"):
+            ui.label("Navigation").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
 
             _nav_item("/", "dashboard", "Dashboard")
             _nav_item("/launch", "play_arrow", "Launch Test")
@@ -125,15 +127,15 @@ def create_sidebar() -> ui.left_drawer:
             _nav_item("/metrics", "analytics", "Metrics")
             _nav_item("/explore", "scatter_plot", "Measurements")
 
-            ui.separator().classes("bg-slate-700 my-2")
-            ui.label("DATA STORES").classes("text-xs text-slate-500 px-3 pt-2")
+            ui.separator().classes("bg-menu-line my-1.5")
+            ui.label("Data stores").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
 
             _nav_item("/events", "notifications", "Events")
             _nav_item("/channels", "signal_cellular_alt", "Channels")
             _nav_item("/files", "folder", "Files")
 
-            ui.separator().classes("bg-slate-700 my-2")
-            ui.label("CONFIGURATION").classes("text-xs text-slate-500 px-3 pt-2")
+            ui.separator().classes("bg-menu-line my-1.5")
+            ui.label("Configuration").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
 
             _nav_item("/designer", "design_services", "System Designer", experimental=True)
             _nav_item("/stations", "settings_input_hdmi", "Stations")
@@ -146,8 +148,8 @@ def create_sidebar() -> ui.left_drawer:
             _nav_item("/profiles", "layers", "Profiles")
             _nav_item("/project/edit", "tune", "Project")
 
-            ui.separator().classes("bg-slate-700 my-2")
-            ui.label("DOCUMENTATION").classes("text-xs text-slate-500 px-3 pt-2")
+            ui.separator().classes("bg-menu-line my-1.5")
+            ui.label("Documentation").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
 
             _nav_item("/docs", "menu_book", "Documentation")
 
@@ -156,9 +158,9 @@ def create_sidebar() -> ui.left_drawer:
 
 def sidebar_button(drawer: ui.left_drawer) -> None:
     """The header's button that opens the sidebar. Shown only while the sidebar is folded away."""
-    ui.button(icon="menu", on_click=drawer.toggle).props(
-        'flat dense round color=grey-8 aria-label="Menu"'
-    ).classes("testerkit-menu-button")
+    ui.button(icon="menu", on_click=drawer.toggle, color=None).classes("testerkit-button").props(
+        'flat dense round aria-label="Menu"'
+    ).classes("testerkit-menu-button text-muted")
 
 
 def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False):
@@ -169,18 +171,20 @@ def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False)
     """
     path = ui.context.client.page.path
     current = path == target or (target != "/" and path.startswith(f"{target}/"))
-    with ui.link(target=target).classes("no-underline") as link:
+    with ui.link(target=target).classes("no-underline w-full") as link:
         if current:
             link.props["aria-current"] = "page"
         with ui.row().classes(
-            "w-full px-3 py-2 rounded hover:bg-slate-800 items-center gap-3 cursor-pointer"
+            "w-full px-3 h-[30px] rounded-md hover:bg-menu-raised items-center gap-3 cursor-pointer"
         ) as row:
             if current:
-                row.classes("bg-slate-800").style("box-shadow: inset 3px 0 0 #22a34a")
-            ui.icon(icon).classes("text-white" if current else "text-slate-400")
-            ui.label(label).classes("text-white" if current else "text-slate-200")
+                row.classes("bg-menu-raised font-medium").style(
+                    "box-shadow: inset 3px 0 0 var(--tk-menu-mark)"
+                )
+            ui.icon(icon).classes("text-menu-text" if current else "text-menu-muted")
+            ui.label(label).classes("text-menu-text")
             if experimental:
-                ui.icon("science").classes("text-amber-400 text-sm").tooltip("Experimental")
+                ui.icon("science").classes("text-menu-warn text-sm").tooltip("Experimental")
 
 
 # The browser warns before a tab with unsaved editor changes is closed. Moving between the
@@ -240,20 +244,9 @@ _UNSAVED_WARNING = """<script>
 
 def create_layout(title: str = "TesterKit") -> None:
     """Create the standard page layout: the sidebar and the header bar."""
-    # Cache-bust the design-system stylesheet against the file's
-    # mtime so edits land in the browser without a hard reload.
-    # Cheap (one stat per page render) and only relevant in
-    # development; production deploys hash-stable mtimes.
-    from pathlib import Path
-
     from testerkit.ui.shared.components import local_date_input_init_script, local_time_init_script
 
-    css_path = Path(__file__).parent.parent / "static" / "global.css"
-    try:
-        version = int(css_path.stat().st_mtime)
-    except OSError:
-        version = 0
-    ui.add_head_html(f'<link rel="stylesheet" href="/static/global.css?v={version}">')
+    load_theme()
     # Browser-local-time formatter: every ``.testerkit-time`` span on the
     # page (rendered via :func:`format_datetime`) gets rewritten from
     # UTC ISO to the browser's locale on load. UTC stored, local
@@ -273,7 +266,6 @@ def create_layout(title: str = "TesterKit") -> None:
     ui.add_head_html(f"<script>{local_date_input_init_script()}</script>")
     ui.add_body_html(_UNSAVED_WARNING)
     ui.add_body_html(_HOLD_UNTIL_HANDSHAKE)
-    ui.query("body").classes("bg-slate-50")
 
     drawer = create_sidebar()
 
@@ -282,14 +274,14 @@ def create_layout(title: str = "TesterKit") -> None:
     # actions=...)`` inside the content area; the chrome bar stays
     # universal.
     _ = title  # used by ``ui.run`` / page metadata; not rendered here
-    with ui.header().classes("bg-white border-b border-slate-200 shadow-sm"):
+    with ui.header().classes("testerkit-header"):
         with ui.row().classes("items-center gap-2 w-full flex-nowrap"):
             sidebar_button(drawer)
             # Bare mark (green on transparent) — the header ground is light.
             ui.image("/static/branding/testerkit-mark.svg").classes("w-6 h-6").props(
                 'fit=contain no-spinner alt="TesterKit"'
             )
-            ui.label("TesterKit").classes("text-lg font-semibold text-slate-800")
+            ui.label("TesterKit").classes("testerkit-title")
             ui.element("div").classes("flex-1")  # spacer pushes what is live right
             _create_running_tests()
             _create_prompts_bell()
@@ -330,7 +322,12 @@ def _create_running_tests() -> None:
 
     The number is read each second. What the list says of each test is read only while it is open.
     """
-    button = ui.button(color=None).props("flat dense no-caps").classes("text-blue-700")
+    button = (
+        ui.button(color=None)
+        .classes("testerkit-button")
+        .props("flat dense no-caps")
+        .classes("text-run")
+    )
     button.set_visibility(False)
     with button:
         ui.spinner(size="1.1em").classes("mr-2")
@@ -380,17 +377,15 @@ def _create_running_tests() -> None:
 def _render_running_test(goes_on: bool, address: str, name: str, detail: str) -> None:
     with (
         ui.link(target=address).classes("no-underline w-full"),
-        ui.row().classes(
-            "w-full items-center gap-3 px-2 py-2 rounded hover:bg-slate-100 flex-nowrap"
-        ),
+        ui.row().classes("w-full items-center gap-3 px-2 py-2 rounded hover:bg-sunken flex-nowrap"),
     ):
         if goes_on:
-            ui.icon("play_circle").classes("text-blue-600 shrink-0")
+            ui.icon("play_circle").classes("text-run shrink-0")
         else:
-            ui.icon("notification_important").classes("text-amber-600 shrink-0")
+            ui.icon("notification_important").classes("text-warn shrink-0")
         with ui.column().classes("gap-0 min-w-0 flex-1"):
-            ui.label(name).classes("text-sm font-medium text-slate-800 truncate w-full")
-            ui.label(detail).classes("text-xs text-slate-500 truncate w-full")
+            ui.label(name).classes("text-sm font-medium text-text truncate w-full")
+            ui.label(detail).classes("text-xs text-muted truncate w-full")
 
 
 def _create_prompts_bell() -> None:
@@ -398,8 +393,8 @@ def _create_prompts_bell() -> None:
 
     Two states for the icon:
 
-    * No pending prompts → ``notifications`` icon, slate-400, no badge.
-    * 1+ pending → ``notifications_active``, amber-600, count badge.
+    * No pending prompts → ``notifications`` icon, ``text-muted``, no badge.
+    * 1+ pending → ``notifications_active``, ``text-warn``, count badge.
 
     Clicking opens a NiceGUI ``ui.menu()`` listing each pending prompt
     with the prompt title, the operator-readable run identifier
@@ -413,8 +408,9 @@ def _create_prompts_bell() -> None:
 
     bell_button = (
         ui.button(icon="notifications", color=None)
+        .classes("testerkit-button")
         .props("flat round dense")
-        .classes("text-slate-400")
+        .classes("text-muted")
     )
 
     with bell_button:
@@ -442,10 +438,10 @@ def _create_prompts_bell() -> None:
         except PromptsUnavailableError as exc:
             if is_shown(str(exc)):
                 return
-            set_bell("notifications_off", "text-red-600")
+            set_bell("notifications_off", "text-fail")
             panel.clear()
             with panel:
-                ui.label(f"Prompts unavailable: {exc}").classes("text-red-600 text-sm px-2 py-3")
+                ui.label(f"Prompts unavailable: {exc}").classes("text-fail text-sm px-2 py-3")
             return
         rows = [
             (d.get("run_id"), d.get("step_name"), d.get("title"))
@@ -456,23 +452,21 @@ def _create_prompts_bell() -> None:
             return
         count = len(prompts)
         if count > 0:
-            set_bell("notifications_active", "text-amber-600")
+            set_bell("notifications_active", "text-warn")
         else:
-            set_bell("notifications", "text-slate-400")
+            set_bell("notifications", "text-muted")
 
         panel.clear()
         with panel:
             if not prompts:
                 if not prompts_ready():
                     ui.label("Connecting to prompts...").classes(
-                        "text-slate-500 italic text-sm px-2 py-3"
+                        "text-muted italic text-sm px-2 py-3"
                     )
                     return
-                ui.label("No prompts waiting").classes("text-slate-500 italic text-sm px-2 py-3")
+                ui.label("No prompts waiting").classes("text-muted italic text-sm px-2 py-3")
                 return
-            ui.label("Pending operator prompts").classes(
-                "text-xs text-slate-500 uppercase font-medium px-2 pb-1"
-            )
+            ui.label("Pending operator prompts").classes("text-xs text-muted font-medium px-2 pb-1")
             for d in prompts:
                 _render_bell_row(d, lookup_run_label)
 
@@ -483,7 +477,7 @@ def _create_prompts_bell() -> None:
 def _render_bell_row(prompt: dict, lookup_run_label) -> None:
     """Render one entry in the header bell's pending-prompt list.
 
-    Layout: amber bell glyph, title (top), step + UUT (mid),
+    Layout: bell glyph in ``text-warn``, title (top), step + UUT (mid),
     operator-readable run label (bottom), right-aligned ``Go →`` link
     that navigates straight to ``/live/{run_id}``.
     """
@@ -492,14 +486,14 @@ def _render_bell_row(prompt: dict, lookup_run_label) -> None:
     step_name = prompt.get("step_name") or ""
     title = prompt.get("title") or "Prompt"
 
-    with ui.row().classes("w-full items-start gap-2 px-2 py-2 rounded hover:bg-slate-100"):
-        ui.icon("notification_important").classes("text-amber-600 mt-1")
+    with ui.row().classes("w-full items-start gap-2 px-2 py-2 rounded hover:bg-sunken"):
+        ui.icon("notification_important").classes("text-warn mt-1")
         with ui.column().classes("flex-1 gap-0"):
-            ui.label(title).classes("text-sm font-medium text-slate-800")
+            ui.label(title).classes("text-sm font-medium text-text")
             if step_name:
-                ui.label(f"Step: {step_name}").classes("text-xs text-slate-500")
-            ui.label(run_label).classes("text-xs text-slate-400")
+                ui.label(f"Step: {step_name}").classes("text-xs text-muted")
+            ui.label(run_label).classes("text-xs text-muted")
         if run_id:
-            ui.button("Go →", on_click=lambda rid=run_id: ui.navigate.to(f"/live/{rid}")).props(
-                "flat dense color=primary"
-            ).classes("text-xs")
+            ui.button("Go →", on_click=lambda rid=run_id: ui.navigate.to(f"/live/{rid}")).classes(
+                "testerkit-button"
+            ).props("flat dense color=primary").classes("text-xs")

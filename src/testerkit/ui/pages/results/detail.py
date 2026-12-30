@@ -107,8 +107,8 @@ async def result_detail_page(
     with page_layout(gap="gap-3").classes("testerkit-run"):
         loading = ui.column().classes("w-full gap-3")
         with loading:
-            ui.card().classes("w-full h-20 animate-pulse bg-slate-200 rounded")
-            ui.card().classes("w-full h-48 animate-pulse bg-slate-200 rounded")
+            ui.card().classes("w-full h-20 animate-pulse bg-sunken rounded")
+            ui.card().classes("w-full h-48 animate-pulse bg-sunken rounded")
 
         drawn_at = datetime.now(UTC)  # before the snapshot read, for the live subscribe below
         try:
@@ -268,8 +268,8 @@ async def result_detail_page(
             ui.label(status.upper()).classes(f"px-2 py-0.5 rounded text-xs font-medium {chip_cls}")
             if r.ended_at is None:
                 with ui.row().classes("items-center gap-1"):
-                    ui.element("span").classes("w-2 h-2 rounded-full bg-blue-500 animate-pulse")
-                    ui.label("Live").classes("text-xs text-blue-600 font-medium")
+                    ui.element("span").classes("w-2 h-2 rounded-full bg-accent animate-pulse")
+                    ui.label("Live").classes("text-xs text-accent font-medium")
 
         @ui.refreshable
         def render_sites() -> None:
@@ -307,9 +307,9 @@ async def result_detail_page(
             if not state["warnings"]:
                 return
             with ui.row().classes("items-center gap-1 cursor-pointer") as link:
-                ui.icon("warning").classes("text-amber-600")
+                ui.icon("warning").classes("text-warn")
                 ui.label(warnings_text(state["warnings"])).classes(
-                    "text-sm font-medium text-amber-700 underline"
+                    "text-sm font-medium text-warn underline"
                 )
             link.props('data-testid="result-warnings"').on("click", show_warnings)
 
@@ -327,21 +327,21 @@ async def result_detail_page(
             .classes("testerkit-run-summary w-full sticky top-0 z-10")
             .props('data-testid="result-header"')
         ):
-            with ui.card_section().classes("py-2 px-3"):
+            with ui.card_section().classes("py-1 px-0.5"):
                 with ui.row().classes("items-center justify-between w-full"):
                     with ui.row().classes("items-center gap-3"):
-                        ui.label("Test Run Summary").classes("text-base font-semibold")
+                        ui.label("Test Run Summary").classes("testerkit-title")
                         render_status_chip()
                         render_warnings()
                     ui.button(
                         "Back",
                         icon="arrow_back",
                         on_click=lambda: ui.navigate.to("/results"),
-                    ).props("flat dense")
+                    ).classes("testerkit-button").props("flat dense")
 
-            with ui.card_section().classes("py-2 px-3"):
+            with ui.card_section().classes("py-1 px-0.5"):
                 if run_obj.run_rehearsal and run_obj.test_phase:
-                    ui.label(rehearsal_line(run_obj.test_phase)).classes("text-sm text-amber-700")
+                    ui.label(rehearsal_line(run_obj.test_phase)).classes("text-sm text-warn")
                 with ui.row().classes("flex-wrap gap-x-10 gap-y-2 w-full"):
                     info_field("Part Number", run_obj.uut_part_number or "")
                     if not several:  # the site filter names each unit
@@ -355,8 +355,8 @@ async def result_detail_page(
                     # ui.html (not ui.label) because format_datetime returns
                     # a <span class="testerkit-time"> wrapper for browser-local
                     # time formatting; bind_text_from would escape it as text.
-                    with ui.column().classes("gap-1"):
-                        ui.label("Ended").classes("text-xs text-slate-500 uppercase")
+                    with ui.column().classes("gap-0"):
+                        ui.label("Ended").classes("text-xs text-muted")
                         ui.html(content=state["ended_text"], sanitize=False).bind_content_from(
                             state, "ended_text"
                         ).classes("font-semibold")
@@ -372,7 +372,7 @@ async def result_detail_page(
             render_sites()
 
         timeline_tab: Any = None
-        with ui.tabs().props("inline-label no-caps dense").classes("w-full") as tabs:
+        with ui.tabs().classes("w-full") as tabs:
             overview_tab = ui.tab("Overview", icon="dashboard")
             steps_tab = ui.tab("Steps", icon="list_alt")
             measurements_tab = ui.tab("Measurements", icon="science")
@@ -382,10 +382,6 @@ async def result_detail_page(
             if has_sites and session_id:
                 timeline_tab = ui.tab("Execution Timeline", icon="timeline")
             history_tab = ui.tab("UUT History", icon="history")
-        ui.add_css(
-            ".q-tab__icon { font-size: 1rem !important; }"
-            ".q-tab { min-height: 32px !important; padding: 0 8px !important; }"
-        )
 
         timeline_container: Any = None
         history_container: Any = None
@@ -412,7 +408,7 @@ async def result_detail_page(
                         value=_SHOW_LABELS[state["show"]],
                         label="Show",
                         on_change=on_show_change,
-                    ).props("dense outlined").classes("w-40").props('data-testid="steps-show"')
+                    ).classes("w-40").props('data-testid="steps-show"')
                 steps_table = _create_steps_table(
                     steps_rows(),
                     columns=step_columns(),
@@ -424,12 +420,12 @@ async def result_detail_page(
                 meas_table = _create_meas_table(meas_rows(), show_saved, several=several)
 
             with ui.tab_panel(files_tab).props('data-testid="result-files"'):
-                files_slot = ui.column().classes("w-full")
+                files_slot = ui.column().classes("testerkit-holder w-full")
 
             with ui.tab_panel(channels_tab).props('data-testid="result-channels"'):
-                channels_slot = ui.column().classes("w-full")
+                channels_slot = ui.column().classes("testerkit-holder w-full")
                 render_skeleton(channels_slot, "h-32")
-                captures_slot = ui.column().classes("w-full pt-3")
+                captures_slot = ui.column().classes("testerkit-holder w-full pt-3")
 
             with ui.tab_panel(events_tab).props('data-testid="result-events"'):
                 events_select = (
@@ -439,20 +435,19 @@ async def result_detail_page(
                         label="Show",
                         on_change=lambda e: on_events_show_change(e.value),
                     )
-                    .props("dense outlined")
                     .classes("w-40 mb-2")
                     .props('data-testid="events-show"')
                 )
-                events_slot = ui.column().classes("w-full h-full gap-0")
+                events_slot = ui.column().classes("testerkit-holder w-full h-full gap-0")
                 render_skeleton(events_slot, "h-64")
 
             if has_sites and timeline_tab is not None and session_id:
                 with ui.tab_panel(timeline_tab):
-                    timeline_container = ui.column().classes("w-full")
+                    timeline_container = ui.column().classes("testerkit-holder w-full")
                     render_skeleton(timeline_container, "h-64")
 
             with ui.tab_panel(history_tab):
-                history_container = ui.column().classes("w-full")
+                history_container = ui.column().classes("testerkit-holder w-full")
                 render_skeleton(history_container, "h-32")
 
         render_saved()
@@ -625,7 +620,7 @@ async def result_detail_page(
             # load and subscription attachment.
             ui.timer(0, _live_refresh, once=True)
 
-        ui.link("← Back to Results", "/results").classes("text-blue-600 hover:underline")
+        ui.link("← Back to Results", "/results").classes("text-accent hover:underline")
 
 
 # ── Table row builders (pure — no NiceGUI calls) ──────────────────────────────
@@ -942,7 +937,7 @@ def _render_site_filter(
     shows every one. The tabs below show what is chosen."""
     everything = [names[r.test_run_id] for r in launch]
     picked = [names[i] for i in chosen]
-    on = "border-blue-600 bg-blue-50"
+    on = "border-accent bg-accent-soft"
     box = "items-center gap-2 px-2 py-1 rounded border cursor-pointer text-sm no-wrap"
 
     def choose(name: str, _event: Any) -> None:
@@ -950,7 +945,7 @@ def _render_site_filter(
         on_choose(_ALL_SITES if left == everything else ",".join(left))
 
     with ui.row().classes("gap-2 w-full items-center").props('data-testid="site-filter"'):
-        ui.label("Sites").classes("text-xs text-slate-500 uppercase")
+        ui.label("Sites").classes("text-xs text-muted")
         with ui.row().classes(f"{box} {on if len(picked) == len(everything) else ''}") as every:
             ui.label("All")
         every.on("click", lambda: on_choose(_ALL_SITES))
@@ -963,7 +958,7 @@ def _render_site_filter(
                 ui.icon("check_box" if name in picked else "check_box_outline_blank", size="xs")
                 ui.label(name).classes("font-medium")
                 if (serial := r.uut_serial_number or "") and serial != name:
-                    ui.label(serial).classes("text-slate-500")
+                    ui.label(serial).classes("text-muted")
                 ui.label(status.upper()).classes(
                     f"px-1 rounded text-xs {status_chip_classes(status)}"
                 )
@@ -1136,7 +1131,7 @@ def _set_no_data(table: ui.table, show: str) -> None:
     """Put the empty-state text for the current Show value in the table's no-data slot."""
     table.add_slot(
         "no-data",
-        f'<div class="text-slate-500 italic p-4 text-sm">{_no_steps_message(show)}</div>',
+        f'<div class="text-muted italic p-4 text-sm">{_no_steps_message(show)}</div>',
     )
 
 
@@ -1153,7 +1148,7 @@ def _create_steps_table(
         with ui.card_section().classes("py-2 gt-sm"):
             ui.label(
                 "Steps in execution order — including skipped, planned, and setup-only steps."
-            ).classes("text-sm text-slate-500")
+            ).classes("text-sm text-muted")
         # row_key = step_path + vector_index + ordinal so sweep variants
         # sharing the same step_index don't collapse to one row.
         table = data_table(columns=columns, rows=rows, row_key="row_key", on_row_click=on_row_click)
@@ -1175,7 +1170,7 @@ def _create_meas_table(
     table.on("saved", on_saved)
     table.add_slot(
         "no-data",
-        '<div class="text-slate-500 italic p-4 text-sm">No measurements recorded yet.</div>',
+        '<div class="text-muted italic p-4 text-sm">No measurements recorded yet.</div>',
     )
     return table
 
@@ -1219,12 +1214,12 @@ def _render_saved(
                 label=f"{kind.noun.capitalize()} from",
                 with_input=True,
                 on_change=lambda e: on_step(e.value or ""),
-            ).props(f'dense outlined data-testid="{kind.noun}-step"').classes("w-96")
+            ).props(f'data-testid="{kind.noun}-step"').classes("w-96")
             label, _, only = step.partition(_AT_SITE)
             found = [f for f in groups.get(label, []) if not only or f.site == only]
             shown = {step: found} if step else groups
             if step and not shown[step]:
-                ui.label(f"This step saved no {kind.noun}.").classes("text-sm text-slate-500")
+                ui.label(f"This step saved no {kind.noun}.").classes("text-sm text-muted")
                 return
             render_artifact_grid(shown)
 
@@ -1265,10 +1260,10 @@ def _render_overview_tab(
             with ui.card_section():
                 with ui.row().classes("items-center justify-between"):
                     ui.label("Test Statistics").classes("font-semibold")
-                    ui.icon("arrow_forward").classes("text-slate-400 text-sm")
+                    ui.icon("arrow_forward").classes("text-muted text-sm")
             with ui.card_section():
                 with ui.row().classes("flex-wrap gap-x-8 gap-y-2"):
-                    stat_card(str(total_steps), "Steps", "text-slate-700")
+                    stat_card(str(total_steps), "Steps", "text-text")
                     for outcome, label in _STEP_COUNTS:
                         count = steps_by_outcome.get(outcome, 0)
                         if count or outcome in _ALWAYS_COUNTED:
@@ -1276,7 +1271,7 @@ def _render_overview_tab(
                     # Only a passed or failed step has a verdict.
                     passed = steps_by_outcome.get("passed", 0)
                     if judged := passed + steps_by_outcome.get("failed", 0):
-                        stat_card(f"{int(passed / judged * 100)}%", "Pass Rate", "text-blue-600")
+                        stat_card(f"{int(passed / judged * 100)}%", "Pass Rate")
 
         with (
             ui.card()
@@ -1286,15 +1281,15 @@ def _render_overview_tab(
             with ui.card_section():
                 with ui.row().classes("items-center justify-between"):
                     ui.label("Measurement Statistics").classes("font-semibold")
-                    ui.icon("arrow_forward").classes("text-slate-400 text-sm")
+                    ui.icon("arrow_forward").classes("text-muted text-sm")
             with ui.card_section():
                 with ui.row().classes("gap-8"):
-                    stat_card(str(total_meas), "Measurements", "text-slate-700")
-                    stat_card(str(passed_meas), "Passed", "text-emerald-600")
-                    stat_card(str(failed_meas), "Failed", "text-red-600")
+                    stat_card(str(total_meas), "Measurements", "text-text")
+                    stat_card(str(passed_meas), "Passed", "text-pass")
+                    stat_card(str(failed_meas), "Failed", "text-fail")
                     if total_meas > 0:
                         pct = int((passed_meas / total_meas) * 100)
-                        stat_card(f"{pct}%", "Pass Rate", "text-blue-600")
+                        stat_card(f"{pct}%", "Pass Rate")
 
 
 # ── Secondary tabs ────────────────────────────────────────────────────────────
@@ -1346,12 +1341,12 @@ def _render_history_tab(container: Any, shown: list[RunSummary], history: _UnitH
                 if serials
                 else "This run has no serial, so no other run is known to be the same unit."
             )
-            ui.label(nothing).classes("text-slate-500 italic")
+            ui.label(nothing).classes("text-muted italic")
             return
-        ui.label(f"Other runs for UUT: {units}").classes("text-sm text-slate-500 mb-2")
+        ui.label(f"Other runs for UUT: {units}").classes("text-sm text-muted mb-2")
         for serial in history.more:
             more = f"Only the newest {_HISTORY_LIMIT} other runs of {serial} are shown."
-            ui.label(more).classes("text-sm text-amber-700 mb-2")
+            ui.label(more).classes("text-sm text-warn mb-2")
         columns = [
             {"name": "started", "label": "Started", "field": "started", "align": "left"},
             {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
@@ -1403,12 +1398,12 @@ def _render_timeline_tab(
             ui.label(
                 "Combined view of all sites in this parallel session."
                 + ("" if current_site_index is None else " This run's site is highlighted.")
-            ).classes("text-sm text-slate-500")
+            ).classes("text-sm text-muted")
         with ui.card_section().classes("w-full"):
             render_execution_gantt(steps, current_site_index=current_site_index)
 
 
 def _render_not_found(message: str) -> None:
     with ui.card().classes("w-full p-6 text-center"):
-        ui.label(message).classes("text-xl text-slate-600")
-        ui.link("← Back to Results", "/results").classes("text-blue-600 hover:underline")
+        ui.label(message).classes("text-xl text-muted")
+        ui.link("← Back to Results", "/results").classes("text-accent hover:underline")

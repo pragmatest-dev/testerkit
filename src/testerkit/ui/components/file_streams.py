@@ -30,8 +30,8 @@ from testerkit.ui.components.site_scope import SiteScope
 from testerkit.ui.shared.event_binding import ui_subscribe
 from testerkit.ui.shared.timestamps import format_time_short
 
-_STATUS_OPEN_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-cyan-100 text-cyan-800"
-_STATUS_DONE_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-800"
+_STATUS_OPEN_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-run-soft text-run"
+_STATUS_DONE_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-pass-soft text-pass"
 
 
 def create_file_streams_panel(
@@ -64,17 +64,17 @@ def create_file_streams_panel(
     container = ui.column().classes("w-full gap-2")
 
     with container:
-        placeholder = ui.label("No streams yet").classes("text-sm text-slate-400 italic")
-        header = ui.row().classes("w-full px-3 py-1 border-b border-slate-200 hidden")
+        placeholder = ui.label("No streams yet").classes("text-sm text-muted italic")
+        header = ui.row().classes("w-full px-3 py-1 border-b border-line hidden")
         with header:
             if scope is not None:
-                ui.label("Site").classes("w-16 text-xs font-semibold text-slate-500")
-            ui.label("Name").classes("w-1/4 text-xs font-semibold text-slate-500")
-            ui.label("Format").classes("w-1/6 text-xs font-semibold text-slate-500")
-            ui.label("Status").classes("w-1/6 text-xs font-semibold text-slate-500")
-            ui.label("Size").classes("w-1/6 text-xs font-semibold text-slate-500")
-            ui.label("Opened").classes("w-1/6 text-xs font-semibold text-slate-500")
-            ui.label("Artifact").classes("w-auto text-xs font-semibold text-slate-500")
+                ui.label("Site").classes("w-16 text-xs font-semibold text-muted")
+            ui.label("Name").classes("w-1/4 text-xs font-semibold text-muted")
+            ui.label("Format").classes("w-1/6 text-xs font-semibold text-muted")
+            ui.label("Status").classes("w-1/6 text-xs font-semibold text-muted")
+            ui.label("Size").classes("w-1/6 text-xs font-semibold text-muted")
+            ui.label("Opened").classes("w-1/6 text-xs font-semibold text-muted")
+            ui.label("Artifact").classes("w-auto text-xs font-semibold text-muted")
         rows_container = ui.column().classes("w-full gap-0")
 
     placeholder_removed = False
@@ -98,24 +98,22 @@ def create_file_streams_panel(
         opened_at = format_time_short(evt.get("occurred_at") or evt.get("received_at") or "")
 
         with rows_container:
-            with ui.row().classes(
-                "w-full px-3 py-1.5 border-b border-slate-100 items-center"
-            ) as line:
+            with ui.row().classes("w-full px-3 py-1.5 border-b border-line items-center") as line:
                 site_lbl = (
                     ui.label(scope.site_of(evt) or "—").classes(
-                        "w-16 text-sm font-semibold text-slate-600"
+                        "w-16 text-sm font-semibold text-muted"
                     )
                     if scope is not None
                     else None
                 )
-                ui.label(name).classes("w-1/4 text-sm font-mono text-slate-700")
-                ui.label(fmt).classes("w-1/6 text-xs text-slate-500 font-mono")
+                ui.label(name).classes("w-1/4 text-sm font-mono text-text")
+                ui.label(fmt).classes("w-1/6 text-xs text-muted font-mono")
                 status_lbl = ui.label("OPEN").classes(_STATUS_OPEN_CLS)
                 # wrap status so we can swap classes via remove/add later
                 status_wrap = ui.row().classes("w-1/6 items-center")
                 status_wrap.move(status_lbl)  # no-op container for layout consistency
-                size_lbl = ui.label("—").classes("w-1/6 text-xs font-mono text-slate-500")
-                ui.label(opened_at).classes("w-1/6 text-xs text-slate-400")
+                size_lbl = ui.label("—").classes("w-1/6 text-xs font-mono text-muted")
+                ui.label(opened_at).classes("w-1/6 text-xs text-muted")
                 link_container = ui.row().classes("w-auto items-center")
         stream_rows[sid] = (status_lbl, size_lbl, link_container)
         lines[sid] = (line, site_lbl, evt)
@@ -143,7 +141,7 @@ def create_file_streams_panel(
                 # available for live streams).
                 encoded = urllib.parse.quote(uri, safe="")
                 ui.link("open →", f"/api/files?uri={encoded}").classes(
-                    "text-xs text-blue-600 hover:underline"
+                    "text-xs text-accent hover:underline"
                 )
 
     def _apply_site_filter() -> None:

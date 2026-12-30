@@ -110,7 +110,7 @@ def test_each_reading_is_on_the_row_a_run_would_take(tmp_path: Path) -> None:
     page.part = data.Part(ws, "board")
     page.recorded = {"rail": ("V", taken)}
     strips = [page._strip(row) for row in _rows(ws).values()]
-    none_outside = 'd="" stroke="var(--fail)"'
+    none_outside = 'd="" stroke="var(--tk-fail)"'
     assert none_outside in strips[0]  # 3.31 V at 25 °C, inside its row
     assert none_outside in strips[1]  # 3.5 V passed at 85 °C
     assert none_outside not in strips[2]  # 3.35 V failed at -20 °C

@@ -11,6 +11,7 @@ from testerkit.ui.shared.components import (
     data_table,
     display_status,
     format_datetime,
+    page_layout,
     render_definition_error,
     render_no_data_card,
     render_skeleton,
@@ -35,19 +36,21 @@ async def dashboard_page():
     # screenshot-regeneration script (scripts/regenerate-ui-
     # screenshots.py). Don't drop them without updating that
     # script's MANIFEST.
-    with ui.column().classes("w-full p-6 gap-6"):
+    with page_layout():
         with ui.row().classes("items-center gap-2"):
-            ui.icon("memory").classes("text-slate-600")
-            ui.label("Stations").classes("text-lg font-semibold text-slate-700")
+            ui.icon("memory", size="18px").classes("text-muted")
+            ui.label("Stations").classes("testerkit-title")
         stations_container = (
             ui.row().classes("gap-4 flex-wrap w-full").props('data-testid="dashboard-stations"')
         )
         render_skeleton(stations_container, "h-24")
 
         with ui.row().classes("items-center gap-2 mt-4"):
-            ui.icon("history").classes("text-slate-600")
-            ui.label("Recent Runs").classes("text-lg font-semibold text-slate-700")
-        runs_container = ui.column().classes("w-full").props('data-testid="dashboard-runs"')
+            ui.icon("history", size="18px").classes("text-muted")
+            ui.label("Recent Runs").classes("testerkit-title")
+        runs_container = (
+            ui.column().classes("testerkit-holder w-full").props('data-testid="dashboard-runs"')
+        )
         render_skeleton(runs_container, "h-48")
 
     async def _load_dashboard() -> None:
@@ -95,10 +98,10 @@ def _station_card(station):
     """Render a station card."""
     with ui.card().classes("w-80"):
         with ui.row().classes("items-start justify-between"):
-            ui.label(station.name or station.id).classes("text-lg font-semibold")
-            ui.badge("Ready", color="green").props("outline")
-        ui.label(station.description or "").classes("text-sm text-slate-600 mt-1")
-        with ui.row().classes("text-xs text-slate-500 gap-4 mt-3"):
+            ui.label(station.name or station.id).classes("testerkit-title")
+            ui.badge("Ready", color="positive").props("outline")
+        ui.label(station.description or "").classes("text-sm text-muted")
+        with ui.row().classes("text-xs text-muted gap-4"):
             with ui.row().classes("items-center gap-1"):
                 ui.icon("tag", size="xs")
                 ui.label(station.id)
@@ -109,65 +112,65 @@ def _station_card(station):
             "Start Test",
             icon="play_arrow",
             on_click=lambda _, s=station: ui.navigate.to(f"/launch?station={s.id}"),
-        ).classes("mt-4 w-full").props("outline")
+        ).classes("testerkit-button").classes("w-full").props("outline")
 
 
 def _getting_started_card():
     """Render onboarding card for empty projects."""
-    with ui.column().classes("w-full p-6 gap-6"):
+    with ui.column().classes("w-full gap-3"):
         with ui.card().classes("w-full max-w-2xl mx-auto"):
-            ui.label("Getting Started").classes("text-2xl font-bold text-slate-800")
-            ui.label("Set up your first test bench in three steps.").classes("text-slate-600 mt-1")
+            ui.label("Getting Started").classes("testerkit-title")
+            ui.label("Set up your first test bench in three steps.").classes("text-muted mt-1")
 
             with ui.column().classes("gap-4 mt-6"):
                 # Step 1
                 with ui.row().classes("items-start gap-3"):
-                    ui.badge("1", color="blue").classes("mt-1")
+                    ui.badge("1", color="primary").classes("mt-1")
                     with ui.column().classes("gap-1"):
                         ui.label("Create a station").classes("font-semibold")
                         ui.label("Define which instruments are at your bench.").classes(
-                            "text-sm text-slate-600"
+                            "text-sm text-muted"
                         )
                         ui.label("testerkit station setup").classes(
-                            "text-xs text-slate-400 font-mono mt-1"
+                            "text-xs text-muted font-mono mt-1"
                         )
 
                 # Step 2
                 with ui.row().classes("items-start gap-3"):
-                    ui.badge("2", color="blue").classes("mt-1")
+                    ui.badge("2", color="primary").classes("mt-1")
                     with ui.column().classes("gap-1"):
                         ui.label("Write a test").classes("font-semibold")
                         ui.label("Scaffold a test file with instrument fixtures.").classes(
-                            "text-sm text-slate-600"
+                            "text-sm text-muted"
                         )
                         ui.label("testerkit new-test <name>").classes(
-                            "text-xs text-slate-400 font-mono mt-1"
+                            "text-xs text-muted font-mono mt-1"
                         )
 
                 # Step 3
                 with ui.row().classes("items-start gap-3"):
-                    ui.badge("3", color="blue").classes("mt-1")
+                    ui.badge("3", color="primary").classes("mt-1")
                     with ui.column().classes("gap-1"):
                         ui.label("Run it").classes("font-semibold")
                         ui.label("Run with mock instruments first, then real hardware.").classes(
-                            "text-sm text-slate-600"
+                            "text-sm text-muted"
                         )
                         ui.label("pytest --mock-instruments").classes(
-                            "text-xs text-slate-400 font-mono mt-1"
+                            "text-xs text-muted font-mono mt-1"
                         )
 
             ui.separator().classes("mt-4")
             with ui.row().classes("items-center gap-2 mt-2"):
-                ui.icon("lightbulb", size="sm").classes("text-amber-500")
-                ui.label("Or start with a full example:").classes("text-sm text-slate-600")
-                ui.label("testerkit init --starter").classes("text-sm font-mono text-slate-500")
+                ui.icon("lightbulb", size="sm").classes("text-warn")
+                ui.label("Or start with a full example:").classes("text-sm text-muted")
+                ui.label("testerkit init --starter").classes("text-sm font-mono text-muted")
 
 
 def _render_recent_runs(runs: list) -> None:
     """Render recent runs table.
 
     The Outcome cell carries the standard status chip and — when the
-    run has pending operator prompts — an amber bell badge that
+    run has pending operator prompts — a ``warn`` bell badge that
     deep-links straight to ``/live/{run_id}``. Same shape as the
     main ``/results`` table so the operator sees one visual idiom
     everywhere they look at run outcomes.

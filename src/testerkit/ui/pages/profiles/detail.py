@@ -30,31 +30,31 @@ def profile_detail_page(name: str):
     with page_layout():
         if broken:
             config_error_card(broken)
-            ui.link("← Back to Profiles", "/profiles").classes("text-blue-600 hover:underline")
+            ui.link("← Back to Profiles", "/profiles").classes("text-accent hover:underline")
             return
         if profile is None:
             with ui.card().classes("w-full p-6 text-center"):
-                ui.label(f"Profile '{name}' not found.").classes("text-xl text-slate-600")
-                ui.link("← Back to Profiles", "/profiles").classes("text-blue-600 hover:underline")
+                ui.label(f"Profile '{name}' not found.").classes("text-xl text-muted")
+                ui.link("← Back to Profiles", "/profiles").classes("text-accent hover:underline")
             return
 
         # Header row
         with ui.row().classes("items-center justify-between w-full"):
             with ui.row().classes("items-center gap-2"):
-                ui.icon("layers").classes("text-slate-600")
-                ui.label(name).classes("text-lg font-semibold text-slate-700")
+                ui.icon("layers").classes("text-muted")
+                ui.label(name).classes("testerkit-title")
             with ui.row().classes("gap-2"):
                 if profile.sequence:  # one without a sequence has no editor
                     ui.button(
                         "Edit",
                         icon="edit",
                         on_click=lambda: ui.navigate.to(f"/profiles/{quote(name)}/edit"),
-                    ).props("flat")
+                    ).classes("testerkit-button").props("flat")
                 ui.button(
                     "Launch Test",
                     icon="play_arrow",
                     on_click=lambda: ui.navigate.to(f"/launch?test_profile={name}"),
-                ).props("color=primary")
+                ).classes("testerkit-button").props("color=primary")
 
         # Summary card — phase, sequence, stations, fixture, steps
         with ui.card().classes("w-full"):
@@ -71,7 +71,7 @@ def profile_detail_page(name: str):
             detail = profile_detail(name)
         except ConfigError as exc:
             config_error_card_for(exc, name)
-            ui.link("← Back to Profiles", "/profiles").classes("text-blue-600 hover:underline")
+            ui.link("← Back to Profiles", "/profiles").classes("text-accent hover:underline")
             return
         if detail is not None and detail.steps:
             with ui.card().classes("w-full"):
@@ -80,7 +80,7 @@ def profile_detail_page(name: str):
                     ui.label(
                         "The profile's sequence, as this profile leaves it. "
                         "Each limit names the layer it comes from."
-                    ).classes("text-xs text-slate-500")
+                    ).classes("text-xs text-muted")
                 data_table(
                     [
                         {"name": "path", "label": "Step", "field": "path", "align": "left"},
@@ -116,7 +116,7 @@ def profile_detail_page(name: str):
             with ui.card().classes("w-full"):
                 with ui.card_section():
                     ui.label("Keys").classes("font-semibold")
-                    ui.label("What each `steps:` key names.").classes("text-xs text-slate-500")
+                    ui.label("What each `steps:` key names.").classes("text-xs text-muted")
                 data_table(
                     [
                         {"name": "key", "label": "Key", "field": "key", "align": "left"},
@@ -136,13 +136,13 @@ def profile_detail_page(name: str):
         with ui.card().classes("w-full"):
             with ui.card_section():
                 ui.label("Profile YAML").classes("font-semibold")
-                ui.label("This profile's own file.").classes("text-xs text-slate-500")
+                ui.label("This profile's own file.").classes("text-xs text-muted")
             with ui.card_section():
                 yaml_text = authoring_dump(profile)
                 ui.code(yaml_text, language="yaml").classes("w-full")
 
         with ui.row().classes("mt-2"):
-            ui.link("← Back to Profiles", "/profiles").classes("text-blue-600 hover:underline")
+            ui.link("← Back to Profiles", "/profiles").classes("text-accent hover:underline")
 
 
 @ui.page("/profiles/{name}/edit")
@@ -165,5 +165,5 @@ def _state(step: ProfileStepView) -> str:
 
 def _meta_field(label: str, value: str) -> None:
     with ui.column().classes("gap-0"):
-        ui.label(label).classes("text-xs text-slate-500 uppercase")
-        ui.label(value).classes("text-sm font-medium text-slate-800")
+        ui.label(label).classes("text-xs text-muted")
+        ui.label(value).classes("text-sm font-medium text-text")

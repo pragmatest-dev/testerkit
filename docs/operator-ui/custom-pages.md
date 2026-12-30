@@ -102,6 +102,30 @@ These functions from `testerkit.ui` make the page look like the built-in ones:
 | `data_table(columns=..., rows=..., row_key=...)` | a table |
 | `format_datetime(time)` | a time in the browser's time zone, for a table column named in `time_columns` |
 
+## Colours and fonts
+
+Your page has the look of the built-in pages once it calls one of `create_layout`, `page_layout`, `page_header` or `data_table`, or draws one of TesterKit's tables or live panels, also with a server of your own.
+
+Name a colour by what it is for, and it matches the built-in pages:
+
+| For | Tailwind classes | CSS variables |
+|---|---|---|
+| the page, cards, strips | `bg-surface`, `bg-raised`, `bg-sunken` | `--tk-surface`, `--tk-surface-raised`, `--tk-surface-sunken` |
+| lines | `border-line`, `border-line-strong` | `--tk-line`, `--tk-line-strong` |
+| text | `text-text`, `text-muted` | `--tk-text`, `--tk-text-muted` |
+| actions | `text-accent`, `bg-accent-soft` | `--tk-accent`, `--tk-accent-soft` |
+| outcomes | `text-pass`, `text-fail`, `text-warn`, `text-skip`, `text-run`; a soft ground as in `bg-pass-soft` | `--tk-pass`, `--tk-pass-soft` and so on |
+| chart series | `text-chart-1` to `text-chart-8` | `--tk-chart-1` to `--tk-chart-8` |
+
+```python
+ui.label("Out of range").classes("bg-fail-soft text-fail px-2 rounded")
+ui.element("div").style("border-left: 3px solid var(--tk-accent)")
+```
+
+A class or a style that you put on an element wins over the built-in look.
+
+Importing from `testerkit.ui` also changes NiceGUI's defaults: tabs are compact with the icon beside the word, input fields are compact, and a `ui.echart` takes the colours of the built-in charts. A chart or an element that sets its own keeps it.
+
 ## Load errors
 
 A page that doesn't load is left out, and the server and the other pages still start. The reason is in the output of `testerkit serve`. Here `ui/scope.py` imports a module that doesn't exist (the traceback is shortened):

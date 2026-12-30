@@ -1,0 +1,142 @@
+/* The look of every page of the operator UI: the only file that names a colour, a font or a
+   shadow. Change a value here and the lists, the editors, the charts, the reports' outcomes and
+   custom pages follow. The --tk- names are public: a page of your own may use them. */
+
+@font-face{font-family:TkGeist;font-weight:100 900;font-display:swap;src:url(editor/fonts/Geist-Variable.woff2) format("woff2")}
+@font-face{font-family:TkGeistMono;font-weight:100 900;font-display:swap;src:url(editor/fonts/GeistMono-Variable.woff2) format("woff2")}
+@font-face{font-family:TkSelawik;font-weight:700;font-display:swap;src:url(editor/fonts/selawkb.ttf) format("truetype")}
+
+/* ---- names and values, light ---- */
+body{
+  /* grounds */
+  --tk-surface:#faf7f2;          /* the page */
+  --tk-surface-raised:#fff;      /* cards, tables, fields' menus */
+  --tk-surface-sunken:#f2ede5;   /* tab strips, hover, neutral badges */
+  /* lines */
+  --tk-line:#e4ddd2;--tk-line-strong:#cfc6b8;
+  /* text */
+  --tk-text:#2b3038;--tk-text-muted:#5c636d;
+  /* actions: links, the one filled button, the chosen tab */
+  --tk-accent:#0067c8;--tk-accent-soft:#e3effb;--tk-on-accent:#fffffe;
+  /* outcomes: text and line on a ground, and the soft ground of a badge */
+  --tk-pass:#137a3a;--tk-pass-soft:#d9f0e0;
+  --tk-fail:#be123c;--tk-fail-soft:#fbe1e7;
+  --tk-warn:#a04a04;--tk-warn-soft:#fbeacb;   /* errored, terminated, a waiting prompt */
+  --tk-skip:#5c636d;--tk-skip-soft:#e7e1d8;   /* done (filled); skipped, waiting, never ran (outline) */
+  --tk-run:#0067c8;--tk-run-soft:#e3effb;     /* running */
+  /* limits and ranges in drawings */
+  --tk-band:#e9eef3;--tk-band-edge:#2b3038;--tk-dot:#5c6774;
+  /* chart series, in this order; their meaning is the legend's */
+  --tk-chart-1:#0067c8;--tk-chart-2:#b85c00;--tk-chart-3:#0b7a5b;--tk-chart-4:#7a4fc9;
+  --tk-chart-5:#c2347f;--tk-chart-6:#0e7f96;--tk-chart-7:#5d7a12;--tk-chart-8:#8a5a44;
+  /* side menu */
+  --tk-menu:#2b3038;--tk-menu-raised:#3b424c;--tk-menu-line:#474f5a;--tk-menu-text:#faf7f2;--tk-menu-text-muted:#b7bdc5;
+  --tk-menu-mark:#74b6ff;--tk-menu-warn:#fbbf55;
+  --tk-shadow:0 1px 2px #2b303814,0 8px 24px #2b30381a;
+  --tk-font-text:TkGeist,ui-sans-serif,"Segoe UI",system-ui,sans-serif;
+  --tk-font-code:TkGeistMono,ui-monospace,Menlo,monospace;
+  --tk-font-title:TkSelawik,TkGeist,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+/* ---- the same names, dark ---- */
+body.body--dark{
+  --tk-surface:#1a1e23;--tk-surface-raised:#22272e;--tk-surface-sunken:#15181c;
+  --tk-line:#343b44;--tk-line-strong:#4b545f;
+  --tk-text:#faf7f2;--tk-text-muted:#b7bdc5;
+  --tk-accent:#56a6ff;--tk-accent-soft:#1c344f;--tk-on-accent:#0c1826;
+  --tk-pass:#5fd08a;--tk-pass-soft:#1b3d29;--tk-fail:#ff7d95;--tk-fail-soft:#4a1d29;
+  --tk-warn:#fbbf55;--tk-warn-soft:#46330f;--tk-skip:#b7bdc5;--tk-skip-soft:#343b44;
+  --tk-run:#56a6ff;--tk-run-soft:#1c344f;
+  --tk-band:#2f3a46;--tk-band-edge:#faf7f2;--tk-dot:#a7b1bd;
+  --tk-chart-1:#56a6ff;--tk-chart-2:#f0a04b;--tk-chart-3:#4fc79b;--tk-chart-4:#b79af5;
+  --tk-chart-5:#f07db4;--tk-chart-6:#55c3d8;--tk-chart-7:#a9c752;--tk-chart-8:#cfa28c;
+  --tk-menu:#15181c;--tk-menu-raised:#2a3038;--tk-menu-line:#343b44;
+  --tk-shadow:0 1px 2px #0006,0 8px 28px #0007;
+  color-scheme:dark;
+}
+
+/* ---- how NiceGUI's own elements look ----
+   In the layer "components": stronger than Quasar and NiceGUI, weaker than a Tailwind class or
+   a style that a page puts on an element. */
+@layer theme, base, quasar, nicegui, components, utilities, overrides, quasar_importants;
+@layer components{
+  body{background:var(--tk-surface);color:var(--tk-text);font:13px/1.45 var(--tk-font-text);-webkit-font-smoothing:antialiased}
+  .q-page{background:var(--tk-surface)}
+  .nicegui-content:has(>.testerkit-page){padding:0}
+  .testerkit-time,.q-table,.testerkit-stat{font-variant-numeric:tabular-nums}
+  .testerkit-title{font:700 16px/1.4 var(--tk-font-title);color:var(--tk-text)}
+  .testerkit-stat{font:700 20px/1.25 var(--tk-font-title)}
+  .font-mono,.nicegui-log{font-family:var(--tk-font-code)}
+
+  .q-header.testerkit-header{background:var(--tk-surface);color:var(--tk-text);box-shadow:none;border-bottom:1px solid var(--tk-line)}
+  .nicegui-header.testerkit-header{min-height:var(--header-height);padding:0 16px;align-items:center}
+  /* A header of a page's own keeps the main colour; in dark its text is the dark one. */
+  body.body--dark .q-header:not(.testerkit-header):not([class*="bg-"]){color:var(--tk-on-accent)}
+  .q-drawer{background:var(--tk-menu);color:var(--tk-menu-text)}
+  .q-drawer .q-icon{font-size:17px}
+  .testerkit-page>.testerkit-holder:empty{display:none}
+  .q-drawer--bordered.q-drawer--left{border-right:0}
+  .nicegui-drawer{gap:0;padding:8px}
+
+  .q-card,.q-card--dark{background:var(--tk-surface-raised);color:var(--tk-text);border:1px solid var(--tk-line);border-radius:10px;box-shadow:none}
+  .nicegui-card{padding:12px 14px;gap:10px}
+  .q-card__section--vert{padding:4px 2px}
+  .q-separator{background:var(--tk-line)}
+  .q-menu,.q-dialog .q-card{background:var(--tk-surface-raised);color:var(--tk-text);border:1px solid var(--tk-line-strong);border-radius:8px;box-shadow:var(--tk-shadow)}
+  .q-menu .q-item{min-height:32px}
+  .q-item--active{color:var(--tk-accent);background:var(--tk-accent-soft)}
+
+  .q-table__card,.q-table--dark{background:var(--tk-surface-raised);color:var(--tk-text);border-radius:10px;box-shadow:none}
+  .q-table--bordered{border:1px solid var(--tk-line)}
+  .q-table thead tr,.q-table tbody td{height:34px}
+  .q-table th{height:32px;padding:0 14px;font:500 12px var(--tk-font-text);color:var(--tk-text-muted);background:var(--tk-surface-sunken);border-color:var(--tk-line)}
+  .q-table td{padding:4px 14px;font-size:13px;border-color:var(--tk-line)}
+  .q-table tbody tr:hover{background:var(--tk-surface);cursor:pointer}
+  .q-table tbody td:before{background:none}
+  .q-table__bottom{min-height:38px;padding:0 14px;color:var(--tk-text-muted);border-color:var(--tk-line);font-size:12px}
+  .q-table__bottom .q-table__control{flex-wrap:wrap;justify-content:flex-end}
+  .q-table__bottom .q-field__native,.q-table__bottom .q-field__marginal{color:var(--tk-text)}
+
+  .q-btn{min-height:32px;padding:0 12px;border-radius:7px;font:500 13px var(--tk-font-text);text-transform:none}
+  .q-btn--dense{min-height:28px;padding:0 9px}
+  .q-btn--round{min-width:32px;padding:0;border-radius:50%}
+  .q-btn--rectangle:not(.q-btn--flat):before{box-shadow:none}
+  .q-btn--outline{background:var(--tk-surface-raised)}
+  .q-btn--outline:before{border-color:var(--tk-line-strong)}
+  .q-btn .q-icon{font-size:18px}
+  .q-btn .q-icon.on-left{margin-right:7px}
+
+  .q-tabs{color:var(--tk-text-muted)}
+  .q-tabs__content--align-center{justify-content:flex-start}
+  .q-tab{min-height:34px;padding:0 11px;text-transform:none}
+  .q-tab__label{font:500 13px var(--tk-font-text)}
+  .q-tab__icon{font-size:17px}
+  .q-tab--active{color:var(--tk-text)}
+  .q-tab__indicator{background:var(--tk-accent)}
+  .q-tab-panels,.q-tab-panels--dark{background:none}
+  .nicegui-tab-panel{padding:12px 0 0}
+
+  .q-field--outlined .q-field__control{border-radius:7px;background:var(--tk-surface-raised)}
+  .q-field--outlined .q-field__control:before{border-color:var(--tk-line-strong)}
+  .q-field__native,.q-field__input{color:var(--tk-text)}
+  .q-field__label,.q-field__marginal,.q-field__bottom{color:var(--tk-text-muted)}
+  .q-field{font-size:13px}
+  .q-linear-progress{border-radius:4px;height:8px}
+  a.nicegui-link{color:var(--tk-accent)}
+
+  /* A field is outlined, as in the editors. These are Quasar's underlined fields, the ones given
+     no look of their own: a field with filled, outlined, borderless or standout keeps that. */
+  .q-field--standard .q-field__control{padding:0 12px;border-radius:7px;background:var(--tk-surface-raised)}
+  .q-field--standard .q-field__control:before{border:1px solid var(--tk-line-strong);border-radius:7px}
+  .q-field--standard .q-field__control:after{inset:0;height:auto;transform:none;background:none;border:2px solid var(--tk-accent);border-radius:7px;opacity:0}
+  .q-field--standard.q-field--highlighted .q-field__control:after{opacity:1}
+  .q-field--standard.q-field--error .q-field__control:after{border-color:var(--tk-fail)}
+}
+/* Quasar marks these !important in its own layer; only an earlier layer outranks it. */
+@layer theme{
+  /* TesterKit's own buttons only: a button of a page's own takes the colour the page gives it. */
+  .q-btn.testerkit-button.bg-primary,.testerkit-button .q-btn.bg-primary{color:var(--tk-on-accent)!important}
+  .q-btn--outline.testerkit-button.text-primary{color:var(--tk-text)!important}
+  .q-tab__icon{font-size:17px!important}
+  :focus-visible{outline:2px solid var(--tk-accent);outline-offset:1px}
+}

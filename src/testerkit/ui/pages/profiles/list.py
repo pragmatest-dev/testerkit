@@ -30,12 +30,16 @@ def _ask_the_sequence(sequences: list[str]) -> None:
         open_new_profile(str(sequence.value))
 
     with ui.dialog(value=True) as dialog, ui.card().classes("p-4 w-80"):
-        ui.label("New profile").classes("text-lg font-semibold text-slate-700")
+        ui.label("New profile").classes("text-lg font-semibold text-text")
         only = sequences[0] if len(sequences) == 1 else None
         sequence = ui.select(sequences, label="Sequence", value=only).classes("w-full")
         with ui.row().classes("justify-end w-full"):
-            ui.button("Cancel", on_click=dialog.close).props("flat")
-            button = ui.button("Create", on_click=create).props("color=primary")
+            ui.button("Cancel", on_click=dialog.close).classes("testerkit-button").props("flat")
+            button = (
+                ui.button("Create", on_click=create)
+                .classes("testerkit-button")
+                .props("color=primary")
+            )
             button.bind_enabled_from(sequence, "value", backward=bool)
     dialog.on("hide", dialog.delete)
 
@@ -79,11 +83,9 @@ def profiles_page(status: str = ""):
 
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-6 text-center"):
-                ui.icon("layers").classes("text-4xl text-slate-300")
-                ui.label("No profiles configured.").classes("text-slate-500 mt-2")
-                ui.label("Press New, or add profiles/<name>.yaml.").classes(
-                    "text-sm text-slate-400"
-                )
+                ui.icon("layers").classes("text-4xl text-line-strong")
+                ui.label("No profiles configured.").classes("text-muted mt-2")
+                ui.label("Press New, or add profiles/<name>.yaml.").classes("text-sm text-muted")
             return
 
         columns = [

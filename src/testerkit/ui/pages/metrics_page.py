@@ -18,9 +18,13 @@ from testerkit.data.event_store import EventStore
 from testerkit.data.models import ensure_utc
 from testerkit.ui.shared.components import (
     data_table,
+    filter_row,
     format_number,
     multi_select_filter,
+    page_header,
+    page_layout,
     push_url_state,
+    refresh_button,
     render_definition_error,
     render_empty_card,
     render_skeleton,
@@ -29,6 +33,7 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import get_runs_filter_options
+from testerkit.ui.shared.theme import colour
 
 logger = logging.getLogger(__name__)
 
@@ -214,7 +219,7 @@ async def metrics_page(
         except (OSError, ValueError, RuntimeError) as exc:
             summary_container.clear()
             with summary_container:
-                ui.label(f"Error loading data: {exc}").classes("text-red-600")
+                ui.label(f"Error loading data: {exc}").classes("text-fail")
                 with ui.expansion("Stack trace", icon="bug_report").classes("w-full"):
                     ui.code(traceback.format_exc()).classes("text-xs")
             return
@@ -478,17 +483,14 @@ async def metrics_page(
     # see the real values on the next call (Python closure cell semantics).
     # ---------------------------------------------------------------------------
 
-    with ui.column().classes("w-full p-6 gap-6"):
-        with ui.row().classes("items-center justify-between w-full"):
-            with ui.row().classes("items-center gap-2"):
-                ui.icon("analytics").classes("text-slate-600")
-                ui.label("Metrics").classes("text-2xl font-semibold text-slate-700")
+    with page_layout():
+        page_header("Metrics", icon="analytics")
 
         # data-testid attributes are stable selectors for the
         # screenshot-regeneration script (scripts/regenerate-ui-
         # screenshots.py). Don't drop them without updating that
         # script's MANIFEST.
-        with ui.row().classes("gap-4 flex-wrap w-full").props('data-testid="metrics-filters"'):
+        with filter_row().props('data-testid="metrics-filters"'):
             phase_filter = multi_select_filter(
                 "Phase",
                 _PHASE_OPTIONS,
@@ -553,23 +555,19 @@ async def metrics_page(
                 classes="w-40",
             )
 
-            ui.button("Refresh", icon="refresh", on_click=_on_filter_change).props("outline")
+            refresh_button(_on_filter_change)
 
-            development_chip = (
-                ui.chip(
-                    _DEVELOPMENT_HIDDEN_LABEL,
-                    icon="visibility_off",
-                    on_click=_include_development_click,
-                )
-                .props('data-testid="metrics-development-hidden"')
-                .classes("self-center")
-            )
+            development_chip = ui.chip(
+                _DEVELOPMENT_HIDDEN_LABEL,
+                icon="visibility_off",
+                on_click=_include_development_click,
+            ).props('data-testid="metrics-development-hidden"')
             development_chip.tooltip("Click to include development runs")
             development_chip.set_visibility(False)
             development_note = (
                 ui.label(_DEVELOPMENT_ONLY_NOTE)
                 .props('data-testid="metrics-development-only"')
-                .classes("self-center text-sm text-slate-600")
+                .classes("text-sm text-muted")
             )
             development_note.set_visibility(False)
 
@@ -1070,12 +1068,12 @@ def _render_run_level_fallback_body(
     total = sum(outcomes.values())
     if total == 0:
         with container:
-            ui.label("No runs recorded yet.").classes("text-slate-500 italic")
+            ui.label("No runs recorded yet.").classes("text-muted italic")
             ui.label(
                 "Once a test runs (via ``testerkit serve``, ``pytest`` directly, "
                 "or any test runner that loads the testerkit plugin) it will "
                 "appear here."
-            ).classes("text-xs text-slate-400")
+            ).classes("text-xs text-muted")
         return
 
     passed = outcomes.get("passed", 0)
@@ -1084,10 +1082,10 @@ def _render_run_level_fallback_body(
     pass_rate = (passed / total) * 100 if total else 0.0
 
     with container:
-        _metric_card("Total Runs", str(total), "list_alt", "slate")
-        _metric_card("Pass Rate", f"{pass_rate:.1f}%", "check_circle", "green")
-        _metric_card("Failed", str(failed), "error", "red")
-        _metric_card("Errored", str(errored), "warning", "amber")
+        _metric_card("Total Runs", str(total), "list_alt", "muted")
+        _metric_card("Pass Rate", f"{pass_rate:.1f}%", "check_circle", "pass")
+        _metric_card("Failed", str(failed), "error", "fail")
+        _metric_card("Errored", str(errored), "warning", "warn")
 
 
 def _render_summary_cards(
@@ -1106,22 +1104,22 @@ def _render_summary_cards(
     dpmo_str = format_number(int(dpmo)) if dpmo is not None else "—"
     dppm_str = format_number(int(dppm)) if dppm is not None else "—"
     with container:
-        _metric_card("First Pass Yield", f"{fpy * 100:.1f}%", "check_circle", "green")
-        _metric_card("Final Yield", f"{final_yield * 100:.1f}%", "verified", "blue")
-        _metric_card("RTY", rty_str, "playlist_add_check", "teal")
-        _metric_card("Total Runs", str(total_runs), "list_alt", "slate")
-        _metric_card("Total Failures", str(total_failures), "error", "red")
-        _metric_card("DPMO", dpmo_str, "pest_control", "orange")
-        _metric_card("DPPM", dppm_str, "device_unknown", "amber")
+        _metric_card("First Pass Yield", f"{fpy * 100:.1f}%", "check_circle", "pass")
+        _metric_card("Final Yield", f"{final_yield * 100:.1f}%", "verified", "accent")
+        _metric_card("RTY", rty_str, "playlist_add_check", "chart-6")
+        _metric_card("Total Runs", str(total_runs), "list_alt", "muted")
+        _metric_card("Total Failures", str(total_failures), "error", "fail")
+        _metric_card("DPMO", dpmo_str, "pest_control", "warn")
+        _metric_card("DPPM", dppm_str, "device_unknown", "warn")
 
 
 def _metric_card(label: str, value: str, icon: str, color: str) -> None:
     with ui.card().classes("flex-1 min-w-48"):
         with ui.column().classes("gap-2"):
             with ui.row().classes("items-center gap-2"):
-                ui.icon(icon).classes(f"text-{color}-500")
-                ui.label(label).classes("text-sm text-slate-600")
-            ui.label(value).classes("text-3xl font-bold text-slate-800")
+                ui.icon(icon).classes(f"text-{color}")
+                ui.label(label).classes("text-sm text-muted")
+            ui.label(value).classes("text-3xl font-bold text-text")
 
 
 def _normalize_measurement_pareto_rows(raw: list[Any]) -> list[dict[str, Any]]:
@@ -1161,7 +1159,7 @@ def _render_pareto_chart(
     with container, ui.card().classes("w-full"):
         with ui.card_section():
             ui.label(title).classes("font-semibold")
-            ui.label(subtitle).classes("text-xs text-slate-500")
+            ui.label(subtitle).classes("text-xs text-muted")
         ui.echart(
             {
                 "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}},
@@ -1190,14 +1188,14 @@ def _render_pareto_chart(
                         "name": "Failures",
                         "type": "bar",
                         "data": counts,
-                        "itemStyle": {"color": "#ef4444"},
+                        "itemStyle": {"color": colour("fail")},
                     },
                     {
                         "name": "Cumulative %",
                         "type": "line",
                         "yAxisIndex": 1,
                         "data": cumulative,
-                        "itemStyle": {"color": "#1e293b"},
+                        "itemStyle": {"color": colour("text")},
                         "lineStyle": {"width": 2},
                         "symbol": "circle",
                         "symbolSize": 6,
@@ -1274,10 +1272,11 @@ def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
                 "body-cell-ppk",
                 r"""
                 <q-td :props="props">
-                    <q-badge :color="
-                        props.value === 'N/A' ? 'grey' :
-                        parseFloat(props.value) >= 1.33 ? 'green' :
-                        parseFloat(props.value) >= 1.0 ? 'orange' : 'red'
+                    <q-badge :class="
+                        props.value === 'N/A' ? 'bg-skip-soft text-text' :
+                        parseFloat(props.value) >= 1.33 ? 'bg-pass-soft text-pass' :
+                        parseFloat(props.value) >= 1.0 ? 'bg-warn-soft text-warn' :
+                        'bg-fail-soft text-fail'
                     ">
                         {{ props.value }}
                     </q-badge>
@@ -1340,7 +1339,7 @@ def _render_trend_chart(container: Any, trend_data: list[Any], day_label: str) -
                             "type": "line",
                             "data": yields,
                             "smooth": True,
-                            "itemStyle": {"color": "#10b981"},
+                            "itemStyle": {"color": colour("pass")},
                             "areaStyle": {"opacity": 0.3},
                         }
                     ],
@@ -1372,8 +1371,8 @@ def _render_time_stats(container: Any, time_stats: dict[str, Any]) -> None:
 
 def _time_stat_card(label: str, value: str) -> None:
     with ui.card().classes("px-6 py-4"):
-        ui.label(label).classes("text-sm text-slate-600")
-        ui.label(value).classes("text-xl font-bold text-slate-800 mt-1")
+        ui.label(label).classes("text-sm text-muted")
+        ui.label(value).classes("text-xl font-bold text-text mt-1")
 
 
 def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None:
@@ -1394,7 +1393,7 @@ def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None
                 "How often unique UUTs needed more than one attempt to clear "
                 "the same step. High retest rates flag flaky tests or marginal "
                 "hardware."
-            ).classes("text-xs text-slate-500")
+            ).classes("text-xs text-muted")
         ui.echart(
             {
                 "tooltip": {"trigger": "axis"},
@@ -1415,7 +1414,7 @@ def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None
                     {
                         "type": "bar",
                         "data": [r.retest_rate or 0 for r in rows],
-                        "itemStyle": {"color": "#f59e0b"},
+                        "itemStyle": {"color": colour("warn")},
                     }
                 ],
             }
@@ -1466,7 +1465,7 @@ def _render_time_loss_body(container: Any, rows: list[Any], day_label: str) -> N
             ui.label(
                 "Wall-clock time spent on failed and errored runs per period — "
                 "where the rig was busy but produced no good data."
-            ).classes("text-xs text-slate-500")
+            ).classes("text-xs text-muted")
         ui.echart(
             {
                 "tooltip": {"trigger": "axis"},
@@ -1485,21 +1484,21 @@ def _render_time_loss_body(container: Any, rows: list[Any], day_label: str) -> N
                         "name": "pass",
                         "type": "bar",
                         "stack": "time",
-                        "itemStyle": {"color": "#10b981"},
+                        "itemStyle": {"color": colour("pass")},
                         "data": [r.pass_time_s or 0 for r in rows],
                     },
                     {
                         "name": "fail",
                         "type": "bar",
                         "stack": "time",
-                        "itemStyle": {"color": "#ef4444"},
+                        "itemStyle": {"color": colour("fail")},
                         "data": [r.fail_time_s or 0 for r in rows],
                     },
                     {
                         "name": "error",
                         "type": "bar",
                         "stack": "time",
-                        "itemStyle": {"color": "#f59e0b"},
+                        "itemStyle": {"color": colour("warn")},
                         "data": [r.error_time_s or 0 for r in rows],
                     },
                 ],
@@ -1551,7 +1550,7 @@ def _render_assets_body(container: Any, pairs: list[dict[str, Any]]) -> None:
                 "this page. "
                 "Filters Phase / Part / Station / Lot don't apply here — "
                 "instruments are keyed by role + resource name, not by run context."
-            ).classes("text-xs text-slate-500")
+            ).classes("text-xs text-muted")
         columns = [
             {"name": "role", "label": "Role", "field": "role", "align": "left"},
             {

@@ -544,11 +544,11 @@ def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
     ]
     assert instruments[1] == ["scope", "not connected"]
     # The word stays beside the colour.
-    assert "background:#fee2e2;color:#991b1b" in html
-    assert "background:#d1fae5;color:#065f46" in html
+    assert "background:#fbe1e7;color:#be123c" in html
+    assert "background:#d9f0e0;color:#137a3a" in html
     # Grey fill: ran, nothing judged. Grey outline: did not run (Y326).
-    assert "background:#e2e8f0;color:#334155;border:1px solid #e2e8f0" in html
-    assert "background:#ffffff;color:#334155;border:1px solid #64748b" in html
+    assert "background:#e7e1d8;color:#2b3038;border:1px solid #e7e1d8" in html
+    assert "background:#fff;color:#2b3038;border:1px solid #5c636d" in html
 
 
 def test_a_running_run_and_step_say_running(tmp_path, monkeypatch):

@@ -56,18 +56,21 @@ def file_detail_page(date: str, session_id: str, filename: str) -> None:
     size = store.size(uri)
 
     with page_layout():
-        with ui.row().classes("items-center justify-between w-full"):
-            page_header(filename)
-            ui.button("Back", icon="arrow_back", on_click=lambda: ui.navigate.to("/files")).props(
-                "flat"
+        page_header(
+            filename,
+            buttons=lambda: ui.button(
+                "Back", icon="arrow_back", on_click=lambda: ui.navigate.to("/files")
             )
+            .classes("testerkit-button")
+            .props("flat"),
+        )
 
         if size is None:
             with ui.card().classes("w-full p-6"):
                 ui.label(f"File not found: file://{date}/{session_id}/{filename}").classes(
-                    "text-slate-600"
+                    "text-muted"
                 )
-                ui.link("← Back to Files", "/files").classes("text-blue-600 hover:underline")
+                ui.link("← Back to Files", "/files").classes("text-accent hover:underline")
             return
 
         # Extension drives the viewer (cheapest reliable signal — the sidecar
@@ -102,7 +105,7 @@ def _render_metadata_card(
             # leaking the raw UUID. Same convention as the session
             # filter banner on /events / /channels / /files.
             # When the session is unknown (stale bookmark, deleted
-            # session, typo), emphasize the field amber so the
+            # session, typo), mark the field with ``warn`` so the
             # asymmetry with a regular "(unknown)" string is visible,
             # matching ``session_filter_banner``'s found/not-found
             # state distinction.
@@ -112,23 +115,23 @@ def _render_metadata_card(
             else:
                 info_field(
                     "Session",
-                    f'<span class="text-amber-700">{session_label} (session not found)</span>',
+                    f'<span class="text-warn">{session_label} (session not found)</span>',
                 )
             ui.button(
                 "Download",
                 icon="download",
                 on_click=lambda: ui.navigate.to(download_url),
-            ).props("color=primary")
+            ).classes("testerkit-button").props("color=primary")
 
         attributes = meta.attributes or {}
         if attributes:
             ui.separator()
             with ui.column().classes("w-full p-4 gap-2"):
-                ui.label("Attributes").classes("text-sm font-medium text-slate-600 uppercase")
+                ui.label("Attributes").classes("text-sm font-medium text-muted")
                 with ui.column().classes("gap-1"):
                     for key, value in sorted(attributes.items()):
                         with ui.row().classes("gap-2 items-baseline"):
-                            ui.label(f"{key}:").classes("text-sm text-slate-500 font-mono")
+                            ui.label(f"{key}:").classes("text-sm text-muted font-mono")
                             ui.label(str(value)).classes("text-sm font-mono")
 
 
@@ -145,7 +148,7 @@ def _render_viewer(store: Any, uri: str, ext: str, size: int, view_url: str) -> 
             ui.label(
                 f"File is {format_file_size(size)} — too large for in-page viewer "
                 f"(cap {format_file_size(_VIEWER_SIZE_CAP_BYTES)}). Use Download."
-            ).classes("text-slate-600")
+            ).classes("text-muted")
         return
 
     if ext in _IMAGE_EXTS:
@@ -171,13 +174,13 @@ def _render_viewer(store: Any, uri: str, ext: str, size: int, view_url: str) -> 
         with ui.card().classes("w-full p-6"):
             ui.label(
                 f"No inline viewer for {ext or 'unknown'} files — use Download to open externally."
-            ).classes("text-slate-600")
+            ).classes("text-muted")
         return
 
     data = store.read(uri)
     if data is None:
         with ui.card().classes("w-full p-4"):
-            ui.label("Could not read file contents.").classes("text-red-600")
+            ui.label("Could not read file contents.").classes("text-fail")
         return
     viewer(data)
 
@@ -188,10 +191,10 @@ def _render_json_viewer(data: bytes) -> None:
         pretty = json.dumps(parsed, indent=2, default=str)
     except (UnicodeDecodeError, ValueError) as exc:
         with ui.card().classes("w-full p-4"):
-            ui.label(f"Could not parse JSON: {exc}").classes("text-red-600")
+            ui.label(f"Could not parse JSON: {exc}").classes("text-fail")
         return
     with ui.card().classes("w-full p-4"):
-        ui.label("JSON").classes("text-sm font-medium text-slate-600 uppercase mb-2")
+        ui.label("JSON").classes("text-sm font-medium text-muted mb-2")
         ui.html(
             f'<pre class="text-xs whitespace-pre-wrap font-mono" '
             f'style="max-height:60vh;overflow:auto">{html.escape(pretty)}</pre>',
@@ -227,7 +230,7 @@ def _render_jsonl_viewer(data: bytes) -> None:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         with ui.card().classes("w-full p-4"):
-            ui.label(f"Could not read file: {exc}").classes("text-red-600")
+            ui.label(f"Could not read file: {exc}").classes("text-fail")
         return
     for line in text.splitlines():
         if not line.strip():
@@ -268,9 +271,9 @@ def _render_jsonl_viewer(data: bytes) -> None:
             header = f"JSONL · {len(rows)} entries"
         if parse_errors:
             header += f" ({parse_errors} unparseable, file-wide)"
-        ui.label(header).classes("text-sm font-medium text-slate-600 uppercase mb-2")
+        ui.label(header).classes("text-sm font-medium text-muted mb-2")
         if not rows:
-            ui.label("(no entries)").classes("text-slate-500 italic")
+            ui.label("(no entries)").classes("text-muted italic")
             return
         columns = [{"name": k, "label": k, "field": k, "align": "left"} for k in keys]
         # Stringify nested values so q-table doesn't choke on dicts/lists.
@@ -295,7 +298,7 @@ def _render_csv_viewer(data: bytes) -> None:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         with ui.card().classes("w-full p-4"):
-            ui.label(f"Could not read CSV: {exc}").classes("text-red-600")
+            ui.label(f"Could not read CSV: {exc}").classes("text-fail")
         return
 
     reader = csv.reader(io.StringIO(text))
@@ -303,7 +306,7 @@ def _render_csv_viewer(data: bytes) -> None:
         header = next(reader)
     except StopIteration:
         with ui.card().classes("w-full p-4"):
-            ui.label("(empty CSV)").classes("text-slate-500 italic")
+            ui.label("(empty CSV)").classes("text-muted italic")
         return
 
     rows: list[dict[str, str]] = []
@@ -316,10 +319,10 @@ def _render_csv_viewer(data: bytes) -> None:
     columns = [{"name": col, "label": col, "field": col, "align": "left"} for col in header]
     with ui.card().classes("w-full p-4"):
         ui.label(f"CSV · {len(rows)} rows · {len(header)} columns").classes(
-            "text-sm font-medium text-slate-600 uppercase mb-2"
+            "text-sm font-medium text-muted mb-2"
         )
         if not rows:
-            ui.label("(no rows)").classes("text-slate-500 italic")
+            ui.label("(no rows)").classes("text-muted italic")
             return
         ui.table(columns=columns, rows=rows, row_key="_idx").classes("w-full")
 
@@ -343,13 +346,13 @@ def _render_npz_waveform_viewer(data: bytes) -> None:
             arrays = {k: archive[k] for k in archive.files}
     except (OSError, ValueError) as exc:
         with ui.card().classes("w-full p-4"):
-            ui.label(f"Could not load .npz: {exc}").classes("text-red-600")
+            ui.label(f"Could not load .npz: {exc}").classes("text-fail")
         return
 
     y_arr = arrays.get("y") if "y" in arrays else next(iter(arrays.values()), None)
     if y_arr is None or not hasattr(y_arr, "shape") or y_arr.size == 0:
         with ui.card().classes("w-full p-4"):
-            ui.label("No plottable array found in .npz.").classes("text-slate-600")
+            ui.label("No plottable array found in .npz.").classes("text-muted")
         return
 
     y_list = y_arr.flatten().tolist()
@@ -361,9 +364,7 @@ def _render_npz_waveform_viewer(data: bytes) -> None:
         x_axis = [str(i) for i in range(len(y_list))]
 
     with ui.card().classes("w-full p-4"):
-        ui.label(f"Waveform · {len(y_list)} samples").classes(
-            "text-sm font-medium text-slate-600 uppercase mb-2"
-        )
+        ui.label(f"Waveform · {len(y_list)} samples").classes("text-sm font-medium text-muted mb-2")
         ui.echart(
             {
                 "tooltip": {"trigger": "axis"},
@@ -392,11 +393,11 @@ def _render_npy_viewer(data: bytes) -> None:
         arr = np.load(io.BytesIO(data), allow_pickle=False)
     except (OSError, ValueError) as exc:
         with ui.card().classes("w-full p-4"):
-            ui.label(f"Could not load .npy: {exc}").classes("text-red-600")
+            ui.label(f"Could not load .npy: {exc}").classes("text-fail")
         return
 
     with ui.card().classes("w-full p-4"):
-        ui.label("NumPy ndarray").classes("text-sm font-medium text-slate-600 uppercase mb-2")
+        ui.label("NumPy ndarray").classes("text-sm font-medium text-muted mb-2")
         with ui.row().classes("gap-6 flex-wrap mb-2"):
             info_field("Shape", str(arr.shape))
             info_field("Dtype", str(arr.dtype))
@@ -416,7 +417,7 @@ def _render_text_viewer(data: bytes) -> None:
         text = data.decode("utf-8")
     except UnicodeDecodeError as exc:
         with ui.card().classes("w-full p-4"):
-            ui.label(f"Could not read as text: {exc}").classes("text-red-600")
+            ui.label(f"Could not read as text: {exc}").classes("text-fail")
         return
     with ui.card().classes("w-full p-4"):
         ui.html(

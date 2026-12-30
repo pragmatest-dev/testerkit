@@ -36,9 +36,9 @@ def tests_page():
 
         if not modules and not orphans:
             with ui.card().classes("w-full p-6 text-center"):
-                ui.icon("science").classes("text-4xl text-slate-300")
-                ui.label("No test files found.").classes("text-slate-500 mt-2")
-                ui.label("Add test_*.py files under tests/.").classes("text-sm text-slate-400")
+                ui.icon("science").classes("text-4xl text-line-strong")
+                ui.label("No test files found.").classes("text-muted mt-2")
+                ui.label("Add test_*.py files under tests/.").classes("text-sm text-muted")
             return
 
         # Group by directory, preserve sorted order
@@ -57,8 +57,8 @@ def tests_page():
 
 
 def _render_directory_header(directory: str) -> None:
-    with ui.row().classes("items-center gap-2 mt-4 mb-1 text-slate-600"):
-        ui.icon("folder").classes("text-slate-400 text-base")
+    with ui.row().classes("items-center gap-2 mt-4 mb-1 text-muted"):
+        ui.icon("folder").classes("text-muted text-base")
         ui.label(f"{directory}/").classes("text-sm font-mono font-semibold")
 
 
@@ -72,10 +72,10 @@ def _render_module_row(module: TestModuleRow, stats_by_path: dict) -> None:
     if module.parse_error:
         with (
             ui.row()
-            .classes("items-center gap-3 ml-6 py-1 px-2 text-red-700 cursor-pointer")
+            .classes("items-center gap-3 ml-6 py-1 px-2 text-fail cursor-pointer")
             .on("click", lambda *_a, m=module: ui.navigate.to(f"/tests/{m.path}"))
         ):
-            ui.icon("warning", size="sm").classes("text-red-600")
+            ui.icon("warning", size="sm").classes("text-fail")
             ui.label(module.name).classes("font-mono text-sm")
             ui.label(f"parse error: {module.parse_error[:60]}").classes("text-xs italic")
         return
@@ -95,39 +95,39 @@ def _render_module_row(module: TestModuleRow, stats_by_path: dict) -> None:
 
     with (
         ui.row()
-        .classes("items-center gap-4 ml-6 py-1 px-2 rounded hover:bg-slate-50 cursor-pointer")
+        .classes("items-center gap-4 ml-6 py-1 px-2 rounded hover:bg-sunken cursor-pointer")
         .on("click", lambda *_a, m=module: ui.navigate.to(f"/tests/{m.path}"))
     ):
-        ui.icon("description", size="sm").classes("text-slate-500")
+        ui.icon("description", size="sm").classes("text-muted")
         ui.label(module.name).classes("font-mono text-sm flex-1")
 
         # Test count + class count
-        with ui.row().classes("items-center gap-1 text-xs text-slate-600 min-w-24"):
+        with ui.row().classes("items-center gap-1 text-xs text-muted min-w-24"):
             ui.label(f"{test_count} tests")
             if class_count:
                 ui.label(f"· {class_count} class{'es' if class_count > 1 else ''}").classes(
-                    "text-slate-500"
+                    "text-muted"
                 )
 
         # Parametrize total (rough vector count)
         if parametrize_total:
-            ui.badge(f"~{parametrize_total} vectors", color="grey-3").props(
-                "outline text-color=grey-7"
+            ui.badge(f"~{parametrize_total} vectors", color=None).props("outline").classes(
+                "text-muted"
             )
 
         # Markers chips
         with ui.row().classes("items-center gap-1"):
             for marker in markers_summary[:4]:
-                ui.badge(marker, color="grey-3").props("text-color=grey-8 dense")
+                ui.badge(marker, color=None).props("dense").classes("bg-sunken text-text")
             if len(markers_summary) > 4:
-                ui.label(f"+{len(markers_summary) - 4}").classes("text-xs text-slate-500")
+                ui.label(f"+{len(markers_summary) - 4}").classes("text-xs text-muted")
 
         # Run-history summary (only when any runs exist for this module)
         if runs_total:
-            with ui.row().classes("items-center gap-1 text-xs text-slate-600"):
-                ui.label(f"{runs_total} runs").classes("text-slate-700")
+            with ui.row().classes("items-center gap-1 text-xs text-muted"):
+                ui.label(f"{runs_total} runs").classes("text-text")
                 if failed_total:
-                    ui.label(f"· {failed_total} failed").classes("text-red-600")
+                    ui.label(f"· {failed_total} failed").classes("text-fail")
 
 
 def _render_orphans_section(orphans: list) -> None:
@@ -136,9 +136,9 @@ def _render_orphans_section(orphans: list) -> None:
     Renames / deletions / runs from a different code state surface here.
     """
     with ui.row().classes("items-center gap-2 mt-6"):
-        ui.icon("history_toggle_off").classes("text-amber-600")
+        ui.icon("history_toggle_off").classes("text-warn")
         ui.label("Observed in history (no matching source)").classes(
-            "text-base font-semibold text-slate-700"
+            "text-base font-semibold text-text"
         )
         ui.badge(f"{len(orphans)}", color="warning").props("outline")
 
@@ -146,7 +146,7 @@ def _render_orphans_section(orphans: list) -> None:
         "Tests in run history that are not in any current "
         "test_*.py file — likely renamed, deleted, or run from a "
         "different code state."
-    ).classes("text-sm text-slate-500 mb-1")
+    ).classes("text-sm text-muted mb-1")
 
     columns = [
         {

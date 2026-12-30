@@ -4,7 +4,10 @@ from nicegui import ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.matching.service import MatchStationRow
-from testerkit.ui.shared.components import render_definition_error
+from testerkit.ui.shared.components import (
+    page_layout,
+    render_definition_error,
+)
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_parts,
@@ -33,7 +36,7 @@ def part_stations_page(part_id: str):
     else:
         create_layout("Part Not Found")
 
-    with ui.column().classes("w-full p-6 gap-6"):
+    with page_layout():
         if part:
             try:
                 _render_station_compatibility(part_id, part)
@@ -54,7 +57,7 @@ def _render_station_compatibility(part_id: str, part: dict):
 
     # Header with back link
     with ui.row().classes("items-center gap-4 mb-4"):
-        ui.link(f"← {part['name']}", f"/parts/{part_id}").classes("text-blue-600 hover:underline")
+        ui.link(f"← {part['name']}", f"/parts/{part_id}").classes("text-accent hover:underline")
 
     # Summary card
     with ui.card().classes("w-full"):
@@ -63,30 +66,30 @@ def _render_station_compatibility(part_id: str, part: dict):
             if part_model:
                 char_count = len(part_model.characteristics)
                 ui.label(f"Matching stations against {char_count} characteristic(s)").classes(
-                    "text-sm text-slate-500"
+                    "text-sm text-muted"
                 )
 
         with ui.card_section():
             with ui.row().classes("gap-6"):
                 with ui.column().classes("items-center"):
-                    ui.label(str(len(compatible))).classes("text-2xl font-bold text-emerald-600")
-                    ui.label("Ready").classes("text-xs text-slate-500")
+                    ui.label(str(len(compatible))).classes("text-2xl font-bold text-pass")
+                    ui.label("Ready").classes("text-xs text-muted")
                 with ui.column().classes("items-center"):
-                    ui.label(str(len(partial))).classes("text-2xl font-bold text-amber-600")
-                    ui.label("Partial").classes("text-xs text-slate-500")
+                    ui.label(str(len(partial))).classes("text-2xl font-bold text-warn")
+                    ui.label("Partial").classes("text-xs text-muted")
                 with ui.column().classes("items-center"):
-                    ui.label(str(len(incompatible))).classes("text-2xl font-bold text-slate-400")
-                    ui.label("None").classes("text-xs text-slate-500")
+                    ui.label(str(len(incompatible))).classes("text-2xl font-bold text-muted")
+                    ui.label("None").classes("text-xs text-muted")
 
     # Fully compatible stations
     if compatible:
         with ui.card().classes("w-full mt-4"):
             with ui.card_section():
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("check_circle").classes("text-emerald-500")
-                    ui.label("Ready to Test").classes("text-lg font-semibold text-emerald-600")
+                    ui.icon("check_circle").classes("text-pass")
+                    ui.label("Ready to Test").classes("text-lg font-semibold text-pass")
                 ui.label("These stations have all required instruments.").classes(
-                    "text-sm text-slate-500"
+                    "text-sm text-muted"
                 )
 
             with ui.card_section():
@@ -98,13 +101,13 @@ def _render_station_compatibility(part_id: str, part: dict):
         with ui.card().classes("w-full mt-4"):
             with ui.card_section():
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("warning").classes("text-amber-500")
+                    ui.icon("warning").classes("text-warn")
                     ui.label("Needs Additional Instruments").classes(
-                        "text-lg font-semibold text-amber-600"
+                        "text-lg font-semibold text-warn"
                     )
                 ui.label(
                     "Add missing instruments to enable full testing, or use simulation."
-                ).classes("text-sm text-slate-500")
+                ).classes("text-sm text-muted")
 
             with ui.card_section():
                 for station in partial:
@@ -114,24 +117,24 @@ def _render_station_compatibility(part_id: str, part: dict):
     if incompatible:
         with ui.expansion("Incompatible Stations", icon="block").classes("w-full mt-4"):
             ui.label("These stations have none of the required instruments.").classes(
-                "text-sm text-slate-500 mb-2"
+                "text-sm text-muted mb-2"
             )
             for station in incompatible:
-                with ui.row().classes("items-center gap-3 py-2 border-b border-slate-100"):
-                    ui.icon("block").classes("text-slate-300")
+                with ui.row().classes("items-center gap-3 py-2 border-b border-line"):
+                    ui.icon("block").classes("text-line-strong")
                     with ui.column().classes("gap-0"):
-                        ui.label(station.name or station.id).classes("text-slate-500")
+                        ui.label(station.name or station.id).classes("text-muted")
                         if station.location:
-                            ui.label(f"({station.location})").classes("text-xs text-slate-400")
+                            ui.label(f"({station.location})").classes("text-xs text-muted")
                         _render_band_findings(station)
 
     # No stations at all
     if not compatible and not partial and not incompatible:
         with ui.card().classes("w-full mt-4 p-6 text-center"):
-            ui.icon("search_off").classes("text-4xl text-slate-300")
-            ui.label("No stations found").classes("text-lg text-slate-500 mt-2")
+            ui.icon("search_off").classes("text-4xl text-line-strong")
+            ui.label("No stations found").classes("text-lg text-muted mt-2")
             ui.label("Run `testerkit station setup`, or add stations/<id>.yaml.").classes(
-                "text-sm text-slate-400"
+                "text-sm text-muted"
             )
 
     # Action buttons
@@ -140,76 +143,76 @@ def _render_station_compatibility(part_id: str, part: dict):
             "View Requirements",
             icon="list_alt",
             on_click=lambda: ui.navigate.to(f"/parts/{part_id}/requirements"),
-        ).props("outline")
+        ).classes("testerkit-button").props("outline")
         if compatible:
             ui.button(
                 "Launch Tests",
                 icon="play_arrow",
                 on_click=lambda: ui.navigate.to(f"/launch?part={part_id}"),
-            ).props("color=primary")
+            ).classes("testerkit-button").props("color=primary")
         else:
             ui.button(
                 "Launch with Mocks",
                 icon="play_arrow",
                 on_click=lambda: ui.navigate.to(f"/launch?part={part_id}&mock=1"),
-            ).props("color=primary")
+            ).classes("testerkit-button").props("color=primary")
 
 
 def _render_compatible_station(part_id: str, station: MatchStationRow):
     """Render a fully compatible station row."""
-    with ui.row().classes("items-center justify-between py-3 border-b border-slate-100 w-full"):
+    with ui.row().classes("items-center justify-between py-3 border-b border-line w-full"):
         with ui.column().classes("flex-1"):
             ui.label(station.name or station.id).classes("font-semibold")
             if station.location:
-                ui.label(station.location).classes("text-sm text-slate-500")
+                ui.label(station.location).classes("text-sm text-muted")
             _render_band_findings(station)
         with ui.row().classes("items-center gap-3"):
-            ui.badge("100%", color="green").props("dense")
+            ui.badge("100%", color="positive").props("dense")
             ui.button(
                 "Launch",
                 icon="play_arrow",
                 on_click=lambda _, s=station: ui.navigate.to(
                     f"/launch?part={part_id}&station={s.id}"
                 ),
-            ).props("flat dense")
+            ).classes("testerkit-button").props("flat dense")
 
 
 def _render_partial_station(part_id: str, station: MatchStationRow):
     """Render a partially compatible station row."""
-    with ui.row().classes("items-center justify-between py-3 border-b border-slate-100 w-full"):
+    with ui.row().classes("items-center justify-between py-3 border-b border-line w-full"):
         with ui.column().classes("flex-1"):
             ui.label(station.name or station.id).classes("font-semibold")
             if station.location:
-                ui.label(station.location).classes("text-sm text-slate-500")
+                ui.label(station.location).classes("text-sm text-muted")
             # Show missing capabilities
             with ui.row().classes("gap-1 flex-wrap mt-1"):
-                ui.label("Missing:").classes("text-xs text-slate-500")
+                ui.label("Missing:").classes("text-xs text-muted")
                 for cap in station.missing[:5]:  # Limit to 5
-                    ui.badge(cap, color="amber").props("outline dense")
+                    ui.badge(cap, color="warning").props("outline dense")
                 if len(station.missing) > 5:
-                    ui.badge(f"+{len(station.missing) - 5} more", color="grey").props(
+                    ui.badge(f"+{len(station.missing) - 5} more", color=None).props(
                         "outline dense"
-                    )
+                    ).classes("text-muted")
             _render_band_findings(station)
         with ui.row().classes("items-center gap-3"):
-            ui.badge(f"{station.coverage}%", color="amber").props("dense")
+            ui.badge(f"{station.coverage}%", color="warning").props("dense")
             ui.button(
                 "Mock",
                 icon="play_arrow",
                 on_click=lambda _, s=station: ui.navigate.to(
                     f"/launch?part={part_id}&station={s.id}&mock=1"
                 ),
-            ).props("flat dense outline")
+            ).classes("testerkit-button").props("flat dense outline")
 
 
 def _render_band_findings(station: MatchStationRow) -> None:
     """The station's gaps and unchecked points, under its missing capabilities (Y218 (31))."""
     for label, texts, color in (
-        ("Gaps", station.problems, "text-red-600"),
-        ("Can't check", station.unchecked, "text-amber-600"),
+        ("Gaps", station.problems, "text-fail"),
+        ("Can't check", station.unchecked, "text-warn"),
     ):
         if texts:
-            ui.label(f"{label}:").classes("text-xs text-slate-500 mt-1")
+            ui.label(f"{label}:").classes("text-xs text-muted mt-1")
             for text in texts:
                 ui.label(text).classes(f"text-xs {color}")
 
@@ -217,5 +220,5 @@ def _render_band_findings(station: MatchStationRow) -> None:
 def _render_not_found():
     """Render part not found message."""
     with ui.card().classes("w-full p-6 text-center"):
-        ui.label("Part not found.").classes("text-xl text-slate-600")
-        ui.link("← Back to Parts", "/parts").classes("text-blue-600 hover:underline")
+        ui.label("Part not found.").classes("text-xl text-muted")
+        ui.link("← Back to Parts", "/parts").classes("text-accent hover:underline")
