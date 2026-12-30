@@ -115,3 +115,9 @@ such as "Check the runs service". `TESTERKIT_DAEMON_IDLE_TIMEOUT` becomes
 stopping, `stop` says that the service starts again by itself when something needs it; `restart` is an error
 that points to `stop`. *Why:* nobody has to start a service, and two commands for one thing only raise the
 question which one is right. *With Y372, decides #300.*
+
+**Y377 – `CalibrationInfo` has `due` and `last`, in place of `due_date` and `last_cal` (2026-12-30).** Its
+`certificate` and `lab` stay. *Why (owner):* "Lots of things store with a prefix that aren't prefixed in
+code": a saved row needs the prefix (`cal_due`, `step_message`), and in a class the class name says it
+(`due`, `message`). `--due` and `--last` of the command have the same words. Asset files and saved data keep
+`cal_due` and `cal_last`. *Considered:* `cal_due` and so on in the class, which breaks that pattern.
