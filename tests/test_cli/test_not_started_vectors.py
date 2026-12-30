@@ -48,7 +48,8 @@ def test_a_stopped_sweep_lists_the_vectors_that_did_not_start(pytester: pytest.P
     notes = load_run_data(run_id).step_notes
     unrun = [n for n in notes if n["message"].startswith("at temp=")]
     assert [n["step_name"] for n in unrun] == ["test_rail", "test_rail"]
-    assert [n["message"].split(": not started")[0] for n in unrun] == ["at temp=55", "at temp=85"]
+    assert [n["message"].split(": ")[0] for n in unrun] == ["at temp=55", "at temp=85"]
+    assert not [n for n in unrun if "not started" in n["message"]]  # the outcome says it
     assert "  Steps: 1\n" in shown, shown
 
     run, _, _, _ = get_run_detail(run_id)
@@ -56,7 +57,7 @@ def test_a_stopped_sweep_lists_the_vectors_that_did_not_start(pytester: pytest.P
     (data,) = _load_runs([run])
     assert len(data.steps) == 1  # the vectors are not counted as steps
     (_, group) = _build_step_rows(data.step_records())
-    assert group["message"] == "2 points not started: temp 55…85"
+    assert group["message"] == "2 vectors not started: temp 55…85"
     expanded = _build_step_rows(data.step_records(), expanded=frozenset({group["group_key"]}))
     assert [r["inputs"] for r in expanded[2:]] == ["temp=55", "temp=85"]
 

@@ -650,7 +650,8 @@ def _did_not_run(step: Any) -> bool:
 
 
 def _unrun_summary(points: list) -> str:
-    """``997 points not started: vin 3.3…12.0`` for a run of unrun vector rows."""
+    """``997 vectors not started: vin 3.3…12.0`` for a group of unrun vector rows of one
+    outcome."""
     names = sorted({name for p in points for name in (p.inputs or {})})
     parts = []
     for name in names:
@@ -661,7 +662,8 @@ def _unrun_summary(points: list) -> str:
         else:
             parts.append(f"{name} {', '.join(sorted({str(v) for v in values}))}")
     suffix = f": {'; '.join(parts)}" if parts else ""
-    return f"{len(points)} points not started{suffix}"
+    what = "skipped" if points[0].outcome == "skipped" else "not started"
+    return f"{len(points)} vectors {what}{suffix}"
 
 
 def _collapse_unrun(steps: list, expanded: frozenset[str]) -> list[Any]:
@@ -1153,7 +1155,7 @@ def _create_steps_table(
     with ui.card().classes("w-full h-full flex flex-col"):
         with ui.card_section().classes("py-2 gt-sm"):
             ui.label(
-                "Steps in execution order — including skipped, planned, and setup-only steps."
+                "Steps in execution order — including skipped, not started, and setup-only steps."
             ).classes("text-sm text-muted")
         # row_key = step_path + vector_index + ordinal so sweep variants
         # sharing the same step_index don't collapse to one row.

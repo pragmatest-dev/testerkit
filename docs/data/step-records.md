@@ -61,7 +61,7 @@ A step with a [sweep](../tests/sweeps.md) repeats its test for a list of values,
 | the run was limited to other steps of the sequence | the choice you made, such as `not selected (narrowed by -k no_load)` |
 | the step has a `skip` setting | where it is set, and the reason written there |
 | a required step failed, errored or did not run | the name of that step and its outcome |
-| the run or the call ended first | `not started:` and why it ended. Under a step that is Not Started, `testerkit show` and the run page leave out `not started:` |
+| the run or the call ended first | `not started:` and why it ended. Under a step that is Not Started, `testerkit show`, the run page and the reports leave out `not started:` |
 
 When a call is skipped because the run was limited to other steps, or because a step it requires failed, errored or did not run, the message is on the steps inside the call.
 

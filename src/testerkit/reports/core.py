@@ -28,6 +28,7 @@ from testerkit.data.measurement_text import (
     limit_text,
     not_started_vectors,
     observed_lines,
+    shown_reason,
     step_status,
 )
 from testerkit.data.models import Outcome, station_label
@@ -236,21 +237,24 @@ def _load_step_notes(run_id: str, data_dir: str, *, run_ended: bool) -> list[dic
             name += f" [{step.step_section}]"
         if step.step_retry:
             name += f", retry {step.step_retry}"
+        status = step_status(step, run_ended=run_ended)
         notes.append(
             {
                 "step_name": name,
-                "outcome": step_status(step, run_ended=run_ended),
-                "message": step.message or "",
+                "outcome": status,
+                "message": shown_reason(step.message or "", status),
                 "observed": "\n".join(observed_lines(step, steps, vectors)),
             }
         )
         for vector in not_started_vectors(step, steps, vectors):
             at = conditions_text(vector.inputs)
+            word = vector.outcome or "not_started"
+            reason = shown_reason(vector.message or "", word)
             notes.append(
                 {
                     "step_name": name,
-                    "outcome": vector.outcome or "not_started",
-                    "message": f"{f'at {at}: ' if at else ''}{vector.message or ''}",
+                    "outcome": word,
+                    "message": f"{f'at {at}: ' if at else ''}{reason}",
                     "observed": "",
                 }
             )
