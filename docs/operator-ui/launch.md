@@ -14,7 +14,7 @@ The Launch Test screen starts a run from the browser. Open it at `/launch`. The 
 | **Sequence** | The [sequence](../sequences/sequences.md). Locked when the profile decides it. |
 | **Test Path** | Only the tests in this folder. You can't pick a single file. |
 | **Station** | The bench. Lists the stations that fit the part, and the one the run would choose. If none fits, it lists all of them and says so. |
-| **Profile** | The [profile](../profiles/profiles.md). It starts at the one a run would use: the project's default profile, marked **(default)**, or the server's `TESTERKIT_TEST_PROFILE`. **(none)** runs without a profile, and isn't offered while that variable is set. |
+| **Profile** | The [profile](../profiles/profiles.md) starts at the server's `TESTERKIT_TEST_PROFILE` if set, otherwise the project's default, marked **(default)**. Choose **(none)** to run without either. |
 | **Mock Hardware** | The instruments are [mocks](../stations/mocks.md), objects that take the place of drivers and return preset values. |
 | **Operator** | Your name. |
 

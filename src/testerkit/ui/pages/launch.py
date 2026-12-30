@@ -86,9 +86,7 @@ def launch_page(
         project = load_project_defaults()
         profile_choice = launch_profile_choice()
         default_profile = profile_choice[0] if profile_choice else ""
-        # A run cannot switch ``TESTERKIT_TEST_PROFILE`` off, so then "(none)" is not offered.
-        none_offered = not (profile_choice and profile_choice[1] == "TESTERKIT_TEST_PROFILE")
-        if test_profile is None or not (test_profile or none_offered):
+        if test_profile is None:
             test_profile = default_profile
         mock_url = mock.lower()
         mock_explicit = mock_url in ("1", "true", "0", "false")
@@ -429,7 +427,7 @@ def launch_page(
                 # run would use, or from ?test_profile=<name> (see /profiles/{name}).
                 with ui.column().classes("gap-1"):
                     ui.label("Profile (optional)").classes("text-sm font-medium text-slate-700")
-                    profile_options = {"": "(none)"} if none_offered else {}
+                    profile_options = {"": "(none)"}
                     for p in profiles:
                         profile_options[p.name] = p.name
                     if profile_choice:

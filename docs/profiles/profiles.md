@@ -70,7 +70,7 @@ A profile chooses a phase, but it can't change the phase's [policies](policies.m
 
 ## Default profile
 
-You can set a default profile for your project, with `default_profile` in [`testerkit.yaml`](../reference/project-file.md), the project's settings file. It's used unless you name another or ask for none. Without a default, TesterKit runs with no profile and, at the start of its output, lists the ones you could have picked. It doesn't choose one for you, even when there's only one.
+You can set a default profile for your project, with `default_profile` in [`testerkit.yaml`](../reference/project-file.md), the project's settings file. The environment variable `TESTERKIT_TEST_PROFILE` overrides that default. Use `--test-profile` to name a profile or `--no-test-profile` to skip both defaults. Without a default or an explicit choice, TesterKit runs with no profile and, at the start of its output, lists the ones you could have picked. It doesn't choose one for you, even when there's only one.
 
 Without a profile, you can still choose a sequence when you start the run, or set a default one for the project. With neither a profile nor a sequence, the tests run with only what's written in the test code, so limits kept in the sequence aren't checked.
 
