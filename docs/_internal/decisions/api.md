@@ -91,5 +91,9 @@ person gave a value.
 `testerkit forward --timeout` become `--timeout-seconds`; `--interval`, `--channel-flush-age`,
 `--event-flush-age`, `--live-min-interval-s` and `--live-keepalive-after` become `--interval-seconds`,
 `--channel-flush-age-seconds`, `--event-flush-age-seconds`, `--live-min-interval-seconds` and
-`--live-keepalive-after-seconds`. Their environment variables follow. *Why:* one word everywhere (Y357); a short
-form can be added later without breaking anything.
+`--live-keepalive-after-seconds`. `--live-max-gate-s` and `--live-files-ended-grace-s` get the longer ending too.
+Five options also change from milliseconds to seconds: `--live-linger-ms`, `--live-files-linger-ms`,
+`--live-events-linger-ms`, `--live-channels-linger-ms` and `--live-channels-descriptor-refresh-ms` end in
+`-seconds` and take decimals. The environment variables follow. An old option or variable is an error that
+names the new one and says that it takes seconds. *Why:* one word everywhere (Y357); a short form can be added
+later without breaking anything.
