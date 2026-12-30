@@ -1671,7 +1671,13 @@ def _generate_python_queries(*, check: bool) -> bool:
     if unplaced:
         raise SystemExit(f"error: add to _QUERY_HOMES: {sorted(unplaced)}")
     links = _data_model_links("data-models.md")
-    parts: list[str] = []
+    parts: list[str] = [
+        "While the [index](../data/manage-data.md#index-rebuild) of a store is being built, a "
+        "query waits, gives one warning, and raises `testerkit.IndexNotReadyError` if no further "
+        "file is read for 60 seconds. `index_built()` says whether it is complete, without "
+        "waiting.",
+        "",
+    ]
     for section in _QUERY_SECTIONS:
         parts += [f"## {section}", ""]
         names = [n for n, (s, _) in _QUERY_HOMES.items() if s == section and n in queries.__all__]
@@ -1798,7 +1804,12 @@ def _generate_mcp_tools(*, check: bool) -> bool:
     body = _mcp_body(
         asyncio.run(_mcp_by_name(mcp, "tools")), asyncio.run(_mcp_by_name(mcp, "prompts"))
     )
-    return _write_page("mcp-tools", {"mcp-tools": body}, check=check)
+    waits = (
+        "While an [index is built](../data/manage-data.md#index-rebuild), a tool that reads it "
+        "waits up to 10 seconds, then answers with an error that has `files_read` and "
+        "`files_total`."
+    )
+    return _write_page("mcp-tools", {"mcp-tools": f"{waits}\n\n{body}"}, check=check)
 
 
 # ── HTTP API ─────────────────────────────────────────────────────────────────
@@ -1846,6 +1857,8 @@ _HTTP_CONVENTIONS = [
     "A query parameter the route does not list is refused with `400`.",
     "A list that takes `limit` returns at most that many rows.",
     "Every error is an `application/problem+json` body (RFC 9457).",
+    "While an index is built, a route that reads it waits up to 10 seconds, then answers `503` "
+    "with `Retry-After`, `files_read` and `files_total`.",
 ]
 
 _HTTP_STATUSES = [
@@ -1865,7 +1878,7 @@ _HTTP_STATUSES = [
     ),
     ("500", "an unexpected failure"),
     ("502", "a saved value that could not be read"),
-    ("503", "a launch that could not be started"),
+    ("503", "a launch that could not be started, or an index that is still being built"),
 ]
 
 _ERROR_MODELS = (
@@ -1874,6 +1887,7 @@ _ERROR_MODELS = (
     "ConfigProblem",
     "RequestErrorDetail",
     "ParameterErrorDetail",
+    "IndexNotReadyResponse",
 )
 
 

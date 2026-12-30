@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field, PrivateAttr
 
 from testerkit.data._json_numbers import SPELLED, Number
 from testerkit.data.event_store import EventStore
+from testerkit.data.index_wait import IndexNotReadyError
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +63,8 @@ def load_run_warnings(run_id: str, *, data_dir: Path | str | None = None) -> lis
             events = store.events(run_id=UUID(run_id), event_type="warning.raised")
         finally:
             store.close()
+    except IndexNotReadyError:
+        raise
     except Exception:  # noqa: BLE001 — the run is shown without them
         logger.warning("The warnings of run %s could not be read", run_id, exc_info=True)
         return []

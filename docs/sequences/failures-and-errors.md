@@ -8,10 +8,28 @@ They are separate because a failed reading is a result, and later readings can s
 
 ## Failed and errored
 
-- **`failed`:** a reading was outside its limit, an `assert` was false, the operator's answer to a [prompt](../tests/prompts.md) missed its limit, or the test called `pytest.fail()`. **`pytest.fail()` doesn't end the sequence by itself: write `on_fail: stop` on the step for that.**
+- **`failed`:** a reading was outside its limit, an `assert` was false, an expected error or warning didn't come, the operator's answer to a [prompt](../tests/prompts.md) missed its limit, or the test called `pytest.fail()`. **`pytest.fail()` doesn't end the sequence by itself: write `on_fail: stop` on the step for that.**
 - **`errored`:** something else broke. Examples are an exception from a driver, a reading of `None`, or a step that ran past its [time limit](timeouts.md). When the [limit of a sequence](timeouts.md#sequence-limit) runs out, nothing more of that sequence starts but its cleanup steps, whatever `on_error` says on its steps.
 
 pytest prints `FAILED` for both, or `ERROR` if a fixture broke. TesterKit's [results](../runs/outcomes.md) tell them apart.
+
+## Protection checks
+
+A protection check passes when the unit refuses what would damage it. If it doesn't refuse, the step is `failed`, and the sequence goes on. To stop there, write `on_fail: stop` on the step, whichever way the test checks it:
+
+```python
+# tests/test_protection.py
+def test_refuses_overvoltage(supply):
+    with pytest.raises(ValueError):
+        supply.set_voltage(30)
+```
+
+```yaml
+# sequences/power_board.yaml (under steps:)
+  - name: refuses_overvoltage
+    test: tests/test_protection.py::test_refuses_overvoltage
+    on_fail: stop
+```
 
 ## Default behavior
 

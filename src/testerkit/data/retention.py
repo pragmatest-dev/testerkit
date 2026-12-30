@@ -9,7 +9,6 @@ import os
 import re
 import shutil
 import tempfile
-import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -26,6 +25,7 @@ from testerkit.data._run_refusals import RefusalReason, unreadable_run
 from testerkit.data._runs_prune import prune_runs_index
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.channels.models import SEGMENT_STEM_RE
+from testerkit.data.index_wait import PYTHON, current_policy, using
 
 _DURATION_RE = re.compile(r"^(\d+)d$")
 
@@ -630,9 +630,9 @@ def _refused_in_index(data_dir: Path) -> dict[Path, RefusalReason]:
     # Lazy: the query layer imports the data package.
     from testerkit.analysis.runs_query import RunsQuery
 
-    with RunsQuery(_data_dir=data_dir) as q:
-        while not q.index_built():  # a half-read index would miss refused runs
-            time.sleep(0.25)
+    # A half-read index would miss refused runs, so a screen waits here too.
+    policy = current_policy() if current_policy().waits else PYTHON
+    with using(policy), RunsQuery(_data_dir=data_dir) as q:
         return {
             Path(run.file_path).resolve(): run.reason
             for run in q.refused_runs()

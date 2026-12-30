@@ -37,6 +37,7 @@ from testerkit.data.channels.models import (
     sample_schema,
     stream_key,
 )
+from testerkit.data.index_wait import read_status, wait_until_built
 
 
 def _subscribe_ticket(
@@ -116,12 +117,22 @@ class ChannelClient:
     def __init__(self, location: str = "grpc://localhost:8815") -> None:
         self._location = location
         self._client = flight.connect(location)
+        self._built = False  # whether the service's index was found built
         self._readers: list[tuple[Callable[[], None], threading.Thread]] = []
         self._stop = threading.Event()
         # Per-channel monotonic write position — this remote producer stamps
         # the same sample_offset the in-process ChannelStore does, so the daemon
         # carries it unchanged into both the relayed live batch and the index.
         self._channel_seq: dict[str, itertools.count] = {}
+
+    def _wait_for_index(self) -> None:
+        """Wait, as the caller's policy says, until the service's index is built."""
+        if not self._built:
+            self._built = wait_until_built(lambda: read_status(self._client), "channels")
+
+    def index_built(self) -> bool:
+        """Whether the service's index is built. Never waits."""
+        return read_status(self._client).built
 
     def write(
         self,
@@ -302,6 +313,7 @@ class ChannelClient:
         # ``channels\0<channel_id>?params`` routes to the query-hook verb.
         payload = channel_id + "?" + "&".join(params)
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())
+        self._wait_for_index()
         try:
             return self._client.do_get(ticket, options=call_options()).read_all()
         except flight.FlightServerError as exc:
@@ -317,6 +329,7 @@ class ChannelClient:
         Unlike :meth:`channels` (one current descriptor per stream), this returns
         every session's row — for liveness/discovery.
         """
+        self._wait_for_index()
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__registry__".encode())
         reader = self._client.do_get(ticket, options=call_options())
         return reader.read_all()
@@ -347,6 +360,7 @@ class ChannelClient:
         The service serves the full ``ChannelDescriptor`` (unit, role, wiring, …) as a
         JSON row per stream over the ``__channels__`` enumeration verb.
         """
+        self._wait_for_index()
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__channels__".encode())
         table = self._client.do_get(ticket, options=call_options()).read_all()
         return [

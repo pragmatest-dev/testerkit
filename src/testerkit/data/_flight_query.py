@@ -39,6 +39,7 @@ import pyarrow as pa
 import pyarrow.flight as flight
 
 from testerkit.data._flight_retry import with_retry
+from testerkit.data.index_wait import read_status, wait_until_built
 
 # Default deadline for one-shot request/response Flight calls (queries +
 # one-shot puts). Local calls are milliseconds, so this only ever fires on a
@@ -130,7 +131,7 @@ class FlightQueryClient:
         label: Human label for warning messages (e.g. "EventStore").
     """
 
-    __slots__ = ("_label", "_location", "_reacquire", "_ticket_prefix")
+    __slots__ = ("_built_at", "_label", "_location", "_reacquire", "_ticket_prefix")
 
     def __init__(
         self,
@@ -141,6 +142,7 @@ class FlightQueryClient:
         label: str = "FlightQueryClient",
     ) -> None:
         self._location = location
+        self._built_at: str | None = None  # the location whose index was found built
         self._ticket_prefix = ticket_prefix
         self._reacquire = reacquire
         self._label = label
@@ -174,6 +176,7 @@ class FlightQueryClient:
 
         def _do_query() -> pa.Table:
             client = _get_pooled_client(self._location)
+            self._wait_for_index(client)
             ticket = flight.Ticket(f"{self._ticket_prefix}\0{sql}".encode())
             reader = client.do_get(ticket, options=call_options())
             return reader.read_all()
@@ -195,6 +198,31 @@ class FlightQueryClient:
             on_empty=lambda: pa.table({}),
             label=self._label,
         )
+
+    def _wait_for_index(self, client: flight.FlightClient) -> None:
+        """Wait, as the caller's policy says, until the service's index is built."""
+        if self._built_at == self._location:
+            return
+        if wait_until_built(lambda: read_status(client), self._ticket_prefix):
+            self._built_at = self._location
+
+    def index_built(self) -> bool:
+        """Whether the service's index is built. Never waits."""
+
+        def _ask() -> bool:
+            return read_status(_get_pooled_client(self._location)).built
+
+        def _drop() -> None:
+            _drop_pooled_client(self._location)
+
+        return with_retry(_ask, on_drop=_drop, on_reacquire=self._find_service, label=self._label)
+
+    def _find_service(self) -> None:
+        if self._reacquire is not None:
+            try:
+                self._location = self._reacquire()
+            except (ValueError, OSError, RuntimeError):  # none is running now
+                pass
 
     def action(self, name: str, body: bytes = b"") -> bytes:
         """The daemon's first reply to a ``do_action``, reconnecting as queries do."""

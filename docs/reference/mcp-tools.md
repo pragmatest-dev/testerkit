@@ -3,6 +3,8 @@
 Every tool and prompt of the MCP server.
 
 <!-- GENERATED:mcp-tools:start -->
+While an [index is built](../data/manage-data.md#index-rebuild), a tool that reads it waits up to 10 seconds, then answers with an error that has `files_read` and `files_total`.
+
 ## Project
 
 See [MCP server](../ai-agents/mcp-server.md).
