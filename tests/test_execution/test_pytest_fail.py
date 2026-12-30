@@ -21,6 +21,11 @@ TESTS = textwrap.dedent(
     def test_damaged():
         pytest.fail("board is damaged")
 
+    def test_hangs():
+        from pytest_timeout import expire
+
+        expire()
+
     def test_nothing_raised():
         with pytest.raises(ValueError):
             pass
@@ -76,6 +81,26 @@ def test_on_fail_stop_ends_the_sequence_at_pytest_fail(pytester: pytest.Pytester
     _, run, rows = run_all_steps(pytester, "--sequence", "buck", want=2)
     assert outcomes(rows) == {"a": "failed", "after": None}
     assert run.outcome == "failed"
+
+
+def test_a_pytest_timeout_is_errored_retried_and_ends_the_sequence(
+    pytester: pytest.Pytester,
+) -> None:
+    _write(
+        pytester,
+        '{name: a, test: "tests/test_rail.py::test_hangs", retry: {max_retries: 1, when: errored}}',
+    )
+    # What pytest-timeout does when the time is up, without the dependency.
+    (pytester.path / "tests" / "pytest_timeout.py").write_text(
+        "import pytest\n\ndef expire():\n    pytest.fail('Timeout >1.0s')\n"
+    )
+    result, run, rows = run_all_steps(pytester, "--sequence", "buck", want=3)
+    assert [(r.step_name, r.outcome) for r in rows] == [
+        ("a", "errored"),
+        ("a", "errored"),
+        ("after", None),
+    ]
+    assert run.outcome == "errored"
 
 
 @pytest.mark.parametrize("test", ["test_nothing_raised", "test_nothing_warned"])

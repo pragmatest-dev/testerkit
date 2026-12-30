@@ -186,16 +186,17 @@ def refuse(reason: str) -> NoReturn:
     raise _Refusal(reason, pytrace=False)
 
 
-def _raised_by_pytest_itself(exc: BaseException) -> bool:
-    """Whether pytest's own code called ``pytest.fail``: ``pytest.raises`` with nothing raised,
-    ``pytest.warns`` with no warning, or a ``unittest`` unexpected success."""
+def _raised_by_a_tool(exc: BaseException) -> bool:
+    """Whether ``pytest.fail`` was called by pytest itself (``pytest.raises`` with nothing
+    raised, ``pytest.warns`` with no warning, a ``unittest`` unexpected success) or by the
+    pytest-timeout plugin, whose timeout is errored (Y320)."""
     tb, caller = exc.__traceback__, ""
     while tb is not None:
         module = tb.tb_frame.f_globals.get("__name__", "")
         if module != "_pytest.outcomes":  # where ``pytest.fail`` itself is
             caller = module
         tb = tb.tb_next
-    return caller.startswith("_pytest.")
+    return caller.startswith("_pytest.") or caller == "pytest_timeout"
 
 
 def is_failed_check(exc: BaseException) -> bool:
@@ -207,7 +208,7 @@ def is_failed_check(exc: BaseException) -> bool:
         return False
     if isinstance(exc, _Refusal | pytest.xfail.Exception):
         return False
-    return not _raised_by_pytest_itself(exc)
+    return not _raised_by_a_tool(exc)
 
 
 def exception_message(exc: BaseException) -> str | None:

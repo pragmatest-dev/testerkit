@@ -22,7 +22,8 @@ Claims:
 - what makes a step passed, failed or done: src/testerkit/pytest_plugin/hooks.py, _stamp_step_from_call_outcome, mark_step_judgment_intent, pytest_assertion_pass
 - measure doesn't check its low or high limit, the reading and the step done: the same functions; src/testerkit/execution/run_scope.py, mark_judged; the run below
 - verify and measure are fixtures from TesterKit: src/testerkit/pytest_plugin/__init__.py, verify, measure
-- "An error other than a missed check", pytest.fail() is errored: src/testerkit/pytest_plugin/hooks.py, _stamp_step_from_exception (pytest.fail() doesn't raise an AssertionError; not run)
+- a test's own pytest.fail() is failed; raises/warns with nothing, a unittest unexpected success, pytest-timeout and a fixture's pytest.fail() are errored: src/testerkit/execution/verify.py, is_failed_check (Y388)
+- which passing asserts count: src/testerkit/pytest_plugin/helper_asserts.py, assert_counts, tests_folders (Y390)
 - when a run is terminated: src/testerkit/pytest_plugin/hooks.py, _stamp_step_from_exception, _record_interrupt; src/testerkit/pytest_plugin/sequence_cleanup.py, request_stop; src/testerkit/pytest_plugin/run_instruments.py, connect_role
 - a run whose steps were all skipped is saved as skipped: src/testerkit/data/models.py, retry_aware_rollup; pytest's skip marker on every test leaves no run: Y218 (75) (established by the lead, not run again)
 - an expected failure is passed, its reading stays failed: src/testerkit/pytest_plugin/hooks.py, _expected_failure, _stamp_step_from_report; Y232

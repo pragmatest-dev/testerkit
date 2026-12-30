@@ -266,7 +266,7 @@ from testerkit.pytest_plugin.autouse import (
     note_break,
     warn_of_shared_loops,
 )
-from testerkit.pytest_plugin.helper_asserts import register_helper_asserts
+from testerkit.pytest_plugin.helper_asserts import assert_counts, register_helper_asserts
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PHASE_RULES_ENV,
@@ -573,13 +573,12 @@ def pytest_assertion_pass(item: pytest.Item, lineno: int, orig: str, expl: str) 
 
     This is the runtime version of the AST scan we tried first —
     accurate by construction (per assert hit, per step), no static
-    analysis, no module/function scoping puzzles. Cross-module
-    helpers come along for free as long as their module is
-    registered with ``pytest.register_assert_rewrite()``, which TesterKit does for the
-    helper files of the tests folder (:mod:`~testerkit.pytest_plugin.helper_asserts`).
+    analysis, no module/function scoping puzzles. pytest reports the asserts of
+    the modules it rewrites, which for the helper files of the tests folder
+    TesterKit asks it to (:mod:`~testerkit.pytest_plugin.helper_asserts`).
 
-    Only an assert in the project's own code is a verdict, and one in its ``drivers/`` folder
-    is not: it says something about the driver, not the unit. pytest also rewrites
+    Only an assert in the project's own tests is a verdict
+    (:func:`~testerkit.pytest_plugin.helper_asserts.assert_counts`). pytest also rewrites
     TesterKit and every other installed pytest plugin, whose asserts check their
     own workings and say nothing about the unit (Y124: a step that only records
     is ``DONE``).
@@ -590,23 +589,25 @@ def pytest_assertion_pass(item: pytest.Item, lineno: int, orig: str, expl: str) 
     step = get_current_step()
     if step is None:
         return
-    file = _asserting_file()
-    if _is_project_code(file) and not _is_driver_code(file, item):
+    file, module = _asserting_file()
+    if _is_project_code(file) and assert_counts(file, module, item):
         _STEP_JUDGMENT_INTENT.add(str(step.id))
 
 
 _TESTERKIT_DIR = Path(__file__).resolve().parents[1]
 
 
-def _asserting_file() -> str:
-    """The file of the assert that fired :func:`pytest_assertion_pass`: the hook is given
-    none, so it is the nearest caller that is not the pytest or pluggy code calling the hook."""
+def _asserting_file() -> tuple[str, str]:
+    """The file and module name of the assert that fired :func:`pytest_assertion_pass`: the hook
+    is given none, so it is the nearest caller that is not the pytest or pluggy code calling
+    the hook."""
     frame: types.FrameType | None = sys._getframe(2)  # past this function and the hook
     while frame is not None:
         if str(frame.f_globals.get("__name__", "")).partition(".")[0] not in ("_pytest", "pluggy"):
-            return str(frame.f_globals.get("__file__") or frame.f_code.co_filename)
+            file = frame.f_globals.get("__file__") or frame.f_code.co_filename
+            return str(file), str(frame.f_globals.get("__name__", ""))
         frame = frame.f_back
-    return ""
+    return "", ""
 
 
 @functools.cache
@@ -620,13 +621,6 @@ def _is_project_code(filename: str) -> bool:
         (*Path(filename).parts, *path.parts)
     )
     return not installed and not path.is_relative_to(_TESTERKIT_DIR)
-
-
-def _is_driver_code(filename: str, item: pytest.Item) -> bool:
-    """Whether *filename* is under the project's ``drivers/``, and not *item*'s own test file."""
-    path = Path(filename).resolve()
-    drivers = (run_folder(item.config) / "drivers").resolve()
-    return path.is_relative_to(drivers) and path != item.path.resolve()
 
 
 @contextmanager
@@ -4632,14 +4626,13 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
         - otherwise → ``DONE`` (the step ran code, recorded no
           judgment; "recorded but unjudged" is the right semantic)
     * ``Skipped`` (``pytest.skip``, ``@pytest.mark.skip``, skipif) → SKIPPED
-    * ``AssertionError`` (rewritten or bare) → FAILED
+    * ``AssertionError`` (rewritten or bare), or the test's own ``pytest.fail`` → FAILED
     * Anything else → ERRORED
 
     The PASSED-vs-DONE branch consults the runtime
     ``_STEP_JUDGMENT_INTENT`` set instead of guessing from the AST.
-    Accurate by construction; cross-module helpers come along for
-    free if their module is registered via
-    ``pytest.register_assert_rewrite()``.
+    Accurate by construction, for the asserts that count
+    (:func:`~testerkit.pytest_plugin.helper_asserts.assert_counts`).
 
     Uses ``escalate_outcome`` so a measurement-level FAILED that already
     cascaded into the step is not weakened by a later runner-side stamp.
