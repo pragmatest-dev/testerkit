@@ -204,6 +204,8 @@ from testerkit.execution.verify import (
     LimitFailure,
     exception_message,
     exception_outcome,
+    is_failed_check,
+    refuse,
     stated_reason,
 )
 from testerkit.instruments.loader import check_identical_models_are_pinned
@@ -4649,7 +4651,7 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
         return
     # A stop interrupted the step (the run's message and outcome were set when it came).
     new_outcome = Outcome.TERMINATED if isinstance(exc, StopRequested) else exception_outcome(exc)
-    if isinstance(exc, AssertionError):
+    if is_failed_check(exc):
         _STEP_ASSERT_FAILED.add(str(step.id))
     elif isinstance(exc, PromptStoppedError):
         logger_inst.record_run_message(exception_message(exc))
@@ -5072,7 +5074,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         reasons = "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors())
     if reasons is not None:
         # Outside the ``except``: inside it, pytest prints the pydantic traceback too.
-        pytest.fail(f"{metafunc.definition.nodeid}: testerkit_sweeps: {reasons}", pytrace=False)
+        refuse(f"{metafunc.definition.nodeid}: testerkit_sweeps: {reasons}")
 
     outer_calls: list[tuple[Any, list[Any], dict[str, Any]]] = []
     for entry in outer_sweeps:

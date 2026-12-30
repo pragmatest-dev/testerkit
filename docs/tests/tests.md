@@ -68,7 +68,7 @@ The record also has the test's file, its start and end time, and the message of 
 A test ends with one of these outcomes, among others:
 
 - **passed**: it judged something, and nothing it judged failed.
-- **failed**: in the test, a reading was outside its limit or an `assert` was false.
+- **failed**: in the test, a reading was outside its limit, an `assert` was false, or `pytest.fail()` was called.
 - **errored**: another error stopped the test or one of its fixtures, such as an instrument that didn't reply.
 - **done**: it ran to its end and judged nothing, for example because it only uses `measure`.
 

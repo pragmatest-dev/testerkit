@@ -89,7 +89,7 @@ It takes no keywords: `testerkit_sweeps(vin=[1, 2])` is an error. See [Sweeps](.
 |---|---|
 | `max_retries` | runs after the first one; 2 means at most three runs |
 | `delay` | seconds between runs |
-| `when` | `"failed"` retries only a missed limit or a false `assert`, `"errored"` only other errors; left out, both |
+| `when` | `"failed"` retries only a missed limit, a false `assert` or a `pytest.fail()` in the test, `"errored"` only other errors; left out, both |
 
 See [Retries](../tests/retries.md).
 

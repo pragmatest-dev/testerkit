@@ -37,12 +37,12 @@ The tests check a 3.3 V supply board, the unit under test (UUT), with [mocks](..
 
 ## Judged outcomes
 
-These outcomes come from a limit or a Python `assert`.
+These outcomes come from a limit, a Python `assert` or `pytest.fail()`.
 
 | Outcome | Meaning | Example | Effect on the run |
 |---|---|---|---|
 | `passed` | A `verify` compared a reading with its limit or an `assert` ran, and no check was missed | 3.31 V, limit 3.2 to 3.4 V | `passed`, unless another step ended worse |
-| `failed` | A reading missed its limit, or an `assert` was false | 0.042 A, limit 0 to 0.02 A | `failed` or worse; the next step starts by default, except after a failed [setup step](../sequences/setup-and-cleanup.md) |
+| `failed` | A reading missed its limit, an `assert` was false, or your test called [`pytest.fail()`](https://docs.pytest.org/en/stable/reference/reference.html#pytest-fail) | 0.042 A, limit 0 to 0.02 A | `failed` or worse; the next step starts by default, except after a failed [setup step](../sequences/setup-and-cleanup.md) |
 
 **`measure` doesn't check its limit, `verify` does.** Both are [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) from TesterKit, functions that prepare something a test needs: `measure` only records the reading. The reading is `done`, also when it is outside a limit you gave, and so is a step in which nothing else judged.
 
@@ -58,7 +58,7 @@ These outcomes come from a limit or a Python `assert`.
 | `skipped` | The step was left out on purpose | No load is fitted | None; if every step of a run was skipped, the run is `skipped` |
 | `errored` | An error other than a missed check | The multimeter's driver raises a timeout | `errored` or worse; by default a sequence [goes straight to its cleanup steps](../sequences/failures-and-errors.md); without a sequence, the remaining tests run |
 
-A reading of `None` given to `verify` is also `errored`, and so is a test that calls `pytest.fail()`. If a test's cleanup raises an error, a `passed` or `done` step becomes `errored`; a `failed` one stays `failed`, and the run is `errored`. When pytest's `skip` marker is on every test, [there is no run](runs.md#run-start).
+A reading of `None` given to `verify` is also `errored`, and so is a test whose [fixture](https://docs.pytest.org/en/stable/explanation/fixtures.html) breaks, with `pytest.fail()` too, or a test in which `pytest.raises` got no exception or `pytest.warns` no warning. If a test's cleanup raises an error, a `passed` or `done` step becomes `errored`; a `failed` one stays `failed`, and the run is `errored`. When pytest's `skip` marker is on every test, [there is no run](runs.md#run-start).
 
 ## Early endings
 

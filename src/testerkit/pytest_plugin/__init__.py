@@ -57,6 +57,7 @@ from testerkit.execution.verify import (
     VerifyFn,
     build_measure_callable,
     build_verify_callable,
+    refuse,
 )
 from testerkit.fixtures.manager import FixtureManager, PinAccessor
 from testerkit.instruments.pool import InstrumentPool, served_roles
@@ -1152,11 +1153,10 @@ def _split_skipped(
         marks = vector.get("_marks", ())
         for mark in marks:
             if mark.name not in ("skip", "skipif"):
-                pytest.fail(
+                refuse(
                     f"{node.nodeid}: `{mark.name}` marks a value of a test that loops over "
                     f"`vectors` ({conditions_text(vector.params())}). Only `skip` and "
                     "`skipif` can mark one value of such a test.",
-                    pytrace=False,
                 )
         reason = skip_reason_of(node, marks) if marks else None
         if reason is None:
@@ -1350,11 +1350,10 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
         set_active_vector_params({})
         set_active_vector_index(0)
         if len(matrix) > 0 and it.consumed == 0:
-            pytest.fail(
+            refuse(
                 f"{request.node.nodeid}: ``vectors`` fixture was not iterated "
                 f"({len(matrix)} rows available, 0 consumed). Use "
                 "``for v in vectors: ...`` in the test body.",
-                pytrace=False,
             )
 
 
@@ -1440,7 +1439,7 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
         except PromptUnavailableError as exc:
             not_asked = exc
         if unanswerable is not None:  # failed outside the except: pytest prints it once
-            pytest.fail(unanswerable, pytrace=False)
+            refuse(unanswerable)
         if not_asked is not None:  # the same error and cause, without the way through TesterKit
             trace = not_asked.__traceback__
             while trace and trace.tb_frame.f_globals.get("__name__", "").startswith("testerkit."):

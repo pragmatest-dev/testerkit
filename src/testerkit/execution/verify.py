@@ -25,7 +25,7 @@ import inspect
 from collections.abc import Mapping
 from contextlib import AbstractContextManager, nullcontext
 from types import TracebackType
-from typing import Any, Protocol
+from typing import Any, NoReturn, Protocol
 
 import pytest
 
@@ -168,6 +168,48 @@ class EmptyReading(Exception):
         )
 
 
+class _Refusal(pytest.fail.Exception):
+    """A ``pytest.fail`` of TesterKit's own: the test is used wrong, not the unit at fault."""
+
+
+# Recorded messages and pytest's output name the class, so it reads as pytest's own.
+_Refusal.__name__ = _Refusal.__qualname__ = "Failed"
+_Refusal.__module__ = "builtins"
+
+
+def refuse(reason: str) -> NoReturn:
+    """Fail the test as ``pytest.fail(reason, pytrace=False)`` does, but record it errored.
+
+    TesterKit calls this, never ``pytest.fail``, which in a test means a failed unit.
+    """
+    __tracebackhide__ = True
+    raise _Refusal(reason, pytrace=False)
+
+
+def _raised_by_pytest_itself(exc: BaseException) -> bool:
+    """Whether pytest's own code called ``pytest.fail``: ``pytest.raises`` with nothing raised,
+    ``pytest.warns`` with no warning, or a ``unittest`` unexpected success."""
+    tb, caller = exc.__traceback__, ""
+    while tb is not None:
+        module = tb.tb_frame.f_globals.get("__name__", "")
+        if module != "_pytest.outcomes":  # where ``pytest.fail`` itself is
+            caller = module
+        tb = tb.tb_next
+    return caller.startswith("_pytest.")
+
+
+def is_failed_check(exc: BaseException) -> bool:
+    """Whether *exc*, raised in a test, says the unit failed: a false ``assert`` or the test's
+    own ``pytest.fail`` (``pytest.xfail``, a subclass of it, is neither)."""
+    if isinstance(exc, AssertionError):
+        return True
+    if not isinstance(exc, pytest.fail.Exception):
+        return False
+    if isinstance(exc, _Refusal | pytest.xfail.Exception):
+        return False
+    return not _raised_by_pytest_itself(exc)
+
+
 def exception_message(exc: BaseException) -> str | None:
     """The message a record keeps when *exc* ended it, or ``None`` when it keeps none.
 
@@ -200,7 +242,7 @@ def exception_outcome(exc: BaseException) -> Outcome:
     """The outcome of a step that *exc* ended."""
     if isinstance(exc, pytest.skip.Exception):
         return Outcome.SKIPPED
-    if isinstance(exc, AssertionError):
+    if is_failed_check(exc):
         return Outcome.FAILED
     if isinstance(exc, PromptStoppedError | KeyboardInterrupt):
         return Outcome.TERMINATED

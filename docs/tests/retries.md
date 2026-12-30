@@ -42,7 +42,7 @@ A [sequence](../sequences/sequences.md), the YAML file that lists what to run, o
 
 A test that goes wrong is recorded as failed or errored:
 
-- **failed**: a reading was outside its limit, or an `assert`, Python's own check, was false in the test.
+- **failed**: a reading was outside its limit, an `assert`, Python's own check, was false in the test, or the test called `pytest.fail()`.
 - **errored**: another error stopped the test, one of its fixtures broke, or `verify` got no value.
 
 An attempt with a failed reading and then an error in the test counts as errored. To retry only errors, set `when` to `errored`:
