@@ -52,10 +52,10 @@ You don't need these for normal use.
 | Variable | Default | Meaning |
 |---|---|---|
 | `TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS` | `300` | seconds a [background service](../data/background-services.md) stays running after its last use |
-| `TESTERKIT_DAEMON_SPAWN_TIMEOUT` | `30` | seconds to wait for one to start |
-| `TESTERKIT_DAEMON_CPU_CAP` | `4` | processor cores each one uses; `0` removes the cap. Linux only |
+| `TESTERKIT_SERVICE_SPAWN_TIMEOUT_SECONDS` | `30` | seconds to wait for one to start |
+| `TESTERKIT_SERVICE_CPU_CAP` | `4` | processor cores each one uses; `0` removes the cap. Linux only |
 | `TESTERKIT_CHANNELS_SYNC_PUSH` | off | on sends each [channel](../data/channels.md) sample to the background service before the program goes on. It is slower, and only for finding faults |
-| `TESTERKIT_RUN_ORPHAN_TIMEOUT` | `900` | seconds without activity after which an unfinished run is closed as `aborted`, if TesterKit can't check its process, such as a run from another computer |
+| `TESTERKIT_RUN_ORPHAN_TIMEOUT_SECONDS` | `900` | seconds without activity after which an unfinished run is closed as `aborted`, if TesterKit can't check its process, such as a run from another computer |
 | `TESTERKIT_MEASUREMENTS_CELL_LIMIT` | `5000` | the most rows of statistics that one request for a measurement chart may return; a larger request is refused with advice how to narrow it |
 | `TESTERKIT_MEASUREMENTS_TREND_LIMIT` | `10` | the most sets of conditions in a chart by day |
 | `TESTERKIT_MEASUREMENTS_BATCH_LIMIT` | `150` | the most chart requests in one call of the [HTTP API](http-api.md) |

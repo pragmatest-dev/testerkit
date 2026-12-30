@@ -41,7 +41,10 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
         r"testerkit daemon\b|testerkit\" daemon\b"
     ),
     "renamed variable of the services (now '_SERVICE_')": re.compile(
-        r"\bTESTERKIT_DAEMON_IDLE_TIMEOUT\b"
+        r"\bTESTERKIT_DAEMON_[A-Z_]+\b|\bTESTERKIT_RUN_ORPHAN_TIMEOUT(?![A-Z_])"
+    ),
+    "removed command 'service restart' (now 'service stop')": re.compile(
+        r"testerkit service restart\b"
     ),
 }
 

@@ -69,6 +69,18 @@ def test_stop_ends_a_service_before_the_one_it_uses(
 
     assert result.exit_code == 0, result.output
     assert killed == stopped
+    assert result.output.count("starts again by itself") == 1
+
+
+def test_stop_with_nothing_running_says_nothing_about_starting_again(
+    data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(DaemonManager, "running", lambda self: None)
+
+    result = CliRunner().invoke(main, ["service", "stop"])
+
+    assert result.exit_code == 0, result.output
+    assert "starts again" not in result.output
 
 
 # Run in this process, the service closes its index while its own threads may still use it.
@@ -118,6 +130,9 @@ def test_the_runs_service_does_not_start_the_events_service(
         (["daemon"], "testerkit service"),
         (["daemon", "stop", "runs", "--all"], "testerkit service stop runs --all"),
         (["daemon", "status", "--help"], "testerkit service status --help"),
+        (["daemon", "restart"], "testerkit service stop"),
+        (["daemon", "restart", "runs"], "testerkit service stop runs"),
+        (["service", "restart", "runs", "--all"], "testerkit service stop runs --all"),
     ],
 )
 def test_the_old_command_gives_the_new_one(typed: list[str], new: str) -> None:
@@ -128,16 +143,25 @@ def test_the_old_command_gives_the_new_one(typed: list[str], new: str) -> None:
     assert "daemon " not in CliRunner().invoke(main, ["--help"]).output.lower()
 
 
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("TESTERKIT_DAEMON_IDLE_TIMEOUT", "TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS"),
+        ("TESTERKIT_DAEMON_SPAWN_TIMEOUT", "TESTERKIT_SERVICE_SPAWN_TIMEOUT_SECONDS"),
+        ("TESTERKIT_DAEMON_CPU_CAP", "TESTERKIT_SERVICE_CPU_CAP"),
+        ("TESTERKIT_RUN_ORPHAN_TIMEOUT", "TESTERKIT_RUN_ORPHAN_TIMEOUT_SECONDS"),
+    ],
+)
 def test_the_old_variable_stops_a_program_before_it_starts_a_service(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str, new: str
 ) -> None:
     def spawn(self: DaemonManager) -> None:
         raise AssertionError("a service was started")
 
     monkeypatch.setattr(DaemonManager, "_spawn", spawn)
-    monkeypatch.setenv("TESTERKIT_DAEMON_IDLE_TIMEOUT", "30")
+    monkeypatch.setenv(old, "30")
 
-    with pytest.raises(ConfigError, match="now TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS"):
+    with pytest.raises(ConfigError, match=f"{old} is now {new}"):
         DuckDBDaemonManager(tmp_path / "events").acquire()
 
 

@@ -1033,15 +1033,6 @@ Manage TesterKit background services (runs / events / channels / files).
 
 See [Background services](../data/background-services.md).
 
-#### `testerkit service restart`
-
-Restart selected services (SIGTERM the running process; respawn on next access).
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `TARGETS`... | `text` | Services to restart, such as runs, events, channels or files. |
-| `--all` | `flag` | Restart every service under the project |
-
 #### `testerkit service status`
 
 Show running services, their PIDs, refs, and locations.
@@ -1050,7 +1041,7 @@ Show running services, their PIDs, refs, and locations.
 
 #### `testerkit service stop`
 
-Stop selected services without respawning.
+Stop services.
 
 | Argument / option | Type | Description |
 |---|---|---|

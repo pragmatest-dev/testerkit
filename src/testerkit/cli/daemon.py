@@ -1,4 +1,4 @@
-"""The ``service`` commands: status, stop and restart of the background services."""
+"""The ``service`` commands: status and stop of the background services."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def daemon_group():
     pass
 
 
-add_renamed(main, "daemon", "service")
+add_renamed(main, "daemon", "service", words={"restart": "stop"})
 
 
 @daemon_group.command("status")
@@ -82,46 +82,21 @@ def daemon_status() -> None:
         click.echo(f"{label:<10} {pid_str:<8} {alive_str:<6} {refs:<5} {loc}")
 
 
-@daemon_group.command("restart")
-@argument("targets", nargs=-1, help="Services to restart, such as runs, events, channels or files.")
-@click.option("--all", "all_flag", is_flag=True, help="Restart every service under the project")
-def daemon_restart(targets: tuple[str, ...], all_flag: bool) -> None:
-    """Restart selected services (SIGTERM the running process; respawn on next access).
-
-    Use after editing service code while ``testerkit serve --reload``
-    is running, or after bumping ``_SCHEMA_VERSION`` so the schema
-    rebuild path runs at the next acquire.
-
-    Targets can be ``runs`` / ``events`` / ``channels`` / ``files``
-    (resolved against the configured ``data_dir``) or absolute directory
-    paths. With ``--all`` or no targets, restarts all of them.
-    """
-    rows = _resolve_daemon_dirs(targets, all_flag=all_flag)
-    for label, daemon_dir in rows:
-        if not daemon_dir.exists():
-            click.echo(f"[{label}] no directory at {daemon_dir} — skipped")
-            continue
-        mgr = _manager_for(label, daemon_dir)
-        try:
-            mgr.force_restart()
-        except Exception as exc:  # noqa: BLE001 — operator command, surface and keep going
-            click.echo(f"[{label}] restart failed: {exc}")
-            continue
-        click.echo(f"[{label}] restarted (next acquire spawns fresh)")
+add_renamed(daemon_group, "restart", "service stop")
 
 
 @daemon_group.command("stop")
 @argument("targets", nargs=-1, help="Services to stop, such as runs, events, channels or files.")
 @click.option("--all", "all_flag", is_flag=True, help="Stop every service under the project")
 def daemon_stop(targets: tuple[str, ...], all_flag: bool) -> None:
-    """Stop selected services without respawning.
+    """Stop services. Each starts again by itself when something needs it.
 
-    Same kill semantics as ``restart`` (SIGTERM the pid in state,
-    SIGKILL after grace), but doesn't trigger a respawn. The next
-    actual ``acquire()`` from a UI / CLI / test will lazily spawn
-    a fresh service when needed.
+    Targets can be ``runs`` / ``events`` / ``channels`` / ``files`` (resolved
+    against the configured ``data_dir``) or absolute directory paths. With
+    ``--all`` or no targets, stops all of them.
     """
     rows = _resolve_daemon_dirs(targets, all_flag=all_flag)
+    stopped = False
     for label, daemon_dir in rows:
         if not daemon_dir.exists():
             click.echo(f"[{label}] no directory at {daemon_dir} — skipped")
@@ -138,3 +113,6 @@ def daemon_stop(targets: tuple[str, ...], all_flag: bool) -> None:
             click.echo(f"[{label}] stop failed: {exc}")
             continue
         click.echo(f"[{label}] stopped (pid {service.pid})")
+        stopped = True
+    if stopped:
+        click.echo("A stopped service starts again by itself when something needs it.")

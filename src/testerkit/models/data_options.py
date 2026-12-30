@@ -34,11 +34,11 @@ RUN_ORPHAN_TIMEOUT_SECONDS = 900.0
 # Env override for the orphan-sweep timeout, needed for ops tuning and tests (the
 # default is 900s — impractical to wait out in a test). An invalid value falls
 # back to the default.
-RUN_ORPHAN_TIMEOUT_ENV = "TESTERKIT_RUN_ORPHAN_TIMEOUT"
+RUN_ORPHAN_TIMEOUT_ENV = "TESTERKIT_RUN_ORPHAN_TIMEOUT_SECONDS"
 
 
 def resolve_orphan_timeout() -> float:
-    """The runs-daemon orphan-sweep timeout: the ``TESTERKIT_RUN_ORPHAN_TIMEOUT``
+    """The runs-daemon orphan-sweep timeout: the ``TESTERKIT_RUN_ORPHAN_TIMEOUT_SECONDS``
     env override (seconds) if set and parseable, else ``RUN_ORPHAN_TIMEOUT_SECONDS``."""
     raw = os.environ.get(RUN_ORPHAN_TIMEOUT_ENV)
     if raw is None:

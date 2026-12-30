@@ -49,23 +49,16 @@ testerkit service stop
 [events] stopped (pid 1632845)
 [channels] stopped (pid 1635378)
 [files] stopped (pid 1635401)
+A stopped service starts again by itself when something needs it.
 ```
 
 To stop one, name it: `testerkit service stop runs`. Your data stays on disk, and the next command starts the services it needs.
 
 Do this when no test is running. If you stop the services during a test, the test goes on and its results are kept, but `pytest` can print warnings and take longer.
 
-## Restart cases
+When a screen says "Check the runs service", use `testerkit service stop runs` and reload the page. If a list looks wrong after you copied files by hand, [rebuild the index](manage-data.md#index-rebuild).
 
-`testerkit service restart` ends the services too. In spite of its name, it doesn't start new ones: the next command does.
-
-```text
-[runs] restarted (next acquire spawns fresh)
-```
-
-When a screen says "Check the runs service", use `testerkit service restart runs` and reload the page. If a list looks wrong after you copied files by hand, [rebuild the index](manage-data.md#index-rebuild).
-
-The first `testerkit runs` after a restart can miss the newest runs, because the service is still reading them. Repeat the command after a few seconds.
+The first `testerkit runs` after a stop can miss the newest runs, because the service is still reading them. Repeat the command after a few seconds.
 
 ## Related pages
 

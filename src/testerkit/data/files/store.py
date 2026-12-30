@@ -241,7 +241,7 @@ class FileStore:
           same ``_claim_key`` scheme as :meth:`write`)
         - emits :class:`FileStarted` on open
         - pushes the new bytes as an ephemeral frame after every
-          :meth:`write` (via the files daemon, not the event log) so
+          :meth:`write` (via the files service, not the event log) so
           live consumers receive them push-style, no poll
         - emits :class:`FileEnded` on :meth:`close` (carries final
           ``file://`` URI + total size)
@@ -398,7 +398,7 @@ class FileStore:
         """Delete the artifact at ``uri`` and its sidecar (best-effort).
 
         A no-op when the URI doesn't resolve. Removes the blob bytes through
-        the backend; the catalog row, if any, clears when the daemon next
+        the backend; the catalog row, if any, clears when the service next
         rescans (the sidecar — its durable source — is gone).
         """
         key = self._resolve_key(uri)
@@ -408,7 +408,7 @@ class FileStore:
         self._backend.delete(f"{key}{_SIDECAR_SUFFIX}")
 
     def close(self) -> None:
-        """No-op — FileStore holds no daemon ref or background thread.
+        """No-op — FileStore holds no service ref or background thread.
 
         Present so FileStore satisfies the optional-close store contract
         (usable as ``with FileStore(...) as fs:``) like the other stores.

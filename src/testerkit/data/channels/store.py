@@ -426,7 +426,7 @@ class ChannelStore:
         """Return (descriptor, schema) for each known stream and kind.
 
         A writer populates ``_registry`` on first write (producer / warm-index
-        test); the daemon absorbs descriptors into its index (no writer, so the
+        test); the service absorbs descriptors into its index (no writer, so the
         schema falls back to ``SCALAR_SCHEMA``). Both are surfaced.
         """
         out: dict[tuple[StreamKey, ChannelKind | None], tuple[ChannelDescriptor, pa.Schema]] = {}
@@ -463,7 +463,7 @@ class ChannelStore:
         wired to a UUT pin carries its unit like an unwired one. ``None`` means the
         name is unregistered, was declared/written with no unit, or its wirings
         disagree on the unit — callers treat all of these as "no unit to inherit".
-        Plain in-memory read over the registry descriptors — no I/O, no daemon.
+        Plain in-memory read over the registry descriptors — no I/O, no service.
         Lets ``observe`` default an observation's IO entry unit from the channel it
         routed to.
         """
@@ -1412,12 +1412,12 @@ class ChannelStore:
                 filters. Stored data is never reduced.
             sample_offset: Pin the result to the row at this sample_offset of each
                 matching stream (used by materialization to follow a single-sample
-                link, in-process and through the daemon client). NOT exposed on the
+                link, in-process and through the service client). NOT exposed on the
                 public ``channels.query`` verb.
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`. Several matching streams are merged in
                 time order.
-            keep_wiring: Keep each row's ``wiring`` tag column (indexed daemon
+            keep_wiring: Keep each row's ``wiring`` tag column (indexed service
                 only; the live/history seam keys by it).
             kind: Read only the samples of the sessions that wrote this kind
                 (see :class:`ChannelKind`); ``None`` reads every kind.
@@ -1533,22 +1533,22 @@ class ChannelStore:
 
     def query_registry(self) -> pa.Table:
         """All ``(hostname, channel, session)`` registry version rows (empty off
-        the indexed daemon)."""
+        the indexed service)."""
         if self._index is not None:
             return self._index.query_registry()
         cols = ChannelIndex._REGISTRY_COLUMNS.split(",")
         return pa.table({c.strip(): [] for c in cols})
 
     def sql(self, statement: str) -> pa.Table:
-        """Run a read-only SQL statement over the daemon's index (see
+        """Run a read-only SQL statement over the service's index (see
         :meth:`ChannelIndex.sql_arrow`)."""
         if self._index is None:
             raise RuntimeError("SQL needs the indexed channels service")
         return self._index.sql_arrow(statement)
 
     def ingest_batch(self, key: StreamKey, batch: pa.RecordBatch) -> None:
-        """Daemon do_put path: fan out the live batch + feed the index (no segment
-        persist — Opt 1: the daemon keeps no second segment copy). Live rows reach
+        """Service do_put path: fan out the live batch + feed the index (no segment
+        persist — Opt 1: the service keeps no second segment copy). Live rows reach
         the index only via its pending buffer, never the disk scan, so there is no
         overlap to dedup.
         """

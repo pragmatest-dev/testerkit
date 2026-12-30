@@ -117,7 +117,7 @@ out of date after another process wrote data:
 
 ```bash
 testerkit service status                           # PID, alive/dead, ref count per service
-testerkit service restart [events|runs|channels|--all]
+testerkit service stop [events|runs|channels|--all]
 testerkit data index list [--store runs|events|channels|files|all]   # every index epoch: fingerprint, schema version, row count
 testerkit data index build [--store ...] [--rebuild] [--background]  # --rebuild needs --store; plain build covers all four
 testerkit data reindex [--store ...]               # stop the index services (all four unless named), drop index files, rebuild from the durable files

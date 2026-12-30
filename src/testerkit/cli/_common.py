@@ -35,10 +35,13 @@ def argument(name: str, **attrs: Any) -> Callable[[_Command], _Command]:
     return click.argument(name, cls=Argument, **attrs)
 
 
-def add_renamed(group: click.Group, old: str, new: str) -> None:
+def add_renamed(
+    group: click.Group, old: str, new: str, words: Mapping[str, str] | None = None
+) -> None:
     """Keep the command *old* of *group*, hidden, only to say that it is now ``testerkit <new>``.
 
-    Whatever was typed after it is repeated after the new command.
+    Whatever was typed after it is repeated after the new command; a first word that is in
+    *words* is given as its new one.
     """
 
     @group.command(
@@ -50,6 +53,8 @@ def add_renamed(group: click.Group, old: str, new: str) -> None:
     @click.argument("args", nargs=-1, type=click.UNPROCESSED)
     @click.pass_context
     def moved(ctx: click.Context, args: tuple[str, ...]) -> None:
+        if args and words:
+            args = (words.get(args[0], args[0]), *args[1:])
         raise click.UsageError(
             f"{ctx.command_path} is now: {shlex.join(['testerkit', *new.split(), *args])}"
         )

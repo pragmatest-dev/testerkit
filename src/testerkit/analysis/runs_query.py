@@ -90,7 +90,7 @@ def usage_stats_sql(by: str) -> str:
 class RunRow(BaseModel):
     """One row from the ``runs`` table — denormalized run-level summary.
 
-    Mirrors the daemon's ``runs`` table columns (see ``_rebuild_schema``).
+    Mirrors the service's ``runs`` table columns (see ``_rebuild_schema``).
     Field names match column names so ``RunRow(**dict_row)`` works
     directly off ``_query_dicts`` output.
     """

@@ -96,7 +96,7 @@ class StreamingSink(Protocol):
 
     - own the open file handle (or its library equivalent)
     - publish an ephemeral frame notification per :meth:`write` (via the
-      files daemon, not the event log)
+      files service, not the event log)
     - emit :class:`FileEnded` exactly once on :meth:`close` (and
       tolerate repeated :meth:`close` calls — idempotent)
 

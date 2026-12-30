@@ -110,8 +110,8 @@ _STEP_IO_SELECT = (
 class StepRow(BaseModel):
     """One row from the ``steps`` table — full denormalized run + step context.
 
-    Mirrors the columns the daemon's ``steps`` table carries (see
-    ``_rebuild_schema``). Field names match the daemon's column names
+    Mirrors the columns the service's ``steps`` table carries (see
+    ``_rebuild_schema``). Field names match the service's column names
     so callers can construct via ``StepRow(**dict_row)`` from
     ``_query_dicts`` output.
     """

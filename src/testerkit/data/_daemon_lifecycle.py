@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 # (~1s python startup + parquet rediscovery, observed as ~10s
 # loads with multi-daemon pages). Override via env var if a
 # constrained dev environment needs more aggressive shutdown.
-_IDLE_TIMEOUT = int(os.environ.get("TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS", "300"))
+_IDLE_TIMEOUT = float(os.environ.get("TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS", "300"))
 _POLL_INTERVAL = 2  # seconds between daemon ref-count checks
 
 # Spawn timeout — how long a client waits for a freshly-spawned
@@ -52,7 +52,7 @@ _POLL_INTERVAL = 2  # seconds between daemon ref-count checks
 # (multiple tests spawning daemons concurrently), this can stretch
 # past the previous 10s ceiling. 30s is a safer ceiling that still
 # surfaces real spawn failures (corrupt index, unbindable port).
-_SPAWN_TIMEOUT = float(os.environ.get("TESTERKIT_DAEMON_SPAWN_TIMEOUT", "30"))
+_SPAWN_TIMEOUT = float(os.environ.get("TESTERKIT_SERVICE_SPAWN_TIMEOUT_SECONDS", "30"))
 
 # Default number of CPUs a daemon process pins itself to. gRPC's pollers +
 # EventEngine workers, Arrow's thread pool, and DuckDB's executor all size
@@ -60,8 +60,8 @@ _SPAWN_TIMEOUT = float(os.environ.get("TESTERKIT_DAEMON_SPAWN_TIMEOUT", "30"))
 # 24-core box spawns ~96 threads. Since every store × directory is its own
 # daemon, the aggregate trips WSL's pids cgroup at ~30 daemons. Query daemons
 # are I/O-bound, so a small core budget costs no meaningful throughput.
-# Override (or disable with <= 0) via ``TESTERKIT_DAEMON_CPU_CAP``.
-_CPU_CAP = int(os.environ.get("TESTERKIT_DAEMON_CPU_CAP", "4"))
+# Override (or disable with <= 0) via ``TESTERKIT_SERVICE_CPU_CAP``.
+_CPU_CAP = int(os.environ.get("TESTERKIT_SERVICE_CPU_CAP", "4"))
 
 # ``_daemon.log`` cap. Daemons append stdout/stderr forever; one log reached
 # 742 MB. The log rotates (copy + truncate, so a live daemon's append handle
@@ -95,7 +95,7 @@ def _taskset_prefix(dir_key: str) -> list[str]:
 
     ``dir_key`` (the daemon's directory) offsets the chosen core window by a
     stable hash so different projects' daemons spread across cores instead of
-    all piling onto cpus 0..cap-1. ``TESTERKIT_DAEMON_CPU_CAP`` overrides the cap;
+    all piling onto cpus 0..cap-1. ``TESTERKIT_SERVICE_CPU_CAP`` overrides the cap;
     <= 0 disables it.
     """
     if _CPU_CAP <= 0 or not hasattr(os, "sched_getaffinity"):

@@ -1812,7 +1812,7 @@ class LivePusher:
         self._wake.set()
 
     def attach(self, event_store: EventStore) -> None:
-        """Subscribe with the runs daemon's catch-up replay, so a pusher restart
+        """Subscribe with the runs service's catch-up replay, so a pusher restart
         rebuilds the state of every open run."""
         self._unsubscribe = event_store.on_event(self.on_event, replay="unmaterialized_runs")
 
@@ -2265,7 +2265,7 @@ class FilesLivePusher:
     * A catalog row for a streamed file is sent as its ``ended`` entry's columns; any other
       row is a discrete ``on_bench`` entry.
     * Frames carry ``byte_offset``; when one skips past the next expected offset (the
-      daemon's drop-oldest ring overflowed) the skipped range is sent as a gap.
+      service's drop-oldest ring overflowed) the skipped range is sent as a gap.
     * A discrete notice whose uri is already in the durable files cursor is dropped before
       sending.
     * A failed send keeps everything and retries after a backoff; a 404 (the server has no
@@ -2341,8 +2341,8 @@ class FilesLivePusher:
         self._unsubs.append(event_store.on_event(self.on_event, replay="none"))
 
     def attach_files(self) -> None:
-        """Subscribe to the files daemon's committed catalog rows and stream frames. Holds
-        the daemon for as long as the pusher runs, so the writers publish to it."""
+        """Subscribe to the files service's committed catalog rows and stream frames. Holds
+        the service for as long as the pusher runs, so the writers publish to it."""
         self._unsubs.append(subscribe_catalog(self._files_dir, self.on_catalog_row))
         self._unsubs.append(subscribe_frames(self._files_dir, self.on_frame))
 
@@ -3059,8 +3059,8 @@ class LiveChannelsSettings(BaseModel):
       samples become gaps (the upload still carries them). Trades memory against live
       completeness; shows as ``overflowed`` in the metrics.
     - ``descriptor_refresh_seconds`` (1): the shortest wait between two reads of the
-      daemon's channel registry while a (channel, session) has no descriptor yet; its
-      samples are held until the registry knows it. Trades daemon load against the delay of
+      service's channel registry while a (channel, session) has no descriptor yet; its
+      samples are held until the registry knows it. Trades service load against the delay of
       a late-registering channel's first live samples.
     """
 
@@ -3168,15 +3168,15 @@ class ChannelsLiveStats(BaseModel):
 
 class ChannelsLivePusher:
     """The live channels channel's bench side (docs/48 D24): forward each sample batch the
-    channels daemon fans out, the moment the bench produces it.
+    channels service fans out, the moment the bench produces it.
 
     Intake (any thread): :meth:`on_batch`, the ``ChannelClient.on_channel_batch("*")``
     callback. The pusher thread folds arrivals into a :class:`ChannelsOutbox` and sends.
 
-    * The daemon's fan-out is lossy (drop-oldest): a ``sample_offset`` jump inside a
+    * The service's fan-out is lossy (drop-oldest): a ``sample_offset`` jump inside a
       stream (channel, session, wiring) is sent as a gap. Live is from now; earlier samples
       arrive with the durable upload.
-    * Each stream's descriptor comes from the daemon's channel registry
+    * Each stream's descriptor comes from the service's channel registry
       (``ChannelClient.channel_registry()``) and its ``attributes`` from
       ``ChannelClient.channels()`` (one descriptor per stream, keyed by channel name and
       wiring tag); it is read when an unknown stream appears and never invented. Batches of a
@@ -3190,7 +3190,7 @@ class ChannelsLivePusher:
       live route) drops it all, since the durable upload delivers the samples regardless.
 
     ``clock`` / ``perf`` are injectable for tests; :meth:`tick` is one pass and returns
-    the next deadline. ``registry`` (when given) replaces the daemon registry read: it
+    the next deadline. ``registry`` (when given) replaces the service registry read: it
     returns ``(registry rows, attributes per (channel_id, wiring))``.
     """
 
@@ -3249,7 +3249,7 @@ class ChannelsLivePusher:
         self._wake.set()
 
     def attach(self) -> None:
-        """Subscribe to the channels daemon's batches (every channel). Acquires the daemon
+        """Subscribe to the channels service's batches (every channel). Acquires the service
         (starting it if needed) and holds it for as long as the pusher runs, so producers
         publish to it; :meth:`stop` releases it."""
         location = flight_manager.acquire(self._channels_dir)
@@ -3480,7 +3480,7 @@ class ChannelsLivePusher:
             self._wake.wait(None if deadline is None else max(0.0, deadline - self._clock()))
 
     def start(self, *, attach: bool = True) -> None:
-        """Run on a daemon thread; it attaches to the channels daemon first (``attach=False``
+        """Run on a daemon thread; it attaches to the channels service first (``attach=False``
         to feed :meth:`on_batch` directly)."""
         self._thread = threading.Thread(
             target=self._loop, args=(attach,), name="testerkit-live-channels", daemon=True

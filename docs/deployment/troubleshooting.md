@@ -76,7 +76,7 @@ current_step: operator_choice
 `testerkit serve` or another program already uses this port. Open `http://localhost:8000` and check on the Launch screen that it lists this project's tests. If it doesn't, start yours with `testerkit serve --port 8010`.
 
 **"Check the runs service", or a list that looks out of date**
-The runs service is the [background service](../data/background-services.md) that reads the results. When no test is running, use `testerkit service restart runs` and reload the page. If the list is still wrong, [rebuild the index](../data/manage-data.md#index-rebuild). Neither changes your results.
+The runs service is the [background service](../data/background-services.md) that reads the results. When no test is running, use `testerkit service stop runs` and reload the page. If the list is still wrong, [rebuild the index](../data/manage-data.md#index-rebuild). Neither changes your results.
 
 ## Help
 
