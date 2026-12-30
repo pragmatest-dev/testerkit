@@ -216,7 +216,7 @@ def build_nodes(state: DesignerState) -> list[dict]:
                     "formatter": header_text,
                     "fontSize": 11,
                     "fontWeight": "bold",
-                    "color": colour("chart-4"),
+                    "color": colour("text"),
                     "position": "right",
                 },
                 "itemStyle": {"color": "transparent", "borderWidth": 0},
@@ -592,7 +592,7 @@ def build_categories() -> list[dict]:
         # CAT_UNUSED (2)
         {"name": "Unused", "itemStyle": _solid("text-muted")},
         # CAT_INSTRUMENT (3) — shared ground channel
-        {"name": "Instrument", "itemStyle": _solid("chart-4")},
+        {"name": "Instrument", "itemStyle": _solid("chart-5")},
         # CAT_HEADER (4)
         {"name": "Header", "itemStyle": {"color": "transparent", "borderColor": "transparent"}},
         # CAT_SELECTED (5)

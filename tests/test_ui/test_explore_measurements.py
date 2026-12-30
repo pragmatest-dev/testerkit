@@ -832,6 +832,22 @@ def test_connect_lines_pass_through_the_drawn_points() -> None:
     assert line["data"] and all((x, y) in drawn for x, y in line["data"])
 
 
+def test_a_ninth_series_repeats_the_first_colour_as_a_dashed_outline() -> None:
+    sets, cells = _grid((3, 3, 3))
+    plan = build_parametric_plan(
+        cells, sets, x_input="vin", facet_by=None, group_by=None, y_name="v", connect="means"
+    )
+    option = build_option(plan)
+    marks = [s for s in option["series"] if s["type"] == "custom"]
+    assert marks[8]["itemStyle"] == marks[0]["itemStyle"]
+    assert [{i["value"][11] for i in s["data"]} for s in marks] == [{0}] * 8 + [{1}]
+    lines = [s["lineStyle"]["type"] for s in option["series"] if s["type"] == "line"]
+    assert lines == ["solid"] * 8 + ["dashed"]
+    *plain, ninth = option["legend"]["data"]
+    assert plain == [s["name"] for s in marks[:8]]
+    assert ninth["name"] == marks[8]["name"] and ninth["itemStyle"]["borderType"] == "dashed"
+
+
 def test_a_cell_whose_input_has_no_value_is_skipped_not_fatal() -> None:
     sets, cells = _grid((2, 1, 1))
     sets["000"] = InputSetInfo("000", {"vin": None, "load": 1.0, "temp": 0.0}, {})
