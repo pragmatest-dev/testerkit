@@ -85,7 +85,7 @@ An instrument without a [definition](instrument-definitions.md) covers nothing. 
 
 A channel that measures can serve several characteristics. A supply channel, or another source, serves one. So a part with two inputs needs two supply channels, while one multimeter channel covers two rails.
 
-The result is still `compatible`, and `notes` says how the meter gets to both readings. With a switch in the station, an instrument of `type: switch`:
+The result is still `compatible`. If the characteristics are on different pins, `notes` says how the meter gets to them; those on one pin need no note, and of several on one pin it names one. With a switch in the station, an instrument of `type: switch`:
 
 ```text
 dmm serves rail_3v3 and rail_5v through a switch; the station has scanner
@@ -143,7 +143,13 @@ For a part whose ripple, at most 25 mV, is specified at 5 kHz, no band holds, an
 dmm ac_voltage_input voltage: unspecified at voltage=0.025, frequency=5000; no band covers this point
 ```
 
-A problem doesn't change the result word. A condition outside what the instrument states does: for a ripple at 100 kHz, the characteristic is missing. The instrument states a condition under `conditions` or `controls`; without that, and without a `range`, `accuracy` or `resolution` for the signal, its bands state it.
+A gap doesn't change the result word. A condition outside what the instrument states does: for a ripple at 100 kHz, the characteristic is missing, and `problems` says why:
+
+```text
+dmm ac_voltage_input voltage: not covered at frequency=100000; the instrument states frequency 45 to 20000
+```
+
+ The instrument states a condition under `conditions` or `controls`; without that, and without a `range`, `accuracy` or `resolution` for the signal, its bands state it.
 
 If the part calls the condition `switching_frequency`, TesterKit can't compare the two and lists it under `unchecked`. [Names are free](../limits/condition-names.md), so a different name is no proof of a gap:
 
@@ -155,7 +161,7 @@ The same holds for a condition of the part that the instrument doesn't mention, 
 
 **A signal with a `range`, `accuracy` or `resolution` outside its bands isn't checked for gaps.** That value counts for every condition that no band covers.
 
-To stop a run with a gap, use the policy [`bands_covered`](../profiles/policies.md#instrument-coverage).
+To stop a run with anything under `problems`, use the policy [`bands_covered`](../profiles/policies.md#instrument-coverage).
 
 ## Related pages
 

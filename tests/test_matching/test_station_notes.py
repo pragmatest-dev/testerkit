@@ -47,8 +47,8 @@ def test_a_station_s_switch_is_known_by_its_type(
     )
     rail = "{function: dc_voltage, direction: output, unit: V, pin: V, bands: [{nominal: 3}]}"
     (tmp_path / "parts" / "p.yaml").write_text(
-        f"pins: {{V: {{designator: J1}}}}\ncharacteristics:\n"
-        f"  rail_3v3: {rail}\n  rail_5v: {rail}\n"
+        f"pins: {{V: {{designator: J1}}, W: {{designator: J2}}}}\ncharacteristics:\n"
+        f"  rail_3v3: {rail}\n  rail_5v: {rail.replace('pin: V', 'pin: W')}\n"
     )
     (tmp_path / "stations" / "s.yaml").write_text(
         "instruments:\n  dmm: {definition: meter, mock: true}\n" + switch

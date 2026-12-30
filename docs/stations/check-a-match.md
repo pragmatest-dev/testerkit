@@ -40,7 +40,7 @@ dc_current output, current range 0 A to 500 mA
 66%
 ```
 
-**Notes** appear under a station when [one instrument serves several characteristics](matching.md#one-instrument-several-characteristics) or a supply's readback is used, also under **Compatible Stations**. **Gaps** and **Can't check** appear when a [condition](matching.md#unchecked-conditions) isn't covered or can't be compared.
+**Notes** appear under a station when [one instrument serves characteristics on different pins](matching.md#one-instrument-several-characteristics) or a supply's readback is used, also under **Compatible Stations**. **Gaps** and **Can't check** appear when a [condition](matching.md#unchecked-conditions) isn't covered or can't be compared.
 
 ## Command
 

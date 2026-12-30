@@ -23,7 +23,7 @@ def _part(**characteristics: dict[str, Any]) -> PartDefinition:
     return PartDefinition.model_validate(
         {
             "id": "p",
-            "pins": {"V": {"designator": "J1"}},
+            "pins": {"V": {"designator": "J1"}, "W": {"designator": "J2"}},
             "characteristics": {n: base | c for n, c in characteristics.items()},
         }
     )
@@ -159,7 +159,7 @@ def test_a_condition_the_instrument_does_not_have_is_unchecked() -> None:
     [([], _MOVE), (["scanner"], " through a switch; the station has scanner")],
 )
 def test_one_meter_serves_two_rails_and_says_how(switches: list[str], how: str) -> None:
-    part = _part(rail_3v3=_volts(3.3), rail_5v=_volts(5))
+    part = _part(rail_3v3=_volts(3.3), rail_5v=_volts(5) | {"pin": "W"})
 
     result = _match(part, _instrument("dmm"), switches=switches)
 

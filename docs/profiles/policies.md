@@ -100,7 +100,7 @@ An instrument's accuracy depends on the conditions, so its datasheet gives it in
 
 Some gaps aren't found:
 
-- A characteristic that none of the station's instruments can measure isn't reported.
+- A characteristic that none of the station's instruments can measure, by its function or range, isn't reported. One outside the conditions an instrument states is.
 - A general range, accuracy or resolution for the signal counts for every condition.
 - If a condition has different names in the part file and the instrument definition, or the instrument doesn't mention it, you get a warning and the run starts.
 

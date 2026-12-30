@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 from pydantic import BaseModel, Field
 
-from testerkit.models.bounds import describe_bound
+from testerkit.models.bounds import describe_bound, describe_quantity
 from testerkit.models.capability import (
     AccuracySpec,
     Attribute,
@@ -288,11 +288,24 @@ def get_required_capabilities(part: PartDefinition) -> list[CapabilityRequiremen
             CapabilityRequirement(
                 capability=char,
                 characteristic_name=char_name,
-                pins=char.resolved_pins,
+                pins=_pins(part, char),
             )
         )
 
     return requirements
+
+
+def _pins(part: PartDefinition, char: PartCharacteristic) -> list[str]:
+    """The pins a characteristic is read at, also when it names a net or a bus; a net or bus
+    without pins stands for itself."""
+    if char.resolved_pins:
+        return char.resolved_pins
+    if char.net:
+        return [name for name, pin in part.pins.items() if pin.net == char.net] or [char.net]
+    group = part.signal_groups.get(char.signal_group or "")
+    if group and group.signals:
+        return [signal.pin for signal in group.signals]
+    return [char.signal_group] if char.signal_group else []
 
 
 def get_station_capabilities(station_config: StationDefinition) -> list[StationCapability]:
@@ -583,7 +596,8 @@ def _standard_bounds(range_: RangeSpec) -> tuple[float | None, float | None]:
 
 
 def describe_requirement(requirement: CapabilityRequirement) -> str:
-    """A requirement in words: its function, direction and each signal's required range."""
+    """A requirement in words: its function, direction and each signal's required range; for
+    one written only in bands, their values and conditions."""
     parts = [f"{requirement.function.value} {requirement.direction.value}"]
     for name, signal in requirement.signals.items():
         if signal.range is not None:
@@ -592,7 +606,59 @@ def describe_requirement(requirement: CapabilityRequirement) -> str:
                 f"{name} "
                 + describe_bound(rng.low, rng.high, rng.comparator.value, rng.unit, "range")
             )
+    if all(s.value is None and s.range is None for s in requirement.signals.values()):
+        bands = _describe_bands(requirement)
+        if bands:
+            parts.append(bands)
     return ", ".join(parts)
+
+
+def _describe_bands(requirement: CapabilityRequirement) -> str:
+    """The values a part's bands state, each with its conditions: ``500 V at load 1``."""
+    texts = []
+    for band in getattr(requirement.capability, "bands", []):
+        if not isinstance(band, PartBand):
+            continue
+        unit = band.unit or requirement.capability.unit or ""
+        if band.low is not None and band.high is not None:
+            value = f"{describe_quantity(band.low, unit)} to {describe_quantity(band.high, unit)}"
+        elif band.high is not None:
+            value = f"up to {describe_quantity(band.high, unit)}"
+        elif band.low is not None:
+            value = f"from {describe_quantity(band.low, unit)}"
+        elif isinstance(band.nominal, (int, float)):
+            value = describe_quantity(band.nominal, unit)
+        else:
+            continue
+        conditions = {
+            name: _describe_condition(c.range, c.options, c.unit)
+            for name, c in requirement.conditions.items()
+        } | {name: _describe_condition(spec) for name, spec in band.when.items()}
+        at = ", ".join(f"{name} {text}" for name, text in conditions.items() if text)
+        texts.append(f"{value} at {at}" if at else value)
+    return "; ".join(dict.fromkeys(texts))
+
+
+def _describe_condition(
+    spec: Any, options: list[Any] | None = None, unit: str | None = None
+) -> str:
+    """One condition of a part, in the unit it is written in."""
+    if isinstance(spec, RangeSpec):
+        unit = unit or spec.unit
+        if spec.low is not None and spec.high is not None and spec.low != spec.high:
+            return f"{describe_quantity(spec.low, unit)} to {describe_quantity(spec.high, unit)}"
+        end = spec.low if spec.low is not None else spec.high
+        return describe_quantity(end, unit) if end is not None else ""
+    if isinstance(spec, PointSpec):
+        return describe_quantity(spec.value, spec.unit)
+    if isinstance(spec, ListSpec):
+        spec, unit = spec.values, spec.unit
+    if spec is None:
+        spec = options or []
+    members = spec if isinstance(spec, list) else [spec]
+    return " or ".join(
+        describe_quantity(m, unit or "") if isinstance(m, float) else str(m) for m in members
+    )
 
 
 def _names(names: Iterable[str]) -> str:
@@ -612,13 +678,13 @@ class _Fit(BaseModel):
     """How one capability compares with one requirement."""
 
     lacks: bool = False  # a signal or a value the instrument does not have
-    outside: bool = False  # beyond everything the instrument states
+    beyond: list[str] = Field(default_factory=list)  # outside all the instrument states
     gaps: list[str] = Field(default_factory=list)
     unchecked: list[str] = Field(default_factory=list)
 
     @property
     def covered(self) -> bool:
-        return not (self.lacks or self.outside)
+        return not (self.lacks or self.beyond)
 
 
 def _interval(
@@ -793,6 +859,25 @@ def _within(need: _Need, stated: list[Any]) -> bool:
     )
 
 
+def _beyond(name: str, need: _Need, stated: list[Any]) -> str:
+    """Why *need* is not covered: what it asks for, and what the instrument states."""
+    if isinstance(need, tuple) and not isinstance(need[0], str):
+        low, high = float(need[0]), float(need[1])
+        asked = f"{low:g}" if low == high else f"{low:g} to {high:g}"
+    else:
+        asked = " or ".join(str(member) for member in need)
+    low, high, words = _span(stated)
+    if words:
+        has = ", ".join(sorted(str(word) for word in words))
+    elif math.isinf(low):
+        has = f"up to {high:g}"
+    elif math.isinf(high):
+        has = f"from {low:g}"
+    else:
+        has = f"{low:g} to {high:g}"
+    return f"not covered at {name}={asked}; the instrument states {name} {has}"
+
+
 def _samples(need: _Need, name: str, bands: Sequence[SpecBand]) -> list[Any]:
     """Values that stand for the whole of *need*: its ends, the band edges inside it, and
     one value between each two of those."""
@@ -832,7 +917,7 @@ def _compare(station_cap: StationCapability, required: CapabilityRequirement) ->
         for name, need in conditions.items():
             limits, stated = _stated(station_cap, name, signal)
             if limits and not _within(need, stated):
-                fit.outside = True
+                fit.beyond.append(label + _beyond(name, need, stated))
 
         given: dict[str, _Need] = dict(conditions)
         if signal_name and value is not None:
@@ -877,7 +962,7 @@ def _compare(station_cap: StationCapability, required: CapabilityRequirement) ->
         if value is not None and signal.range is None:
             ranges = [band.range for band in bands if band.range is not None]
             if ranges and len(ranges) == len(bands) and not _within(value, ranges):
-                fit.outside = True
+                fit.beyond.append(label + _beyond(signal_name, value, ranges))
 
         axes = {name: _samples(need, name, bands) for name, need in given.items()}
         for combination in itertools.product(*axes.values()):
@@ -891,6 +976,7 @@ def _compare(station_cap: StationCapability, required: CapabilityRequirement) ->
                 text = f"unspecified at {describe_values(point)}; no band covers this point"
                 fit.gaps.append(label + text)
 
+    fit.beyond = list(dict.fromkeys(fit.beyond))
     fit.gaps = list(dict.fromkeys(fit.gaps))
     fit.unchecked = list(dict.fromkeys(fit.unchecked))
     return fit
@@ -1027,23 +1113,26 @@ def _listed(names: list[str]) -> str:
 def _notes(matches: list[CapabilityMatch], switches: Sequence[str]) -> list[str]:
     """How one meter gets to the several readings it serves, and which readings are a
     supply's readback."""
-    served: dict[_Channel, list[str]] = {}
+    served: dict[_Channel, dict[frozenset[str], list[str]]] = {}
     readbacks: list[str] = []
     for match in matches:
         if match.matched_by is None:
             continue
         role, channel = _channel(match.matched_by)
         name = match.requirement.characteristic_name
-        served.setdefault((role, channel), []).append(name)
+        # Characteristics on the same pins are read without moving anything.
+        pins = frozenset(match.requirement.pins) or frozenset({name})
+        served.setdefault((role, channel), {}).setdefault(pins, []).append(name)
         if match.matched_by.readback:
             who = f"{role} channel {channel}" if channel else role
             readbacks.append(f"{name} is read by the readback of {who}")
     notes = []
-    for (role, channel), names in sorted(served.items()):
+    for (role, channel), places in sorted(served.items()):
+        names = sorted(min(found) for found in places.values())  # one for each place
         if len(names) < 2:
             continue
         who = f"{role} channel {channel}" if channel else role
-        text = f"{who} serves {_listed(sorted(names))}"
+        text = f"{who} serves {_listed(names)}"
         if switches:
             text += f" through a switch; the station has {_listed(sorted(switches))}"
         else:
@@ -1075,13 +1164,16 @@ def match_capabilities(
             match.satisfied = True
             match.unspecified, match.unchecked = fit.gaps, fit.unchecked
             problems += fit.gaps
-        else:
-            # A point no band holds stays a gap when it is also why nothing covers it (Y206).
+        elif not any(capability_satisfies(cap, req) for cap in available):
+            # A point outside what an instrument states is why nothing covers it: a problem,
+            # as a gap is, so ``bands_covered`` stops the run.
             for cap in available:
                 if capability_satisfies(cap, req, MatchDepth.DIRECTION):
                     fit = _compare(cap, req)
-                    if fit.outside and not fit.lacks:
-                        problems += fit.gaps
+                    if not fit.lacks:
+                        match.unspecified += fit.beyond
+            match.unspecified = list(dict.fromkeys(match.unspecified))
+            problems += match.unspecified
         matches.append(match)
 
     missing = [m.requirement for m in matches if not m.satisfied]
