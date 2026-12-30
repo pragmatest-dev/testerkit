@@ -18,7 +18,7 @@ servers in a multi-server agent setup. Within the prefix:
   is the table or store being queried. Sub-actions ride on an
   ``action=`` parameter so the tool count stays manageable:
   ``testerkit_runs(action="list"|"get")``, ``testerkit_steps(action=
-  "list"|"tree")``, ``testerkit_metrics(action="summary"|"pareto"|
+  "list"|"tree")``, ``testerkit_metrics(action="yield"|"pareto"|
   "ppk"|"trend"|"retest"|"time_loss")``. Single-action queries
   drop the ``action`` parameter: ``testerkit_events``, ``testerkit_
   sessions``, ``testerkit_channels``, ``testerkit_files``.
@@ -91,6 +91,8 @@ from testerkit.api.params import (
     PromptRun,
     PromptSession,
     Protocols,
+    ReadingsOfUnit,
+    SequenceFilter,
     StationFilter,
     TopN,
     UuidText,
@@ -338,7 +340,7 @@ Do NOT guess field names — if the schema doesn't have it, don't use it.
 - `testerkit_prompts(action="list"|"get"|"answer")` — The operator prompts a running run
   waits on: relay each to the user and answer with their answer. Every `answer` says
   `answered_by`: `"agent_relayed"` for an answer the user named or said yes to, `"agent"` for
-  one you chose yourself (accepted only with mock instruments)
+  one you chose yourself (refused where the phase has `require_operator_answers`)
 - A `testerkit_run` that sends `inputs`, a serial number or a part number also sends
   `relayed`: the names of those the user named or said yes to (`[]` if none)
 - `testerkit_project(action="lookup_enum", id="FRES")` — Resolve datasheet abbreviation
@@ -460,8 +462,7 @@ def create_mcp_server() -> FastMCP:
             bool,
             Field(
                 description=(
-                    "For `get` of `run`: also gives the steps that are running, waiting or "
-                    "never ran."
+                    "For `get` of `run`: also gives the steps that are running or have not started."
                 )
             ),
         ] = False,
@@ -504,7 +505,8 @@ def create_mcp_server() -> FastMCP:
                  template="generic_dmm", project="/path/to/project")
 
         - validate: Validate a file or folder, as `testerkit validate --json` does; leave path
-          out to check the whole project as `testerkit validate --json` with no path does
+          out to check the whole project as `testerkit validate --json` with no path does.
+          Each file has its status, errors and warnings; a warning does not fail it
           testerkit_project(action="validate", path="instruments/bench_dmm.yaml",
                  project="/path/to/project")
           testerkit_project(action="validate", project="/path/to/project")
@@ -848,7 +850,8 @@ def create_mcp_server() -> FastMCP:
                 description=(
                     "Required for `answer`: `agent_relayed` when you pass on an answer that the "
                     "user named or said yes to, `agent` when you chose it or worked it out "
-                    "yourself. There is no default. `agent` is accepted only with mocks."
+                    "yourself. There is no default. A phase with `require_operator_answers` "
+                    "refuses `agent`."
                 ),
                 json_schema_extra={"enum": ["agent", "agent_relayed"]},
             ),
@@ -877,9 +880,9 @@ def create_mcp_server() -> FastMCP:
 
         Who answers: every `answer` says it in `answered_by`. Ask the user, answer with what
         they said and send `answered_by="agent_relayed"`. Send `answered_by="agent"` when you
-        chose the answer yourself or worked it out; the run takes it only with mock
-        instruments (`agent_answers_allowed`), otherwise the offer is left unmatched and the
-        prompt stays open for the user.
+        chose the answer yourself or worked it out; the run takes it unless its phase has
+        `require_operator_answers` (`agent_answers_allowed` says which), otherwise the offer is
+        left unmatched and the prompt stays open for the user.
         """
         answer = PromptAnswerRequest(
             confirmed=confirmed,
@@ -958,7 +961,7 @@ def create_mcp_server() -> FastMCP:
             str,
             Field(
                 description=(
-                    "What to compute: `summary`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`."
+                    "What to compute: `yield`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`."
                 )
             ),
         ],
@@ -973,15 +976,19 @@ def create_mcp_server() -> FastMCP:
         project: ProjectFolder = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
+        readings: ReadingsOfUnit = "first",
     ) -> dict[str, Any] | ToolResult:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
         Fast analytics without loading all data into Python. Supports:
-        - summary: FPY, final yield, run counts, duration stats
+        - yield: FPY, final yield, total yield, runs per unit, run counts, duration stats,
+          one row per part, station, phase, sequence and period
         - pareto: Top failure modes by count
-        - ppk: Process performance (Ppk/Pp) per measurement
+        - ppk: Process performance (Ppk/Pp) per step, set of conditions and measurement
         - trend: Yield trend over time
-        - retest: Retested units and retest rate per part, station, phase and period
+        - retest: Retested units and retest rate per part, station, phase and period; a unit is
+          in the row of its first run, and a further run of the same sequence is a retest
         - time_loss: Time lost to failures and errors
         """
         return _marked(
@@ -998,6 +1005,8 @@ def create_mcp_server() -> FastMCP:
                 project=project,
                 uut_lot_number=uut_lot_number,
                 profile_id=profile_id,
+                sequence_id=sequence_id,
+                readings=readings,
             )
         )
 

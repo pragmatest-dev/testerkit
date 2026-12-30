@@ -101,7 +101,8 @@ def profile_detail_page(name: str):
                             "target": step.target,
                             "description": step.description or "",
                             "limits": ", ".join(
-                                f"{x.name} ({x.origin})" + (f": {x.value}" if x.value else "")
+                                f"{x.name} ({_layer_words(x.origin)})"
+                                + (f": {x.value}" if x.value else "")
                                 for x in step.limits
                             ),
                             "marks": ", ".join(step.marks),
@@ -160,7 +161,12 @@ def _state(step: ProfileStepView) -> str:
     if not step.skipped:
         return ""
     skip = next((s for s in step.settings if s.name == "skip"), None)
-    return f"{skip.value} ({skip.origin})" if skip is not None else "skipped"
+    return f"{skip.value} ({_layer_words(skip.origin)})" if skip is not None else "skipped"
+
+
+def _layer_words(origin: str) -> str:
+    """The layer a value comes from, as words: ``sequence_default`` is "sequence default"."""
+    return origin.replace("_", " ")
 
 
 def _meta_field(label: str, value: str) -> None:

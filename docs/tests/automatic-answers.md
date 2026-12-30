@@ -47,7 +47,7 @@ Step Results:
 
 ## Turn auto answers on
 
-The switch for auto answers is off by default and works only in the `development` [phase](#allowed-phases). The first of these that is set counts:
+The switch for auto answers is off by default and works only in a [phase that allows it](#allowed-phases). The first of these that is set counts:
 
 1. the option `--use-auto-answers`
 2. the environment variable `TESTERKIT_USE_AUTO_ANSWERS`: `1`, `true`, `yes` or `on` is on, `0`, `false`, `no` or `off` is off, and `stop` stops the run at every prompt. Case doesn't count. Any other value stops the launch with an error
@@ -96,22 +96,31 @@ The saved data marks it as `auto_answer`. `show` prints it like any other answer
 
 ## Allowed phases
 
-A [phase](../profiles/phases.md) is the stage of testing the product is in. `development` is the default. With auto answers on, a run in any other phase, such as `production`, doesn't start, and no setting allows it. The message includes:
+A [phase](../profiles/phases.md) is the stage of testing the product is in. With auto answers on, a run doesn't start in a phase that has the policy [`require_operator_answers`](../profiles/policies.md#operator-answers). That is every phase but `development`, the default, unless you turn the policy off or on. The message includes:
 
 ```text
-  - auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers
+  - policy 'require_operator_answers' (built in): auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers, or set `require_operator_answers: false` under phases.production in testerkit.yaml
 ```
 
 A [rehearsal](../profiles/rehearsals.md), which applies all of another phase's policies, is refused too.
 
 ## Agent answers
 
-An [AI agent](../ai-agents/agent-runs.md) that starts a run with TesterKit's tools for agents can use auto answers only when [mock instruments](../stations/mocks.md) are switched on for the whole run. Otherwise the run doesn't start.
+An [AI agent](../ai-agents/agent-runs.md) is held to the same policy as anyone. In a phase with it, a run that the agent starts with auto answers doesn't start, and an answer the agent chose itself isn't accepted.
 
 With auto answers off, an agent can answer a run's open prompts:
 
-- **An answer a person gave it** is accepted with mock and real instruments, and is saved as `agent_relayed`.
-- **An answer it chose itself** is accepted only when mock instruments are switched on for the whole run, and is saved as `agent`. Otherwise the prompt stays open.
+- **An answer a person gave it** is accepted in every phase, and is saved as `agent_relayed`.
+- **An answer it chose itself** is saved as `agent`. A phase with the policy doesn't accept it, and the prompt stays open.
+
+**In `development` an agent can use auto answers and answer by itself, also on real instruments.** On a real bench, turn the policy on there too:
+
+```yaml
+# testerkit.yaml (under phases:)
+phases:
+  development:
+    require_operator_answers: true
+```
 
 ## Related pages
 

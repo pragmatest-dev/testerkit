@@ -1,7 +1,7 @@
 """Shared Flight query helper with classified retry logic.
 
 Used by EventStore, RunStore, RunsQuery, StepsQuery,
-MeasurementsQuery — every read path that talks to a testerkit daemon
+MeasurementsQuery — every read path that talks to a testerkit service
 over Flight.
 
 Two responsibilities, both shared across the site:

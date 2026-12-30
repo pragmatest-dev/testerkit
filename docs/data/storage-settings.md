@@ -40,9 +40,9 @@ The other keys set how samples are collected before they are written or sent to 
 
 | Keys | What they set |
 |---|---|
-| `writer_flush_threshold`, `writer_flush_interval` | how many samples, or how many seconds, before a write to disk |
-| `sink_flush_rows`, `sink_flush_interval` | how many samples, or how many seconds, `testerkit.channels.stream` collects |
-| `push_max_rows`, `push_max_wait`, `push_queue_max` | the same for live charts, and how many samples wait before the oldest are left out of the live chart |
+| `writer_flush_threshold`, `writer_flush_interval_seconds` | how many samples, or how many seconds, before a write to disk |
+| `sink_flush_rows`, `sink_flush_interval_seconds` | how many samples, or how many seconds, `testerkit.channels.stream` collects |
+| `push_max_rows`, `push_max_wait_seconds`, `push_queue_max` | the same for live charts, and how many samples wait before the oldest are left out of the live chart |
 
 These keys work in tests started with `pytest` and in scripts that connect to a station with [`testerkit.connect`](../reference/python-connect.md).
 
@@ -60,10 +60,10 @@ A [session](sessions.md) is the period from when a program starts using TesterKi
 
 They are used when TesterKit can't check the processes, for example because they ran on another computer. The session is then closed after it has recorded nothing for `session.idle_lease_seconds` plus `session.abandon_grace_seconds`. Raise the first if a test can be quiet for longer. It can't be less than 900. A connection made with `testerkit.connect` uses at least one hour. `session.abandon_reason` is the text saved with the closed session.
 
-A long recording has to show that it is still going. `stream.checkpoint_cadence` is the number of seconds between these signs. It must be less than `idle_lease_seconds`. `testerkit validate` doesn't find a value that is too large: `pytest` stops with an `INTERNALERROR` that ends in this line:
+A long recording has to show that it is still going. `stream.checkpoint_interval_seconds` is the number of seconds between these signs. It must be less than `idle_lease_seconds`. `testerkit validate` doesn't find a value that is too large: `pytest` stops with an `INTERNALERROR` that ends in this line:
 
 ```text
-ValueError: checkpoint_cadence (1000.0s) must be < idle_lease_seconds (900.0s) so a live stream asserts within the lease
+ValueError: checkpoint_interval_seconds (1000.0s) must be < idle_lease_seconds (900.0s) so a live stream asserts within the lease
 ```
 
 ## Defaults
@@ -71,14 +71,14 @@ ValueError: checkpoint_cadence (1000.0s) must be < idle_lease_seconds (900.0s) s
 | Setting | Default |
 |---|---|
 | `channels.display_max_points` | 20000 samples |
-| `channels.writer_flush_threshold`, `writer_flush_interval` | 100 samples, 1 second |
-| `channels.sink_flush_rows`, `sink_flush_interval` | 1000 samples, 0.005 seconds |
-| `channels.push_max_rows`, `push_max_wait`, `push_queue_max` | 1000 samples, 0.05 seconds, 10000 samples |
+| `channels.writer_flush_threshold`, `writer_flush_interval_seconds` | 100 samples, 1 second |
+| `channels.sink_flush_rows`, `sink_flush_interval_seconds` | 1000 samples, 0.005 seconds |
+| `channels.push_max_rows`, `push_max_wait_seconds`, `push_queue_max` | 1000 samples, 0.05 seconds, 10000 samples |
 | `files.backend` | the folder `files` in the data directory |
 | `session.idle_lease_seconds` | 900 seconds |
 | `session.abandon_grace_seconds` | 300 seconds |
 | `session.abandon_reason` | `abandoned` |
-| `stream.checkpoint_cadence` | a third of `session.idle_lease_seconds` |
+| `stream.checkpoint_interval_seconds` | a third of `session.idle_lease_seconds` |
 
 ## Related pages
 

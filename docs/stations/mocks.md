@@ -109,11 +109,11 @@ EmptyReading: verify('v_rail', ...) got no value (None), so nothing could be jud
 
 ## Mocks and phases
 
-Mocks run only in the [phase](../profiles/phases.md) `development`. In any other, a run that uses a mock doesn't start:
+A [phase](../profiles/phases.md) with the policy [`require_real_hardware`](../profiles/policies.md#real-hardware) refuses mocks. Every phase but `development` has it unless you turn it off. A run that uses a mock doesn't start there:
 
 ```text
 ERROR: phase 'production': the run does not start:
-  - mock instruments are on (mock_instruments in testerkit.yaml). Fix: turn them off for this run
+  - policy 'require_real_hardware' (built in): mock instruments are on (mock_instruments in testerkit.yaml). Fix: turn them off for this run, or set `require_real_hardware: false` under phases.production in testerkit.yaml
 ```
 
 `mock: true` on a role the run uses and `mocks` on a step are refused in the same way. A mocked role that a test asks for only while it runs, with TesterKit's fixture `instrument`, as in `instrument("dmm")`, stops the run at that step. A `Mock` that your own code makes without asking `mock_instruments` isn't noticed.

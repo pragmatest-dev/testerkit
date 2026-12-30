@@ -50,11 +50,11 @@ class DataUnavailable(Exception):
 class RunStore:
     """Query API for parquet test run data.
 
-    Uses a ref-counted in-memory DuckDB daemon for indexed queries — same
+    Uses a ref-counted in-memory DuckDB service for indexed queries — same
     lifecycle pattern as EventStore. Queries go via Arrow Flight (gRPC).
 
     Construct once and reuse across calls. ``close()`` / ``with`` are optional
-    — the daemon is a separate process that self-manages via PID-ref and idle
+    — the service is a separate process that self-manages via PID-ref and idle
     timeout, so forgetting to close does not leak it.
     """
 
@@ -187,7 +187,7 @@ class RunStore:
     def get_measurements(self, run_id: str) -> list[dict[str, Any]]:
         """Get all measurements for a specific test run.
 
-        Goes through the daemon's ``measurements`` view (a parquet glob
+        Goes through the service's ``measurements`` view (a parquet glob
         with ``union_by_name=true``) instead of reading the parquet file
         directly — DuckDB does the multi-file scan in C++ with predicate
         pushdown on ``run_id`` and avoids client-side parquet decoding.
@@ -195,7 +195,7 @@ class RunStore:
         Per-row ``inputs``/``outputs`` are derived at query time from the
         ``inputs``/``outputs`` tables (projection-normalization, 0.3.1) —
         LEFT JOINed and aggregated into a VARCHAR map per (role, vector
-        coordinate), same key the daemon's EAV joins have always used
+        coordinate), same key the service's EAV joins have always used
         (``run_id, step_index, step_path, vector_index, vector_outer_index,
         vector_retry`` — no ``step_retry``: this is the measurement's own
         FK, matching historical behavior exactly). ``None`` when a run has no
@@ -249,7 +249,7 @@ class RunStore:
     # --- Ref management (for materialize) ---
 
     def get_steps(self, run_id: str) -> list[dict[str, Any]]:
-        """Get steps for a run from the daemon's ``steps`` view."""
+        """Get steps for a run from the service's ``steps`` view."""
         return self._flight_query(f"""
             SELECT step_index, step_name, step_path, outcome, message,
                    CAST(started_at AT TIME ZONE 'UTC' AS VARCHAR) AS started_at,
@@ -315,10 +315,10 @@ class RunStore:
         return file_path.parent / (file_path.stem + "_ref")
 
     def notify_new_run(self, parquet_path: Path, *, single_attempt: bool = False) -> None:
-        """Notify the daemon of a new unified per-run parquet via do_put.
+        """Notify the service of a new unified per-run parquet via do_put.
 
         ``single_attempt`` gives a briefly unreadable file one try and an answer at once,
-        instead of the daemon's retries over about a minute; used to try a refused run again.
+        instead of the service's retries over about a minute; used to try a refused run again.
         """
         try:
             _put_run_file(
@@ -328,11 +328,11 @@ class RunStore:
                 single_attempt=single_attempt,
             )
         except Exception:
-            logger.debug("Failed to notify runs daemon of new run %s", parquet_path, exc_info=True)
+            logger.debug("Failed to notify runs service of new run %s", parquet_path, exc_info=True)
             self._flight.reset()
 
     def close(self) -> None:
-        """Close Flight client and release daemon ref."""
+        """Close Flight client and release service ref."""
         try:
             self._flight.close()
         except Exception as exc:

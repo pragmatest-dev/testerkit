@@ -336,7 +336,7 @@ async def test_a_launch_with_no_required_input_values_sends_none(
 _INPUTS = (
     "name: demo\nrequired_inputs:\n  humidity:\n    message: Humidity?\n    prompt_type: number\n"
     "    unit: '%'\n  operator_id:\n    message: Operator\nphases:\n  production:\n"
-    "    all_steps_selected: false\n"
+    "    require_all_steps: false\n"
 )
 
 
@@ -460,13 +460,22 @@ async def test_the_default_profile_is_named_and_running_without_one_can_be_chose
     assert sent == [(None, False), (None, True)]
 
 
-async def test_a_profile_variable_is_named_and_cannot_be_switched_off(
+async def test_a_profile_variable_is_named_and_can_be_switched_off(
     project: Path, started: list[LaunchRequest], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write(project, "profiles/cold.yaml", "mock_instruments: true\n")
     monkeypatch.setenv("TESTERKIT_TEST_PROFILE", "cold")
     async with user_simulation(main_file=_MAIN) as user:
-        await user.open("/launch?test_profile=")
+        await user.open("/launch")
         profile = _select_offering(user, "cold")
-        assert profile.options == {"cold": "cold (TESTERKIT_TEST_PROFILE)"}
+        assert profile.options == {"": "(none)", "cold": "cold (TESTERKIT_TEST_PROFILE)"}
         assert profile.value == "cold"
+        assert _mock_box(user).value is True
+        profile.set_value("")
+        await _until(lambda: _mock_box(user).value is False)
+        user.find(content="Start Test").click()
+        await _until(lambda: len(started) == 1)
+        assert started[0].no_test_profile and started[0].test_profile is None
+
+        await user.open("/launch?test_profile=")
+        assert _select_offering(user, "cold").value == ""

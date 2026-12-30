@@ -683,7 +683,9 @@ class FixtureEditorPage(EditorPage):
                 lambda t: change("channels", t),
                 placeholder="ch1",
             )
-            waits = editor.text_field("Then wait, ms", "", lambda t: change("settling_ms", t))
+            waits = editor.text_field(
+                "Then wait, seconds", "", lambda t: change("settling_seconds", t)
+            )
         why("TesterKit closes these before the reading and opens them after.")
         switch = switches.get(route[0])
         if switch and switch.channels:
@@ -694,7 +696,7 @@ class FixtureEditorPage(EditorPage):
             channels = ", ".join(str(c) for c in now.get("channels") or [])
             closes.set_value(channels)
             closes.set_needed(not channels)
-            waits.set_value(plain(now.get("settling_ms", 0)))
+            waits.set_value(plain(now.get("settling_seconds", 0)))
 
         self.on_panel(sync)
 

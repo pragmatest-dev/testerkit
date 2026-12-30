@@ -15,7 +15,7 @@ read through the same primitives. UI gives clickable navigation; the
 Query API gives programmatic access for analysts and external tools.
 
 Run ``scripts/seed_runs.py`` first to populate ``data/``. The runs
-daemon ingests parquet files asynchronously — if a query returns
+service ingests parquet files asynchronously — if a query returns
 empty immediately after seeding, wait a few seconds and re-run.
 """
 
@@ -40,10 +40,10 @@ def main() -> None:
     print("TesterKit data discovery — querying through the public API")
     _hr()
 
-    # Poll the runs daemon for ingest completion. After seeding, the
-    # daemon ingests parquet files asynchronously — typically <10 s
-    # for a handful, but it depends on daemon startup state. In
-    # production, the daemon is already running and ingest is
+    # Poll the runs service for ingest completion. After seeding, the
+    # service ingests parquet files asynchronously — typically <10 s
+    # for a handful, but it depends on service startup state. In
+    # production, the service is already running and ingest is
     # sub-second; this poll is just for the freshly-seeded case.
     deadline = time.monotonic() + 30
     expected = len(list(data_dir.glob("runs/**/*.parquet")))

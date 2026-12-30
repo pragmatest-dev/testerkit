@@ -1191,7 +1191,9 @@ def _stdf_of_a_run(
         warnings.simplefilter("ignore")
         patch.setenv("_TESTERKIT_SESSION_ID", session_id)
         patch.setattr(EventLog, "__init__", with_output)
-        run_pytest(pytester, f"--uut-serial={uuid4().hex}", *args).stdout.fnmatch_lines("*passed*")
+        run_pytest(pytester, f"--uut-serial-number={uuid4().hex}", *args).stdout.fnmatch_lines(
+            "*passed*"
+        )
     events, _ = _read_events_by_id(session_id, str(resolve_data_dir()))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

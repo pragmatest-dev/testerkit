@@ -92,7 +92,7 @@ class FlightErrorKind(Enum):
     EMPTY_OK = "empty_ok"
     """Cold-start "table doesn't exist yet" — caller should treat
     as an empty result, not an error. Right now this is just the
-    ``measurements`` view, which the runs daemon defers until the
+    ``measurements`` view, which the runs service defers until the
     first measurement parquet lands."""
 
 

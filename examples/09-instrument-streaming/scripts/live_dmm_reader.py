@@ -9,7 +9,7 @@ SDK a script or agent would use:
   (a chart edge), throttled to ``max_hz`` deliveries/second.
 
 Run the producer in one terminal and this in another (both from the example
-root so they share the same ``data/`` and daemon)::
+root so they share the same ``data/`` and service)::
 
     # terminal 1 — produce
     uv run python scripts/live_dmm_monitor.py

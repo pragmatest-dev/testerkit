@@ -37,7 +37,7 @@ A characteristic says where it applies with one of these:
 | Setting | Example | Where it applies |
 |---|---|---|
 | `pin` | `pin: TP_VOUT` | one pin |
-| `pins` | `pins: [TP_VOUT, J_VOUT]` or `pins: "GPIO[0:7]"` | several pins, here with `J_VOUT`, a connector pin on the same net; the second form is `GPIO0` to `GPIO7` |
+| `pins` | `pins: [TP_VOUT, J_VOUT]` | several pins, here with `J_VOUT`, a connector pin on the same net; a range in one text, such as `"GPIO[0:7]"`, is refused |
 | `net` | `net: VOUT_3V3` | a net |
 | `signal_group` | `signal_group: sensor_bus` | the pins of a [signal group](signal-groups.md) |
 

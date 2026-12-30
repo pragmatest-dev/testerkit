@@ -298,7 +298,7 @@ class ChannelIndex:
 
         The index is a persistent, content-addressed derived cache
         (``_index.<fp>.duckdb`` in the channels dir, see "Derived-index
-        versioning" above): it survives a daemon restart and is brought
+        versioning" above): it survives a service restart and is brought
         current by an **incremental** scan — only segments not already in the
         ``_ingested`` ledger are read (vs. the old wipe-and-rebuild-from-all
         on every start). Producer IPC files remain the durable truth. A
@@ -311,7 +311,7 @@ class ChannelIndex:
         (``live.channel_live``): they are ephemeral (lost on restart, then
         re-derived from their now-closed segments by the incremental scan),
         so they never collide with a segment-scanned row. Mirrors the runs
-        daemon's persistent-index + in-memory-overlay split.
+        service's persistent-index + in-memory-overlay split.
         """
         fp = _projection_fingerprint()
         index_path = self._channels_dir / _index_epoch.index_file_name(fp)
@@ -585,7 +585,7 @@ class ChannelIndex:
         """Populate the served descriptor map + registry from segment/stream metadata.
 
         Producers stamp the ``ChannelDescriptor`` as Arrow schema metadata on
-        every segment; the daemon (which never calls ``write()``) reads it here
+        every segment; the service (which never calls ``write()``) reads it here
         so ``list_channel_info`` can serve it. Returns the parsed descriptor (or
         ``None`` if absent) so callers can reuse it without re-parsing. ``live`` keeps
         it as its session's own too, for the batches that follow on the same stream.
@@ -662,8 +662,8 @@ class ChannelIndex:
     def query_registry(self) -> pa.Table:
         """All ``(hostname, channel, session)`` registry version rows.
 
-        Daemon-side read of the derived registry (folds any newly-closed segments
-        first). Off the indexed daemon this is empty.
+        Service-side read of the derived registry (folds any newly-closed segments
+        first). Off the indexed service this is empty.
         """
         if self._index_db is None:
             return pa.table({c.strip(): [] for c in self._REGISTRY_COLUMNS.split(",")})

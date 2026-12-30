@@ -76,7 +76,7 @@ def test_a_fault_of_the_sequence_is_not_repeated_for_its_profiles(tmp_path: Path
         "profiles/three.yaml": "sequence: buck\non_fail: stop\n",
     }
     results = _results(_project(tmp_path, {"sequences/buck.yaml": BROKEN, **profiles}))
-    assert results.pop("sequences/buck.yaml").status == "FAIL"
+    assert results.pop("sequences/buck.yaml").status == "failed"
     for name in profiles:
         assert (results[name].errors, results[name].previews) == ([], [NOT_COUNTED]), name
         assert results[name].vectors == []
@@ -136,7 +136,6 @@ FAULTS = {
     "gap after the sweep": ("steps: {gap: {sweeps: [{temp: [25, 55]}]}}", "steps.gap.sweeps"),
     "unknown fixture": ("fixture: ghost", "fixture"),
     "unknown station": ("stations: [bench, ghost]", "stations"),
-    "undeclared phase": ("test_phase: ghost", "test_phase"),
 }
 PLAIN_FAULTS = {
     "key that matches no test": ("steps: {test_zz: {skip: true}}", "steps.test_zz"),
@@ -156,8 +155,8 @@ PLAIN_FAULTS = {
 def test_a_fault_of_a_profile_is_its_own(tmp_path: Path, body: str, field: str) -> None:
     results = _results(_project(tmp_path, {**TABLE, "profiles/p.yaml": body}))
     result = results.pop("profiles/p.yaml")
-    assert {r.status for r in results.values()} == {"OK"}, results
-    assert result.status == "FAIL", result
+    assert {r.status for r in results.values()} == {"passed"}, results
+    assert result.status == "failed", result
     (problem,) = result.problems
     assert problem.file == str(tmp_path / "profiles" / "p.yaml"), result.errors
     assert (problem.field or "").startswith(field), result.errors
@@ -169,7 +168,6 @@ def test_a_fault_of_a_profile_is_its_own(tmp_path: Path, body: str, field: str) 
     "body, said",
     [
         ("fixture: ghost", "profile fixture 'ghost' matches no fixture definition (found: nest)"),
-        ("test_phase: ghost", "unknown phase 'ghost'"),
         (
             "stations: [ghost]",
             "the profile's `stations:` 'ghost' matches no station definition (found: bench)",
@@ -181,6 +179,15 @@ def test_a_name_no_file_has_is_said_as_the_run_says_it(
 ) -> None:
     results = _results(_project(tmp_path, {**TABLE, "profiles/p.yaml": f"{body}\n"}))
     assert [p.problem for p in results["profiles/p.yaml"].problems] == [said]
+
+
+def test_a_phase_that_is_not_listed_is_warned_of_and_not_refused(tmp_path: Path) -> None:
+    files = {**TABLE, "profiles/p.yaml": "test_phase: ghost\n"}
+    result = _results(_project(tmp_path, files))["profiles/p.yaml"]
+    assert result.problems == []
+    (warning,) = result.warnings
+    assert warning.field == "test_phase"
+    assert warning.problem == "phase 'ghost' is not in testerkit.yaml: default policies apply"
 
 
 # Reading is enough: running this file would raise.
@@ -228,7 +235,7 @@ def test_a_key_is_only_a_note_where_a_test_file_is_read_in_part(
     profile = "steps:\n  test_elsewhere: {skip: true}\n"
     project = _project(tmp_path, {"tests/test_more.py": unread, "profiles/p.yaml": profile})
     result = _results(project, "profiles/p.yaml")["profiles/p.yaml"]
-    assert result.status == "OK", result.errors
+    assert result.status == "passed", result.errors
     assert result.previews == [
         "note: profile 'p': `steps.test_elsewhere` matches no test that can be read; "
         "read only in part: tests/test_more.py"
@@ -340,14 +347,14 @@ def test_the_profiles_of_the_examples_give_no_problem() -> None:
 def test_the_command_line_and_mcp_say_a_fault_of_a_profile(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    profile = {"profiles/p.yaml": "sequence: buck\ntest_phase: ghost\n"}
+    profile = {"profiles/p.yaml": "sequence: buck\nfixture: ghost\n"}
     monkeypatch.chdir(_project(tmp_path, profile))
     printed = CliRunner().invoke(main, ["validate"])
     assert printed.exit_code == 1
-    assert "profiles/p.yaml FAIL\n" in printed.output
-    assert "p.yaml: test_phase: unknown phase 'ghost'" in printed.output
+    assert "profiles/p.yaml failed\n" in printed.output
+    assert "p.yaml: fixture: profile fixture 'ghost'" in printed.output
     answer = tools.testerkit_tool(action="validate", path="profiles/p.yaml", project=str(tmp_path))
-    assert "unknown phase 'ghost'" in str(answer)
+    assert "profile fixture 'ghost'" in str(answer)
 
 
 def test_the_tests_of_a_project_inside_the_project_are_not_its_tests(tmp_path: Path) -> None:
@@ -504,7 +511,7 @@ def test_a_sweep_of_a_test_with_parametrize_ids_is_not_judged(tmp_path: Path, na
         "profiles/p.yaml": f"steps:\n  test_load: {{sweeps: [{{{name}: [1, 2, 3]}}]}}\n",
     }
     result = _results(_project(tmp_path, files), "profiles/p.yaml")["profiles/p.yaml"]
-    assert (result.status, result.errors) == ("OK", [])
+    assert (result.status, result.errors) == ("passed", [])
     assert [v.total for v in result.vectors] == [None]
 
 
@@ -562,4 +569,4 @@ def test_a_setting_for_a_sequence_without_one_is_a_warning(
     root = _project(tmp_path, {"testerkit.yaml": project, "profiles/p.yaml": profile})
     result = _results(root, "profiles/p.yaml")["profiles/p.yaml"]
     said = "warning: `on_fail` needs a sequence: a run of this profile without one is refused"
-    assert (result.errors, said in result.previews) == ([], warned)
+    assert (result.errors, any(line.startswith(said) for line in result.previews)) == ([], warned)

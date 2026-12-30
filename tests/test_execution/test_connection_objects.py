@@ -216,7 +216,9 @@ def test_connection_objects(pytester: pytest.Pytester) -> None:
     }
     _write(pytester, files)
 
-    result, _ = run_inner(pytester, textwrap.dedent(TESTS), "--station=bench", "--fixture=board")
+    result, _ = run_inner(
+        pytester, textwrap.dedent(TESTS), "--station-definition=bench", "--fixture-definition=board"
+    )
 
     result.assert_outcomes(passed=15)
     out = result.stdout.str()
@@ -376,7 +378,12 @@ def test_connection_lookup(pytester: pytest.Pytester) -> None:
             """,
         },
     )
-    result, _ = run_inner(pytester, textwrap.dedent(LOOKUPS), "--station=bench", "--fixture=board")
+    result, _ = run_inner(
+        pytester,
+        textwrap.dedent(LOOKUPS),
+        "--station-definition=bench",
+        "--fixture-definition=board",
+    )
     result.assert_outcomes(passed=3)
 
 
@@ -421,7 +428,7 @@ def test_no_fixture_file(pytester: pytest.Pytester) -> None:
             """,
         },
     )
-    result, _ = run_inner(pytester, textwrap.dedent(NO_FIXTURE), "--station=bench")
+    result, _ = run_inner(pytester, textwrap.dedent(NO_FIXTURE), "--station-definition=bench")
     result.assert_outcomes(passed=2)
     assert "but the test used none of" not in result.stdout.str()
 

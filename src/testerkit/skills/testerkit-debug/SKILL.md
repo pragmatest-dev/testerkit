@@ -35,7 +35,7 @@ printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
 | `testerkit show` looks stale, or a new run is missing | stale index | §5 |
 | the same step name appears twice with different outcomes | retry | §6 |
 | the run hangs with no progress, or `PromptUnavailableError` in CI | operator prompt waiting | §7 |
-| a message naming `requirement '<name>' (testerkit.yaml:<line>)`, or a step `ERRORED` for `verify(...) has no limit` | phase requirement | §8 |
+| a message naming `policy '<name>' (testerkit.yaml:<line>)`, or a step `ERRORED` for `verify(...) has no limit` | phase policy | §8 |
 
 ## 2. Limit fail — why, and where did the limit come from?
 
@@ -91,7 +91,7 @@ and `testerkit-parts` (spec lookup) for the resolution order.
 | Symptom | Cause |
 |---|---|
 | a role fails to connect (`instruments["dmm"]`, `instrument("dmm")`, or before step 1) | the run stops: a lookup by name errors the step that asked, later steps do not start, and the run message names the role, its address and why (a `ConfigError`); a role every step takes up front stops the run before step 1 |
-| `--mock-instruments` set, but `psu`/`dmm` return an empty dict / are missing | no `station_config` resolved (no `--station`, no `stations/*.yaml`) — `--mock-instruments` swaps drivers for roles a station already declares; it does not invent roles |
+| `--mock-instruments` set, but `psu`/`dmm` return an empty dict / are missing | no `station_config` resolved (no `--station-definition`, no `stations/*.yaml`) — `--mock-instruments` swaps drivers for roles a station already declares; it does not invent roles |
 | a mocked call returns `None` instead of raising | a typo'd `mock_config:` key — the mock is built as `Mock(object, **mock_config)`; any attribute not in `mock_config` and not on `object` resolves to a no-op returning `None` |
 | `isinstance(dmm, MyDriverClass)` is `False` on a mocked instrument | same cause — the mock is `Mock(object, ...)`, not `Mock(MyDriverClass, ...)`; it doesn't inherit from the real driver |
 | `is not the one the role declares` (`IdentityMismatch`) | the instrument at the role's resource reports a different model or serial number than the role's definition `model:` or `serial_number:` — stops the run in every phase |
@@ -111,16 +111,16 @@ just without the intended override.
 
 ## 5. Stale index
 
-Runs/events/channels are read through background daemons caching a warm
+Runs/events/channels are read through background services caching a warm
 DuckDB index over the parquet on disk. If `testerkit runs`/`testerkit show` look
 out of date after another process wrote data:
 
 ```bash
-testerkit daemon status                            # PID, alive/dead, ref count per daemon
-testerkit daemon restart [events|runs|channels|--all]
+testerkit service status                           # PID, alive/dead, ref count per service
+testerkit service stop [events|runs|channels|--all]
 testerkit data index list [--store runs|events|channels|files|all]   # every index epoch: fingerprint, schema version, row count
 testerkit data index build [--store ...] [--rebuild] [--background]  # --rebuild needs --store; plain build covers all four
-testerkit data reindex [--store ...]               # stop the index daemons (all four unless named), drop index files, rebuild from the durable files
+testerkit data reindex [--store ...]               # stop the index services (all four unless named), drop index files, rebuild from the durable files
 ```
 
 Rebuilding an index is never a data-loss risk — it's a cache over durable
@@ -128,7 +128,7 @@ parquet.
 
 ## 6. Retries
 
-A test marked `@pytest.mark.testerkit_retry(max_retries=N, delay=S, when="failed"|"errored")`
+A test marked `@pytest.mark.testerkit_retry(max_retries=N, delay_seconds=S, when="failed"|"errored")`
 runs each attempt as its own step row (`step_retry` 0, 1, ... N). The
 container/run-level rollup keeps only the final attempt's outcome per test
 node id; earlier attempts stay as retest metadata, not separate
@@ -152,27 +152,28 @@ to the user, answer with what they said and `answered_by="agent_relayed"`. A `ti
 the prompt ends the run `TERMINATED` instead of hanging forever — see
 `testerkit-interactive`.
 
-## 8. A phase requirement stopped or failed the run
+## 8. A phase policy stopped or failed the run
 
-Every stop or failure from a phase requirement names the requirement, the
+Every stop or failure from a phase policy names the policy, the
 `testerkit.yaml` line that turned it on (or `built in`), what was found, and
-the fix. The start banner lists the requirements in force. A run is held to the
-rules of the phase it asked for, also under `--rehearse`, which saves it in that
+the fix. The start banner lists the policies in force. A run is held to the
+policies of the phase it asked for, also under `--rehearse`, which saves it in that
 phase with `run_rehearsal: true`, so it does not count. Everything knowable at launch stops the run before anything
 connects, with every problem listed (mocks, auto answers, uncommitted files,
 steps left out).
 
-| Requirement named | What happened | Fix |
+| Policy named | What happened | Fix |
 |---|---|---|
-| `unit_serial_recorded` / `fixture_serial_recorded` | run stopped before step 1: no serial from the unit's driver (or, for a `serialized: true` fixture, the fixture's own driver), `--uut-serial` / `--fixture-serial`, their `TESTERKIT_*` variables, or a prompt (`development` never prompts) | give the serial; a serial the unit reports must match one given |
-| `instruments_in_calibration` | session stopped before the first step, or at the step that calls `instrument("<role>")`, listing each real instrument with its reason: no calibration record (a date the instrument reports itself is not one), past due, reported date differs from the record, or no identity | `testerkit asset cal <asset> --due YYYY-MM-DD`, pin `serial_number` on the role, or take the requirement out of the phase |
-| `measurements_linked_to_spec` | a test failed at its end: a measurement names neither a `characteristic` nor a `uut_pin` (only with a part in use) | give it a limit with `characteristic:` or measure on a fixture connection's pin |
-| `verify_limit_configured` | a step is `ERRORED` (a configuration mistake, not a failed unit; yield views count it with failures today, and yield definitions belong to the planned metrics redesign): `verify('<name>', ...)` found no limit | give it a limit, or `<name>: null` under `limits:` to record it unjudged, or use `measure` |
+| `require_uut_serial_number` / `require_fixture_serial_number` | run stopped before step 1: no serial from the unit's driver (or, for a `serialized: true` fixture, the fixture's own driver), `--uut-serial-number` / `--fixture-serial-number`, their `TESTERKIT_*` variables, or a prompt | give the serial; a serial the unit reports must match one given |
+| `require_real_hardware` | run stopped before step 1: mock instruments, `mock: true` on a role the run uses, or `mocks:` | run on real instruments, or turn the policy off in a phase made for running without hardware |
+| `require_operator_answers` | run stopped before step 1: auto answers are on, or an AI agent chose a value itself (named in the message); at a prompt the agent's own answer is not taken | ask the operator, and pass the value as `relayed` |
+| `require_calibration` | session stopped before the first step, or at the step that calls `instrument("<role>")`, listing each real instrument with its reason: no calibration record (a date the instrument reports itself is not one), past due, reported date differs from the record, or no identity | `testerkit asset cal <asset> --due YYYY-MM-DD`, pin `serial_number` on the role, or turn the policy off in the phase |
+| `require_characteristics` | a test failed at its end: a measurement names no `characteristic`; a pin alone is not enough (only with a part in use) | give it a limit with `characteristic:`, or mark the test with `testerkit_characteristics` |
+| `require_limits` | a step is `ERRORED` (a configuration mistake, not a failed unit; yield still counts the errored run as an attempt that did not pass): `verify('<name>', ...)` found no limit | give it a limit, or `<name>: null` under `limits:` to record it unjudged, or use `measure` |
 
-Without the requirement, every calibration finding (no record, no identity, past
-due, conflicting date) and a `verify` with no limit are warnings (the value is recorded `DONE`). The policy is
-`phases:` in `testerkit.yaml`; a written list replaces the phase's built-in
-one. See `testerkit docs show profiles/policies`.
+Without the policy, every calibration finding (no record, no identity, past
+due, conflicting date) and a `verify` with no limit are warnings (the value is recorded `DONE`). Policies are yes/no
+settings under `phases:` in `testerkit.yaml`; one left out keeps its default. See `testerkit docs show profiles/policies`.
 
 ## Best-practice defaults
 

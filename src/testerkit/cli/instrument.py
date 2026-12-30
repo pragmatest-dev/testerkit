@@ -58,15 +58,15 @@ def asset_list(as_json: bool):
 
 def _echo_calibration(asset: InstrumentAsset | FixtureAsset) -> None:
     cal = CalibrationInfo(
-        due_date=asset.cal_due,
-        last_cal=asset.cal_last,
+        due=asset.cal_due,
+        last=asset.cal_last,
         certificate=asset.cal_certificate,
         lab=asset.cal_lab,
     )
     if not cal:
         return
     click.echo("\nCalibration:")
-    if cal.due_date:
+    if cal.due:
         days = cal.days_until_due()
         status = ""
         if days is not None:
@@ -76,9 +76,9 @@ def _echo_calibration(asset: InstrumentAsset | FixtureAsset) -> None:
                 status = click.style(f" (due soon, {days} days)", fg="yellow")
             else:
                 status = f" ({days} days remaining)"
-        click.echo(f"  Due date: {cal.due_date}{status}")
-    if cal.last_cal:
-        click.echo(f"  Last cal: {cal.last_cal}")
+        click.echo(f"  Due date: {cal.due}{status}")
+    if cal.last:
+        click.echo(f"  Last cal: {cal.last}")
     if cal.certificate:
         click.echo(f"  Certificate: {cal.certificate}")
     if cal.lab:
@@ -126,14 +126,14 @@ def asset_show(asset_ref: str, as_json: bool):
 
 @asset_group.command("cal")
 @argument("asset_ref", help="File name of the asset without .yaml, or its serial number.")
-@click.option("--due", "due_date", help="Calibration due date (YYYY-MM-DD)")
-@click.option("--last", "last_cal", help="Last calibration date (YYYY-MM-DD)")
+@click.option("--due", help="Calibration due date (YYYY-MM-DD)")
+@click.option("--last", help="Last calibration date (YYYY-MM-DD)")
 @click.option("--cert", "certificate", help="Certificate number")
 @click.option("--lab", help="Calibration lab name")
 def asset_cal(
     asset_ref: str,
-    due_date: str | None,
-    last_cal: str | None,
+    due: str | None,
+    last: str | None,
     certificate: str | None,
     lab: str | None,
 ):
@@ -152,10 +152,10 @@ def asset_cal(
             err=True,
         )
         raise SystemExit(1)
-    if due_date:
-        asset.cal_due = date.fromisoformat(due_date)
-    if last_cal:
-        asset.cal_last = date.fromisoformat(last_cal)
+    if due:
+        asset.cal_due = date.fromisoformat(due)
+    if last:
+        asset.cal_last = date.fromisoformat(last)
     if certificate:
         asset.cal_certificate = certificate
     if lab:

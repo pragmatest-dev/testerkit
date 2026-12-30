@@ -37,14 +37,14 @@ Work that happens again and again and whose results you report, such as a correl
 The profile `line` asks for production. You can run it in different ways. `--rehearse` and `--test-phase development` are options you add to the `pytest` command:
 
 ```bash
-pytest -v --test-profile line --uut-serial PB-0001 --rehearse
+pytest -v --test-profile line --uut-serial-number PB-0001 --rehearse
 ```
 
 | | The real run | `--rehearse` | `--test-phase development` |
 |---|---|---|---|
 | Limits, steps and settings | the profile's | the profile's | the profile's |
 | Production's policies | enforced | enforced | not used |
-| [Mocks and auto answers](policies.md#mocks-and-auto-answers) | refused | refused | allowed |
+| [Mocks and auto answers](policies.md#mocks-and-auto-answers) | as production's policies say: refused by default | the same | allowed |
 | Saved as | `production` | `production`, marked as a rehearsal | `development` |
 | Counts | yes | no | no |
 | Use it to | test the unit | check that everything is ready | work on the tests, or run without a bench |
@@ -53,19 +53,21 @@ The start of the output says which one you have. The real run names its phase, t
 
 ```text
 testerkit: phase 'production'
-testerkit: requires verify_limit_configured (built in)
-testerkit: requires unit_serial_recorded (built in)
-testerkit: requires required_inputs_recorded (built in)
-testerkit: requires files_committed (built in)
-testerkit: requires all_steps_selected (built in)
-testerkit: requires instruments_in_calibration (testerkit.yaml:7)
+testerkit: requires require_limits (built in)
+testerkit: requires require_uut_serial_number (built in)
+testerkit: requires require_inputs (built in)
+testerkit: requires require_committed_files (built in)
+testerkit: requires require_all_steps (built in)
+testerkit: requires require_real_hardware (built in)
+testerkit: requires require_operator_answers (built in)
+testerkit: requires require_calibration (testerkit.yaml:7)
 ```
 
 The rehearsal has the same policies:
 
 ```text
 testerkit: Rehearsal of production
-testerkit: requires verify_limit_configured (built in)
+testerkit: requires require_limits (built in)
 ...
 ```
 

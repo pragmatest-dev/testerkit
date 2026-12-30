@@ -566,7 +566,7 @@ class RunMaterialized(EventBase):
     """Emitted by a materializer after a run's state has been written to a
     durable, query-optimized backend.
 
-    Today the only materializer is the runs daemon writing parquet +
+    Today the only materializer is the runs service writing parquet +
     ingesting into ``runs_materialized`` / ``steps_materialized`` /
     ``measurements_materialized``. Future materializers (Postgres,
     Snowflake, Delta Lake, etc.) emit the same event with their own
@@ -574,7 +574,7 @@ class RunMaterialized(EventBase):
 
     Lifecycle handshake:
 
-    * Tells the live materializer pool (in the runs daemon) to evict
+    * Tells the live materializer pool (in the runs service) to evict
       the run — its in-memory accumulator is no longer the source of
       truth for it; the materialized view is.
     * Tells retention the run's event cohort is safe to retire from
@@ -1238,7 +1238,7 @@ class ChannelStarted(EventBase):
     Carries enough context to let consumers find + subscribe to the
     channel without further discovery. Instrument fields are populated
     when the source is an instrument observer; null otherwise (for
-    ``stream(...)`` / ``channels.write`` / daemon-driven writes).
+    ``stream(...)`` / ``channels.write`` / service-driven writes).
     """
 
     event_type: Literal["channel.started"] = "channel.started"
@@ -1296,7 +1296,7 @@ class ChannelCheckpoint(EventBase):
     A channel's samples ride the off-spine fan-out, so a long active channel
     emits nothing durable between ``ChannelStarted`` and ``ChannelEnded``. The
     producer's write path emits one of these when more than the configured
-    cadence (``StreamTuning.checkpoint_cadence``, default ``lease/3``) has
+    cadence (``StreamTuning.checkpoint_interval_seconds``, default ``lease/3``) has
     elapsed since its last spine event, carrying the sample offset reached so far.
 
     It renews the session lease like any spine event (so the reaper tells a live
@@ -1395,7 +1395,7 @@ class FileStarted(EventBase):
     Position 2 for channels). Per-chunk events would flood the
     EventStore at high write rates (kHz captures, 30 fps video, etc.)
     for no real subscriber gain. Live consumers receive each chunk
-    push-style via ephemeral frames (the files daemon, not the event
+    push-style via ephemeral frames (the files service, not the event
     log); they use EventStore only for discovery.
     """
 
@@ -1426,7 +1426,7 @@ class FileCheckpoint(EventBase):
     A file stream's frames ride the off-spine fan-out, so a long active stream
     emits nothing durable between ``FileStarted`` and ``FileEnded``. The sink's
     write path emits one of these when more than the configured cadence
-    (``StreamTuning.checkpoint_cadence``, default ``lease/3``) has elapsed since
+    (``StreamTuning.checkpoint_interval_seconds``, default ``lease/3``) has elapsed since
     its last spine event, carrying the byte offset reached so far.
 
     It renews the session lease like any spine event (so the reaper tells a live

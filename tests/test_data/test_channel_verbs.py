@@ -323,7 +323,9 @@ def _unclosed_producer() -> ChannelStore:
         resolve_data_dir(),
         uuid4(),
         serve=True,
-        options=ChannelOptions(writer_flush_interval=3600.0, writer_flush_threshold=100_000),
+        options=ChannelOptions(
+            writer_flush_interval_seconds=3600.0, writer_flush_threshold=100_000
+        ),
     )
     store.open()
     return store

@@ -32,7 +32,7 @@ Runs:
 - the test of examples/01-vanilla in a copy of examples/02-verify, then testerkit show <run id>: the output under "Test outcome", lines left out
 - tests with a true assert, a false assert, only measure, a verify outside its limit, an OSError, and no check: passed, failed, done, failed, errored, done; pytest printed PASSED for done and FAILED for errored
 - a fixture that raises OSError: pytest printed ERROR, saved as errored; a line after a failing verify did not run, and the reading was saved
-- a missed verify and a false assert in a fixture: errored; a true assert in an imported helper file: done; a test class: a step of its own; a function named testnounderscore: found and run
+- a missed verify and a false assert in a fixture: errored; a true assert in an imported helper file: passed (Y390); a test class: a step of its own; a function named testnounderscore: found and run
 - observe with a number, a text and a file: saved on the step, no measurement; context.run.uut.serial gave the serial number
 - pytest --sequence rails with the same test as two steps, rail_first and rail_again: two step records with the same target
 - pytest in a copy of examples/06-station-instruments: the tests that ran took psu and dmm from the station file, no conftest.py (stopped at the operator prompt)

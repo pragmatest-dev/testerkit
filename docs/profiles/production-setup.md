@@ -12,8 +12,8 @@ Declare the phase and turn on the policies that need something from your bench:
 # testerkit.yaml (under phases:)
 phases:
   production:
-    fixture_serial_recorded: true
-    instruments_in_calibration: true
+    require_fixture_serial_number: true
+    require_calibration: true
 ```
 
 These two are off unless you turn them on. The [default policies](policies.md#default-policies), such as a serial number for each unit, are on already.
@@ -33,7 +33,7 @@ steps:
       v_rail: {low: 3.234, high: 3.366, unit: V}
 ```
 
-`bench` is the station in `stations/bench.yaml`. `board_fixture` is a file you write [below](#fixture-and-calibration). If you use no fixture, leave out `fixture`, `fixture_serial_recorded` and the fixture file.
+`bench` is the station in `stations/bench.yaml`. `board_fixture` is a file you write [below](#fixture-and-calibration). If you use no fixture, leave out `fixture`, `require_fixture_serial_number` and the fixture file.
 
 Remove [mocks](../stations/mocks.md), which take the place of instruments and return preset values, from what this profile runs: `mock_instruments: true` in `testerkit.yaml` or the profile, `mock: true` in the station file, and `mocks:` on a step. Leave out `--use-auto-answers` and `use_auto_answers: true` too, which answer the operator's questions automatically. With [any of these](policies.md#mocks-and-auto-answers), the run doesn't start, or it stops at the step that asks for the mock.
 
@@ -42,7 +42,7 @@ Remove [mocks](../stations/mocks.md), which take the place of instruments and re
 Decide where each unit's serial number comes from:
 
 - **The operator types or scans it** when the run asks.
-- **The command gives it,** with `--uut-serial PB-0001` or the `TESTERKIT_UUT_SERIAL` environment variable.
+- **The command gives it,** with `--uut-serial-number PB-0001` or the `TESTERKIT_UUT_SERIAL_NUMBER` environment variable.
 - **The unit reports it,** through [a driver of its own](../parts/uut-drivers.md). Then nobody is asked, and a different number given as well stops the run.
 
 TesterKit doesn't check the format, so a scan of the wrong label is accepted. See [Unit identity](../runs/unit-identity.md).
@@ -74,7 +74,7 @@ name: Power board fixture
 serialized: true
 ```
 
-Without `serialized: true`, `fixture_serial_recorded` has nothing to check and the run starts.
+Without `serialized: true`, `require_fixture_serial_number` has nothing to check and the run starts.
 
 Then give every real instrument the run uses a calibration date, in an [asset file](../stations/track-calibration.md) of its own:
 
@@ -98,7 +98,7 @@ git add testerkit.yaml profiles fixtures assets
 git commit -m "Production setup"
 ```
 
-If your project doesn't use git, set `files_committed: false` under `production` instead.
+If your project doesn't use git, set `require_committed_files: false` under `production` instead.
 
 Then [rehearse](rehearsals.md) with a real board. The rehearsal is held to production's policies and doesn't count:
 
@@ -110,13 +110,15 @@ The run asks for everything it wasn't given:
 
 ```text
 testerkit: Rehearsal of production
-testerkit: requires verify_limit_configured (built in)
-testerkit: requires unit_serial_recorded (built in)
-testerkit: requires required_inputs_recorded (built in)
-testerkit: requires files_committed (built in)
-testerkit: requires all_steps_selected (built in)
-testerkit: requires fixture_serial_recorded (testerkit.yaml:14)
-testerkit: requires instruments_in_calibration (testerkit.yaml:15)
+testerkit: requires require_limits (built in)
+testerkit: requires require_uut_serial_number (built in)
+testerkit: requires require_inputs (built in)
+testerkit: requires require_committed_files (built in)
+testerkit: requires require_all_steps (built in)
+testerkit: requires require_real_hardware (built in)
+testerkit: requires require_operator_answers (built in)
+testerkit: requires require_fixture_serial_number (testerkit.yaml:14)
+testerkit: requires require_calibration (testerkit.yaml:15)
 
 [Prompt] Scan your badge
 Enter value: op-7
@@ -144,17 +146,17 @@ testerkit: Rehearsal of production
 If nobody is at the bench, give every answer in the command. Otherwise the run waits or, with the `CI` environment variable set, doesn't start. Each required input has an option of its own, such as `--work-order` for `work_order`:
 
 ```bash
-pytest -v --test-profile line --uut-serial PB-0001 --fixture-serial FX-01 --operator-id op-7 --work-order WO-1042 --rehearse
+pytest -v --test-profile line --uut-serial-number PB-0001 --fixture-serial-number FX-01 --operator-id op-7 --work-order WO-1042 --rehearse
 ```
 
 Most of what can be missing stops the rehearsal before the first step. A `verify` without a limit shows up later, as an errored step. With a calibration date in the past, for example, no step runs:
 
 ```text
-requirement 'instruments_in_calibration' (testerkit.yaml:15): instruments are not in calibration:
+policy 'require_calibration' (testerkit.yaml:15): instruments are not in calibration:
   dmm: calibration past due (2026-06-01)
 ```
 
-"Requirement" in the message means a policy. Correct the cause, commit the change and rehearse again. A failure in a rehearsal [doesn't count in production's first-pass yield](rehearsals.md#saved-phase).
+Correct the cause, commit the change and rehearse again. A failure in a rehearsal [doesn't count in production's first-pass yield](rehearsals.md#saved-phase).
 
 When the rehearsal passes, leave out `--rehearse` and give each unit's own serial number. The runs are then saved as `production`.
 

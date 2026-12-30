@@ -134,7 +134,7 @@ def test_every_reader_gives_the_same_outcome(
     assert (serial in _cli("runs", "--outcome", "done", *only)) == (stored == "done")
     printed = _cli("show", run_id)
     assert f"  Outcome: {shown}\n" in printed
-    assert "never: never_ran" in printed
+    assert "never: not_started" in printed
     if stored:
         assert "ran: done" in printed
         assert "cut_off: aborted" in printed

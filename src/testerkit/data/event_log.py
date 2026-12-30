@@ -265,7 +265,7 @@ class EventSubscriber:
     Used by the ``testerkit export`` CLI replay path (per-format
     converters in :mod:`testerkit.data.exporters` — csv/json/stdf/hdf5/
     tdms/mdf4/atml). The canonical run materializer (parquet + DuckDB
-    index) is now owned by the runs daemon and doesn't go through this
+    index) is now owned by the runs service and doesn't go through this
     base class.
 
     **Not a public extension protocol.** The set of supported formats

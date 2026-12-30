@@ -6,10 +6,10 @@ Work in a copy of the [`02-verify` example](https://github.com/pragmatest-dev/te
 
 ## Test file
 
-In the project folder, create the file with `new-test`. It asks which instruments the test uses. Answer with their names, separated by commas:
+In the project folder, create the file with `test new`. It asks which instruments the test uses. Answer with their names, separated by commas:
 
 ```bash
-testerkit new-test output_voltage
+testerkit test new output_voltage
 ```
 
 ```text
@@ -25,7 +25,7 @@ The path is shortened here. The new file holds one test, with the instruments an
 
 `psu`, the power supply, and `dmm`, the multimeter, are [fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are), functions that prepare something for a test. In this example they are in `conftest.py`, pytest's file for shared definitions.
 
-They can also come from a [station file](../stations/stations.md), the description of your bench. Then `new-test` lists their names in its question. Define each name in one of the two places. With both, the run stops before the first test.
+They can also come from a [station file](../stations/stations.md), the description of your bench. Then `test new` lists their names in its question. Define each name in one of the two places. With both, the run stops before the first test.
 
 ## Measurement
 

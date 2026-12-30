@@ -166,7 +166,7 @@ def _pusher(
 ) -> ChannelsLivePusher:
     # linger 0 unless a test says otherwise: the production default (1 s) would hide the
     # timing these tests exercise (the default has its own test).
-    settings.setdefault("linger_ms", 0.0)
+    settings.setdefault("linger_seconds", 0.0)
     registry_rows = [_registry_row()] if rows is None else rows
     return ChannelsLivePusher(
         server,
@@ -318,7 +318,7 @@ def test_an_unknown_channel_session_refreshes_the_registry_and_attaches_attribut
     pusher = ChannelsLivePusher(
         server,
         Path("unused"),
-        settings=LiveChannelsSettings(linger_ms=0.0),
+        settings=LiveChannelsSettings(linger_seconds=0),
         registry=registry,
         clock=FakeClock(),
         perf=lambda: 0.0,
@@ -336,7 +336,7 @@ def test_samples_wait_for_the_registry_then_go_out_in_order() -> None:
     server = FakeServer()
     clock = FakeClock()
     rows: list[dict[str, Any]] = []
-    pusher = _pusher(server, clock, rows=rows, descriptor_refresh_ms=1000)
+    pusher = _pusher(server, clock, rows=rows, descriptor_refresh_seconds=1)
     pusher.on_batch(_batch(range(0, 3)))
     deadline = pusher.tick()
     assert server.pushes == [] and deadline == pytest.approx(clock.now + 1.0)  # retry deadline
@@ -424,7 +424,7 @@ def test_the_default_doc_cap_is_the_servers() -> None:
 def test_linger_waits_then_packs() -> None:
     server = FakeServer()
     clock = FakeClock()
-    pusher = _pusher(server, clock, linger_ms=500)
+    pusher = _pusher(server, clock, linger_seconds=0.5)
     pusher.on_batch(_batch(range(0, 2)))
     deadline = pusher.tick()
     assert server.pushes == [] and deadline == pytest.approx(clock.now + 0.5)
@@ -485,7 +485,7 @@ def test_overflow_turns_new_samples_into_a_gap_and_counts_them(
     one_row = ChannelsOutbox()
     one_row.add_batch(_batch(range(1)), {_KEY: _descriptor()})
     budget = one_row.buffered_bytes * 3  # room for ~3 samples
-    pusher = _pusher(server, clock, max_buffer_bytes=budget, linger_ms=1000)
+    pusher = _pusher(server, clock, max_buffer_bytes=budget, linger_seconds=1)
     pusher.on_batch(_batch(range(0, 8)))
     with caplog.at_level("WARNING", logger="testerkit.forward"):
         pusher.tick()
@@ -607,39 +607,45 @@ def test_settings_resolve_flag_then_env_then_default_and_clamp(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     names = (
-        "TESTERKIT_LIVE_CHANNELS_LINGER_MS",
+        "TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS",
         "TESTERKIT_LIVE_CHANNELS_MAX_IN_FLIGHT",
         "TESTERKIT_LIVE_CHANNELS_MAX_WRITES",
         "TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES",
         "TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES",
-        "TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS",
+        "TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS",
     )
     for name in names:
         monkeypatch.delenv(name, raising=False)
     d = LiveChannelsSettings.resolve()
-    assert (d.linger_ms, d.max_in_flight, d.max_writes_per_push) == (1000.0, 1, 400)
+    assert (d.linger_seconds, d.max_in_flight, d.max_writes_per_push) == (1.0, 1, 400)
     assert (d.chunk_max_bytes, d.max_buffer_bytes) == (512 * 1024, 32 * 1024 * 1024)
-    assert d.descriptor_refresh_ms == 1000.0
+    assert d.descriptor_refresh_seconds == 1.0
 
-    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "250")
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS", "0.25")
     monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_MAX_WRITES", "99999")
     monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES", "2000000")
     monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES", "5000")
-    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS", "20")
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS", "0.02")
     env = LiveChannelsSettings.resolve()
-    assert (env.linger_ms, env.max_writes_per_push) == (250.0, 400)
+    assert (env.linger_seconds, env.max_writes_per_push) == (0.25, 400)
     assert (env.chunk_max_bytes, env.max_buffer_bytes) == (512 * 1024, 5000)
-    assert env.descriptor_refresh_ms == 20.0
-    flagged = LiveChannelsSettings.resolve(linger_ms=5, chunk_max_bytes=4096, max_in_flight=3)
-    assert (flagged.linger_ms, flagged.chunk_max_bytes, flagged.max_in_flight) == (5.0, 4096, 3)
-    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "junk")
-    assert LiveChannelsSettings.resolve().linger_ms == 1000.0
+    assert env.descriptor_refresh_seconds == 0.02
+    flagged = LiveChannelsSettings.resolve(
+        linger_seconds=0.005, chunk_max_bytes=4096, max_in_flight=3
+    )
+    assert (flagged.linger_seconds, flagged.chunk_max_bytes, flagged.max_in_flight) == (
+        0.005,
+        4096,
+        3,
+    )
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS", "junk")
+    assert LiveChannelsSettings.resolve().linger_seconds == 1.0
 
 
 def test_the_default_channels_linger_is_one_second() -> None:
     server, clock = FakeServer(), FakeClock()
-    pusher = _pusher(server, clock, linger_ms=1000.0)  # the production default, spelled out
-    assert LiveChannelsSettings().linger_ms == 1000.0
+    pusher = _pusher(server, clock, linger_seconds=1)  # the production default, spelled out
+    assert LiveChannelsSettings().linger_seconds == 1.0
     pusher.on_batch(_batch(range(3)))
     start = clock.now
     deadline = pusher.tick()
@@ -650,10 +656,10 @@ def test_the_default_channels_linger_is_one_second() -> None:
 
 
 def test_explicit_zero_channels_linger_is_honoured(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "300")
-    assert LiveChannelsSettings.resolve(linger_ms=0).linger_ms == 0.0  # flag 0 beats env
-    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "0")
-    assert LiveChannelsSettings.resolve().linger_ms == 0.0  # env 0 beats the default
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS", "0.3")
+    assert LiveChannelsSettings.resolve(linger_seconds=0).linger_seconds == 0.0  # flag 0 beats env
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS", "0")
+    assert LiveChannelsSettings.resolve().linger_seconds == 0.0  # env 0 beats the default
 
 
 def test_post_live_channels_hits_the_live_route(monkeypatch: pytest.MonkeyPatch) -> None:

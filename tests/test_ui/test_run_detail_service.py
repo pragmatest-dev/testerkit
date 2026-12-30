@@ -85,7 +85,7 @@ def test_aggregate_run_stats_counts_each_kind_of_step_once() -> None:
         "failed": 1,
         "errored": 1,
         "skipped": 1,
-        "not_run": 1,
+        "not_started": 1,
         "running": 1,
         "aborted": 1,
     }

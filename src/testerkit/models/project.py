@@ -12,6 +12,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ModelWrapValidatorHandler,
+    StrictBool,
     ValidationError,
     field_validator,
     model_validator,
@@ -42,6 +43,7 @@ from testerkit.models.test_config import (
     SequenceSweepEntry,
     check_stations_key,
 )
+from testerkit.renamed import POLICIES
 
 _PROFILE_RETIRED_KEYS: dict[str, str] = {
     "auto_confirm": "use `use_auto_answers:`",
@@ -51,7 +53,7 @@ _PROFILE_RETIRED_KEYS: dict[str, str] = {
     "tests": "use `steps:` (one entry per step path of the profile's sequence)",
     "sequences": "use `sequence:` (a profile names one sequence)",
     "station_type": "use `stations:` (a list of station definition names)",
-    "verify_requires_limit": "use `phases.<phase>.verify_limit_configured` in testerkit.yaml",
+    "verify_requires_limit": "use `phases.<phase>.require_limits` in testerkit.yaml",
     "runner": "put pytest options in pytest.ini or pyproject.toml, and marks in a step's `marks:`",
     "markexpr": "pass -m on the command line; a profile does not select tests",
     "keyword": "pass -k on the command line; a profile does not select tests",
@@ -359,29 +361,40 @@ class MultiSiteConfig(BaseModel):
     )
 
 
-Requirement = Literal[
-    "verify_limit_configured",
-    "unit_serial_recorded",
-    "required_inputs_recorded",
-    "files_committed",
-    "all_steps_selected",
-    "fixture_serial_recorded",
-    "instruments_in_calibration",
-    "measurements_linked_to_spec",
-    "bands_covered",
+PolicyName = Literal[
+    "require_limits",
+    "require_uut_serial_number",
+    "require_inputs",
+    "require_committed_files",
+    "require_all_steps",
+    "require_real_hardware",
+    "require_operator_answers",
+    "require_fixture_serial_number",
+    "require_calibration",
+    "require_characteristics",
+    "require_band_coverage",
 ]
 
 # The phase that requires nothing unless its settings say otherwise, and needs no entry.
 DEVELOPMENT = "development"
 
 # What every other phase requires unless a setting turns it off.
-DEFAULT_ON: tuple[Requirement, ...] = (
-    "verify_limit_configured",
-    "unit_serial_recorded",
-    "required_inputs_recorded",
-    "files_committed",
-    "all_steps_selected",
+DEFAULT_ON: tuple[PolicyName, ...] = (
+    "require_limits",
+    "require_uut_serial_number",
+    "require_inputs",
+    "require_committed_files",
+    "require_all_steps",
+    "require_real_hardware",
+    "require_operator_answers",
 )
+
+
+def defaults_for(phase: str) -> tuple[PolicyName, ...]:
+    """The policies on in *phase* when nothing is written: none in ``development``, and
+    :data:`DEFAULT_ON` in every other phase. The one place the two sets differ."""
+    return () if phase == DEVELOPMENT else DEFAULT_ON
+
 
 _RETIRED_PHASE_KEYS = ("calibration", "limits", "traceability", "guardband_pct", "tur_min")
 
@@ -391,48 +404,55 @@ class PhasePolicy(BaseModel):
 
     Each setting is yes or no. One that is left out keeps its default: off in
     ``development``; in every other phase on for the serial, the required inputs, the
-    limit, committed files and all steps selected, off for the rest. A phase with nothing
-    under it declares the phase name.
+    limit, committed files, all steps selected, real hardware and the operator's answers,
+    off for the rest. A phase with nothing under it lists the name, so a run of it says nothing
+    about an unlisted phase.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    verify_limit_configured: bool | None = Field(
+    require_limits: StrictBool | None = Field(
         default=None,
         description="Each `verify` must have a limit; without one the step ends with an error.",
     )
-    unit_serial_recorded: bool | None = Field(
+    require_uut_serial_number: StrictBool | None = Field(
         default=None, description="The run must have the serial number of the unit."
     )
-    required_inputs_recorded: bool | None = Field(
+    require_inputs: StrictBool | None = Field(
         default=None, description="Each of the `required_inputs` must have a value."
     )
-    files_committed: bool | None = Field(
+    require_committed_files: StrictBool | None = Field(
         default=None, description="The files that the run uses must be committed to git."
     )
-    all_steps_selected: bool | None = Field(
+    require_all_steps: StrictBool | None = Field(
         default=None, description="The run must contain all steps of its sequence."
     )
-    fixture_serial_recorded: bool | None = Field(
+    require_real_hardware: StrictBool | None = Field(
+        default=None,
+        description="The run must use real instruments: no mock instruments and no `mocks:`.",
+    )
+    require_operator_answers: StrictBool | None = Field(
+        default=None,
+        description="A person must answer the run's prompts: auto answers are refused.",
+    )
+    require_fixture_serial_number: StrictBool | None = Field(
         default=None,
         description=(
             "The run must have the serial number of the fixture, when the fixture is `serialized`."
         ),
     )
-    instruments_in_calibration: bool | None = Field(
+    require_calibration: StrictBool | None = Field(
         default=None,
         description=(
             "The calibration of each real instrument must not have expired, or the run "
             "doesn't start."
         ),
     )
-    measurements_linked_to_spec: bool | None = Field(
+    require_characteristics: StrictBool | None = Field(
         default=None,
-        description=(
-            "Each measurement must name a characteristic or a pin of the part, or the step fails."
-        ),
+        description=("Each reading must name a characteristic of the part, or the step fails."),
     )
-    bands_covered: bool | None = Field(
+    require_band_coverage: StrictBool | None = Field(
         default=None,
         description="The instruments must state their accuracy for all conditions of the part.",
     )
@@ -444,54 +464,79 @@ class PhasePolicy(BaseModel):
             return {}
         if not isinstance(data, dict):
             return data
-        known = get_args(Requirement)
-        for key in data:
+        known = get_args(PolicyName)
+        for key, value in data.items():
+            if key in known and value is None:
+                raise ConfigError(
+                    field=str(key),
+                    problem=f"`{key}:` has no value",
+                    fix=f"write `{key}: true` or `{key}: false`, or leave it out",
+                )
+            if key in POLICIES:
+                new = POLICIES[key]
+                more = (
+                    ". A pin alone no longer meets it: each reading names a characteristic"
+                    if new == "require_characteristics"
+                    else ""
+                )
+                raise ConfigError(
+                    field=key,
+                    problem=f"`{key}` is now `{new}`{more}",
+                    fix=f"write `{new}: true` or `{new}: false` in its place",
+                )
             if key in _RETIRED_PHASE_KEYS:
                 raise ConfigError(
                     field=key,
                     problem=f"`{key}:` is no longer a phase key",
-                    fix="set what the phase requires: `<requirement>: true`",
+                    fix="turn each policy on or off: `<policy>: true`",
                 )
             if key not in known and key != "require":
                 hint = did_you_mean(str(key), known)
                 raise ConfigError(
                     field=str(key),
-                    problem=f"unknown requirement {key!r}",
+                    problem=f"unknown policy {key!r}",
                     fix=(f"did you mean {hint!r}? " if hint else "")
                     + f"choose from: {', '.join(known)}",
                 )
         return data
 
-    def setting(self, name: Requirement, phase: str) -> bool:
+    def setting(self, name: PolicyName, phase: str) -> bool:
         """Whether *phase* with these settings requires *name*."""
         written = getattr(self, name)
         if written is not None:
             return written
-        return phase != DEVELOPMENT and name in DEFAULT_ON
+        return name in defaults_for(phase)
 
     def complete(self, phase: str) -> PhasePolicy:
         """These settings with every default filled in, as a run of *phase* records them."""
-        return PhasePolicy(**{name: self.setting(name, phase) for name in get_args(Requirement)})
+        return PhasePolicy(**{name: self.setting(name, phase) for name in get_args(PolicyName)})
 
 
 def _require_conversion(phase: str, names: Any) -> ConfigError:
     """The error for a ``require:`` list, saying what to write in its place."""
     written = [names] if isinstance(names, str) else names
     named = [str(n) for n in written] if isinstance(written, list) else []
-    listed = [n for n in named if n in get_args(Requirement)]
+    pin_was_enough = "require_characteristics" in [POLICIES.get(n) for n in named]
+    named = [POLICIES.get(n, n) for n in named]
+    listed = [n for n in named if n in get_args(PolicyName)]
     unknown = [n for n in named if n not in listed]
     # The list replaced the defaults, so a default it left out is written off.
-    was_on = ("verify_limit_configured",)
-    if phase != DEVELOPMENT:
-        was_on += ("unit_serial_recorded", "required_inputs_recorded")
+    listable = ("require_limits", "require_uut_serial_number", "require_inputs")
+    was_on = [name for name in listable if name in defaults_for(phase)]
     lines = [f"{name}: true" for name in listed]
     lines += [f"{name}: false" for name in was_on if name not in listed]
     return ConfigError(
         field=f"phases.{phase}.require",
-        problem="`require:` is no longer a key; a phase has one yes/no setting per requirement",
+        problem="`require:` is no longer a key; a phase has one yes/no setting per policy",
         fix=f"write instead, under phases.{phase}:\n"
         + "\n".join(f"    {x}" for x in lines)
-        + "".join(f"\nand leave out {n!r}, which is not a requirement" for n in unknown),
+        + "".join(f"\nand leave out {n!r}, which is not a policy" for n in unknown)
+        + (
+            "\nA pin alone no longer meets require_characteristics: each reading names a "
+            "characteristic"
+            if pin_was_enough
+            else ""
+        ),
     )
 
 
@@ -522,13 +567,14 @@ class ServerConfig(BaseModel):
 # with RUNS_COLUMNS and the plugin's options.
 REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     # Built-in flags in key form, with their environment variables where they have one.
-    "uut_serial": ("--uut-serial", "TESTERKIT_UUT_SERIAL"),
-    "uut_serials": ("--uut-serials", None),
+    "uut_serial": ("--uut-serial-number", "TESTERKIT_UUT_SERIAL_NUMBER"),
+    "uut_serials": ("--uut-serial-numbers", None),
+    "uut_serial_numbers": ("--uut-serial-numbers", None),
     "site": ("--site", None),
     "uut_part_number": ("--uut-part-number", "TESTERKIT_UUT_PART_NUMBER"),
     "uut_revision": ("--uut-revision", "TESTERKIT_UUT_REVISION"),
-    "station": ("--station", None),
-    "station_serial": ("--station-serial", None),
+    "station": ("--station-definition", None),
+    "station_serial": ("--station-serial-number", None),
     "sequence": ("--sequence", None),
     "no_sequence": ("--no-sequence", None),
     "operator": ("--operator", None),
@@ -541,17 +587,17 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     "auto_confirm": ("--use-auto-answers", "TESTERKIT_USE_AUTO_ANSWERS"),
     "rehearse": ("--rehearse", None),
     "run_rehearsal": ("--rehearse", None),
-    "fixture": ("--fixture", None),
-    "fixture_serial": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
+    "fixture": ("--fixture-definition", None),
+    "fixture_serial": ("--fixture-serial-number", "TESTERKIT_FIXTURE_SERIAL_NUMBER"),
     "test_phase": ("--test-phase", "TESTERKIT_TEST_PHASE"),
     "test_profile": ("--test-profile", "TESTERKIT_TEST_PROFILE"),
     "no_test_profile": ("--no-test-profile", None),
     # Run columns a built-in flag fills under a different name (the Y216 field -> flag table).
-    "uut_serial_number": ("--uut-serial", "TESTERKIT_UUT_SERIAL"),
-    "station_definition": ("--station", None),
-    "station_serial_number": ("--station-serial", None),
-    "fixture_definition": ("--fixture", None),
-    "fixture_serial_number": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
+    "uut_serial_number": ("--uut-serial-number", "TESTERKIT_UUT_SERIAL_NUMBER"),
+    "station_definition": ("--station-definition", None),
+    "station_serial_number": ("--station-serial-number", None),
+    "fixture_definition": ("--fixture-definition", None),
+    "fixture_serial_number": ("--fixture-serial-number", "TESTERKIT_FIXTURE_SERIAL_NUMBER"),
     # Every other run column: no flag fills it.
     **{
         column: (None, None)
@@ -684,11 +730,11 @@ class ProjectConfig(BaseModel):
         default_factory=MultiSiteConfig,
         description="Settings for testing several units at the same time.",
     )
-    dimensions: dict[str, ConditionName] = Field(
+    condition_names: dict[str, ConditionName] = Field(
         default_factory=dict,
         description=(
-            "Names of the conditions that the project uses; TesterKit warns about a name "
-            "that isn't listed."
+            "Names of the conditions that the project uses; TesterKit warns about a `when:` "
+            "name that is close to a listed one but not the same."
         ),
     )
     units: dict[str, Unit] = Field(
@@ -704,6 +750,12 @@ class ProjectConfig(BaseModel):
     @classmethod
     def _check_retired_keys(cls, data: Any) -> Any:
         if isinstance(data, dict):
+            if "dimensions" in data:
+                raise ConfigError(
+                    field="dimensions",
+                    problem="`dimensions:` is no longer a key",
+                    fix="rename it to `condition_names:`",
+                )
             phases = data.get("phases")
             if isinstance(phases, dict):
                 for phase, policy in phases.items():

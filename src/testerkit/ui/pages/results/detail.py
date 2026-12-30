@@ -17,7 +17,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
-from testerkit.data.measurement_text import never_ran_vectors
+from testerkit.data.measurement_text import not_started_vectors, shown_reason
 from testerkit.data.models import RunSummary
 from testerkit.data.outcome_colors import outcome_number_class
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
@@ -650,7 +650,8 @@ def _did_not_run(step: Any) -> bool:
 
 
 def _unrun_summary(points: list) -> str:
-    """``997 points not started: vin 3.3…12.0`` for a run of unrun vector rows."""
+    """``997 vectors not started: vin 3.3…12.0`` for a group of unrun vector rows of one
+    outcome."""
     names = sorted({name for p in points for name in (p.inputs or {})})
     parts = []
     for name in names:
@@ -661,7 +662,8 @@ def _unrun_summary(points: list) -> str:
         else:
             parts.append(f"{name} {', '.join(sorted({str(v) for v in values}))}")
     suffix = f": {'; '.join(parts)}" if parts else ""
-    return f"{len(points)} points not started{suffix}"
+    what = "skipped" if points[0].outcome == "skipped" else "not started"
+    return f"{len(points)} vectors {what}{suffix}"
 
 
 def _collapse_unrun(steps: list, expanded: frozenset[str]) -> list[Any]:
@@ -684,7 +686,7 @@ def _collapse_unrun(steps: list, expanded: frozenset[str]) -> list[Any]:
             and steps[j].vector_index is not None
             and _did_not_run(steps[j])
             and steps[j].step_path == s.step_path
-            and steps[j].outcome == s.outcome  # skipped ones show apart from never-ran ones
+            and steps[j].outcome == s.outcome  # skipped ones show apart from those not started
         ):
             j += 1
         points = steps[i:j]
@@ -743,6 +745,12 @@ def _build_step_rows(
     return rows
 
 
+def _shown_message(s: Any) -> str:
+    message = getattr(s, "message", None) or ""
+    not_started = s.started_at is None and not s.outcome
+    return shown_reason(message, "not_started") if not_started else message
+
+
 def _step_row(s: Any, ordinal: int, parent_ended_at: Any) -> dict:
     """One steps-table row for a step or vector record."""
     # Display step identity: prefer step_path (sequence-qualified, e.g.
@@ -780,7 +788,7 @@ def _step_row(s: Any, ordinal: int, parent_ended_at: Any) -> dict:
         ),
         "duration_s": f"{s.duration_s:.3f}" if s.duration_s is not None else "—",
         "measurement_count": s.measurement_count if s.measurement_count is not None else 0,
-        "message": getattr(s, "message", None) or "",
+        "message": _shown_message(s),
         # Per-vector inputs / outputs — surfaced as compact "k=v"
         # strings so the table cell stays one line. Empty dict
         # renders as empty string.
@@ -808,7 +816,7 @@ def _saved(steps: list, vectors: list) -> _Saved:
 
 class _RunData(NamedTuple):
     """One of the runs on the page: its summary, step rows, measurements, saved files and the
-    vectors that never ran."""
+    vectors that did not start."""
 
     run: RunSummary
     steps: list
@@ -817,8 +825,8 @@ class _RunData(NamedTuple):
     unrun: list | tuple = ()
 
     def step_records(self) -> list:
-        """The steps, each followed by its vectors that never ran."""
-        return [r for s in self.steps for r in (s, *never_ran_vectors(s, self.steps, self.unrun))]
+        """The steps, each followed by its vectors that did not start."""
+        return [r for s in self.steps for r in (s, *not_started_vectors(s, self.steps, self.unrun))]
 
 
 def _load_runs(runs: list[RunSummary]) -> list[_RunData]:
@@ -1147,13 +1155,13 @@ def _create_steps_table(
     with ui.card().classes("w-full h-full flex flex-col"):
         with ui.card_section().classes("py-2 gt-sm"):
             ui.label(
-                "Steps in execution order — including skipped, planned, and setup-only steps."
+                "Steps in execution order — including skipped, not started, and setup-only steps."
             ).classes("text-sm text-muted")
         # row_key = step_path + vector_index + ordinal so sweep variants
         # sharing the same step_index don't collapse to one row.
         table = data_table(columns=columns, rows=rows, row_key="row_key", on_row_click=on_row_click)
     _set_no_data(table, show)
-    attach_status_chip(table, column="outcome")
+    attach_status_chip(table, column="outcome", unseen="Not started")
     return table
 
 
@@ -1231,7 +1239,7 @@ _STEP_COUNTS = (
     ("passed", "Passed"),
     ("failed", "Failed"),
     ("errored", "Errored"),
-    ("not_run", "Not Run"),
+    ("not_started", "Not Started"),
     ("skipped", "Skipped"),
     ("done", "Done"),
     ("running", "Running"),
@@ -1239,7 +1247,7 @@ _STEP_COUNTS = (
     ("aborted", "Aborted"),
 )
 # Shown also when zero.
-_ALWAYS_COUNTED = frozenset({"passed", "failed", "errored", "not_run"})
+_ALWAYS_COUNTED = frozenset({"passed", "failed", "errored", "not_started"})
 
 
 def _render_overview_tab(

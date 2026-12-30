@@ -138,16 +138,16 @@ def test_every_launch_field_becomes_its_flag(
     )
     # Exactly these arguments follow the pytest target, in this order.
     assert cmd[cmd.index("--tb=short") + 1 :] == [
-        "--uut-serial=SN1",
-        "--uut-serials=left=SN1,right=SN2",
+        "--uut-serial-number=SN1",
+        "--uut-serial-numbers=left=SN1,right=SN2",
         "--site=left",
         "--uut-part-number=PN-100",
         "--uut-revision=B",
         "--uut-lot-number=LOT-7",
-        "--station=bench",
-        "--station-serial=ST-1",
-        "--fixture=fx",
-        "--fixture-serial=FX-1",
+        "--station-definition=bench",
+        "--station-serial-number=ST-1",
+        "--fixture-definition=fx",
+        "--fixture-serial-number=FX-1",
         "--sequence=buck",
         "--test-profile=prod",
         "--test-phase=production",
@@ -214,9 +214,9 @@ def test_post_runs_with_the_launch_field_names_reaches_the_runner_argv(
     body = RunLaunchResponse.model_validate(response.json())
     assert body.status == RUNNING
     assert cmd_tail(captured) == [
-        "--uut-serial=SN9",
+        "--uut-serial-number=SN9",
         "--uut-part-number=PN-100",
-        "--station=bench",
+        "--station-definition=bench",
         "--operator=ann",
         "--mock-instruments",
     ]
@@ -243,7 +243,7 @@ def test_mock_instruments_true_false_or_omitted_sends_that_flag_or_neither(
 
 def test_no_serial_passes_no_serial_flag(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     cmd = _launched(monkeypatch, tmp_path, uut_serial_number=None, station_definition=None)
-    assert not any(arg.startswith("--uut-serial") for arg in cmd)
+    assert not any(arg.startswith("--uut-serial-number") for arg in cmd)
 
 
 # -- a launch that cannot be carried out is reported, not lost ----------------------------
@@ -397,7 +397,7 @@ def test_the_mcp_run_tool_takes_the_launch_fields_and_runs_in_the_project(
         monkeypatch, tmp_path, sequence="buck", uut_serial_number="SN1", relayed=[]
     )
     assert "--sequence=buck" in argv
-    assert "--uut-serial=SN1" in argv
+    assert "--uut-serial-number=SN1" in argv
     assert not any(arg.endswith(".py") or arg == "tests" for arg in argv)
     assert kwargs["cwd"] == str(tmp_path)
     assert set(answer) == {"run_id", "status"}

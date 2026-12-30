@@ -107,7 +107,7 @@ def _launched(monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 def _args(phase: str = "production", *extra: str) -> tuple[str, ...]:
-    return (f"--test-phase={phase}", f"--uut-serial=SN-{uuid.uuid4().hex[:12]}", *extra)
+    return (f"--test-phase={phase}", f"--uut-serial-number=SN-{uuid.uuid4().hex[:12]}", *extra)
 
 
 def _open_question(session_id: str, message: str, timeout: float = 60) -> OpenPrompt:
@@ -414,8 +414,8 @@ def test_every_site_of_a_multi_site_launch_has_its_question_answered(
             "-m",
             "pytest",
             str(tmp_path / "test_site.py"),
-            f"--fixture={tmp_path / 'fixture.yaml'}",
-            f"--station={tmp_path / 'station.yaml'}",
+            f"--fixture-definition={tmp_path / 'fixture.yaml'}",
+            f"--station-definition={tmp_path / 'station.yaml'}",
             "--mock-instruments",
             "-p",
             "no:cacheprovider",
@@ -555,7 +555,7 @@ def test_in_ci_a_prompt_in_a_fixture_stops_the_whole_run(
 
 
 @pytest.mark.usefixtures("prompts_may_wait")
-def test_the_development_phase_alone_does_not_allow_an_agent_answer(
+def test_a_phase_that_requires_the_operator_does_not_take_an_agents_answer(
     project: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = _launched(monkeypatch)
@@ -565,6 +565,8 @@ def test_the_development_phase_alone_does_not_allow_an_agent_answer(
         + "    answer, _ = number('Read lux')\n"
         + "    assert answer == 9\n"
     )
+    with (project.path / "testerkit.yaml").open("a") as settings:
+        settings.write("  development:\n    require_operator_answers: true\n")
     run = _Run(project, *_args("development", "--no-mock-instruments"))
     try:
         prompt = _open_question(session, "Read lux")

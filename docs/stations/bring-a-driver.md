@@ -111,9 +111,9 @@ testerkit validate
 ```
 
 ```text
-instruments/keithley_dmm6500.yaml OK
-stations/bench_01.yaml OK
-testerkit.yaml OK
+instruments/keithley_dmm6500.yaml passed
+stations/bench_01.yaml passed
+testerkit.yaml passed
 
 3 passed, 0 failed
 ```

@@ -153,7 +153,9 @@ class StationConnection:
             options=_proj[1].channels if _proj else None,
             serve=True,
             event_log=self._event_log,
-            checkpoint_cadence=_stream_tuning.resolve_cadence(_session_opts.idle_lease_seconds),
+            checkpoint_interval_seconds=_stream_tuning.resolve_cadence(
+                _session_opts.idle_lease_seconds
+            ),
         )
 
         # Wire the ChannelStore ContextVar (open_session wired the EventStore) so
@@ -667,7 +669,7 @@ def connect(
     with this computer's ``hostname`` replaces the addresses of the station file.
 
     Args:
-        station: Station ID. If None, the station a run without ``--station`` chooses.
+        station: Station ID. If None, the station a run without ``--station-definition`` chooses.
         data_dir: Where to write events. Falls back to testerkit.yaml → TESTERKIT_HOME.
         mock: ``True`` uses mocks, ``False`` the real instruments. Left out: in a run, what
             the run uses; else what ``testerkit.yaml``, its profile and

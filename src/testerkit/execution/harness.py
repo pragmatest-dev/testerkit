@@ -57,7 +57,11 @@ from testerkit.execution._state import (
 from testerkit.execution.connections import Connection
 from testerkit.execution.fixture_phase import refuse_in_fixture
 from testerkit.execution.limits import check_limit_can_judge, limit_in_unit, refused_by_model
-from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
+from testerkit.execution.run_scope import (
+    _auto_traceability,
+    _characteristic_to_save,
+    _resolve_measurement_limit,
+)
 from testerkit.execution.sidecar import (
     check_one_unit,
     resolve_characteristic_limit,
@@ -1056,7 +1060,7 @@ class Context:
             limit: Optional ``Limit`` (or dict) to judge against. When
                 omitted and no limit resolves from any source, the stamped
                 phase decides: ``ConfigError`` when it requires
-                ``verify_limit_configured``, else recorded unjudged with a warning.
+                ``require_limits``, else recorded unjudged with a warning.
             characteristic: Override the active characteristic for
                 limit resolution.
             namespace: Item 16 — optional prefix sugar. When set, the
@@ -1076,7 +1080,7 @@ class Context:
             LimitFailure: When the value falls outside the limit.
             EmptyReading: When the value is ``None``, with or without a limit.
             ConfigError: When no limit is configured and the stamped phase
-                requires ``verify_limit_configured``.
+                requires ``require_limits``.
         """
         __tracebackhide__ = True
         return _perform_verify(
@@ -1807,6 +1811,14 @@ class TestHarness:
                 refused_unit = refused_unit or entry["unit"]
         except ConfigError as exc:
             resolved_limit, refused = None, exc  # the reading is recorded first
+        characteristic, refused = _characteristic_to_save(
+            name,
+            resolved_limit.characteristic if resolved_limit else None,
+            self._part_context,
+            refused,
+        )
+        if refused is not None:
+            resolved_limit = None
 
         # Resolve channel traceability from PartContext if not provided
         resolved_uut_pin = uut_pin
@@ -1833,7 +1845,7 @@ class TestHarness:
             limit_high=resolved_limit.high if resolved_limit else None,
             limit_nominal=numeric_nominal(resolved_limit),
             limit_comparator=resolved_limit.comparator if resolved_limit else None,
-            characteristic=resolved_limit.characteristic if resolved_limit else None,
+            characteristic=characteristic,
             spec_ref=resolved_limit.spec_ref if resolved_limit else None,
             uut_pin=resolved_uut_pin,
             instrument_channel=resolved_instrument_channel,
@@ -2214,8 +2226,8 @@ class TestHarness:
                     break
 
                 # Retry delay — only sleep if there's another retry left
-                if retry < self._retry.max_retries and self._retry.delay > 0:
-                    time.sleep(self._retry.delay)
+                if retry < self._retry.max_retries and self._retry.delay_seconds > 0:
+                    time.sleep(self._retry.delay_seconds)
         except BaseException:
             # Interrupted before a last attempt could decide: what failed stays.
             if step is not None:

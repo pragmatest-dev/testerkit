@@ -131,7 +131,7 @@ def test_a_station_copy_by_serial_lays_its_resource_names_over_the_roles(project
     )
     connected["drivers"] = {"psu": _Driver(), "dmm": _Driver(serial="S2")}
 
-    result = _check("--station-serial", "02")
+    result = _check("--station-serial-number", "02")
 
     assert result.exit_code == 0, result.output
     assert connected["resources"]["psu"] == "R9"
@@ -206,7 +206,7 @@ def test_a_serial_on_two_station_assets_is_an_error_not_the_first_match(project,
     (project / "assets" / "a.yaml").write_text("station: bench\nserial_number: '02'\n")
     (project / "assets" / "b.yaml").write_text("station: other\nserial_number: '02'\n")
 
-    result = _check("--station-serial", "02")
+    result = _check("--station-serial-number", "02")
 
     assert result.exit_code == 1
     assert "more than one station asset" in result.output
@@ -214,7 +214,7 @@ def test_a_serial_on_two_station_assets_is_an_error_not_the_first_match(project,
 
 
 def test_an_unknown_serial_is_an_error_even_with_a_station_name(project, connected):
-    result = _check("bench", "--station-serial", "NEW")
+    result = _check("bench", "--station-serial-number", "NEW")
 
     assert result.exit_code == 1
     assert "no station asset has serial 'NEW'" in result.output
@@ -249,8 +249,8 @@ def test_two_roles_of_one_definition_with_nothing_to_tell_them_apart_is_an_error
 
 
 def test_station_names_the_station_as_pytest_does(project, connected):
-    assert _check("--station", "bench").output == _check("bench").output
-    assert "two stations named" in _check("bench", "--station", "other").output
+    assert _check("--station-definition", "bench").output == _check("bench").output
+    assert "two stations named" in _check("bench", "--station-definition", "other").output
 
 
 def test_an_unquoted_serial_is_not_suggested_back_as_the_number_read(project, connected):
@@ -267,3 +267,18 @@ def test_a_command_imports_what_pytest_imports(project, connected, monkeypatch):
     (project / "pyproject.toml").write_text('[tool.pytest.ini_options]\npythonpath = ["."]\n')
     _check("bench")
     assert str(project.resolve()) in sys.path
+
+
+def test_the_old_serial_option_gives_the_new_one():
+    result = _check("--station-serial", "02")
+
+    assert result.exit_code == 2
+    assert "--station-serial is now --station-serial-number" in result.output
+
+
+def test_the_old_station_option_gives_the_new_one():
+    result = _check("--station", "bench")
+
+    assert result.exit_code == 2
+    assert "--station is now --station-definition" in result.output
+    assert "column name" not in result.output

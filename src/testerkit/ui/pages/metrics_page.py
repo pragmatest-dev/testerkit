@@ -8,6 +8,7 @@ from typing import Any, Literal, TypedDict
 from fastapi import Request
 from nicegui import run, ui
 
+from testerkit.analysis.measurement_facets import ReadingChoice
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
@@ -15,7 +16,9 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.measurement_text import statistic_text
 from testerkit.data.models import ensure_utc
+from testerkit.models.project import DEVELOPMENT
 from testerkit.ui.shared.components import (
     data_table,
     filter_row,
@@ -39,13 +42,14 @@ logger = logging.getLogger(__name__)
 
 
 class MetricsDashboardData(TypedDict):
-    fpy: float
-    final_yield: float
+    fpy: float | None
+    final_yield: float | None
     total_runs: int
     total_failed: int
+    units_without_attempt: int
     rty: float | None
     dpmo: float | None
-    dppm: float | None
+    by_sequence: list[Any]
     ppk_data: list[Any]
     trend_data: list[Any]
     time_stats: dict[str, Any]
@@ -59,6 +63,7 @@ async def metrics_page(
     until: str = "",
     tab: str = "",
     pareto_group: str = "",
+    readings: str = "",
 ):
     """Metrics dashboard — yield, pareto, ppk, retest, time-loss, assets.
 
@@ -78,11 +83,7 @@ async def metrics_page(
     part = request.query_params.getlist("part")
     station = request.query_params.getlist("station")
     profile = request.query_params.getlist("profile")
-
-    # With no phase picked the query hides development only when the data in
-    # view holds another phase (development is mock/dirty-git data). Default to
-    # a recent window rather than all of history; overridable via filters/URL.
-    initial_phase, since = _initial_filter_state(request.query_params.getlist("phase"), since)
+    sequence = request.query_params.getlist("sequence")
 
     create_layout("Metrics")
     try:
@@ -96,6 +97,15 @@ async def metrics_page(
     parts = filter_options.get("uut_part_number", [])
     stations = filter_options.get("station_hostname", [])
     profiles = filter_options.get("profile_id", [])
+    sequences = filter_options.get("sequence_id", [])
+    phase_options = _phase_options(filter_options.get("test_phase", []))
+
+    # With no phase picked the query hides development only when the data in
+    # view holds another phase (development is mock/dirty-git data). Default to
+    # a recent window rather than all of history; overridable via filters/URL.
+    initial_phase, since = _initial_filter_state(
+        request.query_params.getlist("phase"), since, phase_options
+    )
 
     # ---------------------------------------------------------------------------
     # Forward-declare ALL mutable state first. Python 3.13 raises
@@ -109,14 +119,18 @@ async def metrics_page(
     station_filter: Any = None
     lot_filter: Any = None
     profile_filter: Any = None
+    sequence_filter: Any = None
     since_filter: Any = None
     until_filter: Any = None
     development_chip: Any = None
     development_note: Any = None
-    development_view: dict[str, DevelopmentView] = {"value": "none"}
+    # One state for the tabs that count runs, one for those that count only readings.
+    development_view: dict[str, DevelopmentView] = {"runs": "none", "readings": "none"}
     pareto_group_select: Any = None
+    ppk_readings_select: Any = None
     tabs: Any = None
     summary_container: Any = None
+    sequence_table_container: Any = None
     trend_chart_container: Any = None
     time_stats_container: Any = None
     pareto_chart_container: Any = None
@@ -128,6 +142,8 @@ async def metrics_page(
     valid_pareto_groups = {"part", "step", "measurement"}
     initial_pareto_group = pareto_group if pareto_group in valid_pareto_groups else "part"
 
+    initial_readings = readings if readings in _READINGS_LABELS else "first"
+
     loaded_tabs: set[str] = set()
     filters_sig: dict[str, Any] = {"value": None}
 
@@ -138,9 +154,11 @@ async def metrics_page(
             or station_filter is None
             or lot_filter is None
             or profile_filter is None
+            or sequence_filter is None
             or since_filter is None
             or until_filter is None
             or pareto_group_select is None
+            or ppk_readings_select is None
             or tabs is None
         ):
             return
@@ -152,11 +170,15 @@ async def metrics_page(
                 "station": list(station_filter.value or []),
                 "lot": lot_filter.value,
                 "profile": list(profile_filter.value or []),
+                "sequence": list(sequence_filter.value or []),
                 "since": since_filter.value,
                 "until": until_filter.value,
                 "tab": tabs.value if tabs.value != "Yield" else "",
                 "pareto_group": (
                     pareto_group_select.value if pareto_group_select.value != "part" else ""
+                ),
+                "readings": (
+                    ppk_readings_select.value if ppk_readings_select.value != "first" else ""
                 ),
             },
         )
@@ -168,9 +190,11 @@ async def metrics_page(
             tuple(sorted(station_filter.value or [])),
             lot_filter.value or "",
             tuple(sorted(profile_filter.value or [])),
+            tuple(sorted(sequence_filter.value or [])),
             since_filter.value or "",
             until_filter.value or "",
             pareto_group_select.value or "part",
+            ppk_readings_select.value or "first",
         )
 
     def _filter_args() -> tuple:
@@ -184,6 +208,7 @@ async def metrics_page(
             until_filter.value,
             (lot_filter.value or "").strip() or None,
             list(profile_filter.value or []) or None,
+            list(sequence_filter.value or []) or None,
         )
 
     # ---------------------------------------------------------------------------
@@ -196,7 +221,7 @@ async def metrics_page(
 
     async def _day_label() -> str:
         """The station-day label for the current filters, read once per filter change."""
-        _, part_, station_, since_, until_, _, _ = _filter_args()
+        _, part_, station_, since_, until_, _, _, _ = _filter_args()
         key = (tuple(part_ or ()), tuple(station_ or ()), since_, until_)
         if day_label_cache["key"] != key:
             day_label_cache["value"] = await run.io_bound(
@@ -209,15 +234,26 @@ async def metrics_page(
         if summary_container is None:
             return
         render_skeleton(summary_container, "h-24")
+        render_skeleton(sequence_table_container, "h-32")
         render_skeleton(trend_chart_container, "h-64")
         render_skeleton(time_stats_container, "h-32")
-        phase_, part_, station_, since_, until_, lot_, profile_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_, profile_, sequence_ = _filter_args()
         try:
             data = await run.io_bound(
-                _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_, lot_, profile_
+                _fetch_yield_data,
+                data_dir,
+                phase_,
+                part_,
+                station_,
+                since_,
+                until_,
+                lot_,
+                profile_,
+                sequence_,
             )
         except (OSError, ValueError, RuntimeError) as exc:
             summary_container.clear()
+            sequence_table_container.clear()
             with summary_container:
                 ui.label(f"Error loading data: {exc}").classes("text-fail")
                 with ui.expansion("Stack trace", icon="bug_report").classes("w-full"):
@@ -235,6 +271,7 @@ async def metrics_page(
                 until_,
                 lot_,
                 profile_,
+                sequence_,
             )
             if phase_ is None or _PHASE_ALL in phase_:
                 scope_msg = "No runs in the selected window. Widen the date range."
@@ -245,12 +282,13 @@ async def metrics_page(
                 )
             summary_container.clear()
             if sum(outcomes.values()) == 0 and any(
-                (phase_, part_, station_, since_, until_, lot_, profile_)
+                (phase_, part_, station_, since_, until_, lot_, profile_, sequence_)
             ):
                 render_empty_card(summary_container, "Run summary", scope_msg)
             else:
                 _render_run_level_fallback_body(summary_container, outcomes)
             # The skeletons must go: render_empty_card appends, it does not clear.
+            sequence_table_container.clear()
             trend_chart_container.clear()
             time_stats_container.clear()
             render_empty_card(trend_chart_container, "Yield trend", scope_msg)
@@ -265,18 +303,31 @@ async def metrics_page(
             data["total_failed"],
             data["rty"],
             data["dpmo"],
-            data["dppm"],
+            data["units_without_attempt"],
+            len(data["by_sequence"]),
         )
+        _render_sequence_table(sequence_table_container, data["by_sequence"])
         _render_trend_chart(trend_chart_container, data["trend_data"], await _day_label())
         _render_time_stats(time_stats_container, data["time_stats"])
 
     async def _load_ppk() -> None:
-        if ppk_table_container is None:
+        if ppk_table_container is None or ppk_readings_select is None:
             return
         render_skeleton(ppk_table_container, "h-48")
-        phase_, part_, station_, since_, until_, lot_, profile_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_, profile_, sequence_ = _filter_args()
+        which = ppk_readings_select.value or "first"
         data = await run.io_bound(
-            _fetch_yield_data, data_dir, phase_, part_, station_, since_, until_, lot_, profile_
+            _fetch_yield_data,
+            data_dir,
+            phase_,
+            part_,
+            station_,
+            since_,
+            until_,
+            lot_,
+            profile_,
+            sequence_,
+            which,
         )
         if data is None:
             ppk_table_container.clear()
@@ -287,13 +338,13 @@ async def metrics_page(
                 "``verify(name, value, limit=Limit(...))`` to populate.",
             )
             return
-        _render_ppk_table(ppk_table_container, data["ppk_data"])
+        _render_ppk_table(ppk_table_container, data["ppk_data"], which)
 
     async def _load_pareto() -> None:
         if pareto_chart_container is None or pareto_group_select is None:
             return
         render_skeleton(pareto_chart_container, "h-64")
-        phase_, part_, station_, since_, until_, lot_, profile_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_, profile_, sequence_ = _filter_args()
         group_by = pareto_group_select.value or "part"
         rows, title, subtitle, bucket_label, nothing_to_rank = await run.io_bound(
             _fetch_pareto_data,
@@ -306,6 +357,7 @@ async def metrics_page(
             until_,
             lot_,
             profile_,
+            sequence_,
         )
         _render_pareto_chart(
             pareto_chart_container,
@@ -320,7 +372,7 @@ async def metrics_page(
         if retest_container is None:
             return
         render_skeleton(retest_container, "h-48")
-        phase_, part_, station_, since_, until_, lot_, profile_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_, profile_, sequence_ = _filter_args()
         rows = await run.io_bound(
             _safe_metric_query,
             data_dir,
@@ -332,6 +384,7 @@ async def metrics_page(
             "retest",
             lot_,
             profile_,
+            sequence_,
         )
         _render_retest_body(retest_container, rows, await _day_label())
 
@@ -339,7 +392,7 @@ async def metrics_page(
         if time_loss_container is None:
             return
         render_skeleton(time_loss_container, "h-48")
-        phase_, part_, station_, since_, until_, lot_, profile_ = _filter_args()
+        phase_, part_, station_, since_, until_, lot_, profile_, sequence_ = _filter_args()
         rows = await run.io_bound(
             _safe_metric_query,
             data_dir,
@@ -351,6 +404,7 @@ async def metrics_page(
             "time_loss",
             lot_,
             profile_,
+            sequence_,
         )
         _render_time_loss_body(time_loss_container, rows, await _day_label())
 
@@ -358,7 +412,7 @@ async def metrics_page(
         if assets_container is None:
             return
         render_skeleton(assets_container, "h-32")
-        _, _, _, since_, until_, _, _ = _filter_args()
+        _, _, _, since_, until_, _, _, _ = _filter_args()
         pairs = await run.io_bound(_compute_instrument_utilization, data_dir, since_, until_)
         _render_assets_body(assets_container, pairs)
 
@@ -375,6 +429,7 @@ async def metrics_page(
                 since_filter,
                 until_filter,
                 pareto_group_select,
+                ppk_readings_select,
                 tabs,
             )
         ):
@@ -408,26 +463,34 @@ async def metrics_page(
         """Show the chip or the note for the rule's state and the active tab."""
         if development_chip is None or development_note is None or tabs is None:
             return
-        chip, note = _development_banner_visibility(
-            development_view["value"], str(tabs.value or "Yield")
+        active = str(tabs.value or "Yield")
+        by_measurement = pareto_group_select is not None and (
+            pareto_group_select.value == "measurement"
         )
+        counts = (
+            "readings" if active == "Ppk" or (active == "Pareto" and by_measurement) else "runs"
+        )
+        chip, note = _development_banner_visibility(development_view[counts], active)
         development_chip.set_visibility(chip)
         development_note.set_visibility(note)
 
     async def _update_development_chip() -> None:
         """Read what the development rule does for the current filters, then show it."""
-        phase_, part_, station_, since_, until_, lot_, profile_ = _filter_args()
-        development_view["value"] = await run.io_bound(
-            _fetch_development_view,
-            data_dir,
-            phase_,
-            part_,
-            station_,
-            since_,
-            until_,
-            lot_,
-            profile_,
-        )
+        phase_, part_, station_, since_, until_, lot_, profile_, sequence_ = _filter_args()
+        for counts in ("runs", "readings"):
+            development_view[counts] = await run.io_bound(
+                _fetch_development_view,
+                data_dir,
+                phase_,
+                part_,
+                station_,
+                since_,
+                until_,
+                lot_,
+                profile_,
+                sequence_,
+                counts == "readings",
+            )
         _apply_development_banner()
 
     async def _include_development_click() -> None:
@@ -493,7 +556,7 @@ async def metrics_page(
         with filter_row().props('data-testid="metrics-filters"'):
             phase_filter = multi_select_filter(
                 "Phase",
-                _PHASE_OPTIONS,
+                phase_options,
                 initial_phase,
                 on_change=_on_filter_change,
                 classes="w-56",
@@ -529,6 +592,18 @@ async def metrics_page(
                 classes="w-56",
                 placeholder="All profiles",
             )
+
+            # A choice only when there are at least two sequences in the data.
+            has_choice = len(sequences) >= 2
+            sequence_filter = multi_select_filter(
+                "Sequence",
+                sequences,
+                [s for s in sequence if s in sequences] if has_choice else [],
+                on_change=_on_filter_change,
+                classes="w-56",
+                placeholder="All sequences",
+            )
+            sequence_filter.set_visibility(has_choice)
 
             lot_filter = (
                 ui.input(
@@ -586,6 +661,7 @@ async def metrics_page(
         with ui.tab_panels(tabs, value=initial_tab_name).classes("w-full"):
             with ui.tab_panel(yield_tab).props('data-testid="metrics-yield"'):
                 summary_container = ui.row().classes("w-full gap-4")
+                sequence_table_container = ui.column().classes("w-full")
                 trend_chart_container = ui.column().classes("w-full")
                 time_stats_container = ui.column().classes("w-full")
             with ui.tab_panel(pareto_tab).props('data-testid="metrics-pareto"'):
@@ -601,6 +677,12 @@ async def metrics_page(
                 ).classes("w-96")
                 pareto_chart_container = ui.column().classes("w-full")
             with ui.tab_panel(ppk_tab).props('data-testid="metrics-ppk"'):
+                ppk_readings_select = ui.select(
+                    options=_READINGS_LABELS,
+                    value=initial_readings,
+                    label="Readings of each unit",
+                    on_change=_on_filter_change,
+                ).classes("w-64")
                 ppk_table_container = ui.column().classes("w-full")
             with ui.tab_panel(retest_tab).props('data-testid="metrics-retest"'):
                 retest_container = ui.column().classes("w-full")
@@ -645,11 +727,9 @@ async def metrics_page(
 # ---------------------------------------------------------------------------
 
 
-_PHASES = ["development", "validation", "characterization", "production"]
 # The Phase filter's "every phase" value: what the chip sets, and what the URL carries as
 # ``phase=all``. The queries read it as no phase filter.
 _PHASE_ALL = "all"
-_PHASE_OPTIONS = [_PHASE_ALL, *_PHASES]
 _DEVELOPMENT_HIDDEN_LABEL = "development hidden"
 _DEVELOPMENT_ONLY_NOTE = "Showing development runs. None are production or validation yet."
 
@@ -659,14 +739,19 @@ left out), ``only`` (development is all the view holds, so it is shown) or ``non
 is picked, or the view is empty)."""
 
 
+def _phase_options(found: list[str]) -> list[str]:
+    """The Phase filter's choices: every phase, ``development`` and the phases in the data."""
+    return list(dict.fromkeys((_PHASE_ALL, DEVELOPMENT, *found)))
+
+
 def _initial_filter_state(
-    phases: list[str], since: str, now: datetime | None = None
+    phases: list[str], since: str, options: list[str], now: datetime | None = None
 ) -> tuple[list[str], str]:
-    """The Phase and Since the page opens with: the URL's phases (known ones only; none is
-    forced, so the development rule decides) and its Since, defaulting to 30 days ago."""
+    """The Phase and Since the page opens with: the URL's phases (those among ``options``; none
+    is forced, so the development rule decides) and its Since, defaulting to 30 days ago."""
     if not since:
         since = ((now or datetime.now(UTC)) - timedelta(days=30)).date().isoformat()
-    return [p for p in phases if p in _PHASE_OPTIONS], since
+    return [p for p in phases if p in options], since
 
 
 def _include_development() -> list[str]:
@@ -691,6 +776,8 @@ def _fetch_development_view(
     until: str | None,
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
+    readings_only: bool = False,
 ) -> DevelopmentView:
     """What the development rule does for these filters (the chip's and the note's state)."""
     try:
@@ -703,10 +790,12 @@ def _fetch_development_view(
                 "until": until,
                 "lot": lot,
                 "profile": profile,
+                "sequence": sequence,
             }
-            if q.development_hidden(**filters):
+            if q.development_hidden(**filters, readings_only=readings_only):
                 return "hidden"
-            return "only" if q.only_development_in_view(**filters) else "none"
+            only = q.only_development_in_view(**filters, readings_only=readings_only)
+            return "only" if only else "none"
     except (OSError, ValueError, RuntimeError):
         return "none"
 
@@ -726,6 +815,8 @@ def _fetch_yield_data(
     until: str | None,
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
+    readings: ReadingChoice = "first",
 ) -> MetricsDashboardData | None:
     """Compute all yield dashboard data. Returns None when filters match no data."""
     with MeasurementsQuery(_data_dir=data_dir) as store:
@@ -737,16 +828,26 @@ def _fetch_yield_data(
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
         if overall is None:
             return None
 
         fpy_num = overall.first_pass_passed
         fpy_den = overall.first_pass_total
-        fpy = fpy_num / fpy_den if fpy_den else 0.0
+        fpy = fpy_num / fpy_den if fpy_den else None
 
-        final_yield = (
-            overall.final_passed / overall.unique_serials if overall.unique_serials else 0.0
+        final_yield = overall.final_passed / fpy_den if fpy_den else None
+
+        by_sequence = store.yield_by_sequence(
+            part=part,
+            station=station,
+            phase=phase,
+            since=since,
+            until=until,
+            lot=lot,
+            profile=profile,
+            sequence=sequence,
         )
 
         ppk_data = store.ppk(
@@ -757,6 +858,8 @@ def _fetch_yield_data(
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
+            readings=readings,
         )
 
         trend_data = store.trend(
@@ -768,6 +871,7 @@ def _fetch_yield_data(
             period="day",
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
 
     time_stats = {
@@ -783,9 +887,10 @@ def _fetch_yield_data(
         "final_yield": final_yield,
         "total_runs": overall.total_runs,
         "total_failed": overall.failed,
+        "units_without_attempt": overall.units_without_attempt,
         "rty": overall.rty,
         "dpmo": overall.dpmo,
-        "dppm": overall.dppm,
+        "by_sequence": by_sequence,
         "ppk_data": ppk_data,
         "trend_data": trend_data,
         "time_stats": time_stats,
@@ -801,6 +906,7 @@ def _fetch_run_level_counts(
     until: str | None,
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
 ) -> dict[str, int]:
     """Return outcome → count over the page's filters from RunsQuery. Empty dict on error."""
     phases = [p for p in (phase if isinstance(phase, list) else [phase]) if p]
@@ -810,6 +916,7 @@ def _fetch_run_level_counts(
         "station": station,
         "lot": lot,
         "profile": profile,
+        "sequence": sequence,
         "since": since or None,
         "until": until or None,
     }
@@ -835,6 +942,7 @@ def _fetch_pareto_data(
     until: str | None,
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
 ) -> tuple[list[dict[str, Any]], str, str, str, str | None]:
     """Fetch pareto rows for the selected lens. Returns (rows, title, subtitle, bucket_label,
     nothing_to_rank); the last says why there are no rows although something failed.
@@ -854,6 +962,7 @@ def _fetch_pareto_data(
                     station=station,
                     lot=lot,
                     profile=profile,
+                    sequence=sequence,
                     since=since,
                     until=until,
                 )
@@ -863,6 +972,7 @@ def _fetch_pareto_data(
                     station=station,
                     lot=lot,
                     profile=profile,
+                    sequence=sequence,
                     since=since,
                     until=until,
                 ):
@@ -875,7 +985,7 @@ def _fetch_pareto_data(
         return (
             rows,
             "Failing steps",
-            "Top 15 ``step_path`` buckets with the most failed/errored steps.",
+            "Top 15 step_path buckets with the most failed/errored steps.",
             "step",
             nothing_to_rank,
         )
@@ -891,6 +1001,7 @@ def _fetch_pareto_data(
                     top_n=15,
                     lot=lot,
                     profile=profile,
+                    sequence=sequence,
                 )
         except (OSError, ValueError, RuntimeError):
             raw = []
@@ -912,6 +1023,7 @@ def _fetch_pareto_data(
                     station=station,
                     lot=lot,
                     profile=profile,
+                    sequence=sequence,
                     since=since,
                     until=until,
                 )
@@ -922,6 +1034,7 @@ def _fetch_pareto_data(
                     station=station,
                     lot=lot,
                     profile=profile,
+                    sequence=sequence,
                     since=since,
                     until=until,
                 ):
@@ -934,7 +1047,7 @@ def _fetch_pareto_data(
         return (
             rows,
             "Failing parts",
-            "Top 15 ``uut_part_number`` buckets with the most failed/errored runs.",
+            "Top 15 uut_part_number buckets with the most failed/errored runs.",
             "part",
             nothing_to_rank,
         )
@@ -950,6 +1063,7 @@ def _safe_metric_query(
     method: str,
     lot: str | list[str] | None = None,
     profile: str | list[str] | None = None,
+    sequence: str | list[str] | None = None,
 ) -> list[Any]:
     """Run a MeasurementsQuery method, returning [] on any failure."""
     try:
@@ -964,6 +1078,7 @@ def _safe_metric_query(
                 period="day",
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
             )
     except (OSError, ValueError, RuntimeError):
         return []
@@ -1090,31 +1205,117 @@ def _render_run_level_fallback_body(
 
 def _render_summary_cards(
     container: Any,
-    fpy: float,
-    final_yield: float,
+    fpy: float | None,
+    final_yield: float | None,
     total_runs: int,
     total_failures: int,
     rty: float | None,
     dpmo: float | None,
-    dppm: float | None,
+    units_without_attempt: int,
+    sequences: int,
 ) -> None:
     """Render summary metric cards."""
     container.clear()
-    rty_str = f"{rty * 100:.1f}%" if rty is not None else "—"
     dpmo_str = format_number(int(dpmo)) if dpmo is not None else "—"
-    dppm_str = format_number(int(dppm)) if dppm is not None else "—"
-    with container:
-        _metric_card("First Pass Yield", f"{fpy * 100:.1f}%", "check_circle", "pass")
-        _metric_card("Final Yield", f"{final_yield * 100:.1f}%", "verified", "accent")
-        _metric_card("RTY", rty_str, "playlist_add_check", "chart-6")
+    # One width for every card: six in a row, or four and three when the seventh shows.
+    columns = "xl:grid-cols-4" if units_without_attempt else "xl:grid-cols-6"
+    with (
+        container,
+        ui.element("div").classes(f"w-full grid grid-cols-2 md:grid-cols-3 {columns} gap-4"),
+    ):
+        _metric_card("First Pass Yield", _percent(fpy), "check_circle", "pass")
+        _metric_card("Final Yield", _percent(final_yield), "verified", "accent")
+        _metric_card("RTY", _percent(rty), "playlist_add_check", "chart-6")
         _metric_card("Total Runs", str(total_runs), "list_alt", "muted")
         _metric_card("Total Failures", str(total_failures), "error", "fail")
         _metric_card("DPMO", dpmo_str, "pest_control", "warn")
-        _metric_card("DPPM", dppm_str, "device_unknown", "warn")
+        if units_without_attempt:
+            _metric_card(
+                "Units without an attempt", str(units_without_attempt), "device_unknown", "warn"
+            )
+    with container:
+        ui.label(_yield_note(sequences)).classes("w-full text-sm text-muted")
+
+
+_READINGS_LABELS = {"first": "First per unit", "last": "Last per unit", "all": "All"}
+
+_YIELD_COUNTS_NOTE = (
+    "First pass and final yield count the units whose first test is in this view (dates, "
+    "station, lot, profile). "
+)
+_PPK_SHOWN = 15
+
+
+def _yield_note(sequences: int) -> str:
+    """What the yields count; runs per unit is only in the table for two or more sequences."""
+    runs = "Total yield and runs per unit count" if sequences >= 2 else "Total yield counts"
+    return f"{_YIELD_COUNTS_NOTE}{runs} the runs in it."
+
+
+def _ppk_caption(rows: list[Any], readings: str) -> str:
+    """Which readings the Ppk table counts, and how many its rows leave out."""
+    left_out = sum(row.readings_left_out for row in rows[:_PPK_SHOWN])
+    return (
+        f"Readings of each unit: {_READINGS_LABELS[readings].lower()}. "
+        f"{left_out} left out of the rows shown."
+    )
+
+
+def _percent(fraction: float | None) -> str:
+    return f"{fraction * 100:.1f}%" if fraction is not None else "—"
+
+
+def _render_sequence_table(container: Any, rows: list[Any]) -> None:
+    """One row of yield per sequence (runs without one form their own group), when there
+    are two or more."""
+    container.clear()
+    if len(rows) < 2:
+        return
+    labels = [
+        ("sequence", "Sequence"),
+        ("units", "Units first tested"),
+        ("fpy", "First pass yield"),
+        ("final", "Final yield"),
+        ("runs", "Runs"),
+        ("total", "Total yield"),
+        ("per_unit", "Runs per unit"),
+        ("no_attempt", "Units without an attempt"),
+    ]
+    with container, ui.card().classes("w-full"):
+        ui.label("Yield by sequence").classes("text-lg font-semibold")
+        data_table(
+            columns=[
+                {
+                    "name": name,
+                    "label": label,
+                    "field": name,
+                    "align": "left" if name == "sequence" else "right",
+                }
+                for name, label in labels
+            ],
+            rows=[
+                {
+                    "sequence": r.sequence,
+                    "units": r.first_pass_total,
+                    "fpy": _percent(
+                        r.first_pass_passed / r.first_pass_total if r.first_pass_total else None
+                    ),
+                    "final": _percent(
+                        r.final_passed / r.first_pass_total if r.first_pass_total else None
+                    ),
+                    "runs": r.attempts,
+                    "total": _percent(r.total_yield),
+                    "per_unit": (f"{r.runs_per_unit:.2f}" if r.runs_per_unit is not None else "—"),
+                    "no_attempt": r.units_without_attempt,
+                }
+                for r in rows
+            ],
+            row_key="sequence",
+        )
 
 
 def _metric_card(label: str, value: str, icon: str, color: str) -> None:
-    with ui.card().classes("flex-1 min-w-48"):
+    with ui.card().classes("flex-1 min-w-40"):
         with ui.column().classes("gap-2"):
             with ui.row().classes("items-center gap-2"):
                 ui.icon(icon).classes(f"text-{color}")
@@ -1205,23 +1406,36 @@ def _render_pareto_chart(
         ).classes("w-full h-96")
 
 
-def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
+def _render_ppk_table(container: Any, ppk_data: list[Any], readings: str) -> None:
     """Render Ppk table with color coding."""
     container.clear()
 
     if not ppk_data:
-        render_empty_card(container, "Process Performance (Ppk)", "No Ppk data available")
+        render_empty_card(
+            container,
+            "Process Performance (Ppk)",
+            "No row has 10 readings. A row is one step at one set of conditions: run more "
+            "units, or choose All under Readings of each unit.",
+        )
         return
 
     with container:
         with ui.card().classes("w-full h-fit"):
-            ui.label("Process Performance (Ppk)").classes("text-lg font-semibold mb-4")
+            ui.label("Process Performance (Ppk)").classes("text-lg font-semibold")
+            ui.label(_ppk_caption(ppk_data, readings)).classes("text-sm text-muted mb-4")
 
             columns = [
                 {
                     "name": "measurement",
                     "label": "Measurement",
                     "field": "measurement",
+                    "align": "left",
+                },
+                {"name": "step", "label": "Step", "field": "step", "align": "left"},
+                {
+                    "name": "conditions",
+                    "label": "Conditions",
+                    "field": "conditions",
                     "align": "left",
                 },
                 {
@@ -1236,16 +1450,21 @@ def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
                 {"name": "mean", "label": "Mean", "field": "mean", "align": "center"},
                 {"name": "sigma", "label": "σ", "field": "sigma", "align": "center"},
                 {"name": "n", "label": "n", "field": "n", "align": "center"},
+                {"name": "left_out", "label": "Left out", "field": "left_out", "align": "center"},
             ]
 
             rows = []
-            for item in ppk_data[:15]:
+            for item in ppk_data[:_PPK_SHOWN]:
                 ppk_val = item.ppk
                 # Composite key: rows can share a measurement name across
                 # characteristics / pins (the Ppk grain), so name alone is not unique.
                 key = "|".join(
                     str(part)
                     for part in (
+                        item.part,
+                        item.station,
+                        item.step_path,
+                        item.input_set_code,
                         item.measurement_name,
                         item.characteristic,
                         item.uut_pin,
@@ -1257,13 +1476,16 @@ def _render_ppk_table(container: Any, ppk_data: list[Any]) -> None:
                 row = {
                     "_key": key,
                     "measurement": item.measurement_name,
+                    "step": item.step_path or "—",
+                    "conditions": item.conditions,
                     "characteristic": item.characteristic or "—",
                     "pin": item.uut_pin or "—",
                     "unit": item.measurement_unit or "—",
                     "ppk": f"{ppk_val:.2f}" if ppk_val is not None else "N/A",
-                    "mean": f"{(item.mean or 0):.3f}",
-                    "sigma": f"{(item.sigma or 0):.3f}",
+                    "mean": statistic_text(item.mean, 3),
+                    "sigma": statistic_text(item.sigma, 3),
                     "n": str(item.n),
+                    "left_out": str(item.readings_left_out),
                 }
                 rows.append(row)
 
@@ -1307,19 +1529,19 @@ def _render_trend_chart(container: Any, trend_data: list[Any], day_label: str) -
     container.clear()
 
     if not trend_data:
-        render_empty_card(container, "Yield Trend Over Time", "No trend data available")
+        render_empty_card(container, "Total yield over time", "No trend data available")
         return
 
     with container:
         with ui.card().classes("w-full"):
-            ui.label("Yield Trend Over Time").classes("text-lg font-semibold mb-4")
+            ui.label("Total yield over time").classes("text-lg font-semibold mb-4")
 
-            dates = [str(item.period) for item in trend_data]
-            yields = [item.yield_pct for item in trend_data]
+            dates, lines = _trend_series(trend_data)
 
             ui.echart(
                 {
                     "tooltip": {"trigger": "axis"},
+                    "legend": {"data": list(lines), "top": 0},
                     "xAxis": {
                         "type": "category",
                         "data": dates,
@@ -1335,16 +1557,32 @@ def _render_trend_chart(container: Any, trend_data: list[Any], day_label: str) -
                     },
                     "series": [
                         {
-                            "name": "Yield",
+                            "name": sequence,
                             "type": "line",
                             "data": yields,
                             "smooth": True,
-                            "itemStyle": {"color": colour("pass")},
-                            "areaStyle": {"opacity": 0.3},
+                            "connectNulls": True,
                         }
+                        for sequence, yields in lines.items()
                     ],
                 }
             ).classes("w-full h-64")
+
+
+def _trend_series(trend_data: list[Any]) -> tuple[list[str], dict[str, list[float | None]]]:
+    """The chart's periods, and one yield line per sequence: passed runs per attempt,
+    over every part, station and phase in view."""
+    counts: dict[tuple[str, str], list[int]] = {}
+    for row in trend_data:
+        cell = counts.setdefault((row.sequence, str(row.period)), [0, 0])
+        cell[0] += row.passed
+        cell[1] += row.total
+    dates = sorted({period for _, period in counts})
+    lines: dict[str, list[float | None]] = {}
+    for sequence in sorted({sequence for sequence, _ in counts}):
+        cells = [counts.get((sequence, period)) for period in dates]
+        lines[sequence] = [round(c[0] * 100 / c[1], 1) if c else None for c in cells]
+    return dates, lines
 
 
 def _render_time_stats(container: Any, time_stats: dict[str, Any]) -> None:
@@ -1382,7 +1620,7 @@ def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None
         render_empty_card(
             container,
             "Retest rates",
-            "No retest data — record UUTs across multiple sessions to populate.",
+            "No retest data — once a run has passed, failed or errored, this populates.",
         )
         return
 
@@ -1390,9 +1628,8 @@ def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None
         with ui.card_section():
             ui.label("Retest rates").classes("font-semibold")
             ui.label(
-                "How often unique UUTs needed more than one attempt to clear "
-                "the same step. High retest rates flag flaky tests or marginal "
-                "hardware."
+                "How many units were run more than once with the same sequence, on any "
+                "day and station. Each unit counts on the day and station of its first run."
             ).classes("text-xs text-muted")
         ui.echart(
             {
@@ -1421,12 +1658,12 @@ def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None
         ).classes("w-full h-72")
         columns = [
             {"name": "period", "label": day_label, "field": "period", "align": "left"},
-            {"name": "serials", "label": "Serials", "field": "serials", "align": "right"},
+            {"name": "units", "label": "Units", "field": "units", "align": "right"},
             {"name": "retested", "label": "Retested", "field": "retested", "align": "right"},
             {"name": "rate", "label": "Rate", "field": "rate", "align": "right"},
             {
                 "name": "avg_retries",
-                "label": "Avg retries",
+                "label": "Avg retests",
                 "field": "avg_retries",
                 "align": "right",
             },
@@ -1437,7 +1674,7 @@ def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None
                 {
                     "id": str(idx),
                     "period": str(r.period),
-                    "serials": r.total_serials,
+                    "units": r.total_serials,
                     "retested": r.retested_count,
                     "rate": f"{r.retest_rate or 0:.1f}%",
                     "avg_retries": f"{r.avg_retries or 0:.2f}",
@@ -1455,7 +1692,7 @@ def _render_time_loss_body(container: Any, rows: list[Any], day_label: str) -> N
         render_empty_card(
             container,
             "Time loss",
-            "No timing data yet — once tests run with measurements, this populates.",
+            "No timing data yet — once a run has ended, this populates.",
         )
         return
 

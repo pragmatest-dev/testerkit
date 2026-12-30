@@ -63,11 +63,11 @@ class SchemaVersionRefused(Exception):
     the read boundary (see #43):
 
     - **deferrable=True** — the stamp is a version *newer* than anything this
-      daemon knows. The machine's singleton daemon trends newest, so a newer
-      daemon WILL read it — the file must stay re-attemptable (never permanently
-      ledgered), else it goes invisible forever after the daemon is upgraded.
+      service knows. The machine's singleton service trends newest, so a newer
+      service WILL read it — the file must stay re-attemptable (never permanently
+      ledgered), else it goes invisible forever after the service is upgraded.
     - **deferrable=False** — absent (unstamped) or an unparseable / older-unknown
-      stamp. No future daemon will read it: permanent skip (regenerate).
+      stamp. No future service will read it: permanent skip (regenerate).
     """
 
     def __init__(

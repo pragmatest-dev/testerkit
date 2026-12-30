@@ -58,7 +58,7 @@ See [Instrument definitions](../stations/instrument-definitions.md).
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="connector"></a>`connector` | text |  | [connectors](value-lists.md#connectors) | Kind of connector, as a note. |
-| <a id="connector_pin"></a>`connector_pin` | map of name to whole number or text |  |  | Pin or contact of each terminal in the connector, as a note. |
+| <a id="connector_pins"></a>`connector_pins` | map of name to whole number or text or list of whole number or text |  |  | Pins or contacts of each terminal in the connector: one, or a list of them, as a note. |
 | <a id="ground"></a>`ground` | text | `shared` | `floating`, `shared`, `earth` | How the ground of the channel is connected to the other channels and to earth. |
 | <a id="label"></a>`label` | text |  |  | Name of the channel on the front panel, such as `6V/5A Output`. |
 | <a id="optional"></a>`optional` | true or false | `false` |  | True for a channel that only some versions of the instrument have, as a note. |
@@ -74,7 +74,7 @@ See [Capabilities](../stations/capabilities.md).
 |---|---|---|---|---|
 | <a id="capability-keys-attributes"></a>`attributes` | map of name to [attribute keys](#attribute-keys) | `{}` |  | Fixed properties of the function, by name; nothing compares them. |
 | <a id="bands"></a>`bands` | list of [band keys](#band-keys) | `[]` |  | Values, ranges and accuracy, each for its conditions; a part's limits come from here. |
-| <a id="capability-keys-channels"></a>`channels` | text or list of text | `[]` |  | Channels that can do this, as a list or a range such as `1:4`; left out, the instrument as a whole. |
+| <a id="capability-keys-channels"></a>`channels` | text or list of text | `[]` |  | Channels that can do this: one name or a list of names; left out, the instrument as a whole. |
 | <a id="conditions"></a>`conditions` | map of name to [condition keys](#condition-keys) | `{}` |  | Conditions under which the values hold, by name, such as `temperature`. |
 | <a id="controls"></a>`controls` | map of name to [control keys](#control-keys) | `{}` |  | Settings that belong to the function, by name, such as `bandwidth`. |
 | <a id="direction"></a>`direction` | text | required | `input`, `output`, `bidir`, `transform` | Direction of the signal, seen from the part or instrument that the file describes. |

@@ -8,7 +8,7 @@ is a thin call site; the Pydantic model itself owns validation.
 
 Inline decorators pass raw kwargs to ``@pytest.mark.testerkit_retry(...)``
 — the runner's plugin runs them through ``RetryConfig.model_validate``
-to apply the same constraints (``max_retries >= 0``, ``delay >= 0``,
+to apply the same constraints (``max_retries >= 0``, ``delay_seconds >= 0``,
 no extra fields) that sequence / profile YAML gets at load.
 """
 
@@ -20,6 +20,7 @@ import pytest
 
 from testerkit.data.models import Outcome
 from testerkit.execution.step_timeout import SequenceTimeout
+from testerkit.execution.verify import is_failed_check
 from testerkit.models.test_config import RetryConfig
 from testerkit.prompts import PromptStoppedError
 from testerkit.pytest_plugin.autouse import note_break
@@ -32,7 +33,7 @@ def retry_config_to_flaky_kwargs(config: RetryConfig) -> dict[str, Any]:
 
     * ``max_retries=N`` → ``reruns=N`` — both count *additional*
       executions beyond the original; the bases line up directly.
-    * ``delay=S`` → ``reruns_delay=S``.
+    * ``delay_seconds=S`` → ``reruns_delay=S``.
     * ``when`` has no ``flaky`` equivalent; see :func:`apply_when`.
     * A stop at a prompt (``PromptStoppedError``) is never rerun, nor is a step that a
       sequence's time limit ended (``SequenceTimeout``).
@@ -41,8 +42,8 @@ def retry_config_to_flaky_kwargs(config: RetryConfig) -> dict[str, Any]:
         "reruns": config.max_retries,
         "rerun_except": [PromptStoppedError, SequenceTimeout],
     }
-    if config.delay:
-        flaky_kwargs["reruns_delay"] = config.delay
+    if config.delay_seconds:
+        flaky_kwargs["reruns_delay"] = config.delay_seconds
     return flaky_kwargs
 
 
@@ -86,7 +87,9 @@ def judge_report(
     if call.excinfo is not None and not issubclass(call.excinfo.type, pytest.skip.Exception):
         exc_type = call.excinfo.type
     note_break(item, call.excinfo.type if call.excinfo is not None else None, recorded)
-    check = exc_type is not None and report.when == "call" and issubclass(exc_type, AssertionError)
+    check = (
+        call.excinfo is not None and report.when == "call" and is_failed_check(call.excinfo.value)
+    )
     if recorded == Outcome.ERRORED or (exc_type is not None and not check):
         note_verdict(item, "errored")
     elif check:

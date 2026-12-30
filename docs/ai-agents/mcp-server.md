@@ -66,7 +66,7 @@ A sequence whose step names a test that doesn't exist is saved, and the answer n
 
 ## Validation
 
-`testerkit_project` with `action="validate"` returns what `testerkit validate --json` prints: each file with its status and errors, and how many passed and failed. Without `path`, or with `.`, it checks the [whole project](../configuration/validation.md#validate-command). With `path`, it checks that file or folder:
+`testerkit_project` with `action="validate"` returns what `testerkit validate --json` prints: each file with its status, errors and [warnings](../configuration/validation.md#validate-command), and how many passed and failed. Without `path`, or with `.`, it checks the [whole project](../configuration/validation.md#validate-command). With `path`, it checks that file or folder:
 
 ```text
 testerkit_project(action="validate", project="/path/to/project")

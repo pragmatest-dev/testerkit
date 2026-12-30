@@ -299,7 +299,7 @@ def test_what_can_never_be_right_is_refused_or_held(
         _again(ws)[1].route("v33", "channels", "", None)
     _, ed = _again(ws)
     with pytest.raises(Refused, match="wait below zero"):
-        ed.route("v33", "settling_ms", "-5", None)
+        ed.route("v33", "settling_seconds", "-0.005", None)
     with pytest.raises(Refused, match="Another site is already called left"):
         ed.add_site()
         _, ed = _again(ws)
@@ -452,8 +452,8 @@ def test_what_an_edit_writes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     box = wiring.drawing(pins, listed, shuffled, (38, 62)).boxes[0]
     assert [name for name, _ in box.wires] == ["v33", "v09"]
 
-    ed.route("v09", "settling_ms", "25", None)
-    assert data.Fixture(ws, "jig").wires()["v09"]["route"]["settling_ms"] == 25
+    ed.route("v09", "settling_seconds", "0.025", None)
+    assert data.Fixture(ws, "jig").wires()["v09"]["route"]["settling_seconds"] == 0.025
     project, ed = _again(ws)
     ed.rename_wire("v33", "rail", [])
     assert data.Fixture(ws, "jig").wires(0)["rail"]["instrument_terminal"] == "lo"

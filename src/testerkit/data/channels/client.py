@@ -139,7 +139,7 @@ class ChannelClient:
         ``sampled_at`` (build item 11) is the optional hardware-side
         acquisition timestamp; ``None`` when the remote producer
         doesn't know. ``session_id`` attributes the sample to a session
-        in the daemon's index; ``None`` for sessionless writes.
+        in the service's index; ``None`` for sessionless writes.
         """
         value_str = encode_value(value)
         seq = next(self._channel_seq.setdefault(channel_id, itertools.count()))
@@ -230,7 +230,7 @@ class ChannelClient:
     ) -> Callable[[], None]:
         """Subscribe to live channel data as whole (coalesced) batches.
 
-        Each batch the daemon yields is handed to ``callback`` once — the
+        Each batch the service yields is handed to ``callback`` once — the
         consumer decodes N rows columnar instead of paying a per-sample
         callback. Spawns a reader thread; returns an unsubscribe callable.
         """
@@ -311,7 +311,7 @@ class ChannelClient:
             raise
 
     def channel_registry(self) -> pa.Table:
-        """Fetch the daemon's registry rows: one version row per stream (a channel
+        """Fetch the service's registry rows: one version row per stream (a channel
         name plus its wiring) per session, with ``last_updated``.
 
         Unlike :meth:`channels` (one current descriptor per stream), this returns
@@ -344,7 +344,7 @@ class ChannelClient:
         a name read through several wirings is listed once per wiring, and a stream that
         sessions wrote with several kinds once per kind (the newest session's descriptor).
 
-        The daemon serves the full ``ChannelDescriptor`` (unit, role, wiring, …) as a
+        The service serves the full ``ChannelDescriptor`` (unit, role, wiring, …) as a
         JSON row per stream over the ``__channels__`` enumeration verb.
         """
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__channels__".encode())

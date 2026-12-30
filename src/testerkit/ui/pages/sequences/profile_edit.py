@@ -234,7 +234,8 @@ class ProfileEditor(data.Editor):
         return profile_layer.is_same(base.below, written, step, field, name, value)
 
     def retry(self, step: str | None, value: str) -> None:
-        """Set how often a step is tried again. ``delay`` and ``when`` of the step stay, as the
+        """Set how often a step is tried again. ``delay_seconds`` and ``when`` of the step stay,
+        as the
         profile's ``retry:`` replaces the whole of it."""
         if not value:
             self.take_back(step or "", "retry")

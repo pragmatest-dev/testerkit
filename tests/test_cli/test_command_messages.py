@@ -86,3 +86,35 @@ def test_asset_cal_names_a_tracked_file_to_commit(
     assert result.exit_code == 0, result.output
     assert ("assets/psu_1.yaml" in result.output) is tracked, result.output
     assert ("Commit" in result.output) is tracked, result.output
+
+
+def test_testerkit_test_alone_says_to_run_pytest() -> None:
+    result = CliRunner().invoke(main, ["test"])
+
+    assert result.exit_code == 0, result.output
+    assert "run with pytest" in result.output
+    assert "testerkit test new NAME" in result.output
+
+
+def test_a_test_file_given_to_testerkit_test_is_a_usage_error_with_the_hint() -> None:
+    result = CliRunner().invoke(main, ["test", "tests/test_x.py"])
+
+    assert result.exit_code == 2
+    assert "No such command 'tests/test_x.py'." in result.stderr
+    assert "run with pytest" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("typed", "new"),
+    [
+        (["new-test", "output_voltage"], "testerkit test new output_voltage"),
+        (["new-test", "--help"], "testerkit test new --help"),
+        (["new-test"], "testerkit test new"),
+    ],
+)
+def test_the_old_command_gives_the_new_one(typed: list[str], new: str) -> None:
+    result = CliRunner().invoke(main, typed)
+
+    assert result.exit_code == 2
+    assert f"is now: {new}" in result.stderr
+    assert "new-test" not in CliRunner().invoke(main, ["--help"]).output

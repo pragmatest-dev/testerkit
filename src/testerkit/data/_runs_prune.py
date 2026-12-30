@@ -60,7 +60,7 @@ def _ask_daemon_to_delete(mgr: RunsDuckDBManager, paths: list[str], runs_dir: Pa
             )
         )
     except (flight.FlightError, OSError, pa.ArrowException) as exc:
-        warn(f"Runs daemon did not apply the prune ({exc}); applying it offline.", stacklevel=2)
+        warn(f"Runs service did not apply the prune ({exc}); applying it offline.", stacklevel=2)
         return False
     return True
 

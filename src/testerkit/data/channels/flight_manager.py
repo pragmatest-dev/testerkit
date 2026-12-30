@@ -17,7 +17,7 @@ from testerkit.data.channels.models import CHANNEL_SCHEMA_VERSION
 
 
 class FlightDaemonManager(DaemonManager):
-    """Manages the Arrow Flight channel streaming daemon."""
+    """Manages the Arrow Flight channel streaming service."""
 
     _state_name = "_flight.json"
     _lock_name = "_flight.lock"
@@ -64,12 +64,12 @@ class FlightDaemonManager(DaemonManager):
     def acquire_location(self) -> str:
         """Acquire a reference and return the gRPC location string.
 
-        Probes the daemon after acquiring (via the lock-free ``__ping__`` verb —
+        Probes the service after acquiring (via the lock-free ``__ping__`` verb —
         connectivity, not data; only an exception is dead): a wedged or dead
         Flight thread is killed and respawned so callers get a working
         connection. The ping must NOT touch the store/index — a probe that took
         ``_index_lock`` under write load would false-fail and respawn a healthy
-        busy daemon. Shares ``probe_sql`` with every other store on the shared
+        busy service. Shares ``probe_sql`` with every other store on the shared
         server, differing only in the lock-free payload.
         """
         return self.acquire_answering(

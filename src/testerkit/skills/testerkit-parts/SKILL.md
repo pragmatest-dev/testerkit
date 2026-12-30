@@ -54,8 +54,8 @@ characteristics:
 ```
 
 `function` and `direction` are required on every characteristic. At least
-one physical interface is required — `pin` (single), `pins` (a list or a
-range string like `"GPIO[0:7]"`), `net`, or `signal_group`; `pin` wins if
+one physical interface is required — `pin` (single), `pins` (a list of
+names; a range in one text such as `"GPIO[0:7]"` is refused), `net`, or `signal_group`; `pin` wins if
 more than one is set. `bands:` is unordered: the band whose `when:` holds for
 the active vector params wins, and when several hold the innermost one (the
 one wholly inside the others) wins. Bands that overlap must be nested, so two
@@ -69,15 +69,15 @@ of that name. `low` and `high` are the limit; one alone is a limit with one end.
 only with an `accuracy` or a limit's tolerance. `typical` never judges. A band states `low` /
 `high` or `accuracy`, not both.
 
-**Limits come from `bands:`, stations are compared by `signals:`.**
-`testerkit_match` reads no value from `bands:`: without `signals:` only
-`function` and `direction` count, so a 50 V rail matches a 10 V meter. To
-compare stations, state the value there too:
+**`testerkit_match` compares the bands too.** It reads `low` and `high`, else `nominal`, never
+`typical`, with the band's `when:`. A band names no signal, so the instrument's signal in the
+same unit's quantity is taken. State `signals:` only for a range the equipment needs that no
+band states:
 
 ```yaml
 # parts/buck_3v3.yaml (under characteristics.rail_3v3:)
 signals:
-  voltage: {value: 3.3, unit: V}   # or range: {low: 0, high: 5, unit: V}
+  voltage: {range: {low: 0, high: 5, unit: V}}
 ```
 
 ## 3. Selecting the active part
@@ -145,7 +145,7 @@ Saving over a file that exists needs its `version`: `get` it first and pass `ver
 - A `when:` key is any name, matched exactly against the test's sweep or param of
   the same name (`temperature` does not match `temp`). Every `when:` name of a
   characteristic needs such a value in every test that reads it, else the load or
-  the measurement is an error. `dimensions:` in
+  the measurement is an error. `condition_names:` in
   `testerkit.yaml` is optional: it lists the condition names the project uses, each
   with an optional `description:`, and once it lists names a `when:` name close to
   one (`tempurature`) warns with the listed spelling. A bound is

@@ -217,7 +217,8 @@ class ConnectionIterator:
                     "this test iterates `context.connections` for "
                     f"{', '.join(self._no_fixture_for)} but no fixture is selected"
                 ),
-                fix="pass --fixture <id> or set default_fixture in testerkit.yaml, or have "
+                fix="pass --fixture-definition <id> or set default_fixture in testerkit.yaml, "
+                "or have "
                 "the test take the `pins` or `connections` fixture so the fixture that fits "
                 "is chosen",
             )
@@ -226,7 +227,7 @@ class ConnectionIterator:
                 raise ConfigError(
                     field="fixture",
                     problem="this test iterates `context.connections` but no fixture is selected",
-                    fix="pass --fixture <id> or set default_fixture in testerkit.yaml",
+                    fix="pass --fixture-definition <id> or set default_fixture in testerkit.yaml",
                 )
             raise ConfigError(
                 field="connections",
@@ -276,7 +277,8 @@ class ConnectionIterator:
             raise ConfigError(
                 field="fixture",
                 problem=f"`connections[{name!r}]` needs a fixture and none is selected",
-                fix="pass --fixture <id>, set default_fixture in testerkit.yaml, or have "
+                fix="pass --fixture-definition <id>, set default_fixture in testerkit.yaml, "
+                "or have "
                 "the test take the `connections` fixture so the fixture that fits is chosen",
             )
         if name not in fixture.connections:

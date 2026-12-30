@@ -82,7 +82,7 @@ def run_all(
 ) -> tuple[pytest.RunResult, RunRow, list[StepRow], list[StepRow]]:
     """Run, then read the step rows (not-started included) and the vector rows."""
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, *args, "-v", f"--uut-serial={serial}")
+    result = run_pytest(pytester, *args, "-v", f"--uut-serial-number={serial}")
     deadline = time.monotonic() + 30.0
     rows: list[StepRow] = []
     while time.monotonic() < deadline:
@@ -194,7 +194,7 @@ class TestTierOrder:
             callee,
         )
         (pytester.path / "testerkit.yaml").write_text(
-            "name: demo\nphases:\n  development:\n    verify_limit_configured: true\n"
+            "name: demo\nphases:\n  development:\n    require_limits: true\n"
         )
         result, _, _, _ = run_all(pytester, "--sequence", "buck", want=2)
         # No limit reaches the callee's step, so its verify has nothing to judge against.
@@ -311,7 +311,7 @@ def test_validate_checks_a_call(pytester: pytest.Pytester, monkeypatch: pytest.M
     write(pytester, BUCK)
     monkeypatch.chdir(pytester.path)
     ok = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
-    assert "sequences/buck.yaml OK" in ok
+    assert "sequences/buck.yaml passed" in ok
     (pytester.path / "sequences" / "buck.yaml").write_text(
         "steps:\n  - {name: a, sequence: buck}\n"
     )
@@ -343,7 +343,7 @@ def test_a_call_value_is_type_checked_against_the_interface_default(
     )
     monkeypatch.chdir(pytester.path)
     out = CliRunner().invoke(validate, ["sequences/buck.yaml"]).output
-    assert "FAIL" in out
+    assert ".yaml failed\n" in out
     assert "`temp`" in out
     assert "number" in out
     assert "text" in out
@@ -471,13 +471,15 @@ class TestOnFailOfACall:
         )
 
     def test_propagate_is_a_load_error_naming_continue_and_stop(self) -> None:
-        from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
+        from testerkit.models.sequence import PromptStep, SequenceStepConfig, TestStepConfig
 
-        assert CallStep.model_validate({"name": "c", "sequence": "x"}).on_fail is None
+        assert SequenceStepConfig.model_validate({"name": "c", "sequence": "x"}).on_fail is None
         with pytest.raises(ValueError, match="continue.*stop"):
-            CallStep.model_validate({"name": "c", "sequence": "x", "on_fail": "propagate"})
+            SequenceStepConfig.model_validate(
+                {"name": "c", "sequence": "x", "on_fail": "propagate"}
+            )
         with pytest.raises(ValueError):
-            SequenceStep.model_validate({"name": "s", "test": "t.py::t", "on_fail": "propagate"})
+            TestStepConfig.model_validate({"name": "s", "test": "t.py::t", "on_fail": "propagate"})
         with pytest.raises(ValueError):
             PromptStep.model_validate({"name": "p", "prompt": "ok", "on_fail": "propagate"})
 
@@ -738,7 +740,9 @@ class TestCallRoles:
         (pytester.path / "stations").mkdir()
         (pytester.path / "stations" / "bench.yaml").write_text(STATION)
         pytester.makeconftest(CONFTEST)
-        result = run_pytest(pytester, "--sequence", "buck", "--station=bench", "--mock-instruments")
+        result = run_pytest(
+            pytester, "--sequence", "buck", "--station-definition=bench", "--mock-instruments"
+        )
         result.assert_outcomes(passed=1)
 
     def test_a_call_cannot_map_a_role_the_callee_does_not_declare(
@@ -872,7 +876,9 @@ class TestParamsInLimits:
         (pytester.path / "stations").mkdir()
         (pytester.path / "stations" / "bench.yaml").write_text(STATION)
         pytester.makeconftest(CONFTEST)
-        result = run_pytest(pytester, "--sequence", "buck", "--station=bench", "--mock-instruments")
+        result = run_pytest(
+            pytester, "--sequence", "buck", "--station-definition=bench", "--mock-instruments"
+        )
         result.assert_outcomes(passed=1)
 
 

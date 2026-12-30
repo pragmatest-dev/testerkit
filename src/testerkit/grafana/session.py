@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 
 class DaemonSession(DuckDBSession):
-    """A statement naming a TesterKit table goes to that store's daemon; every
+    """A statement naming a TesterKit table goes to that store's service; every
     other statement (``SET``, ``BEGIN``, catalog lookups) runs on a private empty
     DuckDB connection, which keeps the session behaving like a PostgreSQL one."""
 

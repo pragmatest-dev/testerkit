@@ -235,8 +235,8 @@ class RouteManager:
 
         try:
             self._emit_route_closed(connection_name, route)
-            if route.settling_ms > 0:
-                time.sleep(route.settling_ms / 1000.0)
+            if route.settling_seconds > 0:
+                time.sleep(route.settling_seconds)
         except BaseException:
             try:
                 self.deactivate(connection_name)

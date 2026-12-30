@@ -22,6 +22,7 @@ from testerkit.execution.sites import (
     resolve_fixture_sites,
     roles_sharing_resources,
 )
+from testerkit.execution.verify import refuse
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition, is_switch
@@ -420,11 +421,10 @@ def _check_request(guard: _Guard, argname: str, request: Any = None) -> None:
     that hid it."""
     if argname in guard.hidden and guard.item is not None:
         if request_gets_testerkits(request, guard.item, argname):
-            pytest.fail(
+            refuse(
                 f"Your fixture `{argname}` asks for TesterKit's `{argname}` in a way that cannot "
                 "be seen before the test starts, so what the test uses is not reserved.\n"
                 f"Fix: take it as an argument: `def {argname}({argname}):`.",
-                pytrace=False,
             )
     if not guard.shared:
         return
@@ -434,29 +434,27 @@ def _check_request(guard: _Guard, argname: str, request: Any = None) -> None:
     if named and guard.item is not None and is_projects_own(guard.item, argname):
         return
     if argname in UNNAMED_ACCESS:
-        pytest.fail(
+        refuse(
             f"`{argname}` cannot be requested while the test runs: the sites share "
             f"{', '.join(sorted(guard.shared))}, and what the test uses must be reserved before "
             "it starts.\nFix: take the instruments the test uses by name, for example "
             "`def test_x(dmm, psu):`.",
-            pytrace=False,
         )
     if argname in WIRING_FIXTURES:
         for connection in guard.connections.values():
             for role in _unreserved_by(guard, connection):
-                pytest.fail(
+                refuse(
                     f"`{argname}` reaches the site's connections, which use `{role}`, "
                     f"shared with the other sites; this test did not take `{argname}` as an "
                     f"argument, so `{role}` is not reserved.\n"
                     f"{_advice(argname, guard.test)}",
-                    pytrace=False,
                 )
         return
     target = guard.repointed.get(argname, argname)
     if target in guard.shared and not guard.pool.holds_resource(
         target, guard.resources.get(target)
     ):
-        pytest.fail(f"`{target}` {_UNRESERVED}\n{_advice(target, guard.test)}", pytrace=False)
+        refuse(f"`{target}` {_UNRESERVED}\n{_advice(target, guard.test)}")
 
 
 def _guarded_getfixturevalue(self: pytest.FixtureRequest, argname: str) -> Any:

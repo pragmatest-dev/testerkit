@@ -4,7 +4,8 @@ pytest collects the files the steps name, so every ``conftest.py`` on the way to
 module and the class register their fixtures the way they do in a plain run; the step's item
 keeps the sequence's node id. These hold on every pytest version TesterKit supports.
 
-Pytester subprocess runs write to the project data dir; runs are found by a unique ``--uut-serial``.
+Pytester subprocess runs write to the project data dir;
+runs are found by a unique ``--uut-serial-number``.
 """
 
 from __future__ import annotations

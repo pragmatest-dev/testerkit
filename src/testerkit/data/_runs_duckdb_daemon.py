@@ -3428,7 +3428,9 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             m.measurement_unit, m.measurement_timestamp,
             m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
             m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
-            m.instrument_role, m.instrument_channel
+            m.instrument_role, m.instrument_channel,
+            -- The vector's conditions; NULL until the run has ended.
+            m.input_set, m.input_set_code
         FROM measurements_materialized m
         LEFT JOIN runs_materialized r ON r.run_id = m.run_id
         UNION ALL BY NAME
@@ -3898,7 +3900,7 @@ def daemon_run(runs_dir: Path) -> None:
         while not stop_event.is_set():
             if _events_daemon_alive(events_dir):
                 if _try_attach():
-                    logger.info("Runs daemon attached to events daemon")
+                    logger.info("Runs service attached to events service")
                     return
             stop_event.wait(timeout=0.5)
 

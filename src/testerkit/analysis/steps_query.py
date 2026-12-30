@@ -19,7 +19,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
-from testerkit.analysis.measurements_query import other_phase_in_view, window_clauses
+from testerkit.analysis.measurements_query import other_phase_runs_in_view, window_clauses
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._json_numbers import SPELLED, Number
@@ -27,6 +27,7 @@ from testerkit.data._sql_helpers import (
     io_map_select,
     multi_filter_clauses,
     phase_clauses,
+    sequence_expr,
     sql_escape,
 )
 from testerkit.data.backends._row_helpers import _decode_io_maps
@@ -110,8 +111,8 @@ _STEP_IO_SELECT = (
 class StepRow(BaseModel):
     """One row from the ``steps`` table — full denormalized run + step context.
 
-    Mirrors the columns the daemon's ``steps`` table carries (see
-    ``_rebuild_schema``). Field names match the daemon's column names
+    Mirrors the columns the service's ``steps`` table carries (see
+    ``_rebuild_schema``). Field names match the service's column names
     so callers can construct via ``StepRow(**dict_row)`` from
     ``_query_dicts`` output.
     """
@@ -244,7 +245,7 @@ class StepNode(BaseModel):
 
 
 class StepsQuery:
-    """Read-only client over the runs daemon's ``steps`` table.
+    """Read-only client over the runs service's ``steps`` table.
 
     Construct once and reuse — no explicit close needed::
 
@@ -275,7 +276,7 @@ class StepsQuery:
         return self._flight.query(sql)
 
     def close(self) -> None:
-        """Release daemon ref and close Flight client."""
+        """Release service ref and close Flight client."""
         self._flight.close()
         runs_duckdb_manager.release(self._runs_dir)
 
@@ -377,6 +378,7 @@ class StepsQuery:
         until: str | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Failure pareto of failing steps grouped by ``step_path``.
 
@@ -409,6 +411,7 @@ class StepsQuery:
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
         where = " AND ".join([*clauses, "COALESCE(steps.step_path, '') != ''"])
         return self._query_dicts(f"""
@@ -440,6 +443,7 @@ class StepsQuery:
         until: str | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> bool:
         """Whether a failed step under these filters has no step path, so :meth:`pareto`
         could not rank it."""
@@ -451,6 +455,7 @@ class StepsQuery:
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
         where = " AND ".join(
             [
@@ -473,6 +478,7 @@ class StepsQuery:
         until: str | None,
         lot: str | list[str] | None,
         profile: str | list[str] | None,
+        sequence: str | list[str] | None,
     ) -> list[str]:
         """The ``WHERE`` clauses that pick the steps of a Pareto."""
         run_filters = ["runs.ended_at IS NOT NULL"]
@@ -486,6 +492,7 @@ class StepsQuery:
                     "runs.station_hostname": station,
                     "runs.uut_lot_number": lot,
                     "runs.profile_id": profile,
+                    sequence_expr("runs.sequence_id"): sequence,
                 }
             )
         )
@@ -496,7 +503,7 @@ class StepsQuery:
         )
 
         def other_phase_exists() -> bool:
-            return other_phase_in_view(
+            return other_phase_runs_in_view(
                 self._query_dicts,
                 part=part,
                 station=station,
@@ -504,6 +511,7 @@ class StepsQuery:
                 until=until,
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
             )
 
         run_filters.extend(
@@ -560,8 +568,8 @@ class StepsQuery:
         ``(step_path, step_retry, vector_outer_index)`` so a method run under
         each outer sweep iteration keeps its own node and gets its own vectors.
 
-        ``include_incomplete`` also returns the steps and vectors that are running, waiting
-        or never ran.
+        ``include_incomplete`` also returns the steps and vectors that are running or have
+        not started.
         """
         run_id = resolve_run_id(run_id, self._query_dicts) or run_id
         parent_anchor: dict[str, StepNode] = {}

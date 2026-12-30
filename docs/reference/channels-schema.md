@@ -16,7 +16,7 @@ data/channels/2026-12-26/dmm.dc_voltage~0ad485d8_38ac5060.arrow
 | `~0ad485d8` | a code for the instrument, its channel and the pin, which [tells streams of one name apart](../data/channels.md#stream-identity); missing when no wiring is known |
 | `38ac5060` | the start of the [session](../data/sessions.md) ID |
 
-A long signal is split into several files. The later ones have a number at the end, such as `_001`. By default, a file is closed after 100 samples or 1 second; [`channels.writer_flush_threshold` and `channels.writer_flush_interval`](../data/storage-settings.md#channel-settings) change that.
+A long signal is split into several files. The later ones have a number at the end, such as `_001`. By default, a file is closed after 100 samples or 1 second; [`channels.writer_flush_threshold` and `channels.writer_flush_interval_seconds`](../data/storage-settings.md#channel-settings) change that.
 
 ## Columns
 

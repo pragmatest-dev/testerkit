@@ -170,7 +170,7 @@ def test_a_unittest_set_up_is_interrupted(pytester: pytest.Pytester) -> None:
 
 
 def test_the_time_counts_over_retries_and_their_delays(pytester: pytest.Pytester) -> None:
-    retry = ", retry: {max_retries: 3, delay: 0.5}"
+    retry = ", retry: {max_retries: 3, delay_seconds: 0.5}"
     write(
         pytester,
         f"timeout_seconds: 0.4\nsteps:\n{step('a', 'tests/test_rail.py::test_misses', retry)}"

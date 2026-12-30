@@ -104,7 +104,7 @@ By default, a run with steps left out doesn't start in a [phase](../profiles/pha
 
 ```text
 ERROR: phase 'production': the run does not start:
-  - requirement 'all_steps_selected' (built in): steps were left out: rail, burn_in, rail_warm. Fix: run the whole sequence, or set `all_steps_selected: false` under phases.production in testerkit.yaml
+  - policy 'require_all_steps' (built in): steps were left out: rail, burn_in, rail_warm. Fix: run the whole sequence, or set `require_all_steps: false` under phases.production in testerkit.yaml
 ```
 
 `--no-sequence` counts as leaving out every step if the project has a `default_sequence`. [Policies](../profiles/policies.md#step-selection) has the reason for this policy.

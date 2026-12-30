@@ -86,7 +86,7 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.234 to 3.366
 ```
 
-A sequence with `mocks` [runs only in `development`](mocks.md#mocks-and-phases).
+A sequence with `mocks` [runs only where the phase allows mocks](mocks.md#mocks-and-phases), as `development` does.
 
 ## Driver tests
 

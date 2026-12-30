@@ -38,7 +38,7 @@ def _run(pytester: pytest.Pytester, low: float, high: float, *args: str) -> pyte
     pytester.makepyfile(
         test_get_limit=_TEST.replace("EXPECTED_LOW", str(low)).replace("EXPECTED_HIGH", str(high))
     )
-    return pytester.runpytest(*args, "--uut-serial=GL-" + pytester.path.name)
+    return pytester.runpytest(*args, "--uut-serial-number=GL-" + pytester.path.name)
 
 
 def test_marker_limit_is_returned(pytester: pytest.Pytester) -> None:

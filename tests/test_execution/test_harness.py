@@ -76,14 +76,14 @@ class TestHarnessInit:
         assert len(harness.vectors) == 4
 
     def test_init_with_retry_config(self):
-        config = {"retry": {"max_retries": 2, "delay": 0.5}}
+        config = {"retry": {"max_retries": 2, "delay_seconds": 0.5}}
         harness = TestHarness(config=config)
         assert harness.retry_config.max_retries == 2
-        assert harness.retry_config.delay == 0.5
+        assert harness.retry_config.delay_seconds == 0.5
 
     def test_init_with_retry_override(self):
         config = {"retry": {"max_retries": 2}}
-        override = RetryConfig(max_retries=4, delay=1.0)
+        override = RetryConfig(max_retries=4, delay_seconds=1.0)
         harness = TestHarness(config=config, retry=override)
         assert harness.retry_config.max_retries == 4
 
@@ -229,7 +229,7 @@ class TestHarnessRunWithRetry:
 
     def test_retry_on_failure(self):
         config = {
-            "retry": {"max_retries": 2, "delay": 0},
+            "retry": {"max_retries": 2, "delay_seconds": 0},
             "limits": {"voltage": {"low": 3.0, "high": 4.0}},
         }
         harness = TestHarness(config=config)
@@ -253,7 +253,7 @@ class TestHarnessRunWithRetry:
     @pytest.mark.parametrize("then_assert", [False, True])
     def test_an_empty_reading_breaks_the_attempt(self, then_assert):
         config = {
-            "retry": {"max_retries": 1, "delay": 0, "when": "errored"},
+            "retry": {"max_retries": 1, "delay_seconds": 0, "when": "errored"},
             "limits": {"voltage": {"low": 3.0, "high": 4.0}},
         }
         harness = TestHarness(config=config)
@@ -272,7 +272,7 @@ class TestHarnessRunWithRetry:
 
     def test_no_retry_on_pass(self):
         config = {
-            "retry": {"max_retries": 2, "delay": 0},
+            "retry": {"max_retries": 2, "delay_seconds": 0},
             "limits": {"voltage": {"low": 3.0, "high": 4.0}},
         }
         harness = TestHarness(config=config)
@@ -292,7 +292,7 @@ class TestHarnessRunWithRetry:
         assert tv.outcome == Outcome.PASSED
 
     def test_retry_exhausted_returns_fail(self):
-        config = {"retry": {"max_retries": 1, "delay": 0}}
+        config = {"retry": {"max_retries": 1, "delay_seconds": 0}}
         harness = TestHarness(config=config)
 
         def test_fn(vector):
@@ -306,7 +306,7 @@ class TestHarnessRunWithRetry:
 
     def test_retry_with_generator(self):
         """Test that yield pattern works with retry."""
-        config = {"retry": {"max_retries": 1, "delay": 0}}
+        config = {"retry": {"max_retries": 1, "delay_seconds": 0}}
         harness = TestHarness(config=config)
 
         def test_fn(vector):
@@ -353,7 +353,7 @@ class TestHarnessStep:
         attempt) let an earlier FAILED attempt outrank the eventual PASSED
         verdict.
         """
-        config = {"retry": {"max_retries": 1, "delay": 0}}
+        config = {"retry": {"max_retries": 1, "delay_seconds": 0}}
         harness = TestHarness(config=config)
         limit = Limit(low=3.0, high=3.6, unit="V")
 
@@ -487,7 +487,7 @@ def test_a_retry_never_turns_a_failure_into_a_pass(scoped, loops, readings, harn
         (KeyboardInterrupt(), Outcome.TERMINATED),
         (SystemExit(1), Outcome.TERMINATED),
         (StepTimeout("too slow"), Outcome.ERRORED),
-        (pytest.fail.Exception("smoke"), Outcome.ERRORED),
+        (pytest.fail.Exception("smoke"), Outcome.FAILED),
         (CancelledError(), Outcome.ERRORED),
     ],
 )

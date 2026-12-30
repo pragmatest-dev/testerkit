@@ -37,9 +37,9 @@ uv run pytest --test-profile characterization --test-phase development -v
 
 This chapter runs on mock instruments, and a phase other than `development` does not start
 with mocks. `--test-phase development` runs a profile's limits, sweeps and steps with
-`development`'s rules, and saves the run there. On a bench with real instruments and
+`development`'s policies, and saves the run there. On a bench with real instruments and
 committed test files, drop the flag: `uv run pytest --test-profile production -v`.
-`--rehearse` runs it with every rule of its phase and saves the run under that phase, marked
+`--rehearse` runs it with every policy of its phase and saves the run under that phase, marked
 as a rehearsal, so yield and the other metrics leave it out.
 
 ## Why profiles
@@ -60,8 +60,8 @@ in the sequence.
 ## Picking a profile
 
 - `--test-profile <name>` picks one for a run.
-- `default_profile` in `testerkit.yaml` is what bare `pytest` uses.
-- `--no-test-profile` runs with neither.
+- Bare `pytest` uses `TESTERKIT_TEST_PROFILE` if set, otherwise `default_profile` in `testerkit.yaml`.
+- `--no-test-profile` skips both defaults. For example, `TESTERKIT_TEST_PROFILE=production uv run pytest --no-test-profile --test-phase development` runs without a profile.
 - The profile's `sequence:` selects the sequence; `--sequence` naming a different
   one is an error.
 

@@ -23,10 +23,10 @@ from testerkit.execution.sequence import StepVectors, plan_step
 from testerkit.execution.test_source import source_loader
 from testerkit.models.sequence import (
     ActionStep,
-    CallStep,
     PromptStep,
     SequenceConfig,
-    SequenceStep,
+    SequenceStepConfig,
+    TestStepConfig,
 )
 from testerkit.models.test_config import Limit
 from testerkit.parts.context import PartContext
@@ -61,7 +61,7 @@ params: {load: 1.0, vin: 1}
 sweeps: [{vin: [1, 2]}]
 limits:
   v_rail: {low: 3.0, high: 3.6, unit: V}
-retry: {max_retries: 1, delay: 0.5, when: failed}
+retry: {max_retries: 1, delay_seconds: 0.5, when: failed}
 prompts:
   ready: {message: "Ready?", prompt_type: confirm}
 mocks:
@@ -99,7 +99,7 @@ main:
     params: {load: 0.5}
     sweeps: []
     mocks: []
-    retry: {max_retries: 5, delay: 1, when: errored}
+    retry: {max_retries: 5, delay_seconds: 1, when: errored}
     prompts: {}
     characteristics: [rail]
     connections: {dmm: ["1"]}
@@ -161,7 +161,7 @@ steps:
   - name: second
     test: tests/test_board.py::test_two
     on_fail: stop
-    retry: {max_retries: 2, delay: 1}
+    retry: {max_retries: 2, delay_seconds: 1}
     timeout_seconds: 5
 """
 _FIXTURE = """\
@@ -208,7 +208,7 @@ def test_the_fixture_uses_every_field() -> None:
     steps = stated["setup"] + stated["main"] + stated["cleanup"]
     assert set(SequenceConfig.model_fields) - {"id"} - set(stated) == set()  # the file's name
     for model, step in zip(
-        (ActionStep, SequenceStep, PromptStep, CallStep), steps[:4], strict=True
+        (ActionStep, TestStepConfig, PromptStep, SequenceStepConfig), steps[:4], strict=True
     ):
         written = set(model.model_fields) - {"name"}
         if model is ActionStep:
@@ -258,7 +258,10 @@ def test_default_removes_the_key_and_names_what_is_in_force(tmp_path: Path) -> N
     value, retries = data.options(_sequence(ws), "second", "retry")
     assert value == "2" and retries == {"": "no (default)", "0": "no", "1": "1", "2": "2", "3": "3"}
     _editor(ws).retry("second", "3")
-    assert ws.content("sequence", "seq")["steps"][1]["retry"] == {"max_retries": 3, "delay": 1}
+    assert ws.content("sequence", "seq")["steps"][1]["retry"] == {
+        "max_retries": 3,
+        "delay_seconds": 1,
+    }
     _editor(ws).retry("second", "")
     assert "retry" not in ws.content("sequence", "seq")["steps"][1]
 
@@ -447,7 +450,7 @@ def test_a_limit_is_what_the_run_judges_by(
     sequence, load = load_sequence(path), source_loader(tmp_path)
     part = load_part(tmp_path / "parts/b.yaml")
     for step in sequence.all_steps:
-        assert isinstance(step, SequenceStep)
+        assert isinstance(step, TestStepConfig)
         _, code = load(step)
         effective, _, _ = plan_step(sequence, step, code, {}, path, parts=[part])
         limits = effective.entry.limits

@@ -6,18 +6,27 @@ First-pass and final yield differ when units are tested again. If a board fails 
 
 ## Definition
 
-- **[First-pass yield](https://en.wikipedia.org/wiki/First-pass_yield) (FPY):** units whose first run passed, divided by all units.
-- **Final yield:** units whose last run passed, divided by all units.
+- **Attempt:** a run that passed, failed or errored. An errored run is an attempt that did not pass. A run that was stopped or is still running, and a run in which nothing was checked (`done`), is not an attempt.
+- **[First-pass yield](https://en.wikipedia.org/wiki/First-pass_yield) (FPY):** units that passed on their first attempt, divided by all units.
+- **Final yield:** units that passed on any attempt, divided by all units. A later failed or errored run does not take a pass back.
+- **Total yield:** passed runs, divided by attempts.
+- **Runs per unit:** attempts, divided by the units that have one.
 - **[Rolled throughput yield](https://en.wikipedia.org/wiki/Rolled_throughput_yield) (RTY):** the yields of all steps, multiplied. A [step](../sequences/steps.md) is one named part of a test. TesterKit takes the yield of a step from all its attempts, retests included. A skipped step counts as not passed.
-- **Yield trend:** runs that passed, divided by all runs, for each day, week or month.
+- **Yield trend:** total yield for each day, week or month, one line for each sequence.
 
 ## Counted runs
 
-Yield counts [runs with at least one reading](metrics.md#counted-runs). Only `passed` counts as passed. Errored, stopped and running runs count as not passed, and so do runs in which nothing was checked (`done`).
+Yield counts every run, also one that saved no reading, such as a run that errored before its first one. [Metrics](metrics.md#counted-runs) says what the other numbers count.
 
-**A test that only uses `measure` lowers the yield.** `measure` saves a reading without judging it, even with a limit, so a run of such tests is `done`. To judge a reading, use [`verify`](../tests/measurements.md).
+**A test that only uses `measure` has no yield.** `measure` saves a reading without judging it, even with a limit, so a run of such tests is `done`, which is not an attempt. To judge a reading, use [`verify`](../tests/measurements.md).
 
-The first and the last run are the first and last among the runs you selected. They are looked for separately in each [phase](../profiles/phases.md) and [sequence](../sequences/sequences.md), the file that lists the steps of a test.
+## First attempt
+
+**A unit's first attempt is its first ever** for that part, [phase](../profiles/phases.md) and [sequence](../sequences/sequences.md), the file that lists the steps of a test. Runs without a sequence are one group, `(no sequence)`.
+
+**A filter chooses which first attempts count. It never makes one.** `--since`, `--until`, the station, the lot and the profile pick the units whose first attempt they select, and the later attempts of these units count wherever and whenever they ran. A unit whose first attempt is outside them is in neither first-pass nor final yield. So a board that failed on one station and passed on a second is not a first pass on the second. To judge a station on its own runs, use total yield.
+
+**A unit that went through several sequences or phases** counts as passed only if it passed in each of them.
 
 ## Example
 
@@ -33,7 +42,7 @@ The other eight passed on their only run. That is 12 runs of 10 units:
 | Yield | By hand | Result |
 |---|---|---|
 | First-pass | 8 units of 10 | 80.0% |
-| Final | 9 units of 10; SN007 is missing | 90.0% |
+| Final | 9 units of 10; SN007 never passed | 90.0% |
 | Trend | 9 runs of 12 | 75.0% |
 | Rolled throughput | 11/12 × 10/12 × 11/11 | 76.4% |
 
@@ -42,27 +51,23 @@ For rolled throughput yield, `output_voltage` passed in 11 of 12 runs and `rippl
 The commands give the same numbers. Some columns are left out:
 
 ```text
-$ testerkit metrics summary --test-phase production
-Period       Part     Runs  Pass  Fail    FPY  Final    RTY
-2026-12-25   PB-100     12     9     2  80.0%  90.0%  76.4%
+$ testerkit metrics yield --test-phase production
+Period       Part     Sequence  Runs  Pass  Fail    FPY  Final  Total  Runs/unit    RTY
+2026-12-30   PB-100   board       12     9     2  80.0%  90.0%  75.0%       1.20  76.4%
 
 $ testerkit metrics trend --test-phase production
-Period          Total  Passed   Yield
---------------------------------------
-2026-12-25         12       9   75.0%
+Period         Sequence          Total  Passed   Yield
+-------------------------------------------------------
+2026-12-30     board                12       9   75.0%
 ```
+
+Total yield is 9 passed runs of 12, and each of the 10 boards had 12 / 10 = 1.2 runs.
 
 ## Interpretation
 
-**The last run decides final yield.** If a unit passed and a later run errors or is stopped, the unit no longer counts as passed.
+**In a table with several rows, a unit is in the row of its first attempt.** If a board failed on Monday and passed on Tuesday, Monday counts it: not passed in first-pass yield, passed in final yield. So the final yield of a past day can still rise. Tuesday counts the run in total yield only. A row without a first attempt shows `N/A` for both.
 
-**Dates and stations can change which run is first.** A board that failed on one station and passed on a second has a first-pass yield of 100% if you select only the second. The same happens if the date range starts after the failure.
-
-**In a table with several rows, a unit's first run belongs to one row.** If a board failed on Monday and passed on Tuesday, both yields of Monday count it as not passed, because its last run isn't in Monday's row. Tuesday counts it in final yield only. If a row has no first runs, FPY is `N/A`.
-
-**Select one part and one phase on the Yield tab.** The tab puts everything selected in one group. A board that fails in one phase and passes its first run in another counts there as passed, and two parts with the same serial number count as one unit. `summary` has a row for each part and phase.
-
-**Several sequences hide failures,** in the command too. If one unit runs two sequences, passing the first run of either is enough for first-pass yield, and passing the last run of either for final yield. There is no filter for the sequence.
+**The Yield tab puts everything selected in one group.** A unit there must pass in every sequence and phase selected. When two or more sequences are in view, the table **Yield by sequence** shows each on its own.
 
 **A step that never passed makes rolled throughput yield 0%.** That is a step that `failed` or `errored` and passed in no run. A step that nothing judged, such as one that is only `done` or `skipped`, is left out. A step that [calls a sequence](../sequences/steps.md) lowers it a second time when a step in that sequence fails. Look at the [Pareto](pareto.md) too.
 
@@ -70,7 +75,7 @@ Period          Total  Passed   Yield
 
 ## Screens and commands
 
-The **Yield** tab of the [Metrics screen](../operator-ui/metrics.md) shows these yields. `testerkit metrics summary` prints the first three for each part, station, phase and day, and `trend` prints the trend. To get the screen's number from the command, select one part, station and phase, and a period that holds all the runs.
+The **Yield** tab of the [Metrics screen](../operator-ui/metrics.md) shows these yields. `testerkit metrics yield` prints them for each part, station, phase, sequence and day, and `trend` prints the trend. `--sequence-id` selects one sequence.
 
 ## Related pages
 

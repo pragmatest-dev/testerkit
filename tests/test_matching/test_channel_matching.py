@@ -1,5 +1,8 @@
 """Tests for channel-aware capability matching."""
 
+import pytest
+from pydantic import ValidationError
+
 from testerkit.matching.service import (
     CapabilityRequirement,
     StationCapability,
@@ -462,6 +465,51 @@ class TestPinRole:
 
 
 class TestChannelTopology:
+    def test_a_terminal_takes_one_pin_or_a_list(self):
+        from testerkit.models.capability import ChannelTopology
+
+        found = ChannelTopology.model_validate(
+            {"connector_pins": {"hi": 3, "lo": [9, 10], "shield": "chassis ground"}}
+        )
+
+        assert found.connector_pins == {"hi": [3], "lo": [9, 10], "shield": ["chassis ground"]}
+
+    @pytest.mark.parametrize("written", ["9, 10", ["9, 10"]])
+    def test_several_pins_in_one_text_are_an_error_with_the_list(self, written):
+        from testerkit.models.capability import ChannelTopology
+
+        with pytest.raises(ValidationError, match=r"lo: \[9, 10\]"):
+            ChannelTopology.model_validate({"connector_pins": {"lo": written}})
+
+    @pytest.mark.parametrize("written", ["9 10", "9;10", [" 9 10 "]])
+    def test_pins_apart_by_spaces_or_semicolons_are_an_error_too(self, written):
+        from testerkit.models.capability import ChannelTopology
+
+        with pytest.raises(ValidationError, match=r"lo: \[9, 10\]"):
+            ChannelTopology.model_validate({"connector_pins": {"lo": written}})
+
+    @pytest.mark.parametrize("written", [True, [3, False]])
+    def test_true_and_false_are_no_pins(self, written):
+        from testerkit.models.capability import ChannelTopology
+
+        with pytest.raises(ValidationError, match="not true or false"):
+            ChannelTopology.model_validate({"connector_pins": {"lo": written}})
+
+    @pytest.mark.parametrize("written", [3, "shell", "9-11", [9, "shell"]])
+    def test_the_exported_schema_allows_one_pin_and_a_list(self, written):
+        from jsonschema import Draft202012Validator
+
+        from testerkit.models.capability import ChannelTopology
+
+        schema = ChannelTopology.model_json_schema()
+        Draft202012Validator(schema).validate({"connector_pins": {"lo": written}})
+
+    def test_the_old_key_gives_the_new_one(self):
+        from testerkit.models.capability import ChannelTopology
+
+        with pytest.raises(ValidationError, match="connector_pins"):
+            ChannelTopology.model_validate({"connector_pin": {"hi": 3}})
+
     """Tests for structured channel topology."""
 
     def test_channel_topology_defaults(self):

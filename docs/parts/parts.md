@@ -66,7 +66,7 @@ A run has at most one part, and it is chosen before the first test:
 
 1. If you give a part number, the file with that number is used. Upper and lower case are the same.
 2. If you give none and `parts/` has one file, that file is used.
-3. If it has several, the run is refused in the [phase](../profiles/phases.md) `development`. In any other phase you are asked for the number.
+3. If it has several, you are asked for the number. Where nobody can answer, as with `CI` set, the run is refused.
 
 **With one file, a different product on the bench is judged by it too,** unless you give the number or the unit reports it.
 
@@ -112,7 +112,7 @@ characteristics:
 
 The entry `rail_3v3` replaces the one in `buck_3v3` as a whole, so state all of its settings. The other characteristics and the pins remain.
 
-A part number alone is then not enough. In `development` the run is refused; in any other phase you are asked for the revision:
+A part number alone is then not enough. You are asked for the revision, and where nobody can answer, the run is refused:
 
 ```text
 ERROR: parts/buck_3v3.yaml: --uut-revision: part number 'DEMO-BUCK-3V3' has several revisions: buck_3v3.yaml (revision A), buck_3v3_b.yaml (revision B)

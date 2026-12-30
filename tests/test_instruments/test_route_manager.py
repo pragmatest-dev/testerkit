@@ -284,7 +284,7 @@ class TestSettling:
                 name="vout",
                 instrument_role="dmm",
                 uut_pin="VOUT",
-                route=SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_ms=50),
+                route=SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_seconds=0.05),
             ),
         }
         switch = FakeSwitch()
@@ -305,7 +305,7 @@ class TestSettling:
 
         monkeypatch.setattr("time.sleep", stop)
         switch = FakeSwitch()
-        route = SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_ms=50)
+        route = SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_seconds=0.05)
         connection = FixtureConnection(
             name="vout_measure", instrument_role="dmm", uut_pin="VOUT", route=route
         )

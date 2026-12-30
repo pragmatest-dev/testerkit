@@ -41,7 +41,7 @@ from testerkit.models.data_options import FileOptions
 
 
 class FilesCatalogManager(DaemonManager):
-    """Manages the files catalog DuckDB daemon."""
+    """Manages the files catalog DuckDB service."""
 
     _state_name = "_files_catalog.json"
     _lock_name = "_files_catalog.lock"

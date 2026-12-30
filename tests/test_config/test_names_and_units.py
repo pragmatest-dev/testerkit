@@ -242,7 +242,7 @@ def test_a_name_close_to_a_project_name_warns(
     tmp_path: Path, use_project_root: Callable[[Path | None], None]
 ) -> None:
     (tmp_path / "testerkit.yaml").write_text(
-        "name: p\ndimensions:\n  input_voltage: {description: Supply at the connector}\n"
+        "name: p\ncondition_names:\n  input_voltage: {description: Supply at the connector}\n"
     )
     use_project_root(tmp_path)
     assert project_condition_names()["input_voltage"].description == "Supply at the connector"
@@ -254,7 +254,7 @@ def test_a_name_close_to_a_project_name_warns(
 def test_a_declared_or_unrelated_name_does_not_warn(
     tmp_path: Path, use_project_root: Callable[[Path | None], None]
 ) -> None:
-    (tmp_path / "testerkit.yaml").write_text("name: p\ndimensions:\n  input_voltage: {}\n")
+    (tmp_path / "testerkit.yaml").write_text("name: p\ncondition_names:\n  input_voltage: {}\n")
     use_project_root(tmp_path)
     with warnings.catch_warnings():
         warnings.simplefilter("error", ConfigWarning)
@@ -266,12 +266,24 @@ def test_a_project_name_takes_no_unit_values_or_synonyms(tmp_path: Path) -> None
     from testerkit.store import load_project
 
     for extra in ("unit: V", "values: [a]", "synonyms: [x]"):
-        (tmp_path / "testerkit.yaml").write_text(f"name: p\ndimensions:\n  load: {{{extra}}}\n")
+        (tmp_path / "testerkit.yaml").write_text(
+            f"name: p\ncondition_names:\n  load: {{{extra}}}\n"
+        )
         with pytest.raises(ConfigError) as caught:
             load_project(tmp_path / "testerkit.yaml")
         assert caught.value.file == tmp_path / "testerkit.yaml"
         assert caught.value.field is not None
-        assert caught.value.field.startswith("dimensions.load")
+        assert caught.value.field.startswith("condition_names.load")
+
+
+def test_the_old_key_is_refused_with_the_new_one(tmp_path: Path) -> None:
+    from testerkit.store import load_project
+
+    (tmp_path / "testerkit.yaml").write_text("name: p\ndimensions:\n  load:\n")
+    with pytest.raises(ConfigError) as caught:
+        load_project(tmp_path / "testerkit.yaml")
+    assert caught.value.field == "dimensions"
+    assert "condition_names:" in str(caught.value)
 
 
 def test_shipped_definitions_and_examples_load_without_a_warning() -> None:

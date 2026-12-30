@@ -111,7 +111,7 @@ After `connect()`, TesterKit reads these attributes, if the driver has them:
 | `serial_number` | uses it for the run, without a question |
 | `part_number`, `revision` | compares them with the part file and with what you gave |
 
-This run in the phase `production` was started without `--uut-serial`, and nobody was asked. `testerkit runs` lists it; some columns are left out:
+This run in the phase `production` was started without `--uut-serial-number`, and nobody was asked. `testerkit runs` lists it; some columns are left out:
 
 ```text
 Run ID         UUT Serial      Station              Outcome    Phase
@@ -121,8 +121,8 @@ f2180296-888a  PB-0001         Bench 01             passed     production
 A serial number that you give as well must be the same, or no test runs:
 
 ```text
-ERROR: serial_number: the unit reports serial 'PB-0001', but --uut-serial gave 'PB-0002'
-  Fix: scan the right unit, or drop --uut-serial (the unit's own serial is used)
+ERROR: serial_number: the unit reports serial 'PB-0001', but --uut-serial-number gave 'PB-0002'
+  Fix: scan the right unit, or drop --uut-serial-number (the unit's own serial is used)
 ```
 
 The same happens if the board is another product:

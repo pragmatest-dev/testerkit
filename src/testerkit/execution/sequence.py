@@ -51,20 +51,20 @@ from testerkit.models.capability import (
     select_band,
     unsupplied_when_name,
 )
-from testerkit.models.config_problem import config_error_from_validation
-from testerkit.models.names_and_units import get_project_root
+from testerkit.models.config_problem import config_error_from_validation, warning_line
+from testerkit.models.names_and_units import get_project_root, near_condition_name
 from testerkit.models.part import PartDefinition
 from testerkit.models.sequence import (
     CLEANUP_REQUIRES_FIX,
     CODE_STEPS,
     ActionStep,
-    CallStep,
     CodeStep,
     PromptStep,
     SequenceConfig,
     SequenceLimit,
-    SequenceStep,
+    SequenceStepConfig,
     Step,
+    TestStepConfig,
     check_auto_answer,
 )
 from testerkit.models.test_config import (
@@ -249,11 +249,14 @@ class StepWarning(BaseModel):
     problem: str
     fix: str
     argument: str = ""
+    # The key in the file, when it is not ``steps.<step>``.
+    field: str = ""
+    # For a warning about what the test's own markers write: the test and the key in them.
+    in_test: str = ""
 
     def line(self) -> str:
         """The line ``validate`` prints."""
-        joint = ". " if self.fix[:1].isupper() else "; "
-        return f"warning: {self.problem}{joint}{self.fix}"
+        return warning_line(self.problem, self.fix, self.in_test)
 
 
 class LevelValues(BaseModel):
@@ -760,7 +763,7 @@ def param_refs(value: Any) -> Iterator[str]:
 def _step_refs(step: Step) -> Iterator[str]:
     yield from param_refs(step.params)
     yield from param_refs(step.sweeps)
-    if not isinstance(step, (CallStep, PromptStep)):
+    if not isinstance(step, (SequenceStepConfig, PromptStep)):
         yield from param_refs(step.limits)
 
 
@@ -1413,6 +1416,26 @@ def _check_test_arguments(
     ]
 
 
+def _near_names_in_code(step: CodeStep, name: str, code: CodeLayers) -> list[StepWarning]:
+    """The condition names of the bands in the test's markers that are close to a declared
+    one. The test is their place, so the lines of two steps that run it are the same."""
+    found: list[StepWarning] = []
+    for measurement, limit in code.limits.items():
+        for index, band in enumerate((limit.bands or []) if limit is not None else []):
+            for condition in band.when:
+                if near := near_condition_name(condition):
+                    where = f"limits.{measurement}.bands.{index}.when"
+                    found.append(
+                        StepWarning(
+                            step=name,
+                            problem=near[0],
+                            fix=near[1],
+                            in_test=f"{step.test}: {where}",
+                        )
+                    )
+    return found
+
+
 def _roles_not_taken(step: CodeStep, func: Callable[..., Any] | None) -> list[StepWarning]:
     """The roles under the step's ``roles:`` that nothing of the project can ask for. A warning:
     a fixture of an installed plugin can still take one."""
@@ -1501,7 +1524,7 @@ def _check_bare_tolerance(
     Not certain (the name may be in a branch that does not run, or another profile may give the
     whole limit), so the file is not refused."""
     limits = effective.entry.limits
-    if not isinstance(step, SequenceStep) or step.skip:
+    if not isinstance(step, TestStepConfig) or step.skip:
         return
     if effective.entry.characteristics or code.characteristics:
         return
@@ -1571,7 +1594,7 @@ def missing_test_warnings(
     """For each step whose test does not exist, what ``validate`` says of it."""
     found: list[str] = []
     for step in sequence.all_steps:
-        if isinstance(step, (CallStep, PromptStep)):
+        if isinstance(step, (SequenceStepConfig, PromptStep)):
             continue
         try:
             load_step_test(load_test, step, file)
@@ -1682,7 +1705,7 @@ def check_sequence(
                 counted.append(_preview(step.name, vectors, written))
                 previews.extend(counted[-1].lines())
                 continue
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 previews.extend(
                     _call_previews(
                         step,
@@ -1713,8 +1736,8 @@ def check_sequence(
                 func, code = load_step_test(load_test, step, file)
             all_read = all_read and not code.partial
             vectors = []
-            notes: list[str] = []
-            unfilled: list[StepWarning] = []
+            unfilled = _near_names_in_code(step, step.name, code)
+            notes = [w.line() for w in unfilled]
             written: list[dict[str, Any]] = []
             for p in passes:
                 effective, rows, pass_notes = plan_step(
@@ -1826,7 +1849,7 @@ def _passes(
 
 
 def _call_previews(
-    call: CallStep,
+    call: SequenceStepConfig,
     passes: Sequence[_Pass],
     caller_file: Path,
     run_file: Path,
@@ -1879,7 +1902,7 @@ def _call_previews(
     for step in callee.all_steps:
         with _blaming(layer, f"{path}/"):
             name = f"{path}/{step.name}"
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 previews.extend(
                     _call_previews(
                         step,
@@ -1933,7 +1956,7 @@ def _call_previews(
                     warned.append(_takes_verify_warning(name))
                     previews.append(warned[-1].line())
                 own_written = []
-                unfilled: list[StepWarning] = []
+                unfilled = _near_names_in_code(step, name, code)
                 for p in inner:
                     effective_child, rows, _ = plan_step(
                         p.sequence,
@@ -2264,7 +2287,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
 # --- calls: a step that runs another sequence ---
 
 
-def load_called(call: CallStep, file: Path) -> tuple[SequenceConfig, Path]:
+def load_called(call: SequenceStepConfig, file: Path) -> tuple[SequenceConfig, Path]:
     """The sequence a call step runs: ``<id>.yaml`` in the calling sequence's folder."""
     path = file.parent / f"{call.sequence}.yaml"
     if not pending.is_file(path):
@@ -2287,7 +2310,7 @@ def sequences_run(sequence: SequenceConfig, file: Path) -> list[SequenceConfig]:
     seen = {file}
     for caller, caller_file in found:  # grows while it is walked
         for step in caller.all_steps:
-            if not isinstance(step, CallStep):
+            if not isinstance(step, SequenceStepConfig):
                 continue
             try:
                 callee, path = load_called(step, caller_file)
@@ -2309,7 +2332,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
     """
     chain = (*chain, sequence.id)
     for step in sequence.all_steps:
-        if not isinstance(step, CallStep):
+        if not isinstance(step, SequenceStepConfig):
             continue
         if step.sequence in chain:
             cycle = " -> ".join([*chain[chain.index(step.sequence) :], step.sequence])
@@ -2377,7 +2400,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
 
 def called_sequence(
     caller: SequenceConfig,
-    call: CallStep,
+    call: SequenceStepConfig,
     callee: SequenceConfig,
     values: Mapping[str, Any],
     file: Path,

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from testerkit.cli.validate_discovered import check_discovered
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.copies import no_such_fixture, no_such_station
-from testerkit.execution.phase_policy import allows_stand_ins, check_phase_name
+from testerkit.execution.phase_policy import policy_for, unlisted_phase_line
 from testerkit.execution.profile_steps import (
     Layer,
     apply_profile_interface,
@@ -31,7 +31,8 @@ from testerkit.execution.sequence import (
     load_called,
     sequences_run,
 )
-from testerkit.models.sequence import CallStep
+from testerkit.models.config_problem import FileWarning
+from testerkit.models.sequence import SequenceStepConfig
 from testerkit.store import (
     definition_files,
     find_sequence_file,
@@ -60,19 +61,15 @@ class ProfileCheck:
     previews: list[str] = field(default_factory=list)
     vectors: list[StepVectors] = field(default_factory=list)
     warnings: list[StepWarning] = field(default_factory=list)
+    # The warnings about the profile itself; ``validate`` sets their file.
+    file_warnings: list[FileWarning] = field(default_factory=list)
 
 
 def settings_problems(
     root: Path, path: Path, profile: ProfileConfig, project: ProjectConfig
 ) -> list[Exception]:
-    """What the profile names that the project does not have: its phase, fixture and
-    stations."""
+    """What the profile names that the project does not have: its fixture and stations."""
     found: list[ConfigError] = []
-    if profile.test_phase is not None:
-        try:
-            check_phase_name(profile.test_phase, project)
-        except ConfigError as exc:
-            found.append(exc)
     if profile.fixture:
         fixtures = definition_files(root / "fixtures", project_root=root)
         if profile.fixture not in {f.stem for f in fixtures}:
@@ -133,11 +130,15 @@ def check_profile_file(
         check_discovered(root, path, profile, found, on_file, roles)
     if project is not None:
         found.previews += stand_in_notes(profile, project)
-        found.previews += _sequence_settings_notes(profile, project)
+        found.file_warnings += _sequence_settings_warnings(path, profile, project)
+        found.file_warnings += _unlisted_phase_warnings(path, profile, project)
+        found.previews += [w.line() for w in found.file_warnings]
     return found
 
 
-def _sequence_settings_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
+def _sequence_settings_warnings(
+    path: Path, profile: ProfileConfig, project: ProjectConfig
+) -> list[FileWarning]:
     """What the profile says about a sequence's run when nothing gives it one (Y333). A warning:
     `--sequence` can still give one, except to a profile with `steps:`."""
     keys = settings_needing_sequence(profile)
@@ -145,7 +146,35 @@ def _sequence_settings_notes(profile: ProfileConfig, project: ProjectConfig) -> 
     if not keys or profile.sequence or (project.default_sequence and not profile.steps):
         return []
     named, need = settings_in_words(keys)
-    return [f"warning: {named} {need} a sequence: a run of this profile without one is refused"]
+    fix = "add `sequence:` to the profile"
+    if not profile.steps:
+        fix += ", or start its runs with `--sequence`"
+    return [
+        FileWarning(
+            file=str(path),
+            field=keys[0] if len(keys) == 1 else None,
+            problem=f"{named} {need} a sequence: a run of this profile without one is refused",
+            fix=fix,
+        )
+    ]
+
+
+def _unlisted_phase_warnings(
+    path: Path, profile: ProfileConfig, project: ProjectConfig
+) -> list[FileWarning]:
+    """A profile's phase that ``phases:`` does not list runs (Y245); a mistyped one is worth a
+    look."""
+    line = unlisted_phase_line(profile.test_phase, project) if profile.test_phase else None
+    if line is None:
+        return []
+    return [
+        FileWarning(
+            file=str(path),
+            field="test_phase",
+            problem=line,
+            fix="correct the name, or list it under `phases:` in testerkit.yaml",
+        )
+    ]
 
 
 def _no_common_part(root: Path, path: Path, profile: ProfileConfig) -> list[Exception]:
@@ -188,11 +217,15 @@ def _no_common_part(root: Path, path: Path, profile: ProfileConfig) -> list[Exce
 def stand_in_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
     """The mocks and auto answers that the profile's phase does not run with."""
     phase = profile.test_phase
-    if phase is None or allows_stand_ins(phase):
+    if phase is None:
         return []
-    on = ["mock instruments"] if mock_instruments_default(profile, project) else []
-    on += ["auto answers"] if profile.use_auto_answers else []
-    on += [f"`steps.{key}.mocks`" for key, entry in profile.steps.items() if entry.mocks]
+    policy = policy_for(phase, project)
+    on: list[str] = []
+    if policy.setting("require_real_hardware", phase):
+        on += ["mock instruments"] if mock_instruments_default(profile, project) else []
+        on += [f"`steps.{key}.mocks`" for key, entry in profile.steps.items() if entry.mocks]
+    if policy.setting("require_operator_answers", phase):
+        on += ["auto answers"] if profile.use_auto_answers else []
     if not on:
         return []
     return [f"note: phase {phase!r} does not run with {', '.join(on)}"]
@@ -279,7 +312,7 @@ def _tell_called(
     callers = [(sequence, file)]
     for caller, caller_file in callers:  # grows while it is walked
         for step in caller.all_steps:
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 callee, callee_file = load_called(step, caller_file)
                 if callee_file not in found:
                     found.add(callee_file)

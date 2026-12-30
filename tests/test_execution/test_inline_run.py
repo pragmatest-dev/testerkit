@@ -53,7 +53,7 @@ def test_inline_bodies_run_with_no_station_part_fixture_or_instrument_files(
     ):
         monkeypatch.delenv(name, raising=False)
     result = run_pytest(
-        pytester, f"--uut-serial=SN-{uuid.uuid4().hex[:10]}", "-p", "no:cacheprovider"
+        pytester, f"--uut-serial-number=SN-{uuid.uuid4().hex[:10]}", "-p", "no:cacheprovider"
     )
     assert result.ret == 0, result.stdout.str()
     # No definition lands in the project: no yaml file, no sequences/ or profiles/ folder.

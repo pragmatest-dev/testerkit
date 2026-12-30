@@ -5,7 +5,8 @@ A sequence whose steps come from several files and classes still reserves each s
 run, and a plain run of the same files still groups the tests of one class under one class
 step.
 
-Pytester subprocess runs write to the project data dir; runs are found by a unique ``--uut-serial``.
+Pytester subprocess runs write to the project data dir;
+runs are found by a unique ``--uut-serial-number``.
 """
 
 from __future__ import annotations
@@ -155,9 +156,9 @@ def test_tests_of_one_class_are_still_one_class_step(
     serial = "class-grouping-" + pytester.path.name
     result = run_pytest(
         pytester,
-        "--station=bench",
+        "--station-definition=bench",
         "--mock-instruments",
-        f"--uut-serial={serial}",
+        f"--uut-serial-number={serial}",
         "tests/test_rail.py",
         "tests/test_b.py",
     )
@@ -206,9 +207,9 @@ def test_two_classes_that_keep_and_take_in_opposite_orders_are_refused_before_an
     (pytester.path / "tests" / "test_opposite.py").write_text(OPPOSITE)
     result = run_pytest(
         pytester,
-        "--station=bench",
+        "--station-definition=bench",
         "--mock-instruments",
-        f"--uut-serial=opposite-{pytester.path.name}",
+        f"--uut-serial-number=opposite-{pytester.path.name}",
         "tests/test_opposite.py",
     )
     assert result.ret == pytest.ExitCode.USAGE_ERROR
@@ -257,10 +258,10 @@ def test_a_loop_that_only_appears_across_sites_is_refused_before_the_run(
     (pytester.path / "fixtures" / "two.yaml").write_text(TWO_SITES)
     result = run_pytest(
         pytester,
-        "--station=bench",
-        "--fixture=two",
+        "--station-definition=bench",
+        "--fixture-definition=two",
         "--mock-instruments",
-        f"--uut-serials=a-{pytester.path.name},b-{pytester.path.name}",
+        f"--uut-serial-numbers=a-{pytester.path.name},b-{pytester.path.name}",
         "tests/test_across.py",
     )
     assert result.ret == pytest.ExitCode.USAGE_ERROR

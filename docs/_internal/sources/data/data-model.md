@@ -33,7 +33,7 @@ Claims:
 - "the verdict on each level": src/testerkit/data/schemas.py, RUN_ROW_SCHEMA (run_outcome, step_outcome, vector_outcome), _MEASUREMENT_STRUCT (outcome)
 - "what is true for the whole test of the unit": src/testerkit/data/schemas.py, RUN_ROW_SCHEMA; src/testerkit/data/backends/_row_helpers.py, run_context_from_run_started
 - "Several units tested at the same time get one run each": src/testerkit/pytest_plugin/hooks.py, _resolve_unit_serial; run of examples/12-parallel-sites recorded in the sources of get-started/index
-- "a test, an action, a prompt to the operator, or a call of another sequence": src/testerkit/models/sequence.py, SequenceStep, ActionStep, PromptStep, CallStep
+- "a test, an action, a prompt to the operator, or a call of another sequence": src/testerkit/models/sequence.py, TestStepConfig, ActionStep, PromptStep, SequenceStepConfig
 - "a test class is a step that contains its tests": src/testerkit/pytest_plugin/hooks.py, _container_of
 - "Each attempt of a retried step is saved as a step of its own": src/testerkit/data/backends/_event_accumulator.py, _step_key
 - "A step that did not run is saved too": src/testerkit/data/backends/_row_helpers.py, _append_not_started

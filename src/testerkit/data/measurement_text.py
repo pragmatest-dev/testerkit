@@ -85,15 +85,21 @@ def last_attempts(steps: Sequence[Any]) -> list[Any]:
 
 def step_status(step: Any, *, run_ended: bool) -> str:
     """What a step record says of its step: ``running`` until it ends, then its outcome, or
-    ``never_ran``. A step without an end in a run that has one was cut off: ``aborted``, which
+    ``not_started``. A step without an end in a run that has one was cut off: ``aborted``, which
     0.7 did not save on the step."""
     if step.started_at and not step.ended_at and step.outcome != "aborted":
         return (step.outcome or "aborted") if run_ended else "running"
-    return step.outcome or "never_ran"
+    return step.outcome or "not_started"
 
 
-def never_ran_vectors(step: Any, steps: Sequence[Any], vectors: Sequence[Any]) -> list[Any]:
-    """The vectors of one step record that never ran, given under the step's last attempt."""
+def shown_reason(message: str, status: str) -> str:
+    """The message as shown under a step or vector of this status. Under ``not_started`` the
+    status already says what the saved message starts with."""
+    return message.removeprefix("not started: ") if status == "not_started" else message
+
+
+def not_started_vectors(step: Any, steps: Sequence[Any], vectors: Sequence[Any]) -> list[Any]:
+    """The vectors of one step record that did not start, given under the step's last attempt."""
     unrun = [v for v in vectors if v.started_at is None and _step_of(v) == _step_of(step)]
     if not unrun:
         return []
@@ -129,3 +135,12 @@ def observed_lines(step: Any, steps: list[Any], vectors: list[Any]) -> list[str]
             at = conditions_text(vector.inputs or {})
             lines.append(values + (f" at {at}" if at else ""))
     return lines
+
+
+def statistic_text(value: float | None, decimals: int) -> str:
+    """A mean or sigma with ``decimals`` decimals, or in significant digits when those
+    would show it as zero."""
+    value = value or 0.0
+    if value == 0 or abs(value) >= 10.0 ** (1 - decimals):
+        return f"{value:.{decimals}f}"
+    return f"{value:.3g}"

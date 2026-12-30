@@ -12,9 +12,9 @@ cursor, advance only on a server-accepted POST).
 
 Channels forward in BATCHES per stream (one channel in one session): a stream's closed
 segment files are coalesced, in numeric sequence order, into one POST once they hold at
-least ``--channel-flush-bytes`` or the oldest is ``--channel-flush-age`` seconds old (or on
+least ``--channel-flush-bytes`` or the oldest is ``--channel-flush-age-seconds`` seconds old (or on
 ``--once``). The cursor is a per-stream sequence high-water mark. Events hold each writer's
-pending rows until ``--event-flush-bytes`` / ``--event-flush-age`` the same way. Dedup is
+pending rows until ``--event-flush-bytes`` / ``--event-flush-age-seconds`` the same way. Dedup is
 SERVER-side by per-stream offset high-water mark (events by writer ``event_offset``,
 channels by ``sample_offset``): the server keeps only rows above what it already holds, so
 a resend or a re-chunked batch lands each row once. The one rule the bench owes it is to
@@ -72,6 +72,7 @@ import pyarrow as pa
 from filelock import FileLock
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from testerkit.cli.metrics import _renamed
 from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
 from testerkit.data._index_epoch import folders_to_scan, watermark_after
@@ -138,6 +139,7 @@ from testerkit.data.retention import (
     FORWARD_UNREAD_PREFIX,
     set_aside_ids,
 )
+from testerkit.renamed import FORWARD_OPTIONS, FORWARD_VARIABLES, forward_note
 from testerkit.replication import (
     ChannelFile,
     ChannelScanner,
@@ -156,9 +158,9 @@ _TOKEN_ENV = "TESTERKIT_TOKEN"
 _URL_ENV = "TESTERKIT_SERVER_URL"
 _MAX_BYTES_ENV = "TESTERKIT_FORWARD_MAX_BYTES"
 _CHANNEL_FLUSH_BYTES_ENV = "TESTERKIT_FORWARD_CHANNEL_FLUSH_BYTES"
-_CHANNEL_FLUSH_AGE_ENV = "TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE"
+_CHANNEL_FLUSH_AGE_SECONDS_ENV = "TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE_SECONDS"
 _EVENT_FLUSH_BYTES_ENV = "TESTERKIT_FORWARD_EVENT_FLUSH_BYTES"
-_EVENT_FLUSH_AGE_ENV = "TESTERKIT_FORWARD_EVENT_FLUSH_AGE"
+_EVENT_FLUSH_AGE_SECONDS_ENV = "TESTERKIT_FORWARD_EVENT_FLUSH_AGE_SECONDS"
 _ARROW_CONTENT_TYPE = "application/vnd.apache.arrow.stream"
 _PARQUET_CONTENT_TYPE = "application/vnd.apache.parquet"
 # Per-request byte budget for the events pass: a large WAL backlog is forwarded
@@ -169,9 +171,9 @@ _DEFAULT_MAX_BYTES = 16 * 1024 * 1024
 # Batching triggers (docs: a stream flushes when its pending data reaches the byte
 # threshold OR its oldest pending data reaches the age threshold OR on ``--once``).
 _DEFAULT_CHANNEL_FLUSH_BYTES = 4 * 1024 * 1024
-_DEFAULT_CHANNEL_FLUSH_AGE_S = 60.0
+_DEFAULT_CHANNEL_FLUSH_AGE_SECONDS = 60.0
 _DEFAULT_EVENT_FLUSH_BYTES = 1024 * 1024
-_DEFAULT_EVENT_FLUSH_AGE_S = 60.0
+_DEFAULT_EVENT_FLUSH_AGE_SECONDS = 60.0
 # Streams forwarded in parallel (each stream stays strictly serial).
 _CHANNEL_WORKERS = 4
 # A segment file unreadable for longer than this, with later files behind it, is a torn
@@ -396,18 +398,18 @@ class ForwardBatchPolicy(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     channel_flush_bytes: int = _DEFAULT_CHANNEL_FLUSH_BYTES
-    channel_flush_age_s: float = _DEFAULT_CHANNEL_FLUSH_AGE_S
+    channel_flush_age_seconds: float = _DEFAULT_CHANNEL_FLUSH_AGE_SECONDS
     event_flush_bytes: int = _DEFAULT_EVENT_FLUSH_BYTES
-    event_flush_age_s: float = _DEFAULT_EVENT_FLUSH_AGE_S
+    event_flush_age_seconds: float = _DEFAULT_EVENT_FLUSH_AGE_SECONDS
 
     @classmethod
     def resolve(
         cls,
         *,
         channel_flush_bytes: int | None = None,
-        channel_flush_age: float | None = None,
+        channel_flush_age_seconds: float | None = None,
         event_flush_bytes: int | None = None,
-        event_flush_age: float | None = None,
+        event_flush_age_seconds: float | None = None,
     ) -> ForwardBatchPolicy:
         """Each knob: CLI flag → its ``$TESTERKIT_FORWARD_*`` variable → the default."""
         return cls(
@@ -419,16 +421,20 @@ class ForwardBatchPolicy(BaseModel):
                     cast=int,
                 )
             ),
-            channel_flush_age_s=_resolve_positive(
-                channel_flush_age, _CHANNEL_FLUSH_AGE_ENV, _DEFAULT_CHANNEL_FLUSH_AGE_S
+            channel_flush_age_seconds=_resolve_positive(
+                channel_flush_age_seconds,
+                _CHANNEL_FLUSH_AGE_SECONDS_ENV,
+                _DEFAULT_CHANNEL_FLUSH_AGE_SECONDS,
             ),
             event_flush_bytes=int(
                 _resolve_positive(
                     event_flush_bytes, _EVENT_FLUSH_BYTES_ENV, _DEFAULT_EVENT_FLUSH_BYTES, cast=int
                 )
             ),
-            event_flush_age_s=_resolve_positive(
-                event_flush_age, _EVENT_FLUSH_AGE_ENV, _DEFAULT_EVENT_FLUSH_AGE_S
+            event_flush_age_seconds=_resolve_positive(
+                event_flush_age_seconds,
+                _EVENT_FLUSH_AGE_SECONDS_ENV,
+                _DEFAULT_EVENT_FLUSH_AGE_SECONDS,
             ),
         )
 
@@ -643,7 +649,7 @@ def _forward_once(
     """Forward one events pass, in ascending order, in byte-bounded chunks.
 
     Each writer's pending rows are HELD until they reach ``policy.event_flush_bytes`` or
-    the oldest pending row (by ``occurred_at``) is ``policy.event_flush_age_s`` old, or
+    the oldest pending row (by ``occurred_at``) is ``policy.event_flush_age_seconds`` old, or
     ``flush_all`` is set (``--once``). A due writer sends all its pending rows; a writer
     that is not due sends nothing and its cursor stays put, so offsets are never skipped.
     ``scanner`` carries the WAL file-skip cache across passes.
@@ -704,7 +710,7 @@ def _forward_once(
         table,
         now=clock(),
         min_bytes=policy.event_flush_bytes,
-        max_age_s=policy.event_flush_age_s,
+        max_age_seconds=policy.event_flush_age_seconds,
         flush_all=flush_all,
     )
     if due is None:
@@ -901,11 +907,11 @@ def _stream_due(
     pending: list[ChannelFile], *, policy: ForwardBatchPolicy, now: float, flush_all: bool
 ) -> bool:
     """A stream is due on ``--once``, when its oldest pending file's mtime is at least
-    ``channel_flush_age_s`` old, or when its pending files total at least
+    ``channel_flush_age_seconds`` old, or when its pending files total at least
     ``channel_flush_bytes`` (decided from stat, without opening any file)."""
     if not pending:
         return False
-    if flush_all or now - pending[0].mtime >= policy.channel_flush_age_s:
+    if flush_all or now - pending[0].mtime >= policy.channel_flush_age_seconds:
         return True
     return sum(f.size for f in pending) >= policy.channel_flush_bytes
 
@@ -1028,7 +1034,7 @@ def _forward_channels_once(  # noqa: PLR0913
     ``_CHANNEL_WORKERS`` streams in parallel, each stream strictly serial.
 
     A stream (one channel in one session) is due when its pending segment files total
-    ``policy.channel_flush_bytes``, or the oldest was written ``policy.channel_flush_age_s``
+    ``policy.channel_flush_bytes``, or the oldest was written ``policy.channel_flush_age_seconds``
     ago, or ``flush_all`` (``--once``). Each batch is one POST. Exactly-once is the
     server's per-stream ``sample_offset`` high-water mark; the one rule owed to it is that
     a stream's rows arrive in ascending order, which the serial per-stream loop and the
@@ -1552,21 +1558,21 @@ class _WireGate:
             log.warning("live %s: wire versions match again; sending resumed", self._route)
 
 
-_LIVE_LINGER_MS_ENV = "TESTERKIT_LIVE_LINGER_MS"
+_LIVE_LINGER_SECONDS_ENV = "TESTERKIT_LIVE_LINGER_SECONDS"
 _LIVE_MAX_IN_FLIGHT_ENV = "TESTERKIT_LIVE_MAX_IN_FLIGHT"
-_LIVE_KEEPALIVE_AFTER_ENV = "TESTERKIT_LIVE_KEEPALIVE_AFTER_S"
+_LIVE_KEEPALIVE_AFTER_SECONDS_ENV = "TESTERKIT_LIVE_KEEPALIVE_AFTER_SECONDS"
 _LIVE_CHUNK_MAX_BYTES_ENV = "TESTERKIT_LIVE_CHUNK_MAX_BYTES"
 _LIVE_MAX_WRITES_ENV = "TESTERKIT_LIVE_MAX_WRITES_PER_PUSH"
 _LIVE_VECTOR_BUCKET_WIDTH_ENV = "TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH"
 _LIVE_CPU_SHARE_ENV = "TESTERKIT_LIVE_CPU_SHARE"
-_LIVE_MAX_GATE_S_ENV = "TESTERKIT_LIVE_MAX_GATE_S"
-_LIVE_MIN_INTERVAL_S_ENV = "TESTERKIT_LIVE_MIN_INTERVAL_S"
+_LIVE_MAX_GATE_SECONDS_ENV = "TESTERKIT_LIVE_MAX_GATE_SECONDS"
+_LIVE_MIN_INTERVAL_SECONDS_ENV = "TESTERKIT_LIVE_MIN_INTERVAL_SECONDS"
 _DEFAULT_LIVE_CPU_SHARE = 0.05
-_DEFAULT_LIVE_MAX_GATE_S = 5.0
-_DEFAULT_LIVE_MIN_INTERVAL_S = 3.5
-_DEFAULT_LIVE_LINGER_MS = 0.0
+_DEFAULT_LIVE_MAX_GATE_SECONDS = 5.0
+_DEFAULT_LIVE_MIN_INTERVAL_SECONDS = 3.5
+_DEFAULT_LIVE_LINGER_SECONDS = 0.0
 _DEFAULT_LIVE_MAX_IN_FLIGHT = 1
-_DEFAULT_LIVE_KEEPALIVE_AFTER_S = 45.0
+_DEFAULT_LIVE_KEEPALIVE_AFTER_SECONDS = 45.0
 _DEFAULT_LIVE_CHUNK_MAX_BYTES = MAX_BODY_BYTES
 _DEFAULT_LIVE_MAX_WRITES = MAX_WRITES_PER_PUSH
 _DEFAULT_LIVE_VECTOR_BUCKET_WIDTH = DEFAULT_VECTOR_BUCKET_WIDTH
@@ -1576,13 +1582,13 @@ class LiveSettings(BaseModel):
     """Tunable trade-offs of the runs live pusher. Each has a default, a reason and a
     metric (the per-push DEBUG line and the summary logged at forward exit).
 
-    - ``linger_ms`` (0): wait up to this long after a run first changes before sending,
+    - ``linger_seconds`` (0): wait up to this long after a run first changes before sending,
       to pack more changes into one push. 0 sends as soon as produced. Trades latency
       for fewer, fuller pushes (the server bills per document written).
     - ``max_in_flight`` (1): pushes per run in flight at once. Diffs are computed against
       the last *acknowledged* state, so only 1 is sound today; larger values are
       accepted and treated as 1 (a warning is logged).
-    - ``keepalive_after_s`` (45): a header-only push when nothing for a run has been
+    - ``keepalive_after_seconds`` (45): a header-only push when nothing for a run has been
       acknowledged for this long, so a long quiet step is not shown stalled. Keep it
       well below the server's lease (``TK_LIVE_LEASE_S``, default 90 s): a push
       renews the lease, and a keep-alive later than the lease lapses it.
@@ -1593,13 +1599,14 @@ class LiveSettings(BaseModel):
       rewrites a larger doc; a narrower one is the reverse. The effect shows in the
       per-push ``docs=`` / ``bytes=`` and the summary's ``docs`` / ``bytes``. Set it
       before a run starts: a run's chunk doc ids embed the bucket.
-    - ``cpu_share`` (0.05, ``0 < x <= 1``) / ``max_gate_s`` (5, ``> 0``): gate = last
-      projection's wall time ÷ cpu_share (20 × at 0.05), capped at ``max_gate_s``; above
+    - ``cpu_share`` (0.05, ``0 < x <= 1``) / ``max_gate_seconds`` (5, ``> 0``): gate = last
+      projection's wall time ÷ cpu_share (20 × at 0.05), capped at ``max_gate_seconds``; above
       a 0.25 s projection the cap wins and the pusher's share rises to projection ÷ cap.
       The per-push ``projection_ms=`` / ``gate_ms=`` and the summary's ``gate_capped``
       (pushes whose gate hit the cap) show the effect.
-    - ``min_interval_s`` (3.5, ``>= 0``): a floor on the wait between two pushes of a run:
-      wait = max(min_interval_s, min(projection ÷ cpu_share, max_gate_s)). 0 turns the floor off.
+    - ``min_interval_seconds`` (3.5, ``>= 0``): a floor on the wait between two pushes of a run:
+      wait = max(min_interval_seconds, min(projection ÷ cpu_share, max_gate_seconds)).
+      0 turns the floor off.
       The default is a stop-gap until a live data optimizer ships.
       It bounds the push rate, and so the cloud write cost per watched run,
       independently of how fast the bench folds; it brings back as a tunable setting the
@@ -1608,43 +1615,46 @@ class LiveSettings(BaseModel):
       in the summary and the per-push ``gate_ms=`` (the wait actually set) show the effect.
     """
 
-    linger_ms: float = _DEFAULT_LIVE_LINGER_MS
+    linger_seconds: float = _DEFAULT_LIVE_LINGER_SECONDS
     max_in_flight: int = _DEFAULT_LIVE_MAX_IN_FLIGHT
-    keepalive_after_s: float = _DEFAULT_LIVE_KEEPALIVE_AFTER_S
+    keepalive_after_seconds: float = _DEFAULT_LIVE_KEEPALIVE_AFTER_SECONDS
     chunk_max_bytes: int = _DEFAULT_LIVE_CHUNK_MAX_BYTES
     max_writes_per_push: int = _DEFAULT_LIVE_MAX_WRITES
     vector_bucket_width: int = _DEFAULT_LIVE_VECTOR_BUCKET_WIDTH
     cpu_share: float = Field(default=_DEFAULT_LIVE_CPU_SHARE, gt=0, le=1)
-    max_gate_s: float = Field(default=_DEFAULT_LIVE_MAX_GATE_S, gt=0)
-    min_interval_s: float = Field(default=_DEFAULT_LIVE_MIN_INTERVAL_S, ge=0)
+    max_gate_seconds: float = Field(default=_DEFAULT_LIVE_MAX_GATE_SECONDS, gt=0)
+    min_interval_seconds: float = Field(default=_DEFAULT_LIVE_MIN_INTERVAL_SECONDS, ge=0)
 
     @classmethod
     def resolve(
         cls,
         *,
-        linger_ms: float | None = None,
+        linger_seconds: float | None = None,
         max_in_flight: int | None = None,
-        keepalive_after: float | None = None,
+        keepalive_after_seconds: float | None = None,
         chunk_max_bytes: int | None = None,
         max_writes: int | None = None,
         vector_bucket_width: int | None = None,
         cpu_share: float | None = None,
-        max_gate_s: float | None = None,
-        min_interval_s: float | None = None,
+        max_gate_seconds: float | None = None,
+        min_interval_seconds: float | None = None,
     ) -> LiveSettings:
         """Each knob: flag → env → default; non-positive or unparseable falls through
-        (``linger_ms`` and ``min_interval_s`` accept an explicit 0). A ``cpu_share`` above 1 is
+        (``linger_seconds`` and ``min_interval_seconds`` accept an explicit 0).
+        A ``cpu_share`` above 1 is
         rejected by the model's bound."""
         return cls(
             cpu_share=_resolve_positive(cpu_share, _LIVE_CPU_SHARE_ENV, _DEFAULT_LIVE_CPU_SHARE),
-            max_gate_s=_resolve_positive(
-                max_gate_s, _LIVE_MAX_GATE_S_ENV, _DEFAULT_LIVE_MAX_GATE_S
+            max_gate_seconds=_resolve_positive(
+                max_gate_seconds, _LIVE_MAX_GATE_SECONDS_ENV, _DEFAULT_LIVE_MAX_GATE_SECONDS
             ),
-            min_interval_s=_resolve_non_negative(
-                min_interval_s, _LIVE_MIN_INTERVAL_S_ENV, _DEFAULT_LIVE_MIN_INTERVAL_S
+            min_interval_seconds=_resolve_non_negative(
+                min_interval_seconds,
+                _LIVE_MIN_INTERVAL_SECONDS_ENV,
+                _DEFAULT_LIVE_MIN_INTERVAL_SECONDS,
             ),
-            linger_ms=_resolve_non_negative(
-                linger_ms, _LIVE_LINGER_MS_ENV, _DEFAULT_LIVE_LINGER_MS
+            linger_seconds=_resolve_non_negative(
+                linger_seconds, _LIVE_LINGER_SECONDS_ENV, _DEFAULT_LIVE_LINGER_SECONDS
             ),
             max_in_flight=int(
                 _resolve_positive(
@@ -1654,8 +1664,10 @@ class LiveSettings(BaseModel):
                     cast=int,
                 )
             ),
-            keepalive_after_s=_resolve_positive(
-                keepalive_after, _LIVE_KEEPALIVE_AFTER_ENV, _DEFAULT_LIVE_KEEPALIVE_AFTER_S
+            keepalive_after_seconds=_resolve_positive(
+                keepalive_after_seconds,
+                _LIVE_KEEPALIVE_AFTER_SECONDS_ENV,
+                _DEFAULT_LIVE_KEEPALIVE_AFTER_SECONDS,
             ),
             chunk_max_bytes=int(
                 _resolve_positive(
@@ -1741,12 +1753,12 @@ class LivePusher:
 
     Event-driven: a dirty run is pushed as soon as possible, never on a clock. Sends
     are sequential, so while one is in flight new events queue up and go out together
-    the moment it returns (coalescing). ``linger_ms`` optionally waits that long after
+    the moment it returns (coalescing). ``linger_seconds`` optionally waits that long after
     a run first changes to pack more in. Any acknowledged push renews the server's
-    lease; only when nothing has been acknowledged for ``keepalive_after_s`` does a
+    lease; only when nothing has been acknowledged for ``keepalive_after_seconds`` does a
     header-only keep-alive go out. The only deadlines are that keep-alive, the linger
     window, a retry backoff after failure, and the CPU self-limit (a minimum gap of the
-    measured projection cost ÷ ``cpu_share``, capped at ``max_gate_s``). ``clock`` /
+    measured projection cost ÷ ``cpu_share``, capped at ``max_gate_seconds``). ``clock`` /
     ``perf`` / ``wall_ns`` are injectable so tests drive it with a fake clock;
     :meth:`tick` is one pass and returns the next deadline, :meth:`start` runs it on a
     thread that sleeps until an event or that deadline.
@@ -1800,7 +1812,7 @@ class LivePusher:
         self._wake.set()
 
     def attach(self, event_store: EventStore) -> None:
-        """Subscribe with the runs daemon's catch-up replay, so a pusher restart
+        """Subscribe with the runs service's catch-up replay, so a pusher restart
         rebuilds the state of every open run."""
         self._unsubscribe = event_store.on_event(self.on_event, replay="unmaterialized_runs")
 
@@ -1854,25 +1866,28 @@ class LivePusher:
             gate = max(run.retry_at, run.next_allowed)
             if now < gate:
                 continue
-            linger_s = self._settings.linger_ms / 1000.0
-            if run.pending and now - run.dirty_since >= linger_s:
+            linger_seconds = self._settings.linger_seconds
+            if run.pending and now - run.dirty_since >= linger_seconds:
                 self._push_run(rid, run, keepalive=False)
             elif self._keepalive_due(run, now):
                 self._push_run(rid, run, keepalive=True)
         return self._next_deadline()
 
     def _keepalive_due(self, run: _LiveRun, now: float) -> bool:
-        return run.last_ack is not None and now - run.last_ack >= self._settings.keepalive_after_s
+        return (
+            run.last_ack is not None
+            and now - run.last_ack >= self._settings.keepalive_after_seconds
+        )
 
     def _next_deadline(self) -> float | None:
-        linger_s = self._settings.linger_ms / 1000.0
+        linger_seconds = self._settings.linger_seconds
         deadlines: list[float] = []
         for run in self._runs.values():
             gate = max(run.retry_at, run.next_allowed)
             if run.pending:
-                deadlines.append(max(gate, run.dirty_since + linger_s))
+                deadlines.append(max(gate, run.dirty_since + linger_seconds))
             if run.last_ack is not None:
-                deadlines.append(max(gate, run.last_ack + self._settings.keepalive_after_s))
+                deadlines.append(max(gate, run.last_ack + self._settings.keepalive_after_seconds))
         return min(deadlines) if deadlines else None
 
     def _fail(self, run: _LiveRun, now: float, *, wire_refused: bool = False) -> None:
@@ -1914,11 +1929,14 @@ class LivePusher:
         )
         if run.last_ack is not None:  # the first pass is a one-off catch-up, not steady state
             run.projection_s = self._perf() - t0
-        uncapped_gate_s = run.projection_s / self._settings.cpu_share
-        gate_s = max(self._settings.min_interval_s, min(uncapped_gate_s, self._settings.max_gate_s))
-        if uncapped_gate_s > self._settings.max_gate_s:
+        uncapped_gate_seconds = run.projection_s / self._settings.cpu_share
+        gate_seconds = max(
+            self._settings.min_interval_seconds,
+            min(uncapped_gate_seconds, self._settings.max_gate_seconds),
+        )
+        if uncapped_gate_seconds > self._settings.max_gate_seconds:
             self.stats.gate_capped += 1
-        run.next_allowed = start + gate_s
+        run.next_allowed = start + gate_seconds
         run.pending = False
         changes = self._changes.pop(run_id, 0)
         if not pushes:
@@ -1948,7 +1966,7 @@ class LivePusher:
                 send_s * 1000,
                 changes,
                 run.projection_s * 1000,
-                gate_s * 1000,
+                gate_seconds * 1000,
                 " keepalive" if keepalive else "",
             )
             self.stats.pushes += 1
@@ -2063,16 +2081,16 @@ class LivePusher:
 # flight new arrivals queue and go out together the moment it returns.
 
 _FILES_KNOWN_URIS_MAX = 10_000
-_DEFAULT_LIVE_FILES_ENDED_GRACE_S = 2.0
+_DEFAULT_LIVE_FILES_ENDED_GRACE_SECONDS = 2.0
 _DEFAULT_LIVE_FILES_MAX_BUFFER_BYTES = 32 * 1024 * 1024
-_LIVE_FILES_ENDED_GRACE_S_ENV = "TESTERKIT_LIVE_FILES_ENDED_GRACE_S"
+_LIVE_FILES_ENDED_GRACE_SECONDS_ENV = "TESTERKIT_LIVE_FILES_ENDED_GRACE_SECONDS"
 _LIVE_FILES_MAX_BUFFER_BYTES_ENV = "TESTERKIT_LIVE_FILES_MAX_BUFFER_BYTES"
 
-_LIVE_FILES_LINGER_MS_ENV = "TESTERKIT_LIVE_FILES_LINGER_MS"
+_LIVE_FILES_LINGER_SECONDS_ENV = "TESTERKIT_LIVE_FILES_LINGER_SECONDS"
 _LIVE_FILES_MAX_IN_FLIGHT_ENV = "TESTERKIT_LIVE_FILES_MAX_IN_FLIGHT"
 _LIVE_FILES_CHUNK_MAX_BYTES_ENV = "TESTERKIT_LIVE_FILES_CHUNK_MAX_BYTES"
 _LIVE_FILES_MAX_WRITES_ENV = "TESTERKIT_LIVE_FILES_MAX_WRITES"
-_DEFAULT_LIVE_FILES_LINGER_MS = 0.0
+_DEFAULT_LIVE_FILES_LINGER_SECONDS = 0.0
 _DEFAULT_LIVE_FILES_MAX_IN_FLIGHT = 1
 
 
@@ -2080,7 +2098,7 @@ class LiveFilesSettings(BaseModel):
     """Tunable trade-offs of the live files pusher (docs/48 D26: per store). Each has a
     default, a reason and a metric (the per-send DEBUG line and the summary at exit).
 
-    - ``linger_ms`` (0): wait this long after the first unsent item before sending, to
+    - ``linger_seconds`` (0): wait this long after the first unsent item before sending, to
       pack more per request. 0 sends as soon as produced.
     - ``max_in_flight`` (1): requests in flight at once. Chunks of a file must arrive in
       order, so only 1 is sound; larger values are treated as 1 (a warning is logged).
@@ -2088,7 +2106,7 @@ class LiveFilesSettings(BaseModel):
       chunk; the server's per-document limit leaves no room above it.
     - ``max_writes_per_push`` (400, also the ceiling): documents per request (each file
       entry and each chunk is one); a larger backlog goes out as sequential requests.
-    - ``ended_grace_s`` (2): how long a ``file.ended`` waits for frames still in flight
+    - ``ended_grace_seconds`` (2): how long a ``file.ended`` waits for frames still in flight
       (they travel on a separate stream) before the missing bytes are sent as a gap.
       Trades ``ended`` latency against spurious gaps; shows as ``gaps`` in the metrics.
     - ``max_buffer_bytes`` (32 MiB): chunk data held while sends are failing or slow; past
@@ -2096,29 +2114,29 @@ class LiveFilesSettings(BaseModel):
       live completeness; shows as ``overflowed`` in the metrics.
     """
 
-    linger_ms: float = _DEFAULT_LIVE_FILES_LINGER_MS
+    linger_seconds: float = _DEFAULT_LIVE_FILES_LINGER_SECONDS
     max_in_flight: int = _DEFAULT_LIVE_FILES_MAX_IN_FLIGHT
     chunk_max_bytes: int = MAX_CHUNK_BYTES
     max_writes_per_push: int = MAX_DOCS_PER_PUSH
-    ended_grace_s: float = _DEFAULT_LIVE_FILES_ENDED_GRACE_S
+    ended_grace_seconds: float = _DEFAULT_LIVE_FILES_ENDED_GRACE_SECONDS
     max_buffer_bytes: int = _DEFAULT_LIVE_FILES_MAX_BUFFER_BYTES
 
     @classmethod
     def resolve(
         cls,
         *,
-        linger_ms: float | None = None,
+        linger_seconds: float | None = None,
         max_in_flight: int | None = None,
         chunk_max_bytes: int | None = None,
         max_writes: int | None = None,
-        ended_grace_s: float | None = None,
+        ended_grace_seconds: float | None = None,
         max_buffer_bytes: int | None = None,
     ) -> LiveFilesSettings:
         """Each knob: flag -> env -> default; non-positive or unparseable falls through.
         The two sizes are clamped to the server's caps."""
         return cls(
-            linger_ms=_resolve_non_negative(
-                linger_ms, _LIVE_FILES_LINGER_MS_ENV, _DEFAULT_LIVE_FILES_LINGER_MS
+            linger_seconds=_resolve_non_negative(
+                linger_seconds, _LIVE_FILES_LINGER_SECONDS_ENV, _DEFAULT_LIVE_FILES_LINGER_SECONDS
             ),
             max_in_flight=int(
                 _resolve_positive(
@@ -2147,8 +2165,10 @@ class LiveFilesSettings(BaseModel):
                 ),
                 MAX_DOCS_PER_PUSH,
             ),
-            ended_grace_s=_resolve_positive(
-                ended_grace_s, _LIVE_FILES_ENDED_GRACE_S_ENV, _DEFAULT_LIVE_FILES_ENDED_GRACE_S
+            ended_grace_seconds=_resolve_positive(
+                ended_grace_seconds,
+                _LIVE_FILES_ENDED_GRACE_SECONDS_ENV,
+                _DEFAULT_LIVE_FILES_ENDED_GRACE_SECONDS,
             ),
             max_buffer_bytes=int(
                 _resolve_positive(
@@ -2245,7 +2265,7 @@ class FilesLivePusher:
     * A catalog row for a streamed file is sent as its ``ended`` entry's columns; any other
       row is a discrete ``on_bench`` entry.
     * Frames carry ``byte_offset``; when one skips past the next expected offset (the
-      daemon's drop-oldest ring overflowed) the skipped range is sent as a gap.
+      service's drop-oldest ring overflowed) the skipped range is sent as a gap.
     * A discrete notice whose uri is already in the durable files cursor is dropped before
       sending.
     * A failed send keeps everything and retries after a backoff; a 404 (the server has no
@@ -2321,8 +2341,8 @@ class FilesLivePusher:
         self._unsubs.append(event_store.on_event(self.on_event, replay="none"))
 
     def attach_files(self) -> None:
-        """Subscribe to the files daemon's committed catalog rows and stream frames. Holds
-        the daemon for as long as the pusher runs, so the writers publish to it."""
+        """Subscribe to the files service's committed catalog rows and stream frames. Holds
+        the service for as long as the pusher runs, so the writers publish to it."""
         self._unsubs.append(subscribe_catalog(self._files_dir, self.on_catalog_row))
         self._unsubs.append(subscribe_frames(self._files_dir, self.on_frame))
 
@@ -2459,7 +2479,7 @@ class FilesLivePusher:
         if self._caught_up(stream):
             self._finish(stream)
         else:  # frames still in flight on their own stream
-            stream.ended_deadline = self._clock() + self._settings.ended_grace_s
+            stream.ended_deadline = self._clock() + self._settings.ended_grace_seconds
 
     def _finish(self, stream: _OpenStream) -> None:
         del self._streams[stream.uri]
@@ -2509,8 +2529,8 @@ class FilesLivePusher:
     # -- one pass --------------------------------------------------------------
 
     def _send_deadline(self) -> float:
-        linger_s = self._settings.linger_ms / 1000.0
-        return max(self._retry_at, (self._pending_since or 0.0) + linger_s)
+        linger_seconds = self._settings.linger_seconds
+        return max(self._retry_at, (self._pending_since or 0.0) + linger_seconds)
 
     def tick(self) -> float | None:
         """Fold arrivals, send what is due, and return the absolute ``clock`` time of the
@@ -2674,12 +2694,12 @@ class FilesLivePusher:
 # and no new data: it subscribes to ``EventStore.on_event`` (live from now, no replay)
 # and forwards each eligible event's local envelope.
 
-_LIVE_EVENTS_LINGER_MS_ENV = "TESTERKIT_LIVE_EVENTS_LINGER_MS"
+_LIVE_EVENTS_LINGER_SECONDS_ENV = "TESTERKIT_LIVE_EVENTS_LINGER_SECONDS"
 _LIVE_EVENTS_MAX_IN_FLIGHT_ENV = "TESTERKIT_LIVE_EVENTS_MAX_IN_FLIGHT"
 _LIVE_EVENTS_MAX_WRITES_ENV = "TESTERKIT_LIVE_EVENTS_MAX_WRITES"
 _LIVE_EVENTS_MAX_BODY_BYTES_ENV = "TESTERKIT_LIVE_EVENTS_MAX_BODY_BYTES"
 _LIVE_EVENTS_MAX_BUFFER_ENV = "TESTERKIT_LIVE_EVENTS_MAX_BUFFER"
-_DEFAULT_LIVE_EVENTS_LINGER_MS = 0.0
+_DEFAULT_LIVE_EVENTS_LINGER_SECONDS = 0.0
 _DEFAULT_LIVE_EVENTS_MAX_IN_FLIGHT = 1
 
 
@@ -2687,7 +2707,7 @@ class LiveEventsSettings(BaseModel):
     """Tunable trade-offs of the live events pusher (docs/48 D26: per store). Each has a
     default, a reason and a metric (the per-send DEBUG line and the summary at exit).
 
-    - ``linger_ms`` (0): wait this long after the first unsent event before sending, to
+    - ``linger_seconds`` (0): wait this long after the first unsent event before sending, to
       pack more per request. 0 sends as soon as produced. Trades latency for fewer
       requests; the server bills per document written.
     - ``max_in_flight`` (1): requests in flight at once. Requests go out in order, so only
@@ -2701,7 +2721,7 @@ class LiveEventsSettings(BaseModel):
       and the durable upload still carries every dropped event. Shows as ``overflowed``.
     """
 
-    linger_ms: float = _DEFAULT_LIVE_EVENTS_LINGER_MS
+    linger_seconds: float = _DEFAULT_LIVE_EVENTS_LINGER_SECONDS
     max_in_flight: int = _DEFAULT_LIVE_EVENTS_MAX_IN_FLIGHT
     max_writes_per_push: int = LIVE_EVENTS_MAX_PER_PUSH
     max_body_bytes: int = LIVE_EVENTS_MAX_BODY_BYTES
@@ -2711,7 +2731,7 @@ class LiveEventsSettings(BaseModel):
     def resolve(
         cls,
         *,
-        linger_ms: float | None = None,
+        linger_seconds: float | None = None,
         max_in_flight: int | None = None,
         max_writes: int | None = None,
         max_body_bytes: int | None = None,
@@ -2720,8 +2740,8 @@ class LiveEventsSettings(BaseModel):
         """Each knob: flag -> env -> default; non-positive or unparseable falls through.
         The two request caps are clamped to the server's."""
         return cls(
-            linger_ms=_resolve_non_negative(
-                linger_ms, _LIVE_EVENTS_LINGER_MS_ENV, _DEFAULT_LIVE_EVENTS_LINGER_MS
+            linger_seconds=_resolve_non_negative(
+                linger_seconds, _LIVE_EVENTS_LINGER_SECONDS_ENV, _DEFAULT_LIVE_EVENTS_LINGER_SECONDS
             ),
             max_in_flight=int(
                 _resolve_positive(
@@ -2865,8 +2885,8 @@ class EventsLivePusher:
                 log.warning("live events: event skipped: %s", exc)
 
     def _send_deadline(self) -> float:
-        linger_s = self._settings.linger_ms / 1000.0
-        return max(self._retry_at, (self._pending_since or 0.0) + linger_s)
+        linger_seconds = self._settings.linger_seconds
+        return max(self._retry_at, (self._pending_since or 0.0) + linger_seconds)
 
     def tick(self) -> float | None:
         """Fold arrivals, send what is due, and return the absolute ``clock`` time of the
@@ -3010,22 +3030,22 @@ class EventsLivePusher:
 # daemon's batch fan-out (live from now, no replay) and forwards each batch's samples
 # under their local column names.
 
-_LIVE_CHANNELS_LINGER_MS_ENV = "TESTERKIT_LIVE_CHANNELS_LINGER_MS"
+_LIVE_CHANNELS_LINGER_SECONDS_ENV = "TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS"
 _LIVE_CHANNELS_MAX_IN_FLIGHT_ENV = "TESTERKIT_LIVE_CHANNELS_MAX_IN_FLIGHT"
 _LIVE_CHANNELS_MAX_WRITES_ENV = "TESTERKIT_LIVE_CHANNELS_MAX_WRITES"
 _LIVE_CHANNELS_CHUNK_MAX_BYTES_ENV = "TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES"
 _LIVE_CHANNELS_MAX_BUFFER_BYTES_ENV = "TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES"
-_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS_ENV = "TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS"
-_DEFAULT_LIVE_CHANNELS_LINGER_MS = 1000.0
+_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS_ENV = "TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS"
+_DEFAULT_LIVE_CHANNELS_LINGER_SECONDS = 1.0
 _DEFAULT_LIVE_CHANNELS_MAX_IN_FLIGHT = 1
-_DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS = 1000.0
+_DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS = 1.0
 
 
 class LiveChannelsSettings(BaseModel):
     """Tunable trade-offs of the live channels pusher (docs/48 D26: per store). Each has a
     default, a reason and a metric (the per-send DEBUG line and the summary at exit).
 
-    - ``linger_ms`` (1000): wait this long after the first unsent sample before sending, to
+    - ``linger_seconds`` (1): wait this long after the first unsent sample before sending, to
       pack more per request. 0 sends as soon as produced. Trades latency for fewer
       requests and fuller documents; the server bills per document written.
     - ``max_in_flight`` (1): requests in flight at once. Requests go out in order, so only
@@ -3038,35 +3058,37 @@ class LiveChannelsSettings(BaseModel):
     - ``max_buffer_bytes`` (32 MiB): sample data held while sends fail or lag; past it new
       samples become gaps (the upload still carries them). Trades memory against live
       completeness; shows as ``overflowed`` in the metrics.
-    - ``descriptor_refresh_ms`` (1000): the shortest wait between two reads of the
-      daemon's channel registry while a (channel, session) has no descriptor yet; its
-      samples are held until the registry knows it. Trades daemon load against the delay of
+    - ``descriptor_refresh_seconds`` (1): the shortest wait between two reads of the
+      service's channel registry while a (channel, session) has no descriptor yet; its
+      samples are held until the registry knows it. Trades service load against the delay of
       a late-registering channel's first live samples.
     """
 
-    linger_ms: float = _DEFAULT_LIVE_CHANNELS_LINGER_MS
+    linger_seconds: float = _DEFAULT_LIVE_CHANNELS_LINGER_SECONDS
     max_in_flight: int = _DEFAULT_LIVE_CHANNELS_MAX_IN_FLIGHT
     chunk_max_bytes: int = LIVE_CHANNELS_MAX_CHUNK_BYTES
     max_writes_per_push: int = LIVE_CHANNELS_MAX_DOCS
     max_buffer_bytes: int = LIVE_CHANNELS_DEFAULT_MAX_BUFFER_BYTES
-    descriptor_refresh_ms: float = _DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS
+    descriptor_refresh_seconds: float = _DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS
 
     @classmethod
     def resolve(
         cls,
         *,
-        linger_ms: float | None = None,
+        linger_seconds: float | None = None,
         max_in_flight: int | None = None,
         chunk_max_bytes: int | None = None,
         max_writes: int | None = None,
         max_buffer_bytes: int | None = None,
-        descriptor_refresh_ms: float | None = None,
+        descriptor_refresh_seconds: float | None = None,
     ) -> LiveChannelsSettings:
         """Each knob: flag -> env -> default; non-positive or unparseable falls through.
         The two sizes are clamped to the server's caps."""
         return cls(
-            linger_ms=_resolve_non_negative(
-                linger_ms, _LIVE_CHANNELS_LINGER_MS_ENV, _DEFAULT_LIVE_CHANNELS_LINGER_MS
+            linger_seconds=_resolve_non_negative(
+                linger_seconds,
+                _LIVE_CHANNELS_LINGER_SECONDS_ENV,
+                _DEFAULT_LIVE_CHANNELS_LINGER_SECONDS,
             ),
             max_in_flight=int(
                 _resolve_positive(
@@ -3106,10 +3128,10 @@ class LiveChannelsSettings(BaseModel):
                     cast=int,
                 )
             ),
-            descriptor_refresh_ms=_resolve_positive(
-                descriptor_refresh_ms,
-                _LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS_ENV,
-                _DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS,
+            descriptor_refresh_seconds=_resolve_positive(
+                descriptor_refresh_seconds,
+                _LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS_ENV,
+                _DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS,
             ),
         )
 
@@ -3146,15 +3168,15 @@ class ChannelsLiveStats(BaseModel):
 
 class ChannelsLivePusher:
     """The live channels channel's bench side (docs/48 D24): forward each sample batch the
-    channels daemon fans out, the moment the bench produces it.
+    channels service fans out, the moment the bench produces it.
 
     Intake (any thread): :meth:`on_batch`, the ``ChannelClient.on_channel_batch("*")``
     callback. The pusher thread folds arrivals into a :class:`ChannelsOutbox` and sends.
 
-    * The daemon's fan-out is lossy (drop-oldest): a ``sample_offset`` jump inside a
+    * The service's fan-out is lossy (drop-oldest): a ``sample_offset`` jump inside a
       stream (channel, session, wiring) is sent as a gap. Live is from now; earlier samples
       arrive with the durable upload.
-    * Each stream's descriptor comes from the daemon's channel registry
+    * Each stream's descriptor comes from the service's channel registry
       (``ChannelClient.channel_registry()``) and its ``attributes`` from
       ``ChannelClient.channels()`` (one descriptor per stream, keyed by channel name and
       wiring tag); it is read when an unknown stream appears and never invented. Batches of a
@@ -3168,7 +3190,7 @@ class ChannelsLivePusher:
       live route) drops it all, since the durable upload delivers the samples regardless.
 
     ``clock`` / ``perf`` are injectable for tests; :meth:`tick` is one pass and returns
-    the next deadline. ``registry`` (when given) replaces the daemon registry read: it
+    the next deadline. ``registry`` (when given) replaces the service registry read: it
     returns ``(registry rows, attributes per (channel_id, wiring))``.
     """
 
@@ -3227,7 +3249,7 @@ class ChannelsLivePusher:
         self._wake.set()
 
     def attach(self) -> None:
-        """Subscribe to the channels daemon's batches (every channel). Acquires the daemon
+        """Subscribe to the channels service's batches (every channel). Acquires the service
         (starting it if needed) and holds it for as long as the pusher runs, so producers
         publish to it; :meth:`stop` releases it."""
         location = flight_manager.acquire(self._channels_dir)
@@ -3243,7 +3265,7 @@ class ChannelsLivePusher:
         self,
     ) -> tuple[list[dict[str, Any]], dict[tuple[str, str], dict[str, Any]]]:
         if self._client is None:
-            raise RuntimeError("not attached to the channels daemon")
+            raise RuntimeError("not attached to the channels service")
         rows = self._client.channel_registry().to_pylist()
         attributes = {
             (d.channel_id, d.stream_key.tag): d.attributes for d in self._client.channels()
@@ -3253,10 +3275,10 @@ class ChannelsLivePusher:
     # -- folding (pusher thread only) -----------------------------------------
 
     def _refresh_descriptors(self) -> None:
-        """Re-read the registry, throttled to ``descriptor_refresh_ms``."""
+        """Re-read the registry, throttled to ``descriptor_refresh_seconds``."""
         now = self._clock()
-        wait_s = self._settings.descriptor_refresh_ms / 1000.0
-        if self._registry_read_at is not None and now - self._registry_read_at < wait_s:
+        wait_seconds = self._settings.descriptor_refresh_seconds
+        if self._registry_read_at is not None and now - self._registry_read_at < wait_seconds:
             return
         self._registry_read_at = now
         try:
@@ -3350,13 +3372,13 @@ class ChannelsLivePusher:
             self._invalid_logged = out.invalid
 
     def _send_deadline(self) -> float:
-        linger_s = self._settings.linger_ms / 1000.0
-        return max(self._retry_at, (self._pending_since or 0.0) + linger_s)
+        linger_seconds = self._settings.linger_seconds
+        return max(self._retry_at, (self._pending_since or 0.0) + linger_seconds)
 
     def _refresh_deadline(self) -> float | None:
         if not self._held or self._registry_read_at is None:
             return None
-        return self._registry_read_at + self._settings.descriptor_refresh_ms / 1000.0
+        return self._registry_read_at + self._settings.descriptor_refresh_seconds
 
     def tick(self) -> float | None:
         """Fold arrivals, send what is due, and return the absolute ``clock`` time of the
@@ -3458,7 +3480,7 @@ class ChannelsLivePusher:
             self._wake.wait(None if deadline is None else max(0.0, deadline - self._clock()))
 
     def start(self, *, attach: bool = True) -> None:
-        """Run on a daemon thread; it attaches to the channels daemon first (``attach=False``
+        """Run on a daemon thread; it attaches to the channels service first (``attach=False``
         to feed :meth:`on_batch` directly)."""
         self._thread = threading.Thread(
             target=self._loop, args=(attach,), name="testerkit-live-channels", daemon=True
@@ -3496,6 +3518,23 @@ class ChannelsLivePusher:
             self._thread.join(timeout=2.0)
 
 
+def _renamed_durations(command):
+    """The old options of ``forward``, each refused with its new name."""
+    for old, new in FORWARD_OPTIONS.items():
+        command = _renamed(old, new, forward_note(old))(command)
+    return command
+
+
+def _refuse_old_variables() -> None:
+    """Refuse an old variable that is set: ignored without a message, the setting would have
+    no effect, and its number in milliseconds must not be read as seconds. An empty variable
+    is not set.
+    """
+    for old, new in FORWARD_VARIABLES.items():
+        if os.environ.get(old, "").strip():
+            raise click.UsageError(f"{old} is now {new}{forward_note(old)}")
+
+
 @main.command()
 @click.option(
     "--url",
@@ -3514,8 +3553,9 @@ class ChannelsLivePusher:
     type=click.Path(),
     help="Data dir to forward (default: resolved project data dir)",
 )
-@click.option("--interval", default=5.0, help="Seconds between polls")
-@click.option("--timeout", default=30.0, help="Per-request HTTP timeout (seconds)")
+@click.option("--interval-seconds", default=5.0, help="Seconds between polls")
+@click.option("--timeout-seconds", default=30.0, help="Per-request HTTP timeout (seconds)")
+@_renamed_durations
 @click.option("--once", is_flag=True, help="Forward what's available, then exit")
 @click.option(
     "--channels/--no-channels",
@@ -3558,11 +3598,11 @@ class ChannelsLivePusher:
     f"(default {_DEFAULT_CHANNEL_FLUSH_BYTES}, or ${_CHANNEL_FLUSH_BYTES_ENV}).",
 )
 @click.option(
-    "--channel-flush-age",
+    "--channel-flush-age-seconds",
     default=None,
     type=float,
     help=f"Send a channel stream's pending segments once the oldest is this many seconds "
-    f"old (default {_DEFAULT_CHANNEL_FLUSH_AGE_S:g}, or ${_CHANNEL_FLUSH_AGE_ENV}).",
+    f"old (default {_DEFAULT_CHANNEL_FLUSH_AGE_SECONDS:g}, or ${_CHANNEL_FLUSH_AGE_SECONDS_ENV}).",
 )
 @click.option(
     "--event-flush-bytes",
@@ -3572,11 +3612,11 @@ class ChannelsLivePusher:
     f"(default {_DEFAULT_EVENT_FLUSH_BYTES}, or ${_EVENT_FLUSH_BYTES_ENV}).",
 )
 @click.option(
-    "--event-flush-age",
+    "--event-flush-age-seconds",
     default=None,
     type=float,
     help=f"Send an event writer's pending rows once the oldest is this many seconds old "
-    f"(default {_DEFAULT_EVENT_FLUSH_AGE_S:g}, or ${_EVENT_FLUSH_AGE_ENV}). "
+    f"(default {_DEFAULT_EVENT_FLUSH_AGE_SECONDS:g}, or ${_EVENT_FLUSH_AGE_SECONDS_ENV}). "
     "--once always flushes everything.",
 )
 @click.option(
@@ -3589,12 +3629,12 @@ class ChannelsLivePusher:
     "--live-files-*, --live-events-*, --live-channels-*).",
 )
 @click.option(
-    "--live-linger-ms",
+    "--live-linger-seconds",
     type=float,
     default=None,
-    help=f"Wait up to this many ms after a run first changes before pushing it, to pack more "
-    f"changes per push (default {_DEFAULT_LIVE_LINGER_MS:g} = send as soon as produced, "
-    f"or ${_LIVE_LINGER_MS_ENV}).",
+    help=f"Wait up to this many seconds after a run first changes before pushing it, to pack more "
+    f"changes per push (default {_DEFAULT_LIVE_LINGER_SECONDS:g} = send as soon as produced, "
+    f"or ${_LIVE_LINGER_SECONDS_ENV}).",
 )
 @click.option(
     "--live-cpu-share",
@@ -3603,23 +3643,24 @@ class ChannelsLivePusher:
     help=f"Share of the time between pushes the runs pusher may spend projecting a run "
     f"(default {_DEFAULT_LIVE_CPU_SHARE:g}, between 0 and 1, or ${_LIVE_CPU_SHARE_ENV}). The "
     f"wait after a push is the last projection's wall time divided by this, capped by "
-    f"--live-max-gate-s.",
+    f"--live-max-gate-seconds.",
 )
 @click.option(
-    "--live-max-gate-s",
+    "--live-max-gate-seconds",
     type=float,
     default=None,
     help=f"Longest wait the CPU share may impose between two pushes of a run (default "
-    f"{_DEFAULT_LIVE_MAX_GATE_S:g} seconds, or ${_LIVE_MAX_GATE_S_ENV}). Above a projection "
+    f"{_DEFAULT_LIVE_MAX_GATE_SECONDS:g} seconds, or ${_LIVE_MAX_GATE_SECONDS_ENV}). "
+    f"Above a projection "
     f"of cap x share the cap wins and the pusher's share rises.",
 )
 @click.option(
-    "--live-min-interval-s",
+    "--live-min-interval-seconds",
     type=float,
     default=None,
     help=f"Shortest wait between two pushes of a run (default "
-    f"{_DEFAULT_LIVE_MIN_INTERVAL_S:g} seconds; 0 turns the floor off; or "
-    f"${_LIVE_MIN_INTERVAL_S_ENV}). Bounds the push rate per run; a lone change after a "
+    f"{_DEFAULT_LIVE_MIN_INTERVAL_SECONDS:g} seconds; 0 turns the floor off; or "
+    f"${_LIVE_MIN_INTERVAL_SECONDS_ENV}). Bounds the push rate per run; a lone change after a "
     f"quiet period still goes out at once.",
 )
 @click.option(
@@ -3630,12 +3671,12 @@ class ChannelsLivePusher:
     f"only 1 is supported, larger is treated as 1; or ${_LIVE_MAX_IN_FLIGHT_ENV}).",
 )
 @click.option(
-    "--live-keepalive-after",
+    "--live-keepalive-after-seconds",
     type=float,
     default=None,
     help=f"Seconds with nothing acknowledged before a run sends a header-only keep-alive "
-    f"(default {_DEFAULT_LIVE_KEEPALIVE_AFTER_S:g}; keep it below the server's lease "
-    f"TK_LIVE_LEASE_S, default 90; or ${_LIVE_KEEPALIVE_AFTER_ENV}).",
+    f"(default {_DEFAULT_LIVE_KEEPALIVE_AFTER_SECONDS:g}; keep it below the server's lease "
+    f"TK_LIVE_LEASE_S, default 90; or ${_LIVE_KEEPALIVE_AFTER_SECONDS_ENV}).",
 )
 @click.option(
     "--live-chunk-max-bytes",
@@ -3661,12 +3702,12 @@ class ChannelsLivePusher:
     f"The per-push log of document and byte counts shows the effect. Set before a run starts.",
 )
 @click.option(
-    "--live-files-linger-ms",
+    "--live-files-linger-seconds",
     type=float,
     default=None,
-    help=f"Wait up to this many ms after the first unsent live file update before sending, "
-    f"to pack more per request (default {_DEFAULT_LIVE_FILES_LINGER_MS:g} = send as soon as "
-    f"produced, or ${_LIVE_FILES_LINGER_MS_ENV}). Trades latency for fewer requests; the "
+    help=f"Wait up to this many seconds after the first unsent live file update before sending, "
+    f"to pack more per request (default {_DEFAULT_LIVE_FILES_LINGER_SECONDS:g} = send as soon as "
+    f"produced, or ${_LIVE_FILES_LINGER_SECONDS_ENV}). Trades latency for fewer requests; the "
     f"server bills per document written.",
 )
 @click.option(
@@ -3694,12 +3735,13 @@ class ChannelsLivePusher:
     f"out as sequential requests.",
 )
 @click.option(
-    "--live-files-ended-grace-s",
+    "--live-files-ended-grace-seconds",
     type=float,
     default=None,
     help=f"How long a finished streamed file waits for frames still in flight (they travel "
     f"on a separate stream from the events) before the missing bytes are sent as a gap "
-    f"(default {_DEFAULT_LIVE_FILES_ENDED_GRACE_S:g}, or ${_LIVE_FILES_ENDED_GRACE_S_ENV}). "
+    f"(default {_DEFAULT_LIVE_FILES_ENDED_GRACE_SECONDS:g}, "
+    f"or ${_LIVE_FILES_ENDED_GRACE_SECONDS_ENV}). "
     f"Longer means fewer spurious gaps but a later 'ended'; shown as gaps in the summary.",
 )
 @click.option(
@@ -3712,12 +3754,13 @@ class ChannelsLivePusher:
     f"durable upload still carries the file.",
 )
 @click.option(
-    "--live-events-linger-ms",
+    "--live-events-linger-seconds",
     type=float,
     default=None,
-    help=f"Wait up to this many ms after the first unsent live event before sending, to pack "
-    f"more per request (default {_DEFAULT_LIVE_EVENTS_LINGER_MS:g} = send as soon as produced, "
-    f"or ${_LIVE_EVENTS_LINGER_MS_ENV}). Trades latency for fewer requests; the server bills "
+    help=f"Wait up to this many seconds after the first unsent live event before sending, to pack "
+    f"more per request (default {_DEFAULT_LIVE_EVENTS_LINGER_SECONDS:g} "
+    f"= send as soon as produced, "
+    f"or ${_LIVE_EVENTS_LINGER_SECONDS_ENV}). Trades latency for fewer requests; the server bills "
     f"per document written.",
 )
 @click.option(
@@ -3753,12 +3796,13 @@ class ChannelsLivePusher:
     f"upload still carries every dropped event.",
 )
 @click.option(
-    "--live-channels-linger-ms",
+    "--live-channels-linger-seconds",
     type=float,
     default=None,
-    help=f"Wait up to this many ms after the first unsent live channel sample before sending, "
-    f"to pack more per request (default {_DEFAULT_LIVE_CHANNELS_LINGER_MS:g}; 0 = send as soon as "
-    f"produced; or ${_LIVE_CHANNELS_LINGER_MS_ENV}). Trades latency for fewer requests and "
+    help=f"Wait up to this many seconds after the first unsent live channel sample before sending, "
+    f"to pack more per request (default {_DEFAULT_LIVE_CHANNELS_LINGER_SECONDS:g}; "
+    f"0 = send as soon as "
+    f"produced; or ${_LIVE_CHANNELS_LINGER_SECONDS_ENV}). Trades latency for fewer requests and "
     f"fuller documents; the server bills per document written.",
 )
 @click.option(
@@ -3795,21 +3839,21 @@ class ChannelsLivePusher:
     f"durable upload still carries the samples.",
 )
 @click.option(
-    "--live-channels-descriptor-refresh-ms",
+    "--live-channels-descriptor-refresh-seconds",
     type=float,
     default=None,
-    help=f"Shortest wait between two reads of the channels daemon's registry while a channel "
+    help=f"Shortest wait between two reads of the channels service's registry while a channel "
     f"has no descriptor yet; its samples are held until it does (default "
-    f"{_DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS:g}, or "
-    f"${_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS_ENV}). Trades daemon load against the delay of a "
-    f"late-registering channel's first live samples.",
+    f"{_DEFAULT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS:g}, or "
+    f"${_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS_ENV}). Trades service load against the delay "
+    f"of a late-registering channel's first live samples.",
 )
 def forward(  # noqa: PLR0913
     url: str | None,
     token: str | None,
     data_dir: str | None,
-    interval: float,
-    timeout: float,
+    interval_seconds: float,
+    timeout_seconds: float,
     once: bool,
     channels: bool,
     files: bool,
@@ -3817,36 +3861,36 @@ def forward(  # noqa: PLR0913
     no_cursor: bool,
     max_bytes: int | None,
     channel_flush_bytes: int | None,
-    channel_flush_age: float | None,
+    channel_flush_age_seconds: float | None,
     event_flush_bytes: int | None,
-    event_flush_age: float | None,
+    event_flush_age_seconds: float | None,
     live: bool,
-    live_linger_ms: float | None,
+    live_linger_seconds: float | None,
     live_cpu_share: float | None,
-    live_max_gate_s: float | None,
-    live_min_interval_s: float | None,
+    live_max_gate_seconds: float | None,
+    live_min_interval_seconds: float | None,
     live_max_in_flight: int | None,
-    live_keepalive_after: float | None,
+    live_keepalive_after_seconds: float | None,
     live_chunk_max_bytes: int | None,
     live_max_writes: int | None,
     live_vector_bucket_width: int | None,
-    live_files_linger_ms: float | None,
+    live_files_linger_seconds: float | None,
     live_files_max_in_flight: int | None,
     live_files_chunk_max_bytes: int | None,
     live_files_max_writes: int | None,
-    live_files_ended_grace_s: float | None,
+    live_files_ended_grace_seconds: float | None,
     live_files_max_buffer_bytes: int | None,
-    live_events_linger_ms: float | None,
+    live_events_linger_seconds: float | None,
     live_events_max_in_flight: int | None,
     live_events_max_writes: int | None,
     live_events_max_body_bytes: int | None,
     live_events_max_buffer: int | None,
-    live_channels_linger_ms: float | None,
+    live_channels_linger_seconds: float | None,
     live_channels_max_in_flight: int | None,
     live_channels_max_writes: int | None,
     live_channels_chunk_max_bytes: int | None,
     live_channels_max_buffer_bytes: int | None,
-    live_channels_descriptor_refresh_ms: float | None,
+    live_channels_descriptor_refresh_seconds: float | None,
 ):
     """Forward this bench's data artifacts to a central server (store-and-forward).
 
@@ -3869,13 +3913,14 @@ def forward(  # noqa: PLR0913
     """
     from testerkit.data.data_dir import resolve_data_dir, resolve_server_token, resolve_server_url
 
+    _refuse_old_variables()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     resolved_max_bytes = _resolve_max_bytes(max_bytes)
     policy = ForwardBatchPolicy.resolve(
         channel_flush_bytes=channel_flush_bytes,
-        channel_flush_age=channel_flush_age,
+        channel_flush_age_seconds=channel_flush_age_seconds,
         event_flush_bytes=event_flush_bytes,
-        event_flush_age=event_flush_age,
+        event_flush_age_seconds=event_flush_age_seconds,
     )
     use_cursor = not no_cursor
     server = resolve_server_url(url)
@@ -3922,27 +3967,27 @@ def forward(  # noqa: PLR0913
         # failure here never touches the durable passes below.
         log.info("live push: %s → %s", resolved, server)
         live_settings = LiveSettings.resolve(
-            linger_ms=live_linger_ms,
+            linger_seconds=live_linger_seconds,
             max_in_flight=live_max_in_flight,
-            keepalive_after=live_keepalive_after,
+            keepalive_after_seconds=live_keepalive_after_seconds,
             chunk_max_bytes=live_chunk_max_bytes,
             max_writes=live_max_writes,
             vector_bucket_width=live_vector_bucket_width,
             cpu_share=live_cpu_share,
-            max_gate_s=live_max_gate_s,
-            min_interval_s=live_min_interval_s,
+            max_gate_seconds=live_max_gate_seconds,
+            min_interval_seconds=live_min_interval_seconds,
         )
         live_pusher = LivePusher(
-            lambda push: _post_live(server, token, push, timeout=timeout),
+            lambda push: _post_live(server, token, push, timeout=timeout_seconds),
             settings=live_settings,
         )
         live_pusher.start(lambda: EventStore(_data_dir=resolved))
         log.info("live events: %s → %s", events_dir, server)
         events_live_pusher = EventsLivePusher(
-            lambda push: _post_live_events(server, token, push, timeout=timeout),
+            lambda push: _post_live_events(server, token, push, timeout=timeout_seconds),
             durable_cursor=lambda: _load_cursor(cursor_path) if use_cursor else {},
             settings=LiveEventsSettings.resolve(
-                linger_ms=live_events_linger_ms,
+                linger_seconds=live_events_linger_seconds,
                 max_in_flight=live_events_max_in_flight,
                 max_writes=live_events_max_writes,
                 max_body_bytes=live_events_max_body_bytes,
@@ -3953,17 +3998,17 @@ def forward(  # noqa: PLR0913
         if files:
             log.info("live files: %s → %s", files_dir, server)
             files_live_pusher = FilesLivePusher(
-                lambda push: _post_live_files(server, token, push, timeout=timeout),
+                lambda push: _post_live_files(server, token, push, timeout=timeout_seconds),
                 files_dir,
                 durable_sent=lambda: (
                     _load_files_cursor(files_cursor_path) if use_cursor else set()
                 ),
                 settings=LiveFilesSettings.resolve(
-                    linger_ms=live_files_linger_ms,
+                    linger_seconds=live_files_linger_seconds,
                     max_in_flight=live_files_max_in_flight,
                     chunk_max_bytes=live_files_chunk_max_bytes,
                     max_writes=live_files_max_writes,
-                    ended_grace_s=live_files_ended_grace_s,
+                    ended_grace_seconds=live_files_ended_grace_seconds,
                     max_buffer_bytes=live_files_max_buffer_bytes,
                 ),
             )
@@ -3971,15 +4016,15 @@ def forward(  # noqa: PLR0913
         if channels:
             log.info("live channels: %s → %s", channels_dir, server)
             channels_live_pusher = ChannelsLivePusher(
-                lambda push: _post_live_channels(server, token, push, timeout=timeout),
+                lambda push: _post_live_channels(server, token, push, timeout=timeout_seconds),
                 channels_dir,
                 settings=LiveChannelsSettings.resolve(
-                    linger_ms=live_channels_linger_ms,
+                    linger_seconds=live_channels_linger_seconds,
                     max_in_flight=live_channels_max_in_flight,
                     chunk_max_bytes=live_channels_chunk_max_bytes,
                     max_writes=live_channels_max_writes,
                     max_buffer_bytes=live_channels_max_buffer_bytes,
-                    descriptor_refresh_ms=live_channels_descriptor_refresh_ms,
+                    descriptor_refresh_seconds=live_channels_descriptor_refresh_seconds,
                 ),
             )
             channels_live_pusher.start()
@@ -3987,7 +4032,7 @@ def forward(  # noqa: PLR0913
     wal_scanner = WalScanner()
     channel_scanner = ChannelScanner()
     try:
-        backoff = interval
+        backoff_seconds = interval_seconds
         while True:
             try:
                 result = _forward_all_once(
@@ -4001,7 +4046,7 @@ def forward(  # noqa: PLR0913
                     runs_cursor_path,
                     server,
                     token,
-                    timeout=timeout,
+                    timeout=timeout_seconds,
                     channels=channels,
                     files=files,
                     runs=runs,
@@ -4012,7 +4057,7 @@ def forward(  # noqa: PLR0913
                     wal_scanner=wal_scanner,
                     channel_scanner=channel_scanner,
                 )
-                backoff = interval  # reset after a clean pass
+                backoff_seconds = interval_seconds  # reset after a clean pass
                 disp = result.get("events")
                 if disp is not None:
                     log.info(
@@ -4034,12 +4079,12 @@ def forward(  # noqa: PLR0913
                     exc.close()
                 if once:
                     raise click.ClickException(f"forward failed: {exc}") from exc
-                time.sleep(min(backoff, 60.0))
-                backoff = min(backoff * 2, 60.0)
+                time.sleep(min(backoff_seconds, 60.0))
+                backoff_seconds = min(backoff_seconds * 2, 60.0)
                 continue
             if once:
                 return
-            time.sleep(interval)
+            time.sleep(interval_seconds)
 
     finally:
         if live_pusher is not None:

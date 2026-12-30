@@ -5,7 +5,7 @@ Run selection is how TesterKit chooses the station, part, sequence, fixture, pro
 This starts the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles) without a profile. Some lines are left out:
 
 ```text
-$ pytest --uut-serial=SN001 --no-test-profile
+$ pytest --uut-serial-number=SN001 --no-test-profile
 station:  bench_01   (default_station)
 part:  buck_3v3   (the only part definition)
 sequence:  rail   (default_sequence)
@@ -26,14 +26,14 @@ TesterKit uses the first entry that applies, from the left. Entries joined by "o
 
 | Kind | Order | If none applies |
 |---|---|---|
-| [Profile](../profiles/profiles.md): settings for running a sequence in one situation | `--test-profile`, `default_profile` | no profile |
-| [Station](../stations/stations.md): the file that lists a bench's instruments | `--station` or `--station-serial`, the computer's hostname, `default_station`, the only file, not counting a [base](../configuration/base-definitions.md) without bench details | none if there is no file, refused if there are several |
+| [Profile](../profiles/profiles.md): settings for running a sequence in one situation | `--test-profile`, `TESTERKIT_TEST_PROFILE`, `default_profile` | no profile |
+| [Station](../stations/stations.md): the file that lists a bench's instruments | `--station-definition` or `--station-serial-number`, the computer's hostname, `default_station`, the only file, not counting a [base](../configuration/base-definitions.md) without bench details | none if there is no file, refused if there are several |
 | [Part](../parts/parts.md): the specification of the product | `--uut-part-number`, the only file | none if there is no file, asked or refused if there are several |
 | [Sequence](../sequences/sequences.md): the tests to run, in order | `--sequence` or the profile (one with step settings but no sequence means a plain pytest run) or a sequence file given as the test path, `default_sequence` | plain pytest run |
-| [Fixture](../fixtures/fixtures.md): the hardware that wires the unit to the instruments | `--fixture`, the profile, `default_fixture`, the only file that fits | none if no test asks for one, asked or refused if several fit, refused if none does |
+| [Fixture](../fixtures/fixtures.md): the hardware that wires the unit to the instruments | `--fixture-definition`, the profile, `default_fixture`, the only file that fits | none if no test asks for one, asked or refused if several fit, refused if none does |
 | [Phase](../profiles/phases.md): the stage of testing the product is in | `--test-phase development`, the profile or `--test-phase` | `development` |
 
-"Asked or refused" depends on the phase: `development` refuses, other phases ask, except on a build server, where `CI` is set.
+"Asked or refused": you are asked, in every phase. Where nobody can answer, as on a build server with `CI` set, the run is refused.
 
 ## Hardware choices
 
@@ -41,10 +41,10 @@ When several files fit equally, TesterKit asks or refuses the start. With a seco
 
 ```text
 ERROR: station: 2 station definitions found (bench_01, bench_02) and nothing selects one
-  Fix: pass --station <id>, or set default_station in testerkit.yaml
+  Fix: pass --station-definition <id>, or set default_station in testerkit.yaml
 ```
 
-- **The hostname beats `default_station`.** A station file can name its computer, so all benches can share the project files. So can a [station asset](../stations/assets.md), the file of one physical bench, chosen by `--station-serial`.
+- **The hostname beats `default_station`.** A station file can name its computer, so all benches can share the project files. So can a [station asset](../stations/assets.md), the file of one physical bench, chosen by `--station-serial-number`.
 - **A sequence that lists [`parts`](../sequences/sequences.md#parts-a-sequence-is-for) refuses another part.** So does a fixture.
 - **A part has no default setting, and a profile can't name one.** This holds even if no test uses the part. If several files have the same part number, give `--uut-part-number` and `--uut-revision`.
 - **A fixture fits** if its file allows the chosen part and station, and they have the pins and instruments it connects. If you, the profile or `default_fixture` name one, it is used even if no test needs it. Otherwise TesterKit looks for one only if a selected test asks for it, [such as with the argument `pins` or `connections`](../fixtures/use-connections.md). A test that only loops over `context.connections` doesn't: name the fixture, or the step is `errored`.
@@ -61,11 +61,12 @@ The profile and the sequence say what is tested and with which limits. Neither i
 The start is also refused when:
 
 - the chosen name has no file
+- you give both `--test-profile` and `--no-test-profile`
 - you or the profile name a sequence and you give `--no-sequence`
 - the station isn't in the profile's `stations:` list, which only checks the choice
 - the named fixture doesn't fit, `default_fixture` included, even if another would
 
-**`--fixture` in place of the profile's fixture** gives a warning.
+**`--fixture-definition` in place of the profile's fixture** gives a warning.
 
 ## Announced reason
 

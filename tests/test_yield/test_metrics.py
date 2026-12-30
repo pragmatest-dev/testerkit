@@ -105,7 +105,7 @@ class TestFinalYield:
         ]
         assert calculate_final_yield(runs) == 1.0
 
-    def test_final_fail(self):
+    def test_a_later_failure_does_not_take_a_pass_back(self):
         runs = [
             {
                 "uut_serial_number": "A",
@@ -118,7 +118,24 @@ class TestFinalYield:
                 "run_started_at": "2026-01-01T01:00:00Z",
             },
         ]
+        assert calculate_final_yield(runs) == 1.0
+
+    def test_a_unit_must_pass_every_sequence_and_an_errored_run_is_an_attempt(self):
+        def run(minute: int, outcome: str, sequence_id: str) -> dict:
+            return {
+                "uut_serial_number": "A",
+                "run_outcome": outcome,
+                "sequence_id": sequence_id,
+                "run_started_at": f"2026-01-01T00:{minute:02d}:00Z",
+            }
+
+        runs = [run(0, "errored", "ict"), run(1, "passed", "ict"), run(2, "failed", "fct")]
+        assert calculate_fpy(runs) == 0.0
         assert calculate_final_yield(runs) == 0.0
+        assert calculate_final_yield(runs[:2]) == 1.0
+        assert calculate_fpy(runs[:2]) == 0.0
+        # A stopped run is not an attempt.
+        assert calculate_fpy([run(0, "terminated", "ict"), runs[1]]) == 1.0
 
 
 # ---------------------------------------------------------------------------

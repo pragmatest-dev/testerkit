@@ -79,8 +79,7 @@ The worst measurement decides the outcome of the step, and the worst step that o
 Here the phase is only a label. The [policies](../profiles/policies.md) of the phase, such as requiring a serial number, are not checked, because the steps already happened somewhere else. A phase that isn't in `testerkit.yaml` is saved as you wrote it, with a warning:
 
 ```text
-UserWarning: test_phase: unknown phase 'prodution'
-  Fix: did you mean 'production'? declared: development, production. To add it, name it under `phases:` in testerkit.yaml
+UserWarning: phase 'prodution' is not in testerkit.yaml: default policies apply (did you mean 'production'?)
 ```
 
 ## Client limits

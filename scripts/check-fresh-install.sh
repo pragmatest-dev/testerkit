@@ -45,7 +45,8 @@ cleanup() {
   # The runs start TesterKit's background services for these folders only; stop them first.
   for folder in "${project}" "${starter}"; do
     if [[ -x "${work}/venv/bin/testerkit" && -d "${folder}" ]]; then
-      (cd "${folder}" && timeout 30 "${work}/venv/bin/testerkit" daemon stop --all >/dev/null) || true
+      (cd "${folder}" && timeout 30 "${work}/venv/bin/testerkit" service stop --all >/dev/null) ||
+        echo "check-fresh-install: could not stop the services of ${folder}" >&2
     fi
   done
   rm -rf "${work}"
@@ -133,7 +134,7 @@ timeout 60 "${work}/venv/bin/testerkit" init "${starter}" --starter --no-git --n
   { echo "FAIL: testerkit init --starter" >&2; exit 1; }
 cd "${starter}"
 timeout 120 "${python}" -m pytest -q -p no:cacheprovider tests \
-  --station=starter --mock-instruments --uut-serial=PAGES001
+  --station-definition=starter --mock-instruments --uut-serial-number=PAGES001
 
 echo "== the operator pages"
 timeout 90 uv pip install --quiet --no-config --python "${python}" playwright

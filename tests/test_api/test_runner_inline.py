@@ -399,56 +399,6 @@ class TestCarriage:
         assert launched == []
 
 
-class TestAgentChecks:
-    def test_an_agent_cannot_use_auto_answers_by_an_inline_profile(
-        self, tmp_path: Path, launched: list[dict[str, Any]]
-    ) -> None:
-        with pytest.raises(ConfigError, match="profile's `use_auto_answers`"):
-            _start(
-                _bare_project(tmp_path),
-                started_by="agent",
-                inline_profile={"use_auto_answers": True},
-                mock_instruments=False,
-            )
-        assert launched == []
-
-    def test_an_inline_profile_that_mocks_lifts_the_refusal(
-        self, tmp_path: Path, launched: list[dict[str, Any]]
-    ) -> None:
-        _start(
-            _bare_project(tmp_path),
-            started_by="agent",
-            inline_profile={"use_auto_answers": True, "mock_instruments": True},
-        )
-        assert launched
-
-    def test_an_inline_profile_replaces_the_default_profile_in_the_check(
-        self, tmp_path: Path, launched: list[dict[str, Any]]
-    ) -> None:
-        project = _bare_project(tmp_path)
-        (project / "testerkit.yaml").write_text("name: demo\ndefault_profile: bench\n")
-        (project / "profiles").mkdir()
-        (project / "profiles" / "bench.yaml").write_text("use_auto_answers: true\n")
-        _start(project, started_by="agent", inline_profile={})
-        assert launched
-
-
-class TestInlineMocksKeepE5:
-    def test_inline_mocks_on_real_instruments_still_refuse_agent_auto_answers(
-        self, tmp_path: Path, launched: list[dict[str, Any]]
-    ) -> None:
-        body = {"steps": [{"name": "a", "test": "t.py::t", "mocks": [{"target": "x.y"}]}]}
-        with pytest.raises(ConfigError, match="profile's `use_auto_answers`"):
-            _start(
-                _bare_project(tmp_path),
-                started_by="agent",
-                inline_sequence=body,
-                inline_profile={"use_auto_answers": True},
-                mock_instruments=False,
-            )
-        assert launched == []
-
-
 def test_the_run_tool_takes_both_bodies_and_says_so() -> None:
     from testerkit.mcp.server import create_mcp_server
 

@@ -124,7 +124,7 @@ def test_verify_cascade_to_streaming_row(
     serial = f"test-{uuid4().hex[:8]}"
     result = run_pytest(
         pytester,
-        f"--uut-serial={serial}",
+        f"--uut-serial-number={serial}",
         "--mock-instruments",
         "-q",
     )
@@ -165,7 +165,7 @@ def test_measure_alone_still_stamps_done(pytester: pytest.Pytester) -> None:
     serial = f"test-{uuid4().hex[:8]}"
     result = run_pytest(
         pytester,
-        f"--uut-serial={serial}",
+        f"--uut-serial-number={serial}",
         "--mock-instruments",
         "-q",
     )
@@ -210,7 +210,7 @@ def test_in_test_vector_iteration_allows_repeat_name(pytester: pytest.Pytester) 
     serial = f"test-{uuid4().hex[:8]}"
     result = run_pytest(
         pytester,
-        f"--uut-serial={serial}",
+        f"--uut-serial-number={serial}",
         "--mock-instruments",
         "-q",
     )

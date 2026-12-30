@@ -10,8 +10,10 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
   other phase ask each time. A fixture with several sites asks for each site's unit.
 - **Needs Attention**: files that do not load, and units that failed a sequence and have not passed the whole of it since,
   with the reading and its limit. Rehearsals don't count.
+  It is collapsed while nothing does.
 - **Project**: sequences, profiles, parts, stations, fixtures and instruments.
-- **Runs**: runs by unit, with their steps and readings, updated while a run is in progress.
+- **Runs**: the 10 latest runs, newest first, with their steps and readings, updated while a run is in progress. **All Runs**
+  opens the Results page, which lists every run.
 - **Run sequence**, **Run step** and **Debug** above the lines of a sequence file. Debug stops at breakpoints in
   tests and drivers; Stop ends the step and runs the sequence's cleanup. It needs the Python Debugger extension.
 - **Stop**, in the Run section while a run started here is going: the step ends and the cleanup runs. Pressing it again never
@@ -28,7 +30,7 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
   on pytest for the `tests` folder in `.vscode/settings.json`, unless you chose a test setup there already. It needs the Python extension.
 - **AI assistants**: Copilot gets TesterKit's tools from the extension, in VS Code 1.101 or newer. **Set Up AI Assistant** adds
   the skills that tell it when to use them. For Claude Code, Cursor, Cline and Codex, it runs the matching
-  `testerkit setup` command. It is in the Project section's **…** menu, in the Command Palette, and in the section itself while the
+  `testerkit setup` command. It is in the **…** menu of the Run and Project sections, in the Command Palette, and in the section itself while the
   assistant in your editor is not set up. The tools can start runs and change project files; whether the assistant
   asks first depends on its own settings.
 
@@ -40,5 +42,5 @@ tests use the same one. The panel says what is missing and offers to fix it:
 - **Update TesterKit** when it is older than 0.8.0, which this extension needs.
 
 Each shows its commands before it runs them. With Copilot in the editor, **Create** and **Install** have a second button that adds
-its skills too, and **Update** renews them. Later, **Install or Update TesterKit** and **Choose Python** are in the Project section's **…** menu.
+its skills too, and **Update** renews them. Later, **Install or Update TesterKit** and **Choose Python** are in the **…** menu of the Run and Project sections.
 It uses the Python named in `testerkit.python`, then the project's `.venv`, then the interpreter chosen in the Python extension.

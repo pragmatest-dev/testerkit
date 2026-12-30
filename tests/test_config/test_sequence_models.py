@@ -21,7 +21,7 @@ from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.enums import Comparator
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileStep
-from testerkit.models.sequence import CallStep, PromptStep, SequenceConfig, SequenceStep
+from testerkit.models.sequence import PromptStep, SequenceConfig, SequenceStepConfig, TestStepConfig
 from testerkit.models.test_config import (
     GeneratorCall,
     Limit,
@@ -36,8 +36,8 @@ from testerkit.store import load_sequence
 STEP = {"name": "rail", "test": "tests/test_rail.py::test_rail"}
 
 
-def _step(**extra: Any) -> SequenceStep:
-    return SequenceStep.model_validate(STEP | extra)
+def _step(**extra: Any) -> TestStepConfig:
+    return TestStepConfig.model_validate(STEP | extra)
 
 
 def _fail(model: type, data: dict[str, Any]) -> str:
@@ -142,7 +142,7 @@ class TestStepName:
 
     @pytest.mark.parametrize("name", ["1rail", "rail/a", "rail a", "rail-a", ""])
     def test_other_names_fail(self, name):
-        assert "step name" in _fail(SequenceStep, STEP | {"name": name})
+        assert "step name" in _fail(TestStepConfig, STEP | {"name": name})
 
     def test_duplicate_names_fail(self):
         msg = _fail(SequenceConfig, {"id": "s", "steps": [STEP, STEP]})
@@ -152,7 +152,7 @@ class TestStepName:
         SequenceConfig.model_validate({"id": "s", "steps": [STEP, STEP | {"name": "rail_b"}]})
 
     def test_step_id_key_says_use_name(self):
-        msg = _fail(SequenceStep, {"id": "rail", "test": "t.py::t"})
+        msg = _fail(TestStepConfig, {"id": "rail", "test": "t.py::t"})
         assert "`id` is no longer a key here" in msg
         assert "use `name:`" in msg
 
@@ -162,22 +162,22 @@ class TestMarks:
         assert _step(marks=[{"flaky": 2}]).marks == [{"flaky": 2}]
 
     def test_testerkit_mark_points_to_the_key(self):
-        msg = _fail(SequenceStep, STEP | {"marks": [{"testerkit_limits": {}}]})
+        msg = _fail(TestStepConfig, STEP | {"marks": [{"testerkit_limits": {}}]})
         assert "use the `limits:` key" in msg
 
     def test_parametrize_points_to_sweeps(self):
-        msg = _fail(SequenceStep, STEP | {"marks": [{"parametrize": ["a", [1]]}]})
+        msg = _fail(TestStepConfig, STEP | {"marks": [{"parametrize": ["a", [1]]}]})
         assert "use `sweeps:`" in msg
 
     def test_entry_must_be_single_key(self):
-        assert "single-key" in _fail(SequenceStep, STEP | {"marks": [{"a": 1, "b": 2}]})
+        assert "single-key" in _fail(TestStepConfig, STEP | {"marks": [{"a": 1, "b": 2}]})
 
     def test_sequence_level_marks_are_checked_too(self):
         msg = _fail(SequenceConfig, {"id": "s", "marks": [{"testerkit_retry": {}}]})
         assert "use the `retry:` key" in msg
 
     def test_skip_mark_points_to_the_key(self):
-        msg = _fail(SequenceStep, STEP | {"marks": [{"skip": {"reason": "x"}}]})
+        msg = _fail(TestStepConfig, STEP | {"marks": [{"skip": {"reason": "x"}}]})
         assert "use the `skip:` key" in msg
         assert "use the `skip:` key" in _fail(
             SequenceConfig, {"id": "s", "marks": [{"skip": None}]}
@@ -194,14 +194,16 @@ class TestSkip:
         assert _step(skip="no load fitted").skip == "no load fitted"
 
     def test_an_empty_reason_fails(self):
-        assert "empty reason" in _fail(SequenceStep, STEP | {"skip": " "})
+        assert "empty reason" in _fail(TestStepConfig, STEP | {"skip": " "})
 
     def test_sequence_level_skip_is_not_a_key(self):
         with pytest.raises(ValidationError):
             SequenceConfig.model_validate({"id": "s", "skip": True})
 
     def test_call_and_prompt_steps_take_skip(self):
-        assert CallStep.model_validate({"name": "c", "sequence": "other", "skip": True}).skip
+        assert SequenceStepConfig.model_validate(
+            {"name": "c", "sequence": "other", "skip": True}
+        ).skip
         step = PromptStep.model_validate(
             {"name": "p", "prompt": {"message": "go"}, "skip": "later"}
         )
@@ -245,7 +247,7 @@ class TestParamsAndSweeps:
         _step(params={"vin": 5}, sweeps=[{"load": [1, 2]}])
 
     def test_same_key_in_two_sweep_layers_fails_naming_step_and_key(self):
-        msg = _fail(SequenceStep, STEP | {"sweeps": [{"vin": [1, 2]}, {"vin": [3, 4]}]})
+        msg = _fail(TestStepConfig, STEP | {"sweeps": [{"vin": [1, 2]}, {"vin": [3, 4]}]})
         assert "step 'rail'" in msg
         assert "vin" in msg
         assert "more than one item under `sweeps:`" in msg
@@ -298,7 +300,7 @@ class TestParamInLimits:
         ],
     )
     def test_param_elsewhere_in_a_limit_fails(self, limit):
-        msg = _fail(SequenceStep, STEP | {"limits": {"v": limit}})
+        msg = _fail(TestStepConfig, STEP | {"limits": {"v": limit}})
         assert "allowed only in a limit's `low`, `high`, `nominal` and `characteristic`" in msg
 
     def test_param_elsewhere_in_sequence_limits_fails(self):
@@ -322,7 +324,7 @@ class TestOldKeys:
     )
     def test_old_key_errors_with_replacement(self, old, fix):
         for model, data in (
-            (SequenceStep, STEP | {old: {}}),
+            (TestStepConfig, STEP | {old: {}}),
             (SequenceConfig, {"id": "s", old: {}}),
         ):
             msg = _fail(model, data)
@@ -330,7 +332,7 @@ class TestOldKeys:
             assert f"use {fix}" in msg
 
     def test_unknown_key_is_forbidden(self):
-        assert "extra" in _fail(SequenceStep, STEP | {"loop": 3}).lower()
+        assert "extra" in _fail(TestStepConfig, STEP | {"loop": 3}).lower()
 
     def test_a_sequence_level_description_loads(self):
         assert SequenceConfig.model_validate({"id": "s", "description": "x"}).description == "x"
@@ -357,7 +359,7 @@ class TestFields:
         assert step.on_fail == "stop"
 
     def test_on_fail_values(self):
-        assert "on_fail" in _fail(SequenceStep, STEP | {"on_fail": "abort"})
+        assert "on_fail" in _fail(TestStepConfig, STEP | {"on_fail": "abort"})
 
 
 def _seq(*steps: dict[str, Any]) -> SequenceConfig:
@@ -472,7 +474,7 @@ class TestStepKinds:
             {"name": "sub", "sequence": "other", "params": {"vin": 5}},
             {"name": "ask", "prompt": "go"},
         )
-        assert [type(s) for s in seq.main] == [SequenceStep, CallStep, PromptStep]
+        assert [type(s) for s in seq.main] == [TestStepConfig, SequenceStepConfig, PromptStep]
 
     def test_call_step_keeps_only_what_the_callee_declares(self):
         seq = _seq(
@@ -487,7 +489,7 @@ class TestStepKinds:
                 "on_fail": "stop",
             }
         )
-        assert isinstance(seq.main[0], CallStep)
+        assert isinstance(seq.main[0], SequenceStepConfig)
 
     @pytest.mark.parametrize(
         ("field", "value"),
@@ -503,7 +505,7 @@ class TestStepKinds:
         ],
     )
     def test_call_step_fields_that_reach_inside_the_callee_are_errors(self, field, value):
-        msg = _fail(CallStep, {"name": "sub", "sequence": "other", field: value})
+        msg = _fail(SequenceStepConfig, {"name": "sub", "sequence": "other", field: value})
         assert f"a call step cannot set `{field}:`" in msg
         assert "called sequence" in msg
 
@@ -539,7 +541,7 @@ class TestStepKinds:
     def test_a_dumped_sequence_loads_back(self):
         seq = _seq(STEP, {"name": "sub", "sequence": "o"}, {"name": "ask", "prompt": "go"})
         again = SequenceConfig.model_validate({"id": "s"} | seq.model_dump(exclude_defaults=True))
-        assert [type(s) for s in again.main] == [SequenceStep, CallStep, PromptStep]
+        assert [type(s) for s in again.main] == [TestStepConfig, SequenceStepConfig, PromptStep]
         assert list(seq.main[0].model_dump(exclude_defaults=True)) == ["name", "test"]
 
 
@@ -704,7 +706,7 @@ class TestPromptLoadErrors:
             "prompts": {"lux": {"message": "m", "prompt_type": "number", "limit": {"low": 1}}},
             "limits": {"lux": {"low": 1, "high": 2}},
         }
-        msg = _fail(SequenceStep, STEP | data)
+        msg = _fail(TestStepConfig, STEP | data)
         assert "`lux` has a `limit:` in `prompts:` and an entry in `limits:`" in msg
         assert "`lux` has a `limit:`" in _fail(SequenceConfig, {"id": "s"} | data)
 
@@ -748,7 +750,7 @@ class TestAutoAnswerLoadErrors:
             {"id": "s", **(sequence_extra or {}), "steps": [STEP | step_extra]}
         )
         step = seq.main[0]
-        assert isinstance(step, SequenceStep)
+        assert isinstance(step, TestStepConfig)
         return effective_step(seq, step)
 
     def test_key_naming_no_prompt_errors(self):

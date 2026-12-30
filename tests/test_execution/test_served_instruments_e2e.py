@@ -134,7 +134,11 @@ def _project(
 def _run(pytester: pytest.Pytester) -> tuple[pytest.RunResult, str, str]:
     first, second = uuid.uuid4().hex, uuid.uuid4().hex
     result = pytester.runpytest_subprocess(
-        "--fixture=two", "--station=bench", f"--uut-serials={first},{second}", "-p", "no:randomly"
+        "--fixture-definition=two",
+        "--station-definition=bench",
+        f"--uut-serial-numbers={first},{second}",
+        "-p",
+        "no:randomly",
     )
     return result, first, second
 
@@ -145,9 +149,9 @@ def _run_here(pytester: pytest.Pytester) -> tuple[pytest.RunResult, str, str]:
     first, second = uuid.uuid4().hex, uuid.uuid4().hex
     result = run_pytest(
         pytester,
-        "--fixture=two",
-        "--station=bench",
-        f"--uut-serials={first},{second}",
+        "--fixture-definition=two",
+        "--station-definition=bench",
+        f"--uut-serial-numbers={first},{second}",
         "-p",
         "no:randomly",
     )
@@ -261,7 +265,10 @@ def test_a_single_site_run_may_take_instrument(pytester: pytest.Pytester) -> Non
         fixture=_FIXTURE.replace("sites:\n  - name: left\n  - name: right\n", ""),
     )
     result = run_pytest(
-        pytester, "--fixture=two", "--station=bench", f"--uut-serial={uuid.uuid4().hex}"
+        pytester,
+        "--fixture-definition=two",
+        "--station-definition=bench",
+        f"--uut-serial-number={uuid.uuid4().hex}",
     )
     assert result.ret == 0, _text(result)
 

@@ -23,7 +23,7 @@ from testerkit.execution.profile_steps import check_profile_steps
 from testerkit.execution.sequence import check_requires, load_called
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.project import ProfileConfig
-from testerkit.models.sequence import ActionStep, SequenceConfig, SequenceStep
+from testerkit.models.sequence import ActionStep, SequenceConfig, TestStepConfig
 from testerkit.schema_export import SCHEMA_MAP
 from testerkit.store import load_sequence
 
@@ -128,7 +128,7 @@ class TestAction:
         )
         assert all(isinstance(s, ActionStep) for s in seq.all_steps)
         assert isinstance(seq.setup[0], ActionStep) and seq.setup[0].test == T
-        assert not isinstance(seq.setup[0], SequenceStep)
+        assert not isinstance(seq.setup[0], TestStepConfig)
 
     def test_limits_on_an_action_are_refused_as_an_unsupported_key(self) -> None:
         error = _refused(steps=[{"name": "go", "action": T, "limits": {"v": {"low": 1}}}])
@@ -154,13 +154,13 @@ class TestUnknownKeys:
             (
                 {"test": T, "retry": {"max_attempts": 3}},
                 "retry.max_attempts",
-                "`retry:` takes: `max_retries`, `delay`, `when`",
+                "`retry:` takes: `max_retries`, `delay_seconds`, `when`",
                 "max_retries",
             ),
             (
                 {"action": T, "retry": {"bogus": 3}},
                 "retry.bogus",
-                "`retry:` takes: `max_retries`, `delay`, `when`",
+                "`retry:` takes: `max_retries`, `delay_seconds`, `when`",
                 None,
             ),
             (
@@ -308,7 +308,7 @@ class TestSurfaces:
             "steps:\n  - {name: a, action: tests/test_rail.py::test_rail, limits: {v: {low: 1}}}\n"
         )
         (result,) = validate_project(project, [Path("sequences/bad.yaml")]).files
-        assert result.status == "FAIL"
+        assert result.status == "failed"
         assert "takes no `limits:`" in result.errors[0]
 
     def test_validate_warns_when_an_action_takes_verify(self, project: Path) -> None:
@@ -323,7 +323,7 @@ class TestSurfaces:
             "  - {name: quiet, action: tests/test_rail.py::test_plain}\n"
         )
         (result,) = validate_project(project, [Path("sequences/warns.yaml")]).files
-        assert result.status == "OK", result.errors
+        assert result.status == "passed", result.errors
         warnings = [line for line in result.previews if line.startswith("warning:")]
         assert len(warnings) == 1
         assert "'judges' takes `verify`" in warnings[0] and "`test:`" in warnings[0]

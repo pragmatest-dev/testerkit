@@ -9,12 +9,16 @@ Key concepts:
 - Both share the same base: function + direction + parameters + specs
 - Direction pairing happens here: UUT OUTPUT ↔ Instrument INPUT
 - Matching is multi-tier: function → direction → range → accuracy → resolution
+- Ranges and conditions are compared whole, from a part's signals and its bands
+- A measuring channel may serve several requirements; a source serves one
 """
 
 from __future__ import annotations
 
+import itertools
 import logging
-from collections.abc import Iterable
+import math
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,23 +28,33 @@ if TYPE_CHECKING:
 
 from pydantic import BaseModel, Field
 
-from testerkit.models.bounds import describe_bound
+from testerkit.models.bounds import describe_bound, describe_quantity
 from testerkit.models.capability import (
     AccuracySpec,
     Attribute,
     Condition,
     Control,
     InstrumentCapability,
+    ListSpec,
+    PartBand,
+    PointSpec,
     RangeSpec,
     ResolutionSpec,
     Signal,
     SpecBand,
+    band_tests,
     describe_values,
     select_band,
     to_standard_unit,
 )
-from testerkit.models.enums import Direction, MatchDepth, MeasurementFunction
+from testerkit.models.enums import Comparator, Direction, MatchDepth, MeasurementFunction
+from testerkit.models.names_and_units import (
+    names_looked_up_once,
+    project_names_and_units,
+    resolve_unit,
+)
 from testerkit.models.part import PartCharacteristic, PartDefinition
+from testerkit.models.test_config import is_switch
 from testerkit.store import (
     get_part,
     get_station,
@@ -145,6 +159,8 @@ class MatchResult(BaseModel):
     unchecked: list[str] = Field(default_factory=list)
     # Every unspecified operating point, as text; the run decides warning or error.
     problems: list[str] = Field(default_factory=list)
+    # One meter for several readings, and readings by a supply's readback (Y313).
+    notes: list[str] = Field(default_factory=list)
 
 
 class StationMatch(BaseModel):
@@ -183,6 +199,7 @@ class MatchStationRow(BaseModel):
     missing: list[str]
     problems: list[str] = []
     unchecked: list[str] = []
+    notes: list[str] = []
 
 
 class MatchedBy(BaseModel):
@@ -191,6 +208,7 @@ class MatchedBy(BaseModel):
     role: str
     capability: str
     channel: str | None = None
+    readback: bool = False
 
 
 class RequirementMatch(BaseModel):
@@ -275,11 +293,24 @@ def get_required_capabilities(part: PartDefinition) -> list[CapabilityRequiremen
             CapabilityRequirement(
                 capability=char,
                 characteristic_name=char_name,
-                pins=char.resolved_pins,
+                pins=_pins(part, char),
             )
         )
 
     return requirements
+
+
+def _pins(part: PartDefinition, char: PartCharacteristic) -> list[str]:
+    """The pins a characteristic is read at, also when it names a net or a bus; a net or bus
+    without pins stands for itself."""
+    if char.resolved_pins:
+        return char.resolved_pins
+    if char.net:
+        return [name for name, pin in part.pins.items() if pin.net == char.net] or [char.net]
+    group = part.signal_groups.get(char.signal_group or "")
+    if group and group.signals:
+        return [signal.pin for signal in group.signals]
+    return [char.signal_group] if char.signal_group else []
 
 
 def get_station_capabilities(station_config: StationDefinition) -> list[StationCapability]:
@@ -400,24 +431,19 @@ def capability_satisfies(
     if depth == MatchDepth.DIRECTION:
         return True
 
-    # Build operating point early — needed for condition-dependent range checks
-    operating_point = _build_operating_point(
-        required.signals, required.conditions, station_cap.controls
-    )
-
-    # Tier 3: Signal range containment (condition-aware via SpecBand.range)
-    for measure_name, req_measure in required.signals.items():
-        inst_measure = station_cap.signals.get(measure_name)
-        if inst_measure is None:
-            # Instrument doesn't have this measure
-            if req_measure.range is not None or req_measure.value is not None:
-                return False
-            continue
-        if not _signal_range_contains(inst_measure, req_measure, operating_point):
-            return False
+    # Tier 3: values and conditions, as whole ranges
+    if not _compare(station_cap, required).covered:
+        return False
 
     if depth == MatchDepth.RANGE:
         return True
+
+    operating_point = _build_operating_point(
+        required.signals, required.conditions, station_cap.controls
+    )
+    for name, condition in station_cap.conditions.items():
+        if condition.default is not None:
+            operating_point.setdefault(name, _default_of(condition))
 
     # Tier 4: Accuracy check
     for measure_name, req_measure in required.signals.items():
@@ -457,38 +483,27 @@ def _build_operating_point(
     Numbers are in the base unit of their quantity, the unit the bands are compared in.
     """
     point: dict[str, float | str | bool] = {}
-    for name, m in signals.items():
-        unit = m.unit or (m.range.unit if m.range is not None else None)
-        if m.value is not None:
-            point[name] = to_standard_unit(m.value, unit)
-        elif m.range is not None:
-            number = _range_point(m.range)
-            if number is not None:
-                point[name] = to_standard_unit(number, unit)
-    if conditions:
-        for name, c in conditions.items():
-            if c.range is not None:
-                number = _range_point(c.range)
-                if number is not None:
-                    point[name] = to_standard_unit(number, c.unit or c.range.unit)
-    if controls:
-        for name, ctrl in controls.items():
-            if name not in point and ctrl.default is not None:
-                default = ctrl.default
-                if isinstance(default, (int, float)) and not isinstance(default, bool):
-                    unit = ctrl.unit or (ctrl.range.unit if ctrl.range is not None else None)
-                    default = to_standard_unit(default, unit)
-                point[name] = default
+    for name, signal in signals.items():
+        need = _signal_need(signal)
+        if need is not None:
+            point[name] = _middle(signal.range, need)
+    for name, condition in (conditions or {}).items():
+        if condition.range is not None:
+            need = _reading(condition.range, condition.unit)
+            if need is not None:
+                point[name] = _middle(condition.range, need)
+    for name, control in (controls or {}).items():
+        if name not in point and control.default is not None:
+            point[name] = _default_of(control)
     return point
 
 
-def _range_point(range_: RangeSpec) -> float | None:
-    """The middle of a range, or its one given bound."""
-    if range_.low is not None and range_.high is not None:
-        return (range_.low + range_.high) / 2
-    if range_.low is not None:
-        return range_.low
-    return range_.high
+def _middle(range_: RangeSpec | None, need: _Need) -> float:
+    """The middle of a range with both ends, else the one value or end."""
+    low, high = (_written(end) if isinstance(end, float) else float(end) for end in need)
+    if range_ is None or (range_.low is not None and range_.high is not None):
+        return (low + high) / 2
+    return low
 
 
 def get_spec_at(measure: Signal, operating_point: dict[str, float | str | bool]) -> SpecBand | None:
@@ -534,13 +549,6 @@ def _get_resolution_at(
     return _get_spec_field(measure, "resolution", operating_point)
 
 
-def _get_range_at(
-    measure: Signal,
-    operating_point: dict[str, float | str | bool],
-) -> RangeSpec | None:
-    return _get_spec_field(measure, "range", operating_point)
-
-
 def _accuracy_sufficient(inst: AccuracySpec, req: AccuracySpec) -> bool:
     """Check if instrument accuracy is better than (<=) required.
 
@@ -577,24 +585,144 @@ def _resolution_sufficient(inst: ResolutionSpec, req: ResolutionSpec) -> bool:
     return True
 
 
-def _standard_bounds(range_: RangeSpec) -> tuple[float | None, float | None]:
-    """A range's bounds in the standard unit of its quantity."""
-    low = None if range_.low is None else to_standard_unit(range_.low, range_.unit)
-    high = None if range_.high is None else to_standard_unit(range_.high, range_.unit)
+# One place turns a stated value, range, list or band into numbers in the base unit of its
+# quantity (Y313). A unit written on a range, point or list comes first, else the unit
+# beside it (``unit:`` of the signal, condition, control or band).
+
+
+def _base(value: str | float | bool, unit: str | None) -> str | float | bool:
+    if isinstance(value, (str, bool)):
+        return value
+    return to_standard_unit(value, unit)
+
+
+class _Excluded(float):
+    """An end a range leaves out: the nearest number inside the range, which keeps the
+    written end for messages. Comparing two ranges by their ends then needs no other rule."""
+
+    end: float
+
+    def __new__(cls, end: float, inwards: float) -> _Excluded:
+        number = super().__new__(cls, math.nextafter(end, inwards))
+        number.end = end
+        return number
+
+
+def _written(number: float) -> float:
+    return number.end if isinstance(number, _Excluded) else number
+
+
+def _shown(number: float) -> str:
+    if isinstance(number, _Excluded):
+        return f"{'below' if number < number.end else 'above'} {number.end:g}"
+    return f"{number:g}"
+
+
+# The comparators that leave out the low end, and those that leave out the high end.
+_LOW_EXCLUDED = {Comparator.GT, Comparator.GTLE, Comparator.GTLT}
+_HIGH_EXCLUDED = {Comparator.LT, Comparator.GELT, Comparator.GTLT}
+
+
+def _bounds(range_: RangeSpec, unit: str | None) -> tuple[float | None, float | None]:
+    unit = range_.unit or unit
+    low = None if range_.low is None else to_standard_unit(range_.low, unit)
+    high = None if range_.high is None else to_standard_unit(range_.high, unit)
+    if low is not None and range_.comparator in _LOW_EXCLUDED:
+        low = _Excluded(low, math.inf)
+    if high is not None and range_.comparator in _HIGH_EXCLUDED:
+        high = _Excluded(high, -math.inf)
     return low, high
 
 
+def _reading(spec: Any, unit: str | None = None) -> _Need | None:
+    """A range or one value as its two ends; words and lists as their members."""
+    if isinstance(spec, RangeSpec):
+        ends = [end for end in _bounds(spec, unit) if end is not None]
+        return (ends[0], ends[-1]) if ends else None
+    if isinstance(spec, PointSpec):
+        return _reading(spec.value, spec.unit or unit)
+    if isinstance(spec, ListSpec):
+        return _reading(spec.values, spec.unit or unit)
+    if isinstance(spec, list):
+        return [_base(member, unit) for member in spec]
+    if spec is None:
+        return None
+    if isinstance(spec, (str, bool)):
+        return [spec]
+    number = to_standard_unit(spec, unit)
+    return (number, number)
+
+
+def _default_of(entry: Condition | Control) -> str | float | bool:
+    assert entry.default is not None
+    unit = (entry.range.unit if entry.range else None) or entry.unit
+    return _base(entry.default, unit)
+
+
 def describe_requirement(requirement: CapabilityRequirement) -> str:
-    """A requirement in words: its function, direction and each signal's required range."""
+    """A requirement in words: its function, direction and each signal's required range; for
+    one written only in bands, their values and conditions."""
     parts = [f"{requirement.function.value} {requirement.direction.value}"]
     for name, signal in requirement.signals.items():
         if signal.range is not None:
             rng = signal.range
+            unit = rng.unit or signal.unit or ""
             parts.append(
-                f"{name} "
-                + describe_bound(rng.low, rng.high, rng.comparator.value, rng.unit, "range")
+                f"{name} " + describe_bound(rng.low, rng.high, rng.comparator.value, unit, "range")
             )
+    if all(s.value is None and s.range is None for s in requirement.signals.values()):
+        bands = _describe_bands(requirement)
+        if bands:
+            parts.append(bands)
     return ", ".join(parts)
+
+
+def _describe_bands(requirement: CapabilityRequirement) -> str:
+    """The values a part's bands state, each with its conditions: ``500 V at load 1``."""
+    texts = []
+    for band in getattr(requirement.capability, "bands", []):
+        if not isinstance(band, PartBand):
+            continue
+        unit = band.unit or requirement.capability.unit or ""
+        if band.low is not None and band.high is not None:
+            value = f"{describe_quantity(band.low, unit)} to {describe_quantity(band.high, unit)}"
+        elif band.high is not None:
+            value = f"up to {describe_quantity(band.high, unit)}"
+        elif band.low is not None:
+            value = f"from {describe_quantity(band.low, unit)}"
+        elif isinstance(band.nominal, (int, float)):
+            value = describe_quantity(band.nominal, unit)
+        else:
+            continue
+        conditions = {
+            name: _describe_condition(c.range, c.options, c.unit)
+            for name, c in requirement.conditions.items()
+        } | {name: _describe_condition(spec) for name, spec in band.when.items()}
+        at = ", ".join(f"{name} {text}" for name, text in conditions.items() if text)
+        texts.append(f"{value} at {at}" if at else value)
+    return "; ".join(dict.fromkeys(texts))
+
+
+def _describe_condition(
+    spec: Any, options: list[Any] | None = None, unit: str | None = None
+) -> str:
+    """One condition of a part, in the unit it is written in."""
+    if isinstance(spec, RangeSpec):
+        unit = unit or spec.unit
+        if spec.low is not None and spec.high is not None and spec.low != spec.high:
+            return f"{describe_quantity(spec.low, unit)} to {describe_quantity(spec.high, unit)}"
+        end = spec.low if spec.low is not None else spec.high
+        return describe_quantity(end, unit) if end is not None else ""
+    if isinstance(spec, PointSpec):
+        return describe_quantity(spec.value, spec.unit)
+    if isinstance(spec, ListSpec):
+        spec, unit = spec.values, spec.unit
+    if spec is None:
+        spec = options or []
+    members = spec if isinstance(spec, list) else [spec]
+    return " or ".join(
+        describe_quantity(m, unit or "") if isinstance(m, float) else str(m) for m in members
+    )
 
 
 def _names(names: Iterable[str]) -> str:
@@ -602,138 +730,610 @@ def _names(names: Iterable[str]) -> str:
     return ", ".join(f"`{name}`" for name in sorted(names)) or "nothing"
 
 
-def _band_findings(
+# -----------------------------------------------------------------------------
+# Comparison of one requirement with one capability (Y313)
+# -----------------------------------------------------------------------------
+
+#: A needed value: the two ends of a range (equal for one value), or the members of a set.
+_Need = tuple[float, float] | tuple[str | float | bool, ...] | list[str | float | bool]
+
+
+class _Fit(BaseModel):
+    """How one capability compares with one requirement."""
+
+    lacks: bool = False  # a signal or a value the instrument does not have
+    beyond: list[str] = Field(default_factory=list)  # outside all the instrument states
+    gaps: list[str] = Field(default_factory=list)
+    unchecked: list[str] = Field(default_factory=list)
+
+    @property
+    def covered(self) -> bool:
+        return not (self.lacks or self.beyond)
+
+
+def _signal_need(signal: Signal) -> tuple[float, float] | None:
+    if signal.value is not None:
+        number = to_standard_unit(signal.value, signal.unit)
+        return (number, number)
+    if signal.range is None:
+        return None
+    low, high = _bounds(signal.range, signal.unit)
+    ends = [end for end in (low, high) if end is not None]
+    return (ends[0], ends[-1]) if ends else None
+
+
+def _signal_unit(signal: Signal) -> str | None:
+    """The unit an instrument's signal is written in."""
+    units = [signal.unit, signal.range.unit if signal.range else None]
+    for band in signal.bands or []:
+        units += [band.unit, band.range.unit if band.range else None]
+    return next((unit for unit in units if unit), None)
+
+
+def _condition_needs(required: CapabilityRequirement) -> dict[str, _Need]:
+    needs: dict[str, _Need] = {}
+    for name, condition in required.conditions.items():
+        spec = condition.range if condition.range is not None else condition.options or None
+        found = _reading(spec, condition.unit)
+        if found:
+            needs[name] = found
+    return needs
+
+
+def _needs(
     station_cap: StationCapability, required: CapabilityRequirement
-) -> tuple[list[str], list[str]]:
-    """Where the requirement's operating point falls in a gap of the instrument's bands.
+) -> tuple[list[tuple[str | None, tuple[float, float] | None, dict[str, _Need]]], list[str]]:
+    """What the part needs of the capability, as ``(signal, value, conditions)``.
 
-    A gap is a point no band holds on a signal with no top-level range, accuracy or
-    resolution to fall back on: nothing the instrument states covers it. A point that lacks
-    a condition the bands use cannot be checked: it is listed as unchecked, not as a gap
-    (Y207). Returns ``(gaps, unchecked)``.
+    One entry per signal of the part and one per band that states a number. A band names no
+    signal: the instrument's signal that measures the same quantity is taken, and with none
+    or several the second list says why it can't be checked.
     """
-    operating_point = _build_operating_point(
-        required.signals, required.conditions, station_cap.controls
-    )
-    gaps: list[str] = []
-    unchecked: list[str] = []
-    for name in required.signals:
-        measure = station_cap.signals.get(name)
-        if measure is None or not measure.bands:
+    conditions = _condition_needs(required)
+    needs: list[tuple[str | None, tuple[float, float] | None, dict[str, _Need]]] = [
+        (name, _signal_need(signal), conditions) for name, signal in required.signals.items()
+    ]
+    unmatched: list[str] = []
+    names = project_names_and_units()
+    for band in getattr(required.capability, "bands", []):
+        if not isinstance(band, PartBand):
             continue
-        if measure.range or measure.accuracy or measure.resolution:
+        unit = band.unit or required.capability.unit
+        ends = [to_standard_unit(v, unit) for v in (band.low, band.high) if v is not None]
+        if not ends and isinstance(band.nominal, (int, float)):
+            ends = [to_standard_unit(band.nominal, unit)]
+        value = (ends[0], ends[-1]) if ends else None
+        if value is None:  # only `typical` (never judged) or a word: nothing to compare
             continue
-        prefix = f"{station_cap.role} {station_cap.name} {name}: "
-        used = {key for band in measure.bands for key in band.when}
-        if used - operating_point.keys():
-            given = set(required.signals) | set(required.conditions or {})
-            unchecked.append(
-                prefix
-                + f"can't check: the instrument's bands use {_names(used)}; "
-                + f"the part gives {_names(given & operating_point.keys())}"
+        at = dict(conditions)
+        for name, spec in band.when.items():
+            need = _reading(spec)
+            if need is not None:
+                at[name] = need
+        quantity = resolve_unit(unit, names).quantity if unit else None
+        same = [
+            name
+            for name, signal in station_cap.signals.items()
+            if (found := _signal_unit(signal)) and resolve_unit(found, names).quantity == quantity
+        ]
+        if quantity is not None and len(same) == 1:
+            needs.append((same[0], value, at))
+            continue
+        if not unit:
+            unmatched.append("the part's bands name no unit")
+        else:
+            count = "several signals" if same else "no signal"
+            unmatched.append(
+                f"the part's bands are in {unit}; the instrument has {count} of that quantity"
             )
-            continue
-        if get_spec_at(measure, operating_point) is None:
-            gaps.append(
-                prefix
-                + f"unspecified at {describe_values(operating_point)}; no band covers this point"
-            )
-    return gaps, unchecked
+        needs.append((None, None, at))
+    if not needs:
+        needs.append((None, None, conditions))
+    return needs, unmatched
 
 
-def _signal_range_contains(
-    inst_measure: Signal,
-    req_measure: Signal,
-    operating_point: dict[str, float | str] | None = None,
-) -> bool:
-    """Check if instrument measure range contains the required value/range.
+def _stated(
+    station_cap: StationCapability, name: str, signal: Signal | None
+) -> tuple[bool, list[_Need]]:
+    """What the instrument states about the condition *name*: whether it limits it, and how.
 
-    When *operating_point* is provided, the instrument's effective range may
-    come from a SpecBand override (derating).  Otherwise the top-level range
-    is used.
-
-    Handles both point values and range subsets:
-    - req has value: inst range must contain that value
-    - req has range: inst range must contain the entire required range
-    - req has neither: always satisfied (no constraint)
+    ``conditions``, ``controls`` and signals state a limit. Bands state one only where the
+    signal has no top-level value to fall back on and every band names the condition.
     """
-    inst_range = (
-        _get_range_at(inst_measure, operating_point) if operating_point else inst_measure.range
+    stated: list[_Need] = []
+    for entry in (
+        station_cap.conditions.get(name),
+        station_cap.controls.get(name),
+        station_cap.signals.get(name),
+    ):
+        if entry is None:
+            continue
+        if entry.range is not None:
+            low, high = _bounds(entry.range, entry.unit)
+            stated.append((-math.inf if low is None else low, math.inf if high is None else high))
+        elif isinstance(entry, Signal) and entry.value is not None:
+            stated.append(_reading(entry.value, entry.unit) or [])
+        options = getattr(entry, "options", None)
+        if options:
+            stated.append(_reading(options, entry.unit) or [])
+    measures = [signal] if signal is not None else list(station_cap.signals.values())
+    bands = [band for measure in measures for band in measure.bands or []]
+    fallback = signal is not None and bool(signal.range or signal.accuracy or signal.resolution)
+    in_bands = [
+        found for band in bands if name in band.when if (found := _reading(band.when[name]))
+    ]
+    if stated:
+        return True, stated + in_bands
+    if in_bands and not fallback and len(in_bands) == len(bands):
+        return True, in_bands
+    return False, []
+
+
+def _span(stated: list[_Need]) -> tuple[float, float, set[Any]]:
+    """The whole numeric span of the statements, and the words among them."""
+    numbers: list[float] = []
+    words: set[Any] = set()
+    for need in stated:
+        for member in need:
+            if isinstance(member, (str, bool)):
+                words.add(member)
+            else:
+                numbers.append(member)
+    return min(numbers, default=math.inf), max(numbers, default=-math.inf), words
+
+
+def _within(need: _Need, stated: list[_Need]) -> bool:
+    low, high, words = _span(stated)
+    if isinstance(need, tuple) and len(need) == 2 and not isinstance(need[0], str):
+        return low <= float(need[0]) and float(need[1]) <= high
+    return all(
+        member in words if isinstance(member, (str, bool)) else low <= member <= high
+        for member in need
     )
 
-    # Both sides are compared in the standard unit of their quantity (mV against V).
-    if inst_range is not None:
-        inst_low, inst_high = _standard_bounds(inst_range)
+
+def _beyond(name: str, need: _Need, stated: list[_Need]) -> str:
+    """Why *need* is not covered: what it asks for, and what the instrument states."""
+    if isinstance(need, tuple) and not isinstance(need[0], str):
+        first, last = (_shown(end) for end in need if isinstance(end, float))
+        asked = first if first == last else f"{first} to {last}"
     else:
-        inst_low = inst_high = None
-
-    # If requirement has a fixed value, check it's within instrument range
-    if req_measure.value is not None and inst_range is not None:
-        unit = req_measure.unit or (req_measure.range.unit if req_measure.range else None)
-        value = to_standard_unit(req_measure.value, unit)
-        if inst_low is not None and value < inst_low:
-            return False
-        if inst_high is not None and value > inst_high:
-            return False
-        return True
-
-    # If requirement has a range, check containment
-    if req_measure.range is not None and inst_range is not None:
-        req_low, req_high = _standard_bounds(req_measure.range)
-        if req_low is not None and inst_low is not None and req_low < inst_low:
-            return False
-        if req_high is not None and inst_high is not None and req_high > inst_high:
-            return False
-        return True
-
-    # No range constraint on requirement, or instrument has no range defined —
-    # treat as satisfied (instrument doesn't constrain this dimension)
-    return True
+        asked = " or ".join(str(member) for member in need)
+    low, high, words = _span(stated)
+    if words:
+        has = ", ".join(sorted(str(word) for word in words))
+    elif math.isinf(low):
+        has = _shown(high) if isinstance(high, _Excluded) else f"up to {high:g}"
+    elif math.isinf(high):
+        has = _shown(low) if isinstance(low, _Excluded) else f"from {low:g}"
+    else:
+        has = f"{_shown(low)} to {_shown(high)}"
+    return f"not covered at {name}={asked}; the instrument states {name} {has}"
 
 
+def _samples(need: _Need, name: str, bands: Sequence[SpecBand]) -> list[Any]:
+    """Values that stand for the whole of *need*: its ends, the band edges inside it, and
+    one value between each two of those."""
+    if isinstance(need, list):
+        return need
+    low, high = (end for end in need if isinstance(end, float))
+    edges = {low, high}
+    for band in bands:
+        if name in band.when:
+            found = _reading(band.when[name])
+            for end in found or ():
+                if isinstance(end, float):  # an excluded edge: both sides of it, and itself
+                    edges.update(v for v in (end, _written(end)) if low < v < high)
+    ordered = sorted(edges)
+    return sorted(edges | {(a + b) / 2 for a, b in zip(ordered, ordered[1:])})
+
+
+# A region of operating points: per axis, one bit for each sample of the axis.
+_Region = tuple[int, ...]
+
+
+def _cells(
+    region: _Region, boxes: dict[int, _Region], live: list[int]
+) -> Iterator[tuple[_Region, list[int]]]:
+    """Cut *region* until each box holds all of a piece or none of it, and give every piece
+    with the boxes that hold it. Only boxes that reach into a region cut it, so the work
+    does not grow with the product of all their edges."""
+    hits = [i for i in live if all(a & b for a, b in zip(region, boxes[i]))]
+    for i in hits:
+        for axis, (here, box) in enumerate(zip(region, boxes[i])):
+            if here & ~box:
+                for piece in (here & box, here & ~box):
+                    yield from _cells((*region[:axis], piece, *region[axis + 1 :]), boxes, hits)
+                return
+    yield region, hits
+
+
+def _lowest_bit(mask: int) -> int:
+    return (mask & -mask).bit_length() - 1
+
+
+def _sweep_bands(
+    fit: _Fit,
+    signal: Signal,
+    signal_name: str,
+    value: tuple[float, float] | None,
+    given: dict[str, _Need],
+    fallback: bool,
+    label: str,
+) -> None:
+    """Over every point of *given*: is the value inside the range that applies there, and
+    does a band cover the point where the signal has nothing to fall back on."""
+    bands = signal.bands or []
+    used = {key for band in bands for key in band.when}
+    names = list(given)
+    axes = [_samples(given[name], name, bands) for name in names]
+    boxes: dict[int, _Region] = {}
+    depth: dict[int, int] = {}
+    for i, (tests, nesting) in enumerate(band_tests(bands)):
+        if tests.keys() <= given.keys():  # a name without a value: the band never holds
+            boxes[i] = tuple(
+                sum(
+                    1 << k
+                    for k, sample in enumerate(axis)
+                    if name not in tests or tests[name](sample)
+                )
+                for name, axis in zip(names, axes)
+            )
+            depth[i] = nesting
+    full = tuple((1 << len(axis)) - 1 for axis in axes)
+    uncovered: list[tuple[int, ...]] = []
+    for region, hits in _cells(full, boxes, list(boxes)):
+        band = bands[max(hits, key=depth.__getitem__)] if hits else None
+        if value is not None:
+            if band is not None and band.range is not None:
+                low, high = _bounds(band.range, band.unit or signal.unit)
+            elif signal.range is not None:
+                low, high = _bounds(signal.range, signal.unit)
+            elif signal.value is not None:
+                low = high = to_standard_unit(signal.value, signal.unit)
+            else:
+                low = high = None
+            own = names.index(signal_name)
+            for k, sample in enumerate(axes[own]):
+                if region[own] >> k & 1 and (
+                    (low is not None and sample < low) or (high is not None and sample > high)
+                ):
+                    fit.lacks = True
+        if band is None and bands and not fallback and used <= given.keys():
+            uncovered.append(tuple(_lowest_bit(mask) for mask in region))
+    if uncovered:
+        point = {
+            name: _shown(sample) if isinstance(sample := axis[k], _Excluded) else sample
+            for name, axis, k in zip(names, axes, min(uncovered))
+        }
+        fit.gaps.append(
+            f"{label}unspecified at {describe_values(point)}; no band covers this point"
+        )
+
+
+def _compare(station_cap: StationCapability, required: CapabilityRequirement) -> _Fit:
+    """Compare the needed values and conditions, whole, with what the instrument states."""
+    fit = _Fit()
+    needs, unmatched = _needs(station_cap, required)
+    prefix = f"{station_cap.role} {station_cap.name}"
+    for why in unmatched:
+        fit.unchecked.append(f"{prefix}: can't check: {why}")
+
+    # The part's signals belong to every operating point, as its conditions do.
+    stimulus: dict[str, _Need] = {
+        name: found
+        for name, signal in required.signals.items()
+        if (found := _signal_need(signal)) is not None
+    }
+
+    for signal_name, value, conditions in needs:
+        signal = station_cap.signals.get(signal_name) if signal_name else None
+        if signal_name and signal is None:
+            if value is not None:
+                fit.lacks = True
+                continue
+            signal_name = None  # nothing to compare, but its conditions still count
+        label = f"{prefix} {signal_name}: " if signal_name else f"{prefix}: "
+        for name, need in conditions.items():
+            limits, stated = _stated(station_cap, name, signal)
+            if limits and not _within(need, stated):
+                fit.beyond.append(label + _beyond(name, need, stated))
+
+        own: dict[str, _Need] = {signal_name: value} if signal_name and value is not None else {}
+        given: dict[str, _Need] = own | stimulus | conditions | own  # the signal named first
+        for name, entry in (station_cap.conditions | station_cap.controls).items():
+            if name not in given and entry.default is not None:
+                given[name] = [_default_of(entry)]
+
+        fallback = signal is not None and bool(signal.range or signal.accuracy or signal.resolution)
+        bands = (signal.bands or []) if signal is not None else []
+        used = set() if fallback else {key for band in bands for key in band.when}
+        lacking = (used | station_cap.conditions.keys()) - given.keys()
+        known = {
+            *station_cap.conditions,
+            *station_cap.controls,
+            *station_cap.signals,
+            *(k for m in station_cap.signals.values() for b in m.bands or [] for k in b.when),
+        }
+        extra = conditions.keys() - known
+        if lacking:
+            verb = "bands use" if lacking <= used else "capability states"
+            has = set(required.signals) | set(conditions)
+            if value is not None:
+                has.add(str(signal_name))
+            fit.unchecked.append(
+                f"{label}can't check: the instrument's {verb} {_names(used | lacking)}; "
+                f"the part gives {_names(has & given.keys())}"
+            )
+        elif extra:
+            fit.unchecked.append(
+                f"{label}can't check: the part gives {_names(extra)}; "
+                "the instrument states nothing about it"
+            )
+        if signal is None or signal_name is None:
+            continue
+
+        # The signal's own value is bounded by its range, else by what its bands state.
+        if value is not None and signal.range is None:
+            ranges: list[_Need] = [
+                found
+                for band in bands
+                if band.range is not None
+                and (found := _reading(band.range, band.unit or signal.unit))
+            ]
+            if ranges and len(ranges) == len(bands) and not _within(value, ranges):
+                fit.beyond.append(label + _beyond(signal_name, value, ranges))
+
+        _sweep_bands(fit, signal, signal_name, value, given, fallback, label)
+
+    fit.beyond = list(dict.fromkeys(fit.beyond))
+    fit.gaps = list(dict.fromkeys(fit.gaps))
+    fit.unchecked = list(dict.fromkeys(fit.unchecked))
+    return fit
+
+
+# -----------------------------------------------------------------------------
+# Which capability serves which requirement (Y313)
+# -----------------------------------------------------------------------------
+
+_Channel = tuple[str, str]  # (role, channel); "" for an instrument without channels
+
+
+def _channel(cap: StationCapability) -> _Channel:
+    return (cap.role, cap.channel or "")
+
+
+def _shares(required: CapabilityRequirement, cap: StationCapability) -> bool:
+    """A channel that measures may serve several requirements; a source, and a supply's
+    readback, serve one."""
+    return required.direction == Direction.OUTPUT and not cap.readback
+
+
+# One criterion's place value in a cost: larger than any count of the criteria after it.
+_PLACE = 1_000_000
+
+
+def _cost(cap: StationCapability, fit: _Fit) -> int:
+    """What serving a requirement with *cap* costs: a readback weighs more than any number
+    of band gaps, a gap more than any number of unchecked points, and those more than any
+    sharing."""
+    return (cap.readback * _PLACE**2 + len(fit.gaps) * _PLACE + len(fit.unchecked)) * _PLACE
+
+
+def _min_cost_assignment(
+    order: list[int], costs: dict[int, dict[_Channel, int]], shared: set[_Channel]
+) -> dict[int, _Channel]:
+    """Minimum-cost maximum assignment by successive shortest paths: as many requirements
+    as possible get a channel, at the lowest total cost. A channel in *shared* serves any
+    number, each after the first at a cost of 1; any other serves one."""
+    taken: dict[int, _Channel] = {}
+    load: dict[_Channel, int] = {}
+    while True:
+        # Cheapest way from any unassigned requirement to room on a channel, moving others.
+        reached = {r: 0 for r in order if r not in taken}
+        via: dict[_Channel, tuple[int, int]] = {}  # channel -> (cost, requirement)
+        moved: dict[int, _Channel] = {}  # requirement -> the channel it is moved off
+        queue = list(reached)
+        while queue:
+            r = queue.pop(0)
+            for channel, cost in sorted(costs.get(r, {}).items()):
+                total = reached[r] + cost
+                if taken.get(r) == channel or (channel in via and via[channel][0] <= total):
+                    continue
+                via[channel] = (total, r)
+                for other in [other for other, held in taken.items() if held == channel]:
+                    back = total - costs[other][channel]
+                    if other not in reached or back < reached[other]:
+                        reached[other] = back
+                        moved[other] = channel
+                        queue.append(other)
+        ends = [
+            (total + bool(load.get(channel)), channel)
+            for channel, (total, _) in via.items()
+            if channel in shared or not load.get(channel)
+        ]
+        if not ends:
+            return taken
+        channel = min(ends)[1]
+        load[channel] = load.get(channel, 0) + 1
+        while True:
+            r = via[channel][1]
+            taken[r] = channel
+            if r not in moved:
+                break
+            channel = moved[r]
+
+
+def _assign(
+    required: list[CapabilityRequirement],
+    available: list[StationCapability],
+    fits: dict[tuple[int, int], _Fit],
+) -> dict[int, tuple[int, _Fit]]:
+    """``requirement index -> (capability index, fit)`` from the pairs in *fits* that cover.
+
+    Covers as many requirements as possible, then uses as few readbacks, then has the fewest
+    band gaps and unchecked points, then shares as little as possible. Neither names nor the
+    order of the files change these counts; among equal choices, names decide.
+    """
+    meter: dict[int, dict[_Channel, tuple[int, str, int]]] = {}
+    single: dict[int, dict[_Channel, tuple[int, str, int]]] = {}
+    for (r, c), fit in fits.items():
+        if not fit.covered:
+            continue
+        cap = available[c]
+        found = (meter if _shares(required[r], cap) else single).setdefault(r, {})
+        offer = (_cost(cap, fit), cap.capability.model_dump_json(), c)
+        channel = _channel(cap)
+        if channel not in found or offer < found[channel]:
+            found[channel] = offer
+
+    order = sorted(range(len(required)), key=lambda r: required[r].characteristic_name)
+    metering = {channel for found in meter.values() for channel in found}
+    sourcing = {channel for found in single.values() for channel in found}
+
+    # A channel that could measure or source does one of the two. Channels that offer the
+    # same are interchangeable, so only how many of each kind measure is tried.
+    kinds: dict[tuple[tuple[int, str, int], ...], list[_Channel]] = {}
+    for channel in sorted(metering & sourcing):
+        kind = tuple(
+            (r, table_name, table[r][channel][0])
+            for table_name, table in (("meter", meter), ("single", single))
+            for r in sorted(table)
+            if channel in table[r]
+        )
+        kinds.setdefault(kind, []).append(channel)
+
+    best: tuple[tuple[int, int], dict[int, tuple[int, _Fit]]] | None = None
+    for counts in itertools.product(*(range(len(found) + 1) for found in kinds.values())):
+        meters = metering - sourcing
+        for channels, count in zip(kinds.values(), counts):
+            meters.update(channels[:count])
+
+        offers = {
+            r: {
+                **{ch: o for ch, o in single.get(r, {}).items() if ch not in meters},
+                **{ch: o for ch, o in meter.get(r, {}).items() if ch in meters},
+            }
+            for r in order
+        }
+        costs = {r: {ch: o[0] for ch, o in found.items()} for r, found in offers.items()}
+        taken = _min_cost_assignment(order, costs, meters)
+
+        pairs = {r: (offers[r][ch][2], fits[r, offers[r][ch][2]]) for r, ch in taken.items()}
+        sharing = len(taken) - len(set(taken.values()))
+        score = (-len(taken), sum(costs[r][ch] for r, ch in taken.items()) + sharing)
+        if best is None or score < best[0]:
+            best = (score, pairs)
+    return best[1] if best else {}
+
+
+def _listed(names: list[str]) -> str:
+    """``a``, ``a and b``, ``a, b and c``."""
+    return " and ".join([", ".join(names[:-1]), names[-1]] if len(names) > 1 else names)
+
+
+def _notes(matches: list[CapabilityMatch], switches: Sequence[str]) -> list[str]:
+    """How one meter gets to the several readings it serves, and which readings are a
+    supply's readback."""
+    served: dict[_Channel, dict[frozenset[str], list[str]]] = {}
+    readbacks: list[str] = []
+    for match in matches:
+        if match.matched_by is None:
+            continue
+        role, channel = _channel(match.matched_by)
+        name = match.requirement.characteristic_name
+        # Characteristics on the same pins are read without moving anything.
+        pins = frozenset(match.requirement.pins) or frozenset({name})
+        served.setdefault((role, channel), {}).setdefault(pins, []).append(name)
+        if match.matched_by.readback:
+            who = f"{role} channel {channel}" if channel else role
+            readbacks.append(f"{name} is read by the readback of {who}")
+    notes = []
+    for (role, channel), places in sorted(served.items()):
+        names = sorted(min(found) for found in places.values())  # one for each place
+        if len(names) < 2:
+            continue
+        who = f"{role} channel {channel}" if channel else role
+        text = f"{who} serves {_listed(names)}"
+        if switches:
+            text += f" through a switch; the station has {_listed(sorted(switches))}"
+        else:
+            text += "; the station has no switch, so someone has to move the probe during the test"
+        notes.append(text)
+    return notes + sorted(readbacks)
+
+
+@names_looked_up_once()
 def match_capabilities(
-    required: list[CapabilityRequirement], available: list[StationCapability]
+    required: list[CapabilityRequirement],
+    available: list[StationCapability],
+    switches: Sequence[str] = (),
 ) -> MatchResult:
     """Match required capabilities against available station capabilities.
 
     Returns a detailed result showing which requirements are satisfied,
-    which are missing, and which station capabilities are unused.
+    which are missing, and which station capabilities are unused. *switches* are the
+    station's switch roles, named where one meter serves several requirements.
     """
-    matches = []
-    used_capabilities = set()
-
-    for req in required:
-        match = CapabilityMatch(requirement=req)
-
-        # Find an unused capability that satisfies this requirement
-        for i, avail in enumerate(available):
-            if i in used_capabilities:
+    # Each pair is compared once; the channels of one capability compare alike.
+    compared: dict[tuple[int, int, str], _Fit] = {}
+    fits: dict[tuple[int, int], _Fit] = {}
+    for r, req in enumerate(required):
+        for c, cap in enumerate(available):
+            if not capability_satisfies(cap, req, MatchDepth.DIRECTION):
                 continue
-            if capability_satisfies(avail, req):
-                match.matched_by = avail
-                match.satisfied = True
-                match.unspecified, match.unchecked = _band_findings(avail, req)
-                used_capabilities.add(i)
-                break
+            key = (r, id(cap.capability), cap.role)
+            if key not in compared:
+                compared[key] = _compare(cap, req)
+            fits[r, c] = compared[key]
 
+    assigned = _assign(required, available, fits)
+    matches = []
+    problems: list[str] = []
+
+    for r, req in enumerate(required):
+        match = CapabilityMatch(requirement=req)
+        if r in assigned:
+            c, fit = assigned[r]
+            match.matched_by = available[c]
+            match.satisfied = True
+            match.unspecified, match.unchecked = fit.gaps, fit.unchecked
+            problems += fit.gaps
+        else:
+            tried = [fit for (index, _), fit in fits.items() if index == r]
+            # A point outside what an instrument states is why nothing covers it: a problem,
+            # as a gap is, so ``require_band_coverage`` stops the run.
+            if not any(fit.covered for fit in tried):
+                match.unspecified = list(
+                    dict.fromkeys(text for fit in tried if not fit.lacks for text in fit.beyond)
+                )
+                problems += match.unspecified
         matches.append(match)
 
-    # Find missing requirements
     missing = [m.requirement for m in matches if not m.satisfied]
-
-    # Find unused capabilities
-    unused = [cap for i, cap in enumerate(available) if i not in used_capabilities]
-
-    compatible = len(missing) == 0
+    used = {c for c, _ in assigned.values()}
 
     return MatchResult(
-        compatible=compatible,
+        compatible=not missing,
         matches=matches,
         missing=missing,
-        unused=unused,
-        unchecked=[text for m in matches for text in m.unchecked],
-        problems=[text for m in matches for text in m.unspecified],
+        unused=[cap for i, cap in enumerate(available) if i not in used],
+        unchecked=list(dict.fromkeys(text for m in matches for text in m.unchecked)),
+        problems=list(dict.fromkeys(problems)),
+        notes=_notes(matches, switches),
     )
+
+
+def match_station(
+    required: list[CapabilityRequirement], station_config: StationDefinition
+) -> MatchResult:
+    """Match requirements against one station: its capabilities and its switches."""
+    switches = [
+        role
+        for role, config in (station_config.instruments or {}).items()
+        if is_switch(role, config)
+    ]
+    return match_capabilities(required, get_station_capabilities(station_config), switches)
 
 
 def find_compatible_stations(
@@ -755,8 +1355,7 @@ def find_compatible_stations(
         if not station_config:
             continue
 
-        available = get_station_capabilities(station_config)
-        match_result = match_capabilities(required, available)
+        match_result = match_station(required, station_config)
 
         results.append(
             StationMatch(
@@ -808,6 +1407,7 @@ def _station_row(
         missing=[describe_requirement(r) for r in match_result.missing],
         problems=match_result.problems,
         unchecked=match_result.unchecked,
+        notes=match_result.notes,
     )
 
 
@@ -823,8 +1423,7 @@ def station_match_report(
 ) -> MatchSingleResponse:
     """The detailed match report for a part and a station that are already loaded."""
     required = get_required_capabilities(part)
-    available = get_station_capabilities(station_config)
-    match_result = match_capabilities(required, available)
+    match_result = match_station(required, station_config)
 
     satisfied_count, total_count, coverage_pct = _coverage(match_result, len(required))
     row = _station_row(station_config, match_result, satisfied_count, total_count, coverage_pct)
@@ -840,6 +1439,7 @@ def station_match_report(
                     role=m.matched_by.role,
                     capability=m.matched_by.name,
                     channel=m.matched_by.channel,
+                    readback=m.matched_by.readback,
                 )
                 if m.matched_by
                 else None,
@@ -852,9 +1452,7 @@ def station_match_report(
 def band_findings(part: PartDefinition, station_config: StationDefinition) -> MatchResult:
     """The match of *part* against the station's capabilities, with its band gaps
     (``problems``) and points that cannot be checked (``unchecked``)."""
-    return match_capabilities(
-        get_required_capabilities(part), get_station_capabilities(station_config)
-    )
+    return match_station(get_required_capabilities(part), station_config)
 
 
 def _evaluate_stations(
@@ -872,8 +1470,7 @@ def _evaluate_stations(
         if not station_config:
             continue
 
-        available = get_station_capabilities(station_config)
-        match_result = match_capabilities(required, available)
+        match_result = match_station(required, station_config)
 
         satisfied_count, total_count, coverage_pct = _coverage(match_result, len(required))
         results.append((station, match_result, satisfied_count, total_count, coverage_pct))
@@ -911,6 +1508,7 @@ def find_partial_stations(part: PartDefinition) -> list[PartialStationMatch]:
     return results
 
 
+@names_looked_up_once()
 def recommend_from_catalog(
     requirements: list[dict[str, Any]],
     project: Path | None = None,

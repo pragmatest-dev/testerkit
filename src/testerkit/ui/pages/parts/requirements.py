@@ -7,6 +7,7 @@ from testerkit.ui.shared.components import (
     data_table,
     page_layout,
     render_definition_error,
+    render_match_findings,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
@@ -133,6 +134,9 @@ def _render_requirements(part_id: str, part: dict):
                                 ui.label("Missing:").classes("text-xs text-muted")
                                 for cap in station.missing:
                                     ui.badge(cap, color="warning").props("outline dense")
+                            render_match_findings(
+                                station.notes, station.problems, station.unchecked
+                            )
                         ui.badge(f"{station.coverage}%", color="warning")
 
             if not compatible and not partial:

@@ -47,21 +47,21 @@ class TestCalibrationInfo:
     def test_full_calibration(self):
         """model_validate all fields."""
         data = {
-            "due_date": "2025-06-15",
-            "last_cal": "2024-06-15",
+            "due": "2025-06-15",
+            "last": "2024-06-15",
             "certificate": "CAL-2024-001",
             "lab": "Acme Calibration",
         }
         cal = CalibrationInfo.model_validate(data)
-        assert cal.due_date == date(2025, 6, 15)
-        assert cal.last_cal == date(2024, 6, 15)
+        assert cal.due == date(2025, 6, 15)
+        assert cal.last == date(2024, 6, 15)
         assert cal.certificate == "CAL-2024-001"
         assert cal.lab == "Acme Calibration"
 
     def test_date_object_preserved(self):
         """Date objects passed through."""
-        cal = CalibrationInfo.model_validate({"due_date": date(2025, 6, 15)})
-        assert cal.due_date == date(2025, 6, 15)
+        cal = CalibrationInfo.model_validate({"due": date(2025, 6, 15)})
+        assert cal.due == date(2025, 6, 15)
 
 
 class TestResolveStationInstruments:

@@ -108,7 +108,7 @@ def test_accuracy_in_its_own_unit() -> None:
     "users",
     [
         {"profiles/p.yaml": "steps:\n  s:\n    connections: {supply: [CH2]}\n"},
-        {"tests/test_x.yaml": "test_x:\n  connections: {supply: ['CH[1:2]']}\n"},
+        {"tests/test_x.yaml": "test_x:\n  connections: {supply: [CH1, CH2]}\n"},
         {
             "fixtures/mux.yaml": """\
 instruments:
@@ -127,10 +127,10 @@ def test_who_uses_a_channel(tmp_path: Path, users: dict[str, str]) -> None:
     assert data.Project(ws, "psu").channel_users("CH2")
 
 
-def test_a_range_keeps_a_channel(tmp_path: Path) -> None:
+def test_a_capability_keeps_a_channel(tmp_path: Path) -> None:
     ws = _project(tmp_path)
     ed = _editor(ws)
-    ed.commit("x", [ed._set(("capabilities", 0, "channels"), "CH[1:2]")])
+    ed.commit("x", [ed._set(("capabilities", 0, "channels"), ["CH1", "CH2"])])
     _editor(ws).rename_channel("CH2", "OUT", [])
     assert ws.content("instrument", "psu")["capabilities"][0]["channels"] == ["CH1", "OUT"]
     _editor(ws).delete_channel("OUT", [])

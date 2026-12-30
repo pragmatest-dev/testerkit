@@ -21,7 +21,7 @@ Claims:
 - "Without it, both are retried", "also retries a reading outside its limit": Y224; src/testerkit/pytest_plugin/retry.py, apply_when
 - "one of its fixtures broke, or verify got no value" is errored: src/testerkit/pytest_plugin/retry.py, judge_report; runs below
 - "An attempt with a failed reading and then an error in the test counts as errored": src/testerkit/data/models.py, escalate_outcome; src/testerkit/pytest_plugin/retry.py, note_verdict
-- "A run without a reading isn't counted": src/testerkit/analysis/measurements_query.py, _YIELD_SQL
+- "So does a unit whose first run errored, also before its first reading": src/testerkit/analysis/measurements_query.py, _ATTEMPT, _RUN_CTES
 - "Each attempt is saved as a step": src/testerkit/pytest_plugin/hooks.py, _start_item_step
 - "The last attempt decides": src/testerkit/data/models.py, final_attempts, retry_aware_rollup
 - "Only the vector that went wrong is retried": run below
@@ -30,7 +30,7 @@ Claims:
 - "A retry prepares a fixture again if it is made for each test": run below
 - "One that several tests share is prepared again only if it broke": pytest-rerunfailures 16.7, _remove_cached_results_from_failed_fixtures (read, not run)
 - "psu is shared": examples/02-verify/conftest.py, psu (session scope)
-- "the share of units whose first run passed": src/testerkit/analysis/measurements_query.py, _YIELD_SQL (first_runs; runs with at least one measurement)
+- "the share of units whose first run passed": src/testerkit/analysis/measurements_query.py, _yield_sql (results; attempts, with or without readings)
 Runs (copy of examples/02-verify unless named):
 - pytest -v tests/test_rail.py::test_intermittent_glitch, then testerkit show <run id>: RERUN, PASSED, the output under "Recorded attempts"
 - the same without the marker: errored test and errored run

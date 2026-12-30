@@ -104,8 +104,8 @@ class TestCalibrationInfo:
 
     def test_partial_calibration_is_truthy(self):
         """CalibrationInfo with any field is truthy."""
-        assert CalibrationInfo(due_date=datetime.now(UTC).date())
-        assert CalibrationInfo(last_cal=datetime.now(UTC).date())
+        assert CalibrationInfo(due=datetime.now(UTC).date())
+        assert CalibrationInfo(last=datetime.now(UTC).date())
         assert CalibrationInfo(certificate="CAL-001")
         assert CalibrationInfo(lab="Acme Cal")
 
@@ -116,17 +116,17 @@ class TestCalibrationInfo:
 
     def test_is_expired_future_date(self):
         """Future due date is not expired."""
-        cal = CalibrationInfo(due_date=datetime.now(UTC).date() + timedelta(days=30))
+        cal = CalibrationInfo(due=datetime.now(UTC).date() + timedelta(days=30))
         assert not cal.is_expired()
 
     def test_is_expired_past_date(self):
         """Past due date is expired."""
-        cal = CalibrationInfo(due_date=datetime.now(UTC).date() - timedelta(days=1))
+        cal = CalibrationInfo(due=datetime.now(UTC).date() - timedelta(days=1))
         assert cal.is_expired()
 
     def test_is_expired_today(self):
         """Due today is not expired (expires at end of day)."""
-        cal = CalibrationInfo(due_date=datetime.now(UTC).date())
+        cal = CalibrationInfo(due=datetime.now(UTC).date())
         assert not cal.is_expired()
 
     def test_days_until_due_no_date(self):
@@ -136,17 +136,17 @@ class TestCalibrationInfo:
 
     def test_days_until_due_future(self):
         """Future due date returns positive days."""
-        cal = CalibrationInfo(due_date=datetime.now(UTC).date() + timedelta(days=30))
+        cal = CalibrationInfo(due=datetime.now(UTC).date() + timedelta(days=30))
         assert cal.days_until_due() == 30
 
     def test_days_until_due_past(self):
         """Past due date returns negative days."""
-        cal = CalibrationInfo(due_date=datetime.now(UTC).date() - timedelta(days=10))
+        cal = CalibrationInfo(due=datetime.now(UTC).date() - timedelta(days=10))
         assert cal.days_until_due() == -10
 
     def test_days_until_due_today(self):
         """Due today returns 0."""
-        cal = CalibrationInfo(due_date=datetime.now(UTC).date())
+        cal = CalibrationInfo(due=datetime.now(UTC).date())
         assert cal.days_until_due() == 0
 
 
@@ -171,7 +171,7 @@ class TestInstrumentRecord:
             protocol="visa",
             info=InstrumentInfo(manufacturer="Keithley", model="2000"),
             calibration=CalibrationInfo(
-                due_date=date(2025, 6, 15),
+                due=date(2025, 6, 15),
                 certificate="CAL-2024-001",
             ),
             driver="pymeasure.instruments.keithley.Keithley2000",
@@ -187,8 +187,8 @@ class TestInstrumentRecord:
             resource_name="GPIB::16::INSTR",
             info=InstrumentInfo(manufacturer="Keithley", model="2000", serial="ABC123"),
             calibration=CalibrationInfo(
-                due_date=date(2025, 6, 15),
-                last_cal=date(2024, 6, 15),
+                due=date(2025, 6, 15),
+                last=date(2024, 6, 15),
                 certificate="CAL-2024-001",
                 lab="Acme Cal",
             ),
@@ -198,7 +198,7 @@ class TestInstrumentRecord:
         assert "instrument_id" not in d
         assert d["info"]["manufacturer"] == "Keithley"
         assert d["info"]["serial"] == "ABC123"
-        assert d["calibration"]["due_date"] == date(2025, 6, 15)
+        assert d["calibration"]["due"] == date(2025, 6, 15)
         assert d["calibration"]["certificate"] == "CAL-2024-001"
 
     def test_model_dump_empty_info(self):
@@ -209,4 +209,4 @@ class TestInstrumentRecord:
         )
         d = record.model_dump()
         assert d["info"]["manufacturer"] is None
-        assert d["calibration"]["due_date"] is None
+        assert d["calibration"]["due"] is None
