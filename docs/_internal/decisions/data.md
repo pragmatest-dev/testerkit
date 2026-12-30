@@ -231,8 +231,13 @@ empty today. The site's name is not copied onto channels; a screen shows it from
 the number as text, so `site="0"` found nothing for a site called `left`, without a message. A channel saves
 what identifies it and the run describes it: of the station, too, a channel has only the hostname.
 *Considered:* `site_index` and `site_name`; the name can still be added later. *Built with the one change of the
-saved format (Y357). Before that, check that names of older files and links to them keep working, because the
-site's name is part of the code in them, and settle what a filter accepts.*
+saved format (Y357). New files have the number in the code of their name; older ones keep the site's
+name, so that they and links to them keep working.*
+
+**Y387 – A channel filter and the Channels page use the site's number (2026-12-30):** `site_index=0`. The name is
+shown on a run's page only, where the run is loaded. *Why:* every site has a number and the name is optional;
+a channel looks nothing up in a run today, and only `pytest` runs with several units have sites at all, not
+`connect()` or a panel. *Considered:* also the name, as in `pytest --site`; it can be added later.
 
 **Y376 – The event of a site that ended says `message`, not `error_message` (2026-12-30).** The events of runs,
 steps and vectors have the reason in `message` already. *Why:* one word for one thing, and a reason isn't
