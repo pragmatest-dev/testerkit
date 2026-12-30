@@ -146,7 +146,8 @@ that a pin is enough. *Built with the policies (#285). Part of #240.*
 **Y386 – A pin alone no longer meets that policy (2026-12-30).** Every reading must name a characteristic, by its
 limit or in the test; one that names only a pin fails its step. *Why:* the policy is there to show which line of
 the datasheet a reading proves, and several characteristics, such as voltage and ripple, can share a pin.
-*Replaces the name in Y383, which said that a pin is enough; the new name is open.*
+It is called `require_characteristics`, in the plural like `require_limits`; this replaces the name in Y383,
+which said that a pin is enough.
 
 **Y384 – Where a setting comes from is `sequence_default`, `profile_default`, `removed_by_profile` or
 `removed_by_step` (2026-12-30)** in the API and MCP, with underscores in place of spaces, beside `profile` and
