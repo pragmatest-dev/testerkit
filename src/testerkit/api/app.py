@@ -186,6 +186,7 @@ from testerkit.models.config_problem import (
     is_problem,
     problem,
 )
+from testerkit.renamed import ROUTES
 from testerkit.store import definition_snapshot
 from testerkit.store import get_asset as store_get_asset
 
@@ -493,6 +494,8 @@ def _describe_request_not_valid(schema: dict[str, Any]) -> dict[str, Any]:
 def reject_unknown_query_parameters(request: Request) -> None:
     """A query parameter the route does not declare is a 400 (Y144)."""
     route = request.scope["route"]
+    if route.path.removeprefix(API_PREFIX) in ROUTES:
+        return  # a renamed address says its new one, whatever it is asked with
     known = {param.alias for param in route.dependant.query_params}
     unknown = sorted(set(request.query_params) - known)
     if unknown:
@@ -501,6 +504,15 @@ def reject_unknown_query_parameters(request: Request) -> None:
             detail=f"Unknown query parameter {', '.join(unknown)}; this route takes "
             f"{', '.join(sorted(known)) or 'no query parameters'}",
         )
+
+
+def _moved(old: str, new: str) -> Callable[[], None]:
+    """The route of a renamed address: a 404 that gives the new one."""
+
+    def moved() -> None:
+        raise HTTPException(status_code=404, detail=f"{API_PREFIX}{old} is now {API_PREFIX}{new}")
+
+    return moved
 
 
 def create_api_router() -> APIRouter:
@@ -1340,6 +1352,9 @@ def create_api_router() -> APIRouter:
                     )
                 ]
             }
+
+    for old, new in ROUTES.items():
+        router.add_api_route(old, _moved(old, new), include_in_schema=False)
 
     @router.get(
         "/metrics/pareto",

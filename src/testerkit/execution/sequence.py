@@ -51,8 +51,8 @@ from testerkit.models.capability import (
     select_band,
     unsupplied_when_name,
 )
-from testerkit.models.config_problem import config_error_from_validation
-from testerkit.models.names_and_units import get_project_root
+from testerkit.models.config_problem import config_error_from_validation, warning_line
+from testerkit.models.names_and_units import get_project_root, near_condition_name
 from testerkit.models.part import PartDefinition
 from testerkit.models.sequence import (
     CLEANUP_REQUIRES_FIX,
@@ -251,11 +251,12 @@ class StepWarning(BaseModel):
     argument: str = ""
     # The key in the file, when it is not ``steps.<step>``.
     field: str = ""
+    # For a warning about what the test's own markers write: the test and the key in them.
+    in_test: str = ""
 
     def line(self) -> str:
         """The line ``validate`` prints."""
-        joint = ". " if self.fix[:1].isupper() else "; "
-        return f"warning: {self.problem}{joint}{self.fix}"
+        return warning_line(self.problem, self.fix, self.in_test)
 
 
 class LevelValues(BaseModel):
@@ -1415,6 +1416,26 @@ def _check_test_arguments(
     ]
 
 
+def _near_names_in_code(step: CodeStep, name: str, code: CodeLayers) -> list[StepWarning]:
+    """The condition names of the bands in the test's markers that are close to a declared
+    one. The test is their place, so the lines of two steps that run it are the same."""
+    found: list[StepWarning] = []
+    for measurement, limit in code.limits.items():
+        for index, band in enumerate((limit.bands or []) if limit is not None else []):
+            for condition in band.when:
+                if near := near_condition_name(condition):
+                    where = f"limits.{measurement}.bands.{index}.when"
+                    found.append(
+                        StepWarning(
+                            step=name,
+                            problem=near[0],
+                            fix=near[1],
+                            in_test=f"{step.test}: {where}",
+                        )
+                    )
+    return found
+
+
 def _roles_not_taken(step: CodeStep, func: Callable[..., Any] | None) -> list[StepWarning]:
     """The roles under the step's ``roles:`` that nothing of the project can ask for. A warning:
     a fixture of an installed plugin can still take one."""
@@ -1715,8 +1736,8 @@ def check_sequence(
                 func, code = load_step_test(load_test, step, file)
             all_read = all_read and not code.partial
             vectors = []
-            notes: list[str] = []
-            unfilled: list[StepWarning] = []
+            unfilled = _near_names_in_code(step, step.name, code)
+            notes = [w.line() for w in unfilled]
             written: list[dict[str, Any]] = []
             for p in passes:
                 effective, rows, pass_notes = plan_step(
@@ -1935,7 +1956,7 @@ def _call_previews(
                     warned.append(_takes_verify_warning(name))
                     previews.append(warned[-1].line())
                 own_written = []
-                unfilled: list[StepWarning] = []
+                unfilled = _near_names_in_code(step, name, code)
                 for p in inner:
                     effective_child, rows, _ = plan_step(
                         p.sequence,

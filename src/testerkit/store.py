@@ -2069,19 +2069,6 @@ def load_part(path: Path, parts_dir: Path | None = None) -> PartDefinition:
 _PART_KEYED_MAPS = ("pins", "signal_groups", "characteristics")
 
 
-def load_base_definition(
-    kind: Literal["part", "instrument"], path: Path, base: str
-) -> PartDefinition | InstrumentDefinition | None:
-    """The definition that the file at *path* names as its ``base:``, or ``None`` without a file."""
-    folder_name = f"{kind}s"
-    folder = next((f for f in path.parents if f.name == folder_name), path.parent)
-    if kind == "part":
-        found = find_definition_file(folder, base)
-        return load_part(found, folder) if found else None
-    found = _catalog_base_finder(folder)(base, path)
-    return load_catalog_entry(found, folder) if found else None
-
-
 def get_part(
     part_id: str,
     *,
