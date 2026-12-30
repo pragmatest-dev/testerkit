@@ -416,13 +416,22 @@ def _channel_value_type(value_type: str, column_type: pa.DataType | None) -> str
 
 
 def _is_single_value_saved_as_struct(table: pa.Table) -> bool:
-    """Whether a file 0.7 called ``struct`` holds single values: a NumPy number, such as
-    ``np.float32``, was saved with the columns of an array, and no list in them."""
+    """Whether a file 0.7 called ``struct`` holds single values: a NumPy number or text, such
+    as ``np.float32``, was saved with the columns of an array, and no list in them.
+
+    A record that 0.7's ``forward`` sent has those columns too, with its fields as one text in
+    ``value``. Its ``sample_interval`` is empty; a NumPy value's never is.
+    """
     names = table.column_names
     if not {"value", "sample_interval"} <= set(names):
         return False
     payload = set(names) - _SEGMENT_COLUMNS - {"sample_interval"}
-    return payload == {"value"} and not pa.types.is_list(table.schema.field("value").type)
+    column_type = table.schema.field("value").type
+    if payload != {"value"} or pa.types.is_list(column_type):
+        return False
+    if table.num_rows == 0:  # a schema alone: text is taken for a forwarded record
+        return not pa.types.is_string(column_type)
+    return table.column("sample_interval").null_count == 0
 
 
 def _source_method_column(names: list[str]) -> int | None:
@@ -466,14 +475,17 @@ def upgrade_channel_table(table: pa.Table) -> pa.Table:
             metadata[_CHANNEL_DESCRIPTOR] = text.encode()
 
     renamed: dict[int, tuple[str, pa.Array | pa.ChunkedArray]] = {}
-    if (at := _source_method_column(names)) is not None:
+    method_at = _source_method_column(names)
+    if (at := method_at) is not None:
         methods = [_driver_method(m) for m in table.column(at).to_pylist()]
         renamed[at] = (_CHANNEL_NAMES["source_method"], pa.array(methods, pa.utf8()))
-    if not record:
-        # The spacing of an array is beside ``value``.
-        if "sample_interval" in names and "value" in names:
-            at = names.index("sample_interval")
+    # The spacing of an array is beside ``value``. In a record it is a field, unless it comes
+    # after TesterKit's own columns, as ``forward`` writes it.
+    if "sample_interval" in names and "value" in names:
+        at = names.index("sample_interval")
+        if not record or (method_at is not None and at > method_at):
             renamed[at] = (_CHANNEL_NAMES["sample_interval"], table.column(at))
+    if not record:
         if "site" in names:
             at = names.index("site")
             sites = [_as_site_index(s) for s in table.column(at).to_pylist()]

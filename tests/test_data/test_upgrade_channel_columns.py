@@ -95,3 +95,44 @@ def test_a_records_fields_keep_their_names() -> None:
     assert upgraded.column(6).to_pylist() == ["measure_voltage"]
     assert _value_type(upgraded) == "dict"
     assert upgrade_channel_table(upgraded) is upgraded
+
+
+def _forwarded(value: pa.Array, sample_interval: float | None) -> pa.Table:
+    """A ``struct`` channel as 0.7.4's ``forward`` sends it: TesterKit's columns in its own
+    order, and the fields of a record as one JSON text in ``value``."""
+    now = pa.array([datetime.now(UTC)], pa.timestamp("us", tz="UTC"))
+    descriptor = json.dumps({"channel_id": "c", "value_type": "struct", "site": ""})
+    return pa.table(
+        {
+            "received_at": now,
+            "sampled_at": now,
+            "value": value,
+            "source_method": pa.array(["observe"]),
+            "session_id": pa.array(["s"]),
+            "sample_interval": pa.array([sample_interval], pa.float64()),
+            "sample_offset": pa.array([0]),
+        },
+        metadata={"testerkit.channel_descriptor": descriptor, "schema_version": "0.2"},
+    )
+
+
+def test_a_forwarded_record_stays_a_record() -> None:
+    upgraded = upgrade_channel_table(_forwarded(pa.array(['{"a": 1.0, "b": "x"}']), None))
+
+    assert _value_type(upgraded) == "dict"
+    assert upgraded.column_names == [
+        "received_at",
+        "sampled_at",
+        "value",
+        "driver_method",
+        "session_id",
+        "sample_interval_seconds",
+        "sample_offset",
+    ]
+
+
+def test_a_forwarded_numpy_text_is_a_single_value() -> None:
+    upgraded = upgrade_channel_table(_forwarded(pa.array(["abc"]), 0.0))
+
+    assert _value_type(upgraded) == "str"
+    assert "sample_interval_seconds" in upgraded.column_names
