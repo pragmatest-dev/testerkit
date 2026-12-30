@@ -1,5 +1,5 @@
-"""``bands_covered`` (Y206, Y207): a phase that requires it stops before step 1 on a band gap
-and warns on a point the instrument's bands can't be checked at. In no built-in list."""
+"""``require_band_coverage`` (Y206, Y207): a phase that requires it stops before step 1 on
+a band gap and warns on a point the instrument's bands can't be checked at. In no built-in list."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ characteristics:
 """
 _UNCHECKED_PART = _GAP_PART.replace("      frequency:", "      freq:")
 _STATION = "instruments:\n  dmm:\n    definition: banded_dmm\n    mock: true\n"
-_REQUIRED = "name: demo\nphases:\n  development:\n    bands_covered: true\n"
+_REQUIRED = "name: demo\nphases:\n  development:\n    require_band_coverage: true\n"
 
 _GAP_TEXT = "dmm dc_voltage_input voltage: unspecified at voltage=3.3, frequency=75"
 _UNCHECKED_TEXT = (
@@ -70,7 +70,7 @@ def test_a_required_band_gap_stops_before_step_1_naming_the_requirement(
     result = run_pytest(pytester, "--station-definition=banded", f"--uut-serial-number={serial}")
     text = _text(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR
-    assert "requirement 'bands_covered' (testerkit.yaml:" in text
+    assert "policy 'require_band_coverage' (testerkit.yaml:" in text
     assert _GAP_TEXT in text
     assert _runs_for(serial) == []
 

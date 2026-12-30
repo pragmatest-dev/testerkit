@@ -46,28 +46,34 @@ TIER_CHOICES = ("bringup", "bench", "factory")
 # store with a comment on each. (The scaffold runs on mocks, so a production run does not
 # start until real instruments and git are in play.)
 _FACTORY_REQUIREMENTS = PhasePolicy(
-    unit_serial_recorded=True,
-    fixture_serial_recorded=True,
-    instruments_in_calibration=True,
-    measurements_linked_to_spec=True,
-    verify_limit_configured=True,
-    required_inputs_recorded=True,
+    require_uut_serial_number=True,
+    require_fixture_serial_number=True,
+    require_calibration=True,
+    require_characteristics=True,
+    require_limits=True,
+    require_inputs=True,
 )
 _FACTORY_NOTES: dict[tuple[str | int, ...], str] = {
     ("phases",): "The phases besides development, and what each requires beyond the defaults.",
     **{
         ("phases", "production", name): note
         for name, note in (
-            ("unit_serial_recorded", "each unit's serial is known (reported, given, or asked)"),
-            ("fixture_serial_recorded", "a serialized fixture's serial is scanned or reported"),
             (
-                "instruments_in_calibration",
+                "require_uut_serial_number",
+                "each unit's serial is known (reported, given, or asked)",
+            ),
+            (
+                "require_fixture_serial_number",
+                "a serialized fixture's serial is scanned or reported",
+            ),
+            (
+                "require_calibration",
                 "every real instrument has a calibration record not past due",
             ),
-            ("measurements_linked_to_spec", "every measurement names a characteristic or uut_pin"),
-            ("verify_limit_configured", "every verify() has a limit, or an explicit null"),
+            ("require_characteristics", "every reading names a characteristic of the part"),
+            ("require_limits", "every verify() has a limit, or an explicit null"),
             (
-                "required_inputs_recorded",
+                "require_inputs",
                 "every declared required input is recorded (flag, env var, or asked)",
             ),
         )

@@ -15,6 +15,7 @@ from testerkit.execution.phase_policy import (
     turned_off,
 )
 from testerkit.models.project import PhasePolicy, ProjectConfig
+from testerkit.renamed import POLICIES
 from testerkit.store import load_project
 from tests.test_execution.inner_run import run_pytest
 
@@ -32,11 +33,11 @@ def _names(phase: str, project: ProjectConfig, path: Path | None = None) -> list
 
 
 _DEFAULTS = [
-    "verify_limit_configured",
-    "unit_serial_recorded",
-    "required_inputs_recorded",
-    "files_committed",
-    "all_steps_selected",
+    "require_limits",
+    "require_uut_serial_number",
+    "require_inputs",
+    "require_committed_files",
+    "require_all_steps",
 ]
 
 
@@ -58,35 +59,38 @@ class TestWrittenSettings:
     def test_a_line_left_out_keeps_its_default(self, tmp_path: Path) -> None:
         project, path = _project(
             tmp_path,
-            "name: p\nphases:\n  production:\n    instruments_in_calibration: true\n"
-            "    files_committed: false\n  development:\n    files_committed: true\n  golden:\n",
+            "name: p\nphases:\n  production:\n    require_calibration: true\n"
+            "    require_committed_files: false\n  development:\n"
+            "    require_committed_files: true\n  golden:\n",
         )
         assert _names("production", project, path) == [
-            "verify_limit_configured",
-            "unit_serial_recorded",
-            "required_inputs_recorded",
-            "all_steps_selected",
-            "instruments_in_calibration",
+            "require_limits",
+            "require_uut_serial_number",
+            "require_inputs",
+            "require_all_steps",
+            "require_calibration",
         ]
-        assert _names("development", project, path) == ["files_committed"]
+        assert _names("development", project, path) == ["require_committed_files"]
         assert _names("golden", project, path) == _DEFAULTS
-        assert turned_off("production", project) == ["files_committed"]
+        assert turned_off("production", project) == ["require_committed_files"]
 
     def test_a_written_setting_names_its_line(self, tmp_path: Path) -> None:
         project, path = _project(
-            tmp_path, "name: p\nphases:\n  production:\n    verify_limit_configured: true\n"
+            tmp_path, "name: p\nphases:\n  production:\n    require_limits: true\n"
         )
-        hit = requirement_in_force("verify_limit_configured", "production", project, path)
+        hit = requirement_in_force("require_limits", "production", project, path)
         assert hit is not None and hit.line == 4
         assert hit.source == "testerkit.yaml:4"
-        assert requirement_in_force("bands_covered", "production", project, path) is None
+        assert requirement_in_force("require_band_coverage", "production", project, path) is None
 
     def test_complete_fills_every_default(self) -> None:
-        project = ProjectConfig(name="p", phases={"production": PhasePolicy(bands_covered=True)})
+        project = ProjectConfig(
+            name="p", phases={"production": PhasePolicy(require_band_coverage=True)}
+        )
         written = project.phases["production"].complete("production").model_dump()
         assert None not in written.values()
-        assert written["bands_covered"] and written["files_committed"]
-        assert not written["fixture_serial_recorded"]
+        assert written["require_band_coverage"] and written["require_committed_files"]
+        assert not written["require_fixture_serial_number"]
 
 
 class TestPhaseNames:
@@ -106,23 +110,31 @@ class TestLoadErrors:
         with pytest.raises(ConfigError) as caught:
             _project(
                 tmp_path,
-                "name: p\nphases:\n  production:\n    unit_serial_recorde: true\n",
+                "name: p\nphases:\n  production:\n    require_uut_serial_numbr: true\n",
             )
         text = str(caught.value)
-        assert "did you mean 'unit_serial_recorded'" in text
-        assert "measurements_linked_to_spec" in text
+        assert "did you mean 'require_uut_serial_number'" in text
+        assert "require_characteristics" in text
+
+    @pytest.mark.parametrize(("old", "new"), list(POLICIES.items()))
+    def test_an_old_policy_name_gives_the_new_one(self, tmp_path: Path, old: str, new: str) -> None:
+        with pytest.raises(ConfigError) as caught:
+            _project(tmp_path, f"name: p\nphases:\n  production:\n    {old}: true\n")
+        text = str(caught.value)
+        assert f"`{old}` is now `{new}`" in text
+        assert f"write `{new}: true`" in text
 
     def test_a_require_list_says_what_to_write(self, tmp_path: Path) -> None:
         with pytest.raises(ConfigError) as caught:
             _project(
                 tmp_path,
-                "name: p\nphases:\n  production:\n    require: [instruments_in_calibration]\n",
+                "name: p\nphases:\n  production:\n    require: [require_calibration]\n",
             )
         text = str(caught.value)
-        assert "instruments_in_calibration: true" in text
-        for left in ("verify_limit_configured", "unit_serial_recorded", "required_inputs_recorded"):
+        assert "require_calibration: true" in text
+        for left in ("require_limits", "require_uut_serial_number", "require_inputs"):
             assert f"{left}: false" in text
-        assert "files_committed" not in text
+        assert "require_committed_files" not in text
 
     def test_a_require_list_suggests_only_what_loads(self, tmp_path: Path) -> None:
         with pytest.raises(ConfigError) as caught:
@@ -132,9 +144,9 @@ class TestLoadErrors:
         with pytest.raises(ConfigError) as caught:
             _project(
                 tmp_path,
-                "name: p\nphases:\n  production:\n    require: unit_serial_recorded\n",
+                "name: p\nphases:\n  production:\n    require: require_uut_serial_number\n",
             )
-        assert "unit_serial_recorded: true" in str(caught.value)
+        assert "require_uut_serial_number: true" in str(caught.value)
 
     def test_an_empty_phase_name_is_refused(self, tmp_path: Path) -> None:
         with pytest.raises(ConfigError, match="a phase has an empty name"):
@@ -153,15 +165,15 @@ class TestBanner:
     def test_lines_in_force_and_turned_off(self, tmp_path: Path) -> None:
         project, path = _project(
             tmp_path,
-            "name: p\nphases:\n  production:\n    unit_serial_recorded: false\n"
-            "    bands_covered: true\n",
+            "name: p\nphases:\n  production:\n    require_uut_serial_number: false\n"
+            "    require_band_coverage: true\n",
         )
         lines = banner_lines("production", project, path)
-        assert "testerkit: requires bands_covered (testerkit.yaml:5)" in lines
-        assert "testerkit: requires files_committed (built in)" in lines
+        assert "testerkit: requires require_band_coverage (testerkit.yaml:5)" in lines
+        assert "testerkit: requires require_committed_files (built in)" in lines
         assert lines[-1] == (
-            "testerkit: unit_serial_recorded is off for 'production' "
-            "(phases.production.unit_serial_recorded)"
+            "testerkit: require_uut_serial_number is off for 'production' "
+            "(phases.production.require_uut_serial_number)"
         )
 
     def test_development_has_none(self) -> None:
@@ -175,12 +187,12 @@ class TestHeader:
         monkeypatch.delenv("TESTERKIT_TEST_PHASE", raising=False)
         pytester.makefile(
             ".yaml",
-            testerkit="name: p\nphases:\n  development:\n    unit_serial_recorded: true\n",
+            testerkit="name: p\nphases:\n  development:\n    require_uut_serial_number: true\n",
         )
         pytester.makepyfile("def test_x():\n    pass\n")
         result = run_pytest(pytester, "--collect-only")
         result.stdout.fnmatch_lines(
             [
-                "*testerkit: requires unit_serial_recorded (testerkit.yaml:4)*",
+                "*testerkit: requires require_uut_serial_number (testerkit.yaml:4)*",
             ]
         )

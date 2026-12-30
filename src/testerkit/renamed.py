@@ -18,6 +18,19 @@ OPTIONS = {
 
 METRICS_ACTIONS = {"summary": "yield"}  # of the MCP tool ``testerkit_metrics`` (Y381)
 
+# The policies of a phase, renamed to ``require_`` and the thing required (Y270, Y382, Y386).
+POLICIES = {
+    "verify_limit_configured": "require_limits",
+    "unit_serial_recorded": "require_uut_serial_number",
+    "required_inputs_recorded": "require_inputs",
+    "files_committed": "require_committed_files",
+    "all_steps_selected": "require_all_steps",
+    "fixture_serial_recorded": "require_fixture_serial_number",
+    "instruments_in_calibration": "require_calibration",
+    "measurements_linked_to_spec": "require_characteristics",
+    "bands_covered": "require_band_coverage",
+}
+
 # The durations of ``testerkit connect`` and ``testerkit forward`` (Y370), and their variables.
 FORWARD_OPTIONS = {
     "--timeout": "--timeout-seconds",

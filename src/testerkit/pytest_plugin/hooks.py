@@ -1351,7 +1351,7 @@ def _resolve_serials(config: pytest.Config) -> None:
     the fixture serial (read from an active fixture's driver when it reports one) and last
     the unit serial, one per site for a multi-site fixture. A reported value is used without
     a prompt, and one given as well must match it; otherwise a flag or environment value;
-    otherwise a prompt the phase's requirements call for.
+    otherwise a prompt the phase's policies call for.
     """
     if config.getoption("--collect-only", default=False):
         return
@@ -1362,9 +1362,9 @@ def _resolve_serials(config: pytest.Config) -> None:
             reported = ReportedIdentity()
             if not orchestrator:
                 reported = _connect_unit(config)
-            _resolve_fixture_serial(config, needed.get("fixture_serial_recorded"))
+            _resolve_fixture_serial(config, needed.get("require_fixture_serial_number"))
             _resolve_unit_serial(
-                config, needed.get("unit_serial_recorded"), reported, orchestrator=orchestrator
+                config, needed.get("require_uut_serial_number"), reported, orchestrator=orchestrator
             )
     except BaseException:
         _disconnect_unit(config)
@@ -1869,7 +1869,7 @@ def _check_limit_names(session: pytest.Session) -> None:
 
 
 def _check_launch(session: pytest.Session) -> None:
-    """Hold the launch to its phase's rules (:func:`check_launch`). A listing is never refused,
+    """Hold the launch to its phase's policies (:func:`check_launch`). A listing is never refused,
     a site was checked by its orchestrator, and collection errors that stop the session are
     reported instead."""
     config = session.config
@@ -3098,10 +3098,10 @@ def pytest_addoption(parser):
     group.addoption(
         "--test-phase",
         default=None,
-        help="The phase the run is saved in and whose rules it must meet: development "
-        "(default, no rules) or a name under `phases:` in testerkit.yaml. Typed with a "
+        help="The phase the run is saved in and whose policies it must meet: development "
+        "(default, no policies) or a name under `phases:` in testerkit.yaml. Typed with a "
         "profile of another phase, only development is accepted: it runs the profile without "
-        "the phase's rules.",
+        "the phase's policies.",
     )
     group.addoption(
         "--rehearse",
@@ -4263,7 +4263,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
     bare-assert visibility gap — ``assert v > 0`` failures escalate the
     step to FAILED even when no measurement was recorded). On a passing
     test, also runs :func:`_audit_traceability`: when the stamped phase requires
-    ``measurements_linked_to_spec``, every measurement must name a characteristic or a
+    ``require_characteristics``, every measurement must name a characteristic or a
     uut_pin.
     """
     logger_inst = get_current_run_scope()
@@ -4902,12 +4902,12 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
 
 
 def _audit_traceability(item: pytest.Item, logger_inst: Any) -> None:
-    """Pytest adapter — the ``measurements_linked_to_spec`` check for the run's rules.
+    """Pytest adapter — the ``require_characteristics`` check for the run's rules.
 
     A failed check fails the test and the step (the step was already stamped from the
     call outcome, so it is escalated here).
     """
-    requirement = run_requirement(logger_inst, "measurements_linked_to_spec")
+    requirement = run_requirement(logger_inst, "require_characteristics")
     try:
         audit_traceability(
             logger_inst,

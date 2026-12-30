@@ -42,14 +42,14 @@ You don't need a required input for:
 
 By default, every phase except `development` requires all the values. `development` is the phase of a run unless you choose another, so plain `pytest` doesn't ask. It saves a value you give.
 
-The [policy](../profiles/policies.md) `required_inputs_recorded`, a setting of the phase, turns this on or off. To make every run record the values, turn it on for `development` too:
+The [policy](../profiles/policies.md) `require_inputs`, a setting of the phase, turns this on or off. To make every run record the values, turn it on for `development` too:
 
 ```yaml
 # testerkit.yaml (under phases:)
 phases:
   production:
   development:
-    required_inputs_recorded: true
+    require_inputs: true
 ```
 
 A phase can't require only some of the inputs.
@@ -87,7 +87,7 @@ A value you give at the start isn't asked for. TesterKit uses the first source t
 On a build server, which sets the variable `CI`, nobody can answer. A missing value that the phase requires then refuses the start. The message calls the policy a requirement:
 
 ```text
-ERROR: requirement 'required_inputs_recorded' (built in): required input 'work_order' was not supplied (CI is set, so nothing would answer its prompt)
+ERROR: policy 'require_inputs' (built in): required input 'work_order' was not supplied (CI is set, so nothing would answer its prompt)
   Fix: pass --work-order=<value>, set TESTERKIT_WORK_ORDER, or run interactively
 ```
 

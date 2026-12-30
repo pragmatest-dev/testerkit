@@ -194,7 +194,7 @@ class TestTierOrder:
             callee,
         )
         (pytester.path / "testerkit.yaml").write_text(
-            "name: demo\nphases:\n  development:\n    verify_limit_configured: true\n"
+            "name: demo\nphases:\n  development:\n    require_limits: true\n"
         )
         result, _, _, _ = run_all(pytester, "--sequence", "buck", want=2)
         # No limit reaches the callee's step, so its verify has nothing to judge against.

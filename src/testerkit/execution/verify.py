@@ -8,7 +8,7 @@ runner-agnostic pieces every runner needs:
 * :class:`LimitFailure` — raised on FAIL, subclasses ``AssertionError``
 * :class:`EmptyReading` — raised when a value to judge is ``None``
 * a ``verify`` with no limit set raises ``ConfigError`` when the stamped phase requires
-  ``verify_limit_configured`` (else it records unjudged and warns once per name)
+  ``require_limits`` (else it records unjudged and warns once per name)
 * :func:`_compute_outcome` — pure function that returns the verify
   outcome for a value against a resolved limit
 * :class:`_LimitsMapping` — read-only ``name → Limit`` view
@@ -215,7 +215,7 @@ _NO_LIMIT_FIX = (
 
 def _require_limit(run_scope: Any, name: str) -> None:
     """Stop a ``verify`` with nothing set when the run's phase requires a limit."""
-    requirement = run_requirement(run_scope, "verify_limit_configured")
+    requirement = run_requirement(run_scope, "require_limits")
     if requirement is None:
         return
     rules = run_scope.phase_rules
@@ -233,7 +233,7 @@ def _require_limit(run_scope: Any, name: str) -> None:
 def _record_unjudged(run_scope: Any, name: str, value: Any, unit: str | None) -> Measurement:
     """Handle a ``verify`` with nothing set: the run's rules decide.
 
-    A phase that requires ``verify_limit_configured`` stops the step (ERRORED, a
+    A phase that requires ``require_limits`` stops the step (ERRORED, a
     configuration mistake); any other phase records the value unjudged (DONE) and warns
     once per measurement name for the run.
     """

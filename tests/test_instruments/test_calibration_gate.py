@@ -1,4 +1,4 @@
-"""The calibration gate (L8-6): a phase that requires ``instruments_in_calibration`` connects
+"""The calibration gate (L8-6): a phase that requires ``require_calibration`` connects
 every real instrument before step 1 and stops when one is not in calibration; otherwise the
 same findings are a warning.
 """
@@ -88,13 +88,13 @@ class TestProblems:
 
 
 class TestEnforce:
-    _REQUIREMENT = RequirementInForce(name="instruments_in_calibration")
+    _REQUIREMENT = RequirementInForce(name="require_calibration")
 
     def test_every_failing_role_is_listed_with_its_reason_and_the_requirement(self) -> None:
         from pathlib import Path
 
         requirement = RequirementInForce(
-            name="instruments_in_calibration", file=Path("testerkit.yaml"), line=6
+            name="require_calibration", file=Path("testerkit.yaml"), line=6
         )
         records = {
             "dmm": _record("dmm"),
@@ -107,7 +107,7 @@ class TestEnforce:
         assert "dmm: no calibration record" in text
         assert f"psu: calibration past due ({_PAST})" in text
         assert "scope" not in text
-        assert "requirement 'instruments_in_calibration' (testerkit.yaml:6)" in text
+        assert "policy 'require_calibration' (testerkit.yaml:6)" in text
 
     def test_nothing_wrong_passes(self) -> None:
         enforce_calibration({"dmm": _record(due=_FUTURE)}, self._REQUIREMENT, "production")
@@ -174,7 +174,7 @@ def _project(
 ) -> None:
     pytester.makeini(_INI)
     (pytester.path / "drivers.py").write_text(_DRIVERS)
-    policy = "phases:\n  development:\n    instruments_in_calibration: true\n" if require else ""
+    policy = "phases:\n  development:\n    require_calibration: true\n" if require else ""
     (pytester.path / "testerkit.yaml").write_text(f"name: demo\n{policy}")
     (pytester.path / "instruments").mkdir()
     (pytester.path / "instruments" / "acme_m1.yaml").write_text(
@@ -207,7 +207,7 @@ def test_a_required_run_stops_before_step_one_when_a_role_has_no_record(
     text = "\n".join(result.outlines + result.errlines)
     assert result.ret != 0
     assert "dmm: no calibration record" in text
-    assert "requirement 'instruments_in_calibration' (testerkit.yaml:4)" in text
+    assert "policy 'require_calibration' (testerkit.yaml:4)" in text
     assert (pytester.path / "connected.txt").exists()  # it was connected to find out
     assert not (pytester.path / "ran.txt").exists()  # no step ran
     assert "passed" not in result.outlines[-1] and "error" not in result.outlines[-1]
@@ -292,8 +292,8 @@ def test_mock_instruments_skips_the_gate(pytester: pytest.Pytester) -> None:
 
 
 def test_a_profile_cannot_carry_the_requirement() -> None:
-    with pytest.raises(Exception, match="instruments_in_calibration|extra"):
-        ProfileConfig.model_validate({"instruments_in_calibration": False})
+    with pytest.raises(Exception, match="require_calibration|extra"):
+        ProfileConfig.model_validate({"require_calibration": False})
 
 
 class _Shared:
@@ -351,7 +351,7 @@ class TestSharedRoles:
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config, token = self._config(
-            tmp_path, "production", "    instruments_in_calibration: true\n", monkeypatch
+            tmp_path, "production", "    require_calibration: true\n", monkeypatch
         )
         try:
             driver = _Shared()
@@ -365,7 +365,7 @@ class TestSharedRoles:
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config, token = self._config(
-            tmp_path, "production", "    instruments_in_calibration: true\n", monkeypatch
+            tmp_path, "production", "    require_calibration: true\n", monkeypatch
         )
         try:
             config._phase = "development"
@@ -379,7 +379,7 @@ class TestSharedRoles:
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config, token = self._config(
-            tmp_path, "production", "    unit_serial_recorded: true\n", monkeypatch
+            tmp_path, "production", "    require_uut_serial_number: true\n", monkeypatch
         )
         try:
             driver = _Shared()

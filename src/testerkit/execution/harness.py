@@ -1056,7 +1056,7 @@ class Context:
             limit: Optional ``Limit`` (or dict) to judge against. When
                 omitted and no limit resolves from any source, the stamped
                 phase decides: ``ConfigError`` when it requires
-                ``verify_limit_configured``, else recorded unjudged with a warning.
+                ``require_limits``, else recorded unjudged with a warning.
             characteristic: Override the active characteristic for
                 limit resolution.
             namespace: Item 16 — optional prefix sugar. When set, the
@@ -1076,7 +1076,7 @@ class Context:
             LimitFailure: When the value falls outside the limit.
             EmptyReading: When the value is ``None``, with or without a limit.
             ConfigError: When no limit is configured and the stamped phase
-                requires ``verify_limit_configured``.
+                requires ``require_limits``.
         """
         __tracebackhide__ = True
         return _perform_verify(

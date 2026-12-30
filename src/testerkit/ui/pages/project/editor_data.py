@@ -34,15 +34,15 @@ ID = "testerkit"
 _TYPE_IT_ALL = "Type the whole address, password included: the dots stand for what is hidden."
 
 WORDS: dict[Requirement, str] = {
-    "verify_limit_configured": "Each verify has a limit",
-    "unit_serial_recorded": "The unit has a serial number",
-    "required_inputs_recorded": "Each required input has a value",
-    "files_committed": "The files the run uses are committed to git",
-    "all_steps_selected": "All steps of the sequence run",
-    "fixture_serial_recorded": "A serialized fixture has a serial number",
-    "instruments_in_calibration": "Real instruments are in calibration",
-    "measurements_linked_to_spec": "Each measurement names a characteristic or pin of the part",
-    "bands_covered": "Instrument accuracy is stated for all conditions of the part",
+    "require_limits": "Each verify has a limit",
+    "require_uut_serial_number": "The unit has a serial number",
+    "require_inputs": "Each required input has a value",
+    "require_committed_files": "The files the run uses are committed to git",
+    "require_all_steps": "All steps of the sequence run",
+    "require_fixture_serial_number": "A serialized fixture has a serial number",
+    "require_calibration": "Real instruments are in calibration",
+    "require_characteristics": "Each measurement names a characteristic or pin of the part",
+    "require_band_coverage": "Instrument accuracy is stated for all conditions of the part",
 }
 """A requirement in a few words; one without them shows its field's description."""
 

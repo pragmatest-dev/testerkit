@@ -1286,7 +1286,7 @@ def requested_test_phase(config: pytest.Config) -> str | None:
                 f"which sets test_phase {chosen!r}"
             ),
             fix=f"{stop} (the profile picks the phase), give --test-phase development "
-            "to run it without the phase's rules, or pick another profile",
+            "to run it without the phase's policies, or pick another profile",
         )
     return chosen
 
@@ -1314,7 +1314,7 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
         if typed_option(config, "--test-phase") == DEVELOPMENT:
             raise ConfigError(
                 field="--rehearse",
-                problem="--rehearse enforces a phase's rules and --test-phase development "
+                problem="--rehearse enforces a phase's policies and --test-phase development "
                 "drops them",
                 fix="give one of them",
             )

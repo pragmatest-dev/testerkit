@@ -1,4 +1,4 @@
-"""A launch is held to its phase's rules before anything connects, and a rehearsal is held to
+"""A launch is held to its phase's policies before anything connects, and a rehearsal is held to
 the same rules, saved in that phase and marked a rehearsal (phases design rules 2, 5, 7, 8, 9)."""
 
 from __future__ import annotations
@@ -136,7 +136,7 @@ def test_every_problem_known_at_launch_is_listed_together(pytester: pytest.Pytes
     need a part, in one refusal."""
     _project(
         pytester,
-        "measurements_linked_to_spec: true;bands_covered: true",
+        "require_characteristics: true;require_band_coverage: true",
         conftest="",
     )
     station = pytester.path / "stations" / "bench.yaml"
@@ -168,10 +168,10 @@ def test_every_problem_known_at_launch_is_listed_together(pytester: pytest.Pytes
         "mocked in station 'bench': dmm",
         "tests mock dmm.serial",
         "auto answers are on",
-        "requirement 'files_committed' (built in): the test files are not committed",
-        "requirement 'all_steps_selected' (built in): steps were left out: other",
-        "requirement 'measurements_linked_to_spec' (testerkit.yaml:4): no part is selected",
-        "requirement 'bands_covered' (testerkit.yaml:5): no part is selected",
+        "policy 'require_committed_files' (built in): the test files are not committed",
+        "policy 'require_all_steps' (built in): steps were left out: other",
+        "policy 'require_characteristics' (testerkit.yaml:4): no part is selected",
+        "policy 'require_band_coverage' (testerkit.yaml:5): no part is selected",
     )
     result, text = _rehearse(pytester, "--station-definition=bench", "--mock-instruments")
     _refused(result, text, "mock instruments are on (--mock-instruments")
@@ -180,14 +180,14 @@ def test_every_problem_known_at_launch_is_listed_together(pytester: pytest.Pytes
 @pytest.mark.parametrize(
     ("setting", "args", "expected"),
     [
-        ("", (), "no unit serial was supplied, and requirement 'unit_serial_recorded'"),
+        ("", (), "no unit serial was supplied, and policy 'require_uut_serial_number'"),
         (
-            "fixture_serial_recorded: true",
+            "require_fixture_serial_number: true",
             ("--fixture-definition=jig", "--uut-serial-number=A1"),
-            "requirement 'fixture_serial_recorded' (testerkit.yaml:4)",
+            "policy 'require_fixture_serial_number' (testerkit.yaml:4)",
         ),
         (
-            "bands_covered: true",
+            "require_band_coverage: true",
             ("--station-definition=bench", "--uut-serial-number=A1"),
             "dmm dc_voltage_input voltage: unspecified",
         ),
@@ -203,7 +203,7 @@ def test_a_rehearsal_is_refused_by_the_phase_it_rehearses(
         conftest=_NO_ANSWER,
     )
     _write(pytester, "fixtures/jig.yaml", "name: Jig\nserialized: true\n")
-    if "bands" in setting:
+    if "band" in setting:
         _write(pytester, "instruments/acme_m1.yaml", _BANDED_INSTRUMENT)
         _write(pytester, "parts/board.yaml", _GAP_PART)
     result, text = _rehearse(pytester, *args)
@@ -217,13 +217,13 @@ def test_a_required_input_is_asked_for_in_a_rehearsal(pytester: pytest.Pytester)
         extra="required_inputs:\n  wafer_id:\n    message: Wafer?\n    prompt_type: text\n",
     )
     result, text = _rehearse(pytester, "--uut-serial-number=A1")
-    _refused(result, text, "required input 'wafer_id'", "required_inputs_recorded")
+    _refused(result, text, "required input 'wafer_id'", "require_inputs")
 
 
 def test_a_rehearsal_is_judged_as_its_phase_and_saved_as_one(
     pytester: pytest.Pytester,
 ) -> None:
-    _project(pytester, "measurements_linked_to_spec: true;instruments_in_calibration: true")
+    _project(pytester, "require_characteristics: true;require_calibration: true")
     _write(pytester, "parts/board.yaml", _GAP_PART)
     serial = uuid.uuid4().hex
     result, text = _rehearse(
@@ -231,7 +231,7 @@ def test_a_rehearsal_is_judged_as_its_phase_and_saved_as_one(
     )
     result.assert_outcomes(failed=2)
     assert "has no limit, and phase 'production'" in text
-    assert "'scratch' name neither a characteristic nor a uut_pin" in text
+    assert "'scratch' names no characteristic" in text
     assert "testerkit: Rehearsal of production" in text
 
     run, steps = read_back(serial, want=2)
@@ -247,7 +247,7 @@ def test_a_rehearsal_is_judged_as_its_phase_and_saved_as_one(
     digest = project["content_hash"]
     saved = resolve_data_dir() / "files" / "_sections" / digest[:2] / f"{digest}.json"
     production = json.loads(saved.read_text())["phases"]["production"]
-    assert None not in production.values() and production["files_committed"] is True
+    assert None not in production.values() and production["require_committed_files"] is True
 
 
 def test_show_marks_a_rehearsal_whatever_files_the_run_holds(pytester: pytest.Pytester) -> None:
@@ -301,7 +301,7 @@ def test_a_rehearsal_checks_calibration_when_it_connects(
     pytester: pytest.Pytester, fixture: str | None
 ) -> None:
     """Calibration is only known once the instrument answers, so it stops the run there."""
-    _project(pytester, "instruments_in_calibration: true", cal_due=_PAST)
+    _project(pytester, "require_calibration: true", cal_due=_PAST)
     _write(pytester, "test_rail.py", "def test_dmm(dmm):\n    pass\n")
     args = ["--station-definition=bench", f"--uut-serial-number={uuid.uuid4().hex}"]
     if fixture:
@@ -315,7 +315,7 @@ def test_a_rehearsal_checks_calibration_when_it_connects(
     result, text = _rehearse(pytester, *args)
     assert result.ret != 0, text
     assert "dmm: calibration past due" in text
-    assert "set `instruments_in_calibration: false` under phases.production" in text
+    assert "set `require_calibration: false` under phases.production" in text
     assert "outcomes.Exit" not in text
 
 
@@ -444,7 +444,7 @@ def test_under_ci_a_missing_serial_names_the_flag_and_the_rule(
         result,
         text,
         "--uut-serial-number <serial> or set TESTERKIT_UUT_SERIAL_NUMBER",
-        "requirement 'unit_serial_recorded' (built in) asks for it",
+        "policy 'require_uut_serial_number' (built in) asks for it",
     )
     assert "USE_AUTO_ANSWERS=1" not in text and "--use-auto-answers" not in text, text
 
@@ -506,7 +506,9 @@ def test_a_serial_of_only_spaces_is_none(pytester: pytest.Pytester) -> None:
 
     result, text = _rehearse(pytester, "--uut-serial-number=  ")
 
-    _refused(result, text, "no unit serial was supplied", "or set `unit_serial_recorded: false`")
+    _refused(
+        result, text, "no unit serial was supplied", "or set `require_uut_serial_number: false`"
+    )
 
 
 def test_every_sites_serial_is_checked_before_any_site_starts(pytester: pytest.Pytester) -> None:

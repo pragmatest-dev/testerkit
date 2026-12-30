@@ -47,8 +47,8 @@ class RequirementInForce(BaseModel):
         return f"{self.file.name}:{self.line}" if self.line else self.file.name
 
     def describe(self) -> str:
-        """``requirement 'name' (testerkit.yaml:12)`` — the form every error uses."""
-        return f"requirement '{self.name}' ({self.source})"
+        """``policy 'name' (testerkit.yaml:12)`` — the form every error uses."""
+        return f"policy '{self.name}' ({self.source})"
 
 
 def project_file() -> Path | None:

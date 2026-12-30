@@ -167,7 +167,7 @@ def test_missing_required_input_raises_usage_error(
     config = _StubConfig({})
     with pytest.raises(ConfigError, match="lot_number") as excinfo:
         resolve_required_inputs(project, config)
-    assert "required_inputs_recorded" in str(excinfo.value)
+    assert "require_inputs" in str(excinfo.value)
     assert "--lot-number" in str(excinfo.value)
     assert "TESTERKIT_LOT_NUMBER" in str(excinfo.value)
 
@@ -183,7 +183,7 @@ def test_empty_prompt_value_raises(monkeypatch: pytest.MonkeyPatch) -> None:
         config = _StubConfig({})
         with pytest.raises(ConfigError, match="lot_number") as excinfo:
             resolve_required_inputs(project, config)
-        assert "required_inputs_recorded" in str(excinfo.value)
+        assert "require_inputs" in str(excinfo.value)
         assert "--lot-number" in str(excinfo.value)
         assert "TESTERKIT_LOT_NUMBER" in str(excinfo.value)
     finally:
@@ -200,7 +200,7 @@ def test_not_required_is_never_asked(monkeypatch: pytest.MonkeyPatch) -> None:
 
     project = ProjectConfig(
         name="p",
-        phases={"production": PhasePolicy(required_inputs_recorded=False)},
+        phases={"production": PhasePolicy(require_inputs=False)},
         required_inputs={"lot_number": _text("lot?")},
     )
     assert resolve_required_inputs(project, _StubConfig({}), phase="production", asker=asker) == {}
@@ -220,7 +220,7 @@ def test_development_may_require_inputs(monkeypatch: pytest.MonkeyPatch) -> None
 
     project = ProjectConfig(
         name="p",
-        phases={"development": PhasePolicy(required_inputs_recorded=True)},
+        phases={"development": PhasePolicy(require_inputs=True)},
         required_inputs={"lot_number": _text("lot?")},
     )
     resolved = resolve_required_inputs(project, _StubConfig({}), phase="development", asker=asker)

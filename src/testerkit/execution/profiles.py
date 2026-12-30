@@ -203,7 +203,7 @@ def resolve_required_inputs(
        answered for the key are offered.
 
     A value not given by flag or environment is asked only when the run's phase requires
-    ``required_inputs_recorded`` (Y202); otherwise it is left out, with no warning. When
+    ``require_inputs`` (Y202); otherwise it is left out, with no warning. When
     required, a value that cannot be had stops the session with a :class:`ConfigError` naming
     the flag, the environment variable and the requirement's line.
 
@@ -216,7 +216,7 @@ def resolve_required_inputs(
 
     launch_source: SourceWord = "config" if in_ci() else "operator"
 
-    requirement = requirement_in_force("required_inputs_recorded", phase, project)
+    requirement = requirement_in_force("require_inputs", phase, project)
 
     resolved: dict[str, SessionInput] = {}
     for key, prompt_config in project.required_inputs.items():

@@ -129,7 +129,7 @@ def test_a_run_records_null_names_without_judging(pytester: pytest.Pytester) -> 
     (pytester.path / "parts").mkdir()
     (pytester.path / "parts" / "widget.yaml").write_text(_PART)
     (pytester.path / "testerkit.yaml").write_text(
-        "name: demo\nphases:\n  development:\n    verify_limit_configured: false\n"
+        "name: demo\nphases:\n  development:\n    require_limits: false\n"
     )
     result, run, steps = _run(pytester, "--sequence=nl", "--uut-part-number=PN-NULL", want=2)
     assert [s.outcome for s in steps] == ["done", "done"], result.stdout.str()

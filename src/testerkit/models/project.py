@@ -42,6 +42,7 @@ from testerkit.models.test_config import (
     SequenceSweepEntry,
     check_stations_key,
 )
+from testerkit.renamed import POLICIES
 
 _PROFILE_RETIRED_KEYS: dict[str, str] = {
     "auto_confirm": "use `use_auto_answers:`",
@@ -51,7 +52,7 @@ _PROFILE_RETIRED_KEYS: dict[str, str] = {
     "tests": "use `steps:` (one entry per step path of the profile's sequence)",
     "sequences": "use `sequence:` (a profile names one sequence)",
     "station_type": "use `stations:` (a list of station definition names)",
-    "verify_requires_limit": "use `phases.<phase>.verify_limit_configured` in testerkit.yaml",
+    "verify_requires_limit": "use `phases.<phase>.require_limits` in testerkit.yaml",
     "runner": "put pytest options in pytest.ini or pyproject.toml, and marks in a step's `marks:`",
     "markexpr": "pass -m on the command line; a profile does not select tests",
     "keyword": "pass -k on the command line; a profile does not select tests",
@@ -360,15 +361,15 @@ class MultiSiteConfig(BaseModel):
 
 
 Requirement = Literal[
-    "verify_limit_configured",
-    "unit_serial_recorded",
-    "required_inputs_recorded",
-    "files_committed",
-    "all_steps_selected",
-    "fixture_serial_recorded",
-    "instruments_in_calibration",
-    "measurements_linked_to_spec",
-    "bands_covered",
+    "require_limits",
+    "require_uut_serial_number",
+    "require_inputs",
+    "require_committed_files",
+    "require_all_steps",
+    "require_fixture_serial_number",
+    "require_calibration",
+    "require_characteristics",
+    "require_band_coverage",
 ]
 
 # The phase that requires nothing unless its settings say otherwise, and needs no entry.
@@ -376,11 +377,11 @@ DEVELOPMENT = "development"
 
 # What every other phase requires unless a setting turns it off.
 DEFAULT_ON: tuple[Requirement, ...] = (
-    "verify_limit_configured",
-    "unit_serial_recorded",
-    "required_inputs_recorded",
-    "files_committed",
-    "all_steps_selected",
+    "require_limits",
+    "require_uut_serial_number",
+    "require_inputs",
+    "require_committed_files",
+    "require_all_steps",
 )
 
 _RETIRED_PHASE_KEYS = ("calibration", "limits", "traceability", "guardband_pct", "tur_min")
@@ -397,42 +398,40 @@ class PhasePolicy(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    verify_limit_configured: bool | None = Field(
+    require_limits: bool | None = Field(
         default=None,
         description="Each `verify` must have a limit; without one the step ends with an error.",
     )
-    unit_serial_recorded: bool | None = Field(
+    require_uut_serial_number: bool | None = Field(
         default=None, description="The run must have the serial number of the unit."
     )
-    required_inputs_recorded: bool | None = Field(
+    require_inputs: bool | None = Field(
         default=None, description="Each of the `required_inputs` must have a value."
     )
-    files_committed: bool | None = Field(
+    require_committed_files: bool | None = Field(
         default=None, description="The files that the run uses must be committed to git."
     )
-    all_steps_selected: bool | None = Field(
+    require_all_steps: bool | None = Field(
         default=None, description="The run must contain all steps of its sequence."
     )
-    fixture_serial_recorded: bool | None = Field(
+    require_fixture_serial_number: bool | None = Field(
         default=None,
         description=(
             "The run must have the serial number of the fixture, when the fixture is `serialized`."
         ),
     )
-    instruments_in_calibration: bool | None = Field(
+    require_calibration: bool | None = Field(
         default=None,
         description=(
             "The calibration of each real instrument must not have expired, or the run "
             "doesn't start."
         ),
     )
-    measurements_linked_to_spec: bool | None = Field(
+    require_characteristics: bool | None = Field(
         default=None,
-        description=(
-            "Each measurement must name a characteristic or a pin of the part, or the step fails."
-        ),
+        description=("Each reading must name a characteristic of the part, or the step fails."),
     )
-    bands_covered: bool | None = Field(
+    require_band_coverage: bool | None = Field(
         default=None,
         description="The instruments must state their accuracy for all conditions of the part.",
     )
@@ -446,17 +445,29 @@ class PhasePolicy(BaseModel):
             return data
         known = get_args(Requirement)
         for key in data:
+            if key in POLICIES:
+                new = POLICIES[key]
+                more = (
+                    ". A pin alone no longer meets it: each reading names a characteristic"
+                    if new == "require_characteristics"
+                    else ""
+                )
+                raise ConfigError(
+                    field=key,
+                    problem=f"`{key}` is now `{new}`{more}",
+                    fix=f"write `{new}: true` or `{new}: false` in its place",
+                )
             if key in _RETIRED_PHASE_KEYS:
                 raise ConfigError(
                     field=key,
                     problem=f"`{key}:` is no longer a phase key",
-                    fix="set what the phase requires: `<requirement>: true`",
+                    fix="turn each policy on or off: `<policy>: true`",
                 )
             if key not in known and key != "require":
                 hint = did_you_mean(str(key), known)
                 raise ConfigError(
                     field=str(key),
-                    problem=f"unknown requirement {key!r}",
+                    problem=f"unknown policy {key!r}",
                     fix=(f"did you mean {hint!r}? " if hint else "")
                     + f"choose from: {', '.join(known)}",
                 )
@@ -478,20 +489,21 @@ def _require_conversion(phase: str, names: Any) -> ConfigError:
     """The error for a ``require:`` list, saying what to write in its place."""
     written = [names] if isinstance(names, str) else names
     named = [str(n) for n in written] if isinstance(written, list) else []
+    named = [POLICIES.get(n, n) for n in named]
     listed = [n for n in named if n in get_args(Requirement)]
     unknown = [n for n in named if n not in listed]
     # The list replaced the defaults, so a default it left out is written off.
-    was_on = ("verify_limit_configured",)
+    was_on = ("require_limits",)
     if phase != DEVELOPMENT:
-        was_on += ("unit_serial_recorded", "required_inputs_recorded")
+        was_on += ("require_uut_serial_number", "require_inputs")
     lines = [f"{name}: true" for name in listed]
     lines += [f"{name}: false" for name in was_on if name not in listed]
     return ConfigError(
         field=f"phases.{phase}.require",
-        problem="`require:` is no longer a key; a phase has one yes/no setting per requirement",
+        problem="`require:` is no longer a key; a phase has one yes/no setting per policy",
         fix=f"write instead, under phases.{phase}:\n"
         + "\n".join(f"    {x}" for x in lines)
-        + "".join(f"\nand leave out {n!r}, which is not a requirement" for n in unknown),
+        + "".join(f"\nand leave out {n!r}, which is not a policy" for n in unknown),
     )
 
 

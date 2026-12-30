@@ -1,7 +1,7 @@
 """Identity inputs resolve once at session start (Y32, Y61, Y124, Y177).
 
 The unit's own driver is connected first; a serial it reports needs no prompt and a serial
-given as well must match. Otherwise a phase that requires ``unit_serial_recorded`` asks
+given as well must match. Otherwise a phase that requires ``require_uut_serial_number`` asks
 (flag, then environment, then a prompt); development never prompts.
 """
 
@@ -35,7 +35,7 @@ from tests.test_execution.test_sequence_run import INI, read_back
 
 pytest_plugins = ["pytester"]
 
-_REQUIRED = RequirementInForce(name="unit_serial_recorded")
+_REQUIRED = RequirementInForce(name="require_uut_serial_number")
 
 
 @pytest.fixture(autouse=True)
@@ -86,17 +86,17 @@ class TestResolveSerial:
     def test_required_and_still_unknown_stops_naming_requirement_flag_and_env(
         self, answer: str | None
     ) -> None:
-        required = RequirementInForce(name="unit_serial_recorded")
+        required = RequirementInForce(name="require_uut_serial_number")
         with pytest.raises(ConfigError) as caught:
             resolve_serial(given=None, reported=None, required=required, prompt=lambda: answer)
         text = str(caught.value)
-        assert "requirement 'unit_serial_recorded' (built in)" in text
+        assert "policy 'require_uut_serial_number' (built in)" in text
         assert "--uut-serial-number" in text and "TESTERKIT_UUT_SERIAL_NUMBER" in text
 
 
 class TestFixtureSerial:
     def test_asked_only_when_serialized_and_required(self) -> None:
-        required = RequirementInForce(name="fixture_serial_recorded")
+        required = RequirementInForce(name="require_fixture_serial_number")
         assert (
             resolve_fixture_serial(
                 given=None, required=required, serialized=True, prompt=lambda: "F1"
@@ -118,8 +118,8 @@ class TestFixtureSerial:
         )
 
     def test_required_and_unknown_stops(self) -> None:
-        required = RequirementInForce(name="fixture_serial_recorded")
-        with pytest.raises(ConfigError, match="fixture_serial_recorded"):
+        required = RequirementInForce(name="require_fixture_serial_number")
+        with pytest.raises(ConfigError, match="require_fixture_serial_number"):
             resolve_fixture_serial(
                 given=None, required=required, serialized=True, prompt=lambda: ""
             )
@@ -233,7 +233,7 @@ _LOT_PROMPT_CONFTEST = textwrap.dedent(
 )
 
 _LOT_YAML = (
-    "name: demo\nphases:\n  development:\n    required_inputs_recorded: true\n"
+    "name: demo\nphases:\n  development:\n    require_inputs: true\n"
     "required_inputs:\n  uut_lot_number:\n    message: Lot?\n    prompt_type: text\n"
 )
 
@@ -330,18 +330,22 @@ def test_development_still_never_prompts_for_a_serial_with_the_requirement(
 def test_development_with_a_written_requirement_and_no_serial_stops(
     pytester: pytest.Pytester,
 ) -> None:
-    _project(pytester, yaml="name: demo\nphases:\n  development:\n    unit_serial_recorded: true\n")
+    _project(
+        pytester, yaml="name: demo\nphases:\n  development:\n    require_uut_serial_number: true\n"
+    )
     result = run_pytest(pytester)
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
-    assert "requirement 'unit_serial_recorded' (testerkit.yaml:4)" in text
+    assert "policy 'require_uut_serial_number' (testerkit.yaml:4)" in text
     assert "--uut-serial-number" in text and "TESTERKIT_UUT_SERIAL_NUMBER" in text
 
 
 def test_environment_serial_satisfies_the_requirement(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _project(pytester, yaml="name: demo\nphases:\n  development:\n    unit_serial_recorded: true\n")
+    _project(
+        pytester, yaml="name: demo\nphases:\n  development:\n    require_uut_serial_number: true\n"
+    )
     serial = uuid.uuid4().hex
     monkeypatch.setenv("TESTERKIT_UUT_SERIAL_NUMBER", serial)
     result, back = _run(pytester, serial=serial)
@@ -500,8 +504,8 @@ def test_a_required_input_missing_headless_stops_naming_flag_env_and_requirement
         pytester,
         conftest=_GIT_CLEAN_CONFTEST,
         yaml=(
-            "name: demo\nphases:\n  production:\n    unit_serial_recorded: false\n"
-            "    required_inputs_recorded: true\n"
+            "name: demo\nphases:\n  production:\n    require_uut_serial_number: false\n"
+            "    require_inputs: true\n"
             "required_inputs:\n  wafer_id:\n    message: Wafer?\n    prompt_type: text\n"
             "    timeout_seconds: 2\n"
         ),
@@ -510,7 +514,7 @@ def test_a_required_input_missing_headless_stops_naming_flag_env_and_requirement
     text = "\n".join(result.outlines + result.errlines)
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert "--wafer-id" in text and "TESTERKIT_WAFER_ID" in text
-    assert "requirement 'required_inputs_recorded' (testerkit.yaml:" in text
+    assert "policy 'require_inputs' (testerkit.yaml:" in text
     assert "1 passed" not in text
 
 
@@ -553,7 +557,7 @@ class TestFixtureReportedSerial:
     _FIXTURE = FixtureDefinition(
         id="jig", driver=f"{__name__}.FixtureDriver", resource_name="R", serialized=True
     )
-    _REQUIRED = RequirementInForce(name="fixture_serial_recorded")
+    _REQUIRED = RequirementInForce(name="require_fixture_serial_number")
 
     def test_the_driver_is_connected_read_and_left_connected(self) -> None:
         FixtureDriver.last_disconnected = False
@@ -654,8 +658,8 @@ _JIG_DRIVER = textwrap.dedent(
 )
 
 _JIG_YAML = (
-    "name: demo\nphases:\n  production:\n    fixture_serial_recorded: true\n"
-    "    unit_serial_recorded: false\n"
+    "name: demo\nphases:\n  production:\n    require_fixture_serial_number: true\n"
+    "    require_uut_serial_number: false\n"
 )
 
 

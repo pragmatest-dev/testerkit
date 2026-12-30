@@ -130,7 +130,7 @@ Two cases aren't reported:
 - **The signal has a `range`, `accuracy` or `resolution` outside its bands.** It counts for every condition that no band covers.
 - **The part gives a range,** such as 1 to 15 kHz. Only its middle is compared with the bands.
 
-To stop a run with such a gap, use the policy [`bands_covered`](../profiles/policies.md#instrument-coverage).
+To stop a run with such a gap, use the policy [`require_band_coverage`](../profiles/policies.md#instrument-coverage).
 
 ## Related pages
 

@@ -88,7 +88,7 @@ class Project(References):
     def __init__(self, workspace: Workspace) -> None:
         super().__init__(workspace)
         in_force = requirements_for("production", self.project, self.root / "testerkit.yaml")
-        self.stops_production = any(r.name == "instruments_in_calibration" for r in in_force)
+        self.stops_production = any(r.name == "require_calibration" for r in in_force)
         self.definitions: dict[str, dict[str, str]] = {
             "instrument": {i: d.model or d.name or i for i, d in self.instruments.items()},
             "fixture": {i: f.name or i for i, f in self.fixtures.items()},

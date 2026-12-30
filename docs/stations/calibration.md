@@ -66,18 +66,18 @@ The warning is in pytest's summary at the end, and is [saved with the run](../da
 
 ## Phase policy
 
-To stop such a run, turn on `instruments_in_calibration` for a [phase](../profiles/phases.md). It is one of the phase's [policies](../profiles/policies.md#instrument-calibration), the things the phase requires of every run, and it is off by default in every phase. In this example, the phase `production` turns it on:
+To stop such a run, turn on `require_calibration` for a [phase](../profiles/phases.md). It is one of the phase's [policies](../profiles/policies.md#instrument-calibration), the things the phase requires of every run, and it is off by default in every phase. In this example, the phase `production` turns it on:
 
 ```yaml
 # testerkit.yaml (under phases:)
 production:
-  instruments_in_calibration: true
+  require_calibration: true
 ```
 
 A run in that phase then doesn't start. The message also says how to fix it, left out here:
 
 ```text
-ERROR: testerkit.yaml:5: requirement 'instruments_in_calibration' (testerkit.yaml:5): instruments are not in calibration:
+ERROR: testerkit.yaml:5: policy 'require_calibration' (testerkit.yaml:5): instruments are not in calibration:
   dmm: calibration past due (2026-11-30)
 ```
 

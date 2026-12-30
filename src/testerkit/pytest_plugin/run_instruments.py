@@ -411,8 +411,8 @@ def connect_before_step_one(session: pytest.Session) -> None:
 def _judge_calibration(
     config: pytest.Config, records: dict[str, InstrumentRecord], up_front: list[str]
 ) -> None:
-    """``instruments_in_calibration`` judges the run's real instruments only (Y218 (6))."""
-    requirement = phase_rules(config).requirement("instruments_in_calibration")
+    """``require_calibration`` judges the run's real instruments only (Y218 (6))."""
+    requirement = phase_rules(config).requirement("require_calibration")
     if requirement is None:
         return
     # A served role is judged where it connects, by the multi-site orchestrator.

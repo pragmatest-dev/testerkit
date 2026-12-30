@@ -53,19 +53,19 @@ The start of the output says which one you have. The real run names its phase, t
 
 ```text
 testerkit: phase 'production'
-testerkit: requires verify_limit_configured (built in)
-testerkit: requires unit_serial_recorded (built in)
-testerkit: requires required_inputs_recorded (built in)
-testerkit: requires files_committed (built in)
-testerkit: requires all_steps_selected (built in)
-testerkit: requires instruments_in_calibration (testerkit.yaml:7)
+testerkit: requires require_limits (built in)
+testerkit: requires require_uut_serial_number (built in)
+testerkit: requires require_inputs (built in)
+testerkit: requires require_committed_files (built in)
+testerkit: requires require_all_steps (built in)
+testerkit: requires require_calibration (testerkit.yaml:7)
 ```
 
 The rehearsal has the same policies:
 
 ```text
 testerkit: Rehearsal of production
-testerkit: requires verify_limit_configured (built in)
+testerkit: requires require_limits (built in)
 ...
 ```
 

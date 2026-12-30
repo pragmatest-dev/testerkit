@@ -88,22 +88,22 @@ def check_launch(
 
     if uncommitted:
         require(
-            "files_committed",
+            "require_committed_files",
             "the test files are not committed: " + _some(uncommitted),
             "commit them",
         )
     steps = _steps_left_out(config, left_out)
     if steps:
         require(
-            "all_steps_selected",
+            "require_all_steps",
             f"steps were left out: {steps}",
             "run the whole sequence",
         )
     part = select_part(config)
     if part is None:
-        for name in ("measurements_linked_to_spec", "bands_covered"):
+        for name in ("require_characteristics", "require_band_coverage"):
             require(name, "no part is selected, so it cannot be checked", "select a part")
-    elif (bands := rules.requirement("bands_covered")) is not None:
+    elif (bands := rules.requirement("require_band_coverage")) is not None:
         problems += _band_problems(config, part[0], bands)
 
     if problems:
@@ -139,7 +139,7 @@ def _serial_problems(config: pytest.Config) -> list[str]:
         serials = CLIUUTProvider.parse_serials(raw, sites)
     except UUTProviderError as exc:
         return [f"{exc}. Fix: correct --uut-serial-numbers"]
-    required = phase_rules(config).requirement("unit_serial_recorded")
+    required = phase_rules(config).requirement("require_uut_serial_number")
     problems = []
     for site in sites:
         label = site_label(site.site_name, site.site_index)

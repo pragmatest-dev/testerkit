@@ -406,7 +406,7 @@ def launch_rules_phase(
 ) -> str:
     """The phase whose policies a launch would be held to, from what the server sees: the
     chosen profile (else ``TESTERKIT_TEST_PROFILE``, else ``default_profile``) picks its phase,
-    else ``TESTERKIT_TEST_PHASE``, else ``development``. A rehearsal keeps that phase's rules."""
+    else ``TESTERKIT_TEST_PHASE``, else ``development``. A rehearsal keeps that phase's policies."""
     if development:
         return DEVELOPMENT
     chosen = test_profile or os.environ.get("TESTERKIT_TEST_PROFILE") or None
@@ -445,7 +445,7 @@ def launch_input_problem(project: ProjectConfig, key: str, value: str, phase: st
 
 def launch_input_required(project: ProjectConfig, phase: str) -> bool:
     """Whether *phase* requires a value for each required input."""
-    return requirement_in_force("required_inputs_recorded", phase, project) is not None
+    return requirement_in_force("require_inputs", phase, project) is not None
 
 
 def launch_field_problem(project: ProjectConfig, key: str, value: str, phase: str) -> str | None:

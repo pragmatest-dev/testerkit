@@ -12,6 +12,21 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** each policy of a phase is named `require_` and the thing required (Y270, Y382, [#285](https://github.com/pragmatest-dev/testerkit/issues/285)). An old name in `testerkit.yaml` is an error that gives the new one. Messages call each of these a policy.
+
+  | Old | New |
+  |---|---|
+  | `unit_serial_recorded` | `require_uut_serial_number` |
+  | `required_inputs_recorded` | `require_inputs` |
+  | `verify_limit_configured` | `require_limits` |
+  | `files_committed` | `require_committed_files` |
+  | `all_steps_selected` | `require_all_steps` |
+  | `fixture_serial_recorded` | `require_fixture_serial_number` |
+  | `instruments_in_calibration` | `require_calibration` |
+  | `measurements_linked_to_spec` | `require_characteristics` |
+  | `bands_covered` | `require_band_coverage` |
+
+- **Breaking:** `require_characteristics` needs a characteristic on every reading (Y386). A pin alone, which met `measurements_linked_to_spec`, no longer does.
 - The warnings of `testerkit validate` are in `--json`, `GET /api/validate` and the MCP tool too, as `warnings` of each file: the file, the field, the problem and the fix ([#394](https://github.com/pragmatest-dev/testerkit/issues/394)). Before, only the terminal showed them. A warning about a `when:` name or an instrument type that is a synonym is now a `warning:` line of its file, not a Python warning, and the warnings about an unused param and a profile without a sequence say what to do.
 - `testerkit validate` warns when a name in `channels:` of a capability or `pins:` of a characteristic looks like a range, such as `CH1:4`, `Dev1/ai0:3` or `CH1-CH4`: it is read as one name, and the warning gives the list to write (Y385). `J1-4` and `1-4` give no warning.
 - **Breaking:** where a setting or a limit of a profile comes from is `sequence_default`, `profile_default`, `removed_by_profile` or `removed_by_step` in the HTTP API and MCP, with underscores in place of spaces (Y384). The Profiles page still shows them as words. `env-launch` is no longer a `source` in `run_config.json`: nothing ever wrote it.

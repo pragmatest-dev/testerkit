@@ -1,4 +1,4 @@
-"""``measurements_linked_to_spec``: with a part in use, every measurement names a
+"""``require_characteristics``: with a part in use, every measurement names a
 ``characteristic`` or a ``uut_pin``, checked at the end of each step."""
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ def _project(pytester: pytest.Pytester, *, required: bool, with_part: bool = Tru
     pytester.makeini(INI)
     yaml = "name: demo\n"
     if required:
-        yaml += "phases:\n  development:\n    measurements_linked_to_spec: true\n"
+        yaml += "phases:\n  development:\n    require_characteristics: true\n"
     (pytester.path / "testerkit.yaml").write_text(yaml)
     if with_part:
         (pytester.path / "parts").mkdir()
@@ -65,8 +65,8 @@ def test_required_fails_the_test_naming_measurement_requirement_and_line(
     result, (run, steps) = _run(pytester)
     result.assert_outcomes(failed=1)
     text = "\n".join(result.outlines)
-    assert "requirement 'measurements_linked_to_spec' (testerkit.yaml:4)" in text
-    assert "'scratch' name neither a characteristic nor a uut_pin" in text
+    assert "policy 'require_characteristics' (testerkit.yaml:4)" in text
+    assert "'scratch' names no characteristic" in text
     assert steps[0].outcome == "failed"
     assert "scratch" in (steps[0].message or "")
 
