@@ -630,7 +630,7 @@ def create_api_router() -> APIRouter:
     ):
         """Get a specific test run with steps, instruments, and measurements.
 
-        ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
+        ``include_incomplete`` also returns the steps that are running or have not started."""
         view = load_run_view(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
         if view is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
@@ -679,7 +679,7 @@ def create_api_router() -> APIRouter:
     ):
         """List steps for a run, ordered by step_index.
 
-        ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
+        ``include_incomplete`` also returns the steps that are running or have not started."""
         rows = load_run_steps(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
         if rows is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
@@ -695,8 +695,8 @@ def create_api_router() -> APIRouter:
     ):
         """Hierarchical step tree built from ``step_path``.
 
-        ``include_incomplete`` also returns the steps and vectors that are running, waiting or
-        never ran."""
+        ``include_incomplete`` also returns the steps and vectors that are running or have not
+        started."""
         tree = load_run_steps(
             run_id, tree=True, include_incomplete=include_incomplete, data_dir=data_dir
         )

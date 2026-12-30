@@ -1,4 +1,4 @@
-"""A sweep that stops lists the vectors that never ran, with their values and the reason:
+"""A sweep that stops lists the vectors that did not start, with their values and the reason:
 ``testerkit show``, the HTML report and the run page."""
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ def test_rail(temp, verify):
 """
 
 
-def test_a_stopped_sweep_lists_the_vectors_that_never_ran(pytester: pytest.Pytester) -> None:
+def test_a_stopped_sweep_lists_the_vectors_that_did_not_start(pytester: pytest.Pytester) -> None:
     session_id = str(uuid4())
     test_file = pytester.path / "test_stopped.py"
     test_file.write_text(_STOPPED)
@@ -41,13 +41,15 @@ def test_a_stopped_sweep_lists_the_vectors_that_never_ran(pytester: pytest.Pytes
 
     shown = CliRunner().invoke(main, ["show", run_id]).output
     for temp in (55, 85):
-        assert f"      never_ran at temp={temp}: not started: " in shown, shown
-    assert shown.count("never_ran at") == 2, shown
+        assert f"      not_started at temp={temp}: " in shown, shown
+    assert shown.count("not_started at") == 2, shown
+    assert "not started: " not in shown, shown  # the word above says it
 
     notes = load_run_data(run_id).step_notes
     unrun = [n for n in notes if n["message"].startswith("at temp=")]
     assert [n["step_name"] for n in unrun] == ["test_rail", "test_rail"]
-    assert [n["message"].split(": not started")[0] for n in unrun] == ["at temp=55", "at temp=85"]
+    assert [n["message"].split(": ")[0] for n in unrun] == ["at temp=55", "at temp=85"]
+    assert not [n for n in unrun if "not started" in n["message"]]  # the outcome says it
     assert "  Steps: 1\n" in shown, shown
 
     run, _, _, _ = get_run_detail(run_id)
@@ -55,7 +57,7 @@ def test_a_stopped_sweep_lists_the_vectors_that_never_ran(pytester: pytest.Pytes
     (data,) = _load_runs([run])
     assert len(data.steps) == 1  # the vectors are not counted as steps
     (_, group) = _build_step_rows(data.step_records())
-    assert group["message"] == "2 points not started: temp 55…85"
+    assert group["message"] == "2 vectors not started: temp 55…85"
     expanded = _build_step_rows(data.step_records(), expanded=frozenset({group["group_key"]}))
     assert [r["inputs"] for r in expanded[2:]] == ["temp=55", "temp=85"]
 
@@ -114,4 +116,4 @@ def test_a_value_marked_skip_is_left_out_of_a_loop(pytester: pytest.Pytester) ->
     ):
         assert f"      skipped at {at}: {reason}\n" in shown, shown
     assert shown.count("skipped at") == 5, shown
-    assert "never_ran at vin=12" not in shown, shown
+    assert "not_started at vin=12" not in shown, shown

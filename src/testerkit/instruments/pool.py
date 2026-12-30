@@ -1140,8 +1140,8 @@ class InstrumentPool:
                 firmware=record.info.firmware if record.info else None,
                 cal_due=record.cal_due_iso(),
                 cal_last=(
-                    record.calibration.last_cal.isoformat()
-                    if record.calibration and record.calibration.last_cal
+                    record.calibration.last.isoformat()
+                    if record.calibration and record.calibration.last
                     else None
                 ),
                 cal_certificate=(record.calibration.certificate if record.calibration else None),

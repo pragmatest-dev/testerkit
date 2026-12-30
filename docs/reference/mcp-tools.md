@@ -28,7 +28,7 @@ Unified TesterKit operations: init, list, get, save, read, new, validate.
 | <a id="content"></a>`content` | object |  |  | For `save`: the keys to change with their new values. |
 | <a id="create"></a>`create` | boolean | `true` |  | For `init`: `true` creates the folder when it is missing. |
 | <a id="testerkit_project-id"></a>`id` | string |  |  | Name of the file without `.yaml`, id of the run, or the abbreviation for `lookup_enum`. |
-| <a id="include_incomplete"></a>`include_incomplete` | boolean | `false` |  | For `get` of `run`: also gives the steps that are running, waiting or never ran. |
+| <a id="include_incomplete"></a>`include_incomplete` | boolean | `false` |  | For `get` of `run`: also gives the steps that are running or have not started. |
 | <a id="path"></a>`path` | string |  |  | Folder for `init`; file for `read`, or `template:<name>` or `docs:<page>`; file or folder for `validate`, which checks the whole project when it is left out. |
 | <a id="preview"></a>`preview` | boolean | `false` |  | For `save`: `true` returns the difference and writes nothing. |
 | <a id="testerkit_project-project"></a>`project` | string |  |  | Folder of the project, as `init` returned it; required for all actions but `init`, `lookup_enum` and `enum_reference`. |
@@ -227,7 +227,7 @@ Query the steps table for one run.
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="testerkit_steps-action"></a>`action` | string | `list` |  | `list` for the steps in order, `tree` for the steps below the ones they belong to. |
-| <a id="testerkit_steps-include_incomplete"></a>`include_incomplete` | boolean | `false` |  | Also gives the steps that are running, waiting or never ran. |
+| <a id="testerkit_steps-include_incomplete"></a>`include_incomplete` | boolean | `false` |  | Also gives the steps that are running or have not started. |
 | <a id="testerkit_steps-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_steps-run_id"></a>`run_id` | string | required |  | The run's id, or a start of it that only one run has. |
 

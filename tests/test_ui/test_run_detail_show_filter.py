@@ -69,7 +69,7 @@ def test_not_run_shows_only_unrun_records_collapsed() -> None:
     rows = _build_step_rows(_run_with_unrun_points(), parent_ended_at=_T1, show="not_run")
 
     assert len(rows) == 1
-    assert rows[0]["message"] == "5 points not started: vin 4.3…8.3"
+    assert rows[0]["message"] == "5 vectors skipped: vin 4.3…8.3"
 
 
 def test_a_single_unrun_point_is_not_collapsed() -> None:
@@ -92,6 +92,42 @@ def test_a_summary_row_expands_into_its_points() -> None:
     assert len(rows) == 6
     assert rows[0]["group_key"] == group
     assert [r["vector_index"] for r in rows[1:]] == [1, 2, 3, 4, 5]
+
+
+def _never_came() -> StepRow:
+    return StepRow(
+        step_path="load", step_name="load", step_index=2, message="not started: stopped with Ctrl-C"
+    )
+
+
+def test_a_step_still_to_come_has_no_status_while_the_run_is_going() -> None:
+    (row,) = _build_step_rows([_never_came()], parent_ended_at=None)
+
+    assert (row["outcome"], row["outcome_class"]) == ("", "")
+
+
+def test_a_step_that_never_came_reads_not_started_when_the_run_has_ended() -> None:
+    skipped = _not_started("rail", 0, 3.3, "not started: its call ended")
+    rows = _build_step_rows([_never_came(), skipped], parent_ended_at=_T1, show="not_run")
+
+    assert [(r["outcome"], r["message"]) for r in rows] == [
+        ("Not Started", "stopped with Ctrl-C"),  # the status says it, so the reason does not
+        ("Skipped", "not started: its call ended"),
+    ]
+
+
+def test_a_group_of_vectors_not_started_is_apart_from_the_skipped_ones() -> None:
+    waiting = [
+        _not_started("rail", i, float(i)).model_copy(update={"outcome": None}) for i in (6, 7)
+    ]
+    steps = [_not_started("rail", i, float(i)) for i in (4, 5)] + waiting
+
+    rows = _build_step_rows(steps, parent_ended_at=_T1)
+
+    assert [r["message"] for r in rows] == [
+        "2 vectors skipped: vin 4…5",
+        "2 vectors not started: vin 6…7",
+    ]
 
 
 def test_the_record_message_is_a_column() -> None:

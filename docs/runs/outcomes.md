@@ -24,8 +24,8 @@ Step Results:
       TimeoutError: multimeter didn't answer
    5. test_burn_in: terminated
       KeyboardInterrupt
-   6. test_final_voltage: never_ran
-      not started: stopped with Ctrl-C
+   6. test_final_voltage: not_started
+      stopped with Ctrl-C
 
 Measurements:
   v_rail: 3.31 V [passed]  limit 3.2 to 3.4
@@ -86,9 +86,11 @@ A run gets the most severe outcome of its steps, or of what ended it early. Most
 - **A run can end worse than all its steps.** If pytest itself crashes after two passed steps, the run is `errored`.
 - **An instrument that [can't be connected during a test](run-lifecycle.md#connection), or whose calibration the phase refuses there,** makes that step `errored` and the run `terminated`.
 
-## Never ran
+## Not started
 
-A step that didn't start before the run ended has no outcome. `testerkit show` prints `never_ran` and the run's page shows "Never Ran". The run can still be `passed`.
+A step that didn't start before the run ended has no outcome. `testerkit show` prints `not_started` and the run's page shows "Not Started". The run can still be `passed`.
+
+While the run is going, a step still to come has no status on the run's page. `testerkit show` and reports already say `not_started`.
 
 The same goes for tests left out with pytest's `-k` option, which selects by name. In a sequence, steps left out that way are `skipped`.
 

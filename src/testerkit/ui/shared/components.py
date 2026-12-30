@@ -993,19 +993,11 @@ def display_status(
 ) -> str:
     """Compute the display status from raw row fields.
 
-    Outcomes are past-tense by construction (the row reflects what
-    happened). For a row that's still in flight or never reached, we
-    derive a present-tense display label without polluting the
-    ``Outcome`` enum:
-
     * ``Running`` — ``started_at`` set, ``ended_at`` not set.
-      In flight right now.
-    * ``Waiting`` — outcome ``planned`` and the parent run is still
-      in flight (``parent_ended_at`` is None). Queued, hasn't had
-      its turn yet.
-    * ``Planned`` — outcome ``planned`` and the parent run already
-      finished. The step never ran.
-    * Otherwise — the past-tense outcome, title-cased.
+    * No outcome, in a run that has ended (``parent_ended_at`` set) — ``Not Started``.
+    * No outcome otherwise — ``Waiting``: a run or a site that has not begun. A step
+      still to come has no status (:func:`status_row_fields`).
+    * Otherwise — the outcome, title-cased.
 
     Pass ``parent_ended_at`` only for step rows; runs are top-level
     and don't have a parent.
@@ -1015,10 +1007,7 @@ def display_status(
             return "Running"
         outcome = outcome or "aborted"  # cut off with its run: no end
     if not outcome:
-        # outcome=None at finalize means the row was collected but
-        # never ran — display "Never Ran" once the parent run has
-        # finalized; otherwise the row is still queued ("Waiting").
-        return "Waiting" if parent_ended_at is None else "Never Ran"
+        return "Waiting" if parent_ended_at is None else "Not Started"
     return outcome.title()
 
 
@@ -1635,6 +1624,7 @@ def attach_status_chip(
     column: str = "status",
     *,
     with_prompt_badge: bool = False,
+    unseen: str = "",
 ) -> None:
     """Render a colored chip for any table column whose value is a
     display status (``passed``, ``running``, ``waiting``, …).
@@ -1659,16 +1649,20 @@ def attach_status_chip(
       target. Bell renders only when the row also has ``prompt_count
       > 0``; a row with ``prompt_count == 0`` keeps the original
       chip-only layout.
+
+    A row whose label is empty has no chip; ``unseen`` is the text a screen reader gets
+    in its place.
     """
     # Vue's mustache ``{{ ... }}`` collides with ``str.format``'s
     # placeholder syntax — ``.format()`` would collapse the doubles
     # to single braces and Vue would never interpolate. Build the
     # template via concat so the mustaches reach Vue intact.
     chip = (
-        f'<span :class="props.row.{column}_class" '
+        f'<span v-if="props.value" :class="props.row.{column}_class" '
         'class="px-2 py-0.5 rounded text-xs font-medium">'
         "{{ props.value }}"
         "</span>"
+        f'<span v-else class="sr-only">{unseen}</span>'
     )
     if with_prompt_badge:
         badge = (
@@ -1696,14 +1690,16 @@ def status_row_fields(
     parent_ended_at=None,
     column: str = "status",
 ) -> dict[str, str]:
-    """Build the ``<column>`` + ``<column>_class`` fields for a row.
+    """Build the ``<column>`` + ``<column>_class`` fields for a step's row.
 
     One call covers what every row needs to render through
     :func:`attach_status_chip` — the human label and its color
     classes, computed via :func:`display_status` and
     :func:`status_chip_classes` so the rest of the codebase doesn't
-    repeat the lookup.
+    repeat the lookup. A step still to come, in a run that is going, has an empty label.
     """
+    if not (started_at or outcome or parent_ended_at):
+        return {column: "", f"{column}_class": ""}
     label = display_status(
         started_at=started_at,
         ended_at=ended_at,

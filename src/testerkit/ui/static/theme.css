@@ -22,7 +22,7 @@ body{
   --tk-pass:#137a3a;--tk-pass-soft:#d9f0e0;
   --tk-fail:#be123c;--tk-fail-soft:#fbe1e7;
   --tk-warn:#a04a04;--tk-warn-soft:#fbeacb;   /* errored, terminated, a waiting prompt */
-  --tk-skip:#5c636d;--tk-skip-soft:#e7e1d8;   /* done (filled); skipped, waiting, never ran (outline) */
+  --tk-skip:#5c636d;--tk-skip-soft:#e7e1d8;   /* done (filled); skipped, waiting, not started (outline) */
   --tk-run:#0067c8;--tk-run-soft:#e3effb;     /* running */
   /* limits and ranges in drawings */
   --tk-band:#e9eef3;--tk-band-edge:#2b3038;--tk-dot:#5c6774;

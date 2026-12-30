@@ -17,9 +17,10 @@ from testerkit.data.measurement_text import (
     conditions_text,
     last_attempts,
     limit_text,
-    never_ran_vectors,
+    not_started_vectors,
     number_text,
     observed_lines,
+    shown_reason,
     step_status,
     values_text,
 )
@@ -401,7 +402,7 @@ def show(
     # the UI and API use (StepsQuery). Resolving the run already goes through
     # the daemon (RunsQuery, via load_run_data above), so this adds no new
     # dependency and uses the one blessed per-(step, vector) grouping.
-    # include_incomplete=True keeps collected-but-never-ran steps (ended_at
+    # include_incomplete=True keeps collected steps that did not start, (ended_at
     # NULL) visible. step_path already carries the function identity, so no
     # separate file/function location suffix is shown.
     with StepsQuery(_data_dir=data_dir) as q:
@@ -440,15 +441,15 @@ def show(
             name = (s.step_path or s.step_name) if verbose else (s.step_name or s.step_path)
             click.echo(f"  {(s.step_index or 0):>2}. {name or ''}{section}: {outcome}{meas_info}")
             # The stated reason: an error's text, a skip reason, a fail message.
-            for text in (s.message or "").splitlines():
+            for text in shown_reason(s.message or "", outcome).splitlines():
                 click.echo(f"      {text}")
             for line in observed_lines(s, steps, vectors):
                 click.echo(f"      observed {line}")
-            for vector in never_ran_vectors(s, steps, vectors):
+            for vector in not_started_vectors(s, steps, vectors):
                 at = conditions_text(vector.inputs)
                 where = f" at {at}" if at else ""
-                word = vector.outcome or "never_ran"
-                click.echo(f"      {word}{where}: {vector.message or ''}")
+                word = vector.outcome or "not_started"
+                click.echo(f"      {word}{where}: {shown_reason(vector.message or '', word)}")
 
     if data.measurements and not env:
         click.echo("\nMeasurements:")

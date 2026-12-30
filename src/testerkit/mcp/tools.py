@@ -260,8 +260,8 @@ def testerkit_tool(
                   (``generic_dmm``); ``id`` is the new definition's name.
         test_phase: With ``list`` of ``profile``: only profiles of this phase.
         sequence: With ``list`` of ``profile``: only profiles of this sequence.
-        include_incomplete: With ``get`` of ``run``: also the steps that are running, waiting or
-                            never ran.
+        include_incomplete: With ``get`` of ``run``: also the steps that are running or have not
+                            started.
         version: With ``save`` over an existing file: the ``version`` that ``get`` returned.
         preview: With ``save``: return the diff and write nothing.
     """
@@ -2285,7 +2285,7 @@ def steps_tool(
         action: ``list`` for flat ordered rows; ``tree`` for the
             ``step_path``-derived hierarchy.
         project: Project root path.
-        include_incomplete: Also return the steps that are running, waiting or never ran.
+        include_incomplete: Also return the steps that are running or have not started.
     """
     if action not in ("list", "tree"):
         return problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']")

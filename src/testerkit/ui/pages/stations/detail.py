@@ -183,12 +183,8 @@ def _render_instruments_tab(station_id: str, instruments: dict):
             serial = str(info.serial or "")
 
         cal_due = ""
-        if cal and cal.due_date:
-            cal_due = (
-                cal.due_date.isoformat()
-                if hasattr(cal.due_date, "isoformat")
-                else str(cal.due_date)
-            )
+        if cal and cal.due:
+            cal_due = cal.due.isoformat() if hasattr(cal.due, "isoformat") else str(cal.due)
 
         rows.append(
             {

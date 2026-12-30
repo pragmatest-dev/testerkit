@@ -1843,7 +1843,7 @@ def aggregate_run_stats(
 
     Returned keys: total_measurements, passed_measurements,
     failed_measurements, total_steps, steps_by_outcome
-    (``running`` and ``not_run`` beside the outcomes).
+    (``running`` and ``not_started`` beside the outcomes).
     """
     # Measurement rows key their outcome as ``measurement_outcome`` (the
     # ``measurements`` view column) — the same key the flat Measurements tab reads.
@@ -1853,10 +1853,7 @@ def aggregate_run_stats(
     passed_measurements = sum(1 for m in measurements if m.get("measurement_outcome") == "passed")
 
     last = last_attempts(steps)
-    steps_by_outcome = Counter(
-        step_status(s, run_ended=str(s.run_id) in ended_runs).replace("never_ran", "not_run")
-        for s in last
-    )
+    steps_by_outcome = Counter(step_status(s, run_ended=str(s.run_id) in ended_runs) for s in last)
 
     return {
         "total_measurements": total_measurements,

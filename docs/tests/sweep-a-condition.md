@@ -130,8 +130,8 @@ With `measure_dc_voltage=3.12` for the mock multimeter in `conftest.py`, `tester
 ```text
 Step Results:
    0. input_range: failed (1 measurements)
-   1. output_voltage: never_ran
-      not started: run stopped after `input_range` failed (on_fail: stop)
+   1. output_voltage: not_started
+      run stopped after `input_range` failed (on_fail: stop)
 
 Measurements:
   v_rail: 3.12 V [failed]  limit 3.2 to 3.4  at vin=4.5

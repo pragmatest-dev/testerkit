@@ -336,7 +336,7 @@ Get a specific test run with steps, instruments, and measurements.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
-| <a id="include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running, waiting or never ran. |
+| <a id="include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running or have not started. |
 
 Returns: [RunView](data-models.md#runview).
 
@@ -387,7 +387,7 @@ List steps for a run, ordered by step_index.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apirunsrun_idsteps-run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
-| <a id="get-apirunsrun_idsteps-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running, waiting or never ran. |
+| <a id="get-apirunsrun_idsteps-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running or have not started. |
 
 Returns: an object with `steps`.
 
@@ -398,7 +398,7 @@ Hierarchical step tree built from `step_path`.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apirunsrun_idstepstree-run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
-| <a id="get-apirunsrun_idstepstree-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running, waiting or never ran. |
+| <a id="get-apirunsrun_idstepstree-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running or have not started. |
 
 Returns: an object with `tree`.
 
