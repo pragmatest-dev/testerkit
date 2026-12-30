@@ -25,7 +25,6 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.connections import ConnectionResolutionError, marked_connections
 from testerkit.execution.phase_policy import (
-    allows_stand_ins,
     enforce_calibration,
 )
 from testerkit.execution.site_runner import is_orchestrator_mode
@@ -317,13 +316,14 @@ def _refuse_mocked_role(config: pytest.Config, role: str, record: InstrumentReco
     """A role looked up by name is first seen here: a phase with rules does not run it mocked."""
     if not record.mocked:
         return
-    phase = phase_rules(config).phase
-    if not allows_stand_ins(phase):
+    rules = phase_rules(config)
+    if (required := rules.requirement("require_real_hardware")) is not None:
         raise ConfigError(
             file=role_file(config, role),
             field=f"instruments.{role}",
-            problem=f"{role!r} is mocked, and phase {phase!r} does not run with mocks",
-            fix="remove `mock: true` from the role, or use a station with the real instrument",
+            problem=f"{role!r} is mocked, and {required.describe()} needs real hardware",
+            fix="remove `mock: true` from the role, use a station with the real instrument, or "
+            f"set `require_real_hardware: false` under phases.{rules.phase} in testerkit.yaml",
         )
 
 

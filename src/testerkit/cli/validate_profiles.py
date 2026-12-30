@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from testerkit.cli.validate_discovered import check_discovered
 from testerkit.config_errors import ConfigError, with_file
 from testerkit.copies import no_such_fixture, no_such_station
-from testerkit.execution.phase_policy import allows_stand_ins, check_phase_name
+from testerkit.execution.phase_policy import check_phase_name, policy_for
 from testerkit.execution.profile_steps import (
     Layer,
     apply_profile_interface,
@@ -204,11 +204,15 @@ def _no_common_part(root: Path, path: Path, profile: ProfileConfig) -> list[Exce
 def stand_in_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
     """The mocks and auto answers that the profile's phase does not run with."""
     phase = profile.test_phase
-    if phase is None or allows_stand_ins(phase):
+    if phase is None:
         return []
-    on = ["mock instruments"] if mock_instruments_default(profile, project) else []
-    on += ["auto answers"] if profile.use_auto_answers else []
-    on += [f"`steps.{key}.mocks`" for key, entry in profile.steps.items() if entry.mocks]
+    policy = policy_for(phase, project)
+    on: list[str] = []
+    if policy.setting("require_real_hardware", phase):
+        on += ["mock instruments"] if mock_instruments_default(profile, project) else []
+        on += [f"`steps.{key}.mocks`" for key, entry in profile.steps.items() if entry.mocks]
+    if policy.setting("require_operator_answers", phase):
+        on += ["auto answers"] if profile.use_auto_answers else []
     if not on:
         return []
     return [f"note: phase {phase!r} does not run with {', '.join(on)}"]

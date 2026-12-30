@@ -38,6 +38,8 @@ _DEFAULTS = [
     "require_inputs",
     "require_committed_files",
     "require_all_steps",
+    "require_real_hardware",
+    "require_operator_answers",
 ]
 
 
@@ -68,6 +70,8 @@ class TestWrittenSettings:
             "require_uut_serial_number",
             "require_inputs",
             "require_all_steps",
+            "require_real_hardware",
+            "require_operator_answers",
             "require_calibration",
         ]
         assert _names("development", project, path) == ["require_committed_files"]
@@ -175,6 +179,19 @@ class TestBanner:
             "testerkit: require_uut_serial_number is off for 'production' "
             "(phases.production.require_uut_serial_number)"
         )
+
+    def test_a_policy_turned_off_says_what_it_allows(self, tmp_path: Path) -> None:
+        project, path = _project(
+            tmp_path,
+            "name: p\nphases:\n  bringup:\n    require_real_hardware: false\n"
+            "    require_operator_answers: false\n",
+        )
+        assert banner_lines("bringup", project, path)[-2:] == [
+            "testerkit: require_real_hardware is off for 'bringup' "
+            "(phases.bringup.require_real_hardware): mocks are allowed",
+            "testerkit: require_operator_answers is off for 'bringup' "
+            "(phases.bringup.require_operator_answers): auto answers are allowed",
+        ]
 
     def test_development_has_none(self) -> None:
         assert banner_lines("development", ProjectConfig(name="p")) == []

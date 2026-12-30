@@ -19,11 +19,11 @@ from testerkit.matching.service import MatchResult
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.names_and_units import get_project_root
 from testerkit.models.project import (
-    DEFAULT_ON,
     DEVELOPMENT,
     PhasePolicy,
     ProjectConfig,
     Requirement,
+    defaults_for,
 )
 from testerkit.store import load_project_config, read_yaml_line
 
@@ -122,11 +122,6 @@ def requirements_for(
     return in_force
 
 
-def allows_stand_ins(phase: str) -> bool:
-    """Whether a run of *phase* may use mock instruments and automatic answers."""
-    return phase == DEVELOPMENT
-
-
 def check_phase_name(phase: str, project: ProjectConfig) -> None:
     """Refuse a phase that is neither ``development`` nor named under ``phases:``."""
     if phase == DEVELOPMENT or phase in project.phases:
@@ -201,12 +196,17 @@ def enforce_calibration(
     )
 
 
+# What a policy that is turned off allows, said after its line at the start of a run.
+_ALLOWED = {
+    "require_real_hardware": ": mocks are allowed",
+    "require_operator_answers": ": auto answers are allowed",
+}
+
+
 def turned_off(phase: str, project: ProjectConfig) -> list[Requirement]:
     """Requirements *phase* would have by default that a setting turns off."""
-    if phase == DEVELOPMENT:
-        return []
     policy = policy_for(phase, project)
-    return [name for name in DEFAULT_ON if not policy.setting(name, phase)]
+    return [name for name in defaults_for(phase) if not policy.setting(name, phase)]
 
 
 def banner_lines(phase: str, project: ProjectConfig, file: Path | None = None) -> list[str]:
@@ -216,7 +216,7 @@ def banner_lines(phase: str, project: ProjectConfig, file: Path | None = None) -
         for requirement in requirements_for(phase, project, file)
     ]
     lines.extend(
-        f"testerkit: {name} is off for {phase!r} (phases.{phase}.{name})"
+        f"testerkit: {name} is off for {phase!r} (phases.{phase}.{name}){_ALLOWED.get(name, '')}"
         for name in turned_off(phase, project)
     )
     return lines

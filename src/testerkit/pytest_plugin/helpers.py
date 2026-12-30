@@ -1118,7 +1118,7 @@ def _fitting_fixtures(config) -> tuple[list[Path], list[tuple[str, str]]]:
 
 
 def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
-    """Several fixtures fit: ``development`` and headless runs stop; an operator is asked."""
+    """Several fixtures fit: an operator is asked, and a run that nobody can answer stops."""
     names = ", ".join(path.stem for path in fitting)
     error = ConfigError(
         field="fixture",
@@ -1127,8 +1127,6 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
     )
     if config.getoption("--collect-only", default=False):
         return None
-    if phase_rules(config).phase == DEVELOPMENT:
-        raise error
     try:
         answer = ask(
             PromptConfig(
@@ -1439,15 +1437,10 @@ def stream_site(config: pytest.Config | None = None) -> str:
 
 
 def identity_prompts_allowed(config: pytest.Config) -> bool:
-    """Whether a missing identity value may be asked for: not a collect-only run, not a
-    site worker (its orchestrator already asked), and not ``development``, which never
-    prompts for the serial, part number or revision. A required input its phase names is
-    asked in every phase, ``development`` included; this gate does not cover it."""
-    return (
-        not config.getoption("--collect-only", default=False)
-        and not is_worker_mode()
-        and phase_rules(config).phase != DEVELOPMENT
-    )
+    """Whether a missing identity value may be asked for: not a collect-only run, and not a
+    site worker (its orchestrator already asked). A serial is asked only where a policy
+    requires it; a part number or revision whenever there are several to choose from."""
+    return not config.getoption("--collect-only", default=False) and not is_worker_mode()
 
 
 def ask_identity(
@@ -1485,6 +1478,6 @@ def ask_identity(
         ) from exc
     except PromptStoppedError:
         raise
-    except PromptUnavailableError:
+    except (PromptUnavailableError, ConfigError):  # auto answers have none for this
         return None
     return str(answer).strip() if answer is not None else None

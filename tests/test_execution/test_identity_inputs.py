@@ -2,7 +2,7 @@
 
 The unit's own driver is connected first; a serial it reports needs no prompt and a serial
 given as well must match. Otherwise a phase that requires ``require_uut_serial_number`` asks
-(flag, then environment, then a prompt); development never prompts.
+(flag, then environment, then a prompt); a serial is asked only where a policy requires it.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ _REQUIRED = RequirementInForce(name="require_uut_serial_number")
 @pytest.fixture(autouse=True)
 def _operator_present(monkeypatch: pytest.MonkeyPatch) -> None:
     """The suite runs with auto-confirm on; these runs have an operator (it would demote
-    every run to ``development``, which never prompts)."""
+    every run to ``development``)."""
     monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
 
 
@@ -318,7 +318,7 @@ def test_development_asks_a_required_input_its_requirement_names(
     assert not any(r["inputs"] for r in records if r["record_type"] != "run")
 
 
-def test_development_still_never_prompts_for_a_serial_with_the_requirement(
+def test_development_with_required_inputs_asks_no_serial(
     pytester: pytest.Pytester,
 ) -> None:
     # _NO_PROMPT_CONFTEST fails the run on any prompt, so passing means no serial prompt.
@@ -375,7 +375,22 @@ def test_a_missing_serial_is_asked_through_the_prompt_in_a_non_development_phase
     assert back[0].uut_identity_source == "entered"
 
 
-def test_development_never_prompts_for_a_serial(pytester: pytest.Pytester) -> None:
+def test_development_asks_a_serial_that_a_policy_requires(
+    pytester: pytest.Pytester, serial: str
+) -> None:
+    _project(
+        pytester,
+        conftest=_PROMPT_CONFTEST,
+        yaml="name: demo\nphases:\n  development:\n    require_uut_serial_number: true\n",
+    )
+    result, back = _run(pytester, serial=serial)
+    result.assert_outcomes(passed=1)
+    assert back is not None and back[0].test_phase == "development"
+
+
+def test_development_asks_no_serial_unless_a_policy_requires_it(
+    pytester: pytest.Pytester,
+) -> None:
     _project(pytester, conftest=_NO_PROMPT_CONFTEST)
     result = run_pytest(pytester)
     result.assert_outcomes(passed=1)

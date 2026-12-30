@@ -18,7 +18,7 @@ from testerkit.config_errors import ConfigError, ConfigWarning, warn
 from testerkit.execution import _git
 from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.inline import inline_profile_path, load_inline_bodies
-from testerkit.execution.phase_policy import RequirementInForce, allows_stand_ins
+from testerkit.execution.phase_policy import RequirementInForce
 from testerkit.execution.sequence import load_called
 from testerkit.execution.site_runner import is_orchestrator_mode
 from testerkit.execution.sites import resolve_fixture_sites, site_label
@@ -70,13 +70,6 @@ def check_launch(
     rules.committed = not uncommitted
 
     problems = _serial_problems(config)
-    if not allows_stand_ins(rules.phase):
-        problems += _mock_problems(session, running)
-        if auto_answers_active():
-            problems.append(
-                "auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / "
-                "the profile's use_auto_answers"
-            )
 
     def require(name: Requirement, problem: str, fix: str) -> None:
         requirement = rules.requirement(name)
@@ -86,6 +79,15 @@ def check_launch(
                 f"`{name}: false` under phases.{rules.phase} in testerkit.yaml"
             )
 
+    if rules.requirement("require_real_hardware") is not None:
+        for mocked, fix in _mock_problems(session, running):
+            require("require_real_hardware", mocked, fix)
+    if auto_answers_active():
+        require(
+            "require_operator_answers",
+            "auto answers are on",
+            "drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers",
+        )
     if uncommitted:
         require(
             "require_committed_files",
@@ -156,13 +158,16 @@ def _serial_problems(config: pytest.Config) -> list[str]:
     return problems
 
 
-def _mock_problems(session: pytest.Session, running: Sequence[pytest.Item]) -> list[str]:
-    """Every mock of the run: the whole run, a station role, or a test's ``mocks:``."""
+def _mock_problems(
+    session: pytest.Session, running: Sequence[pytest.Item]
+) -> list[tuple[str, str]]:
+    """Every mock of the run, with its fix: the whole run, a station role, or a test's
+    ``mocks:``."""
     config = session.config
-    problems: list[str] = []
+    problems: list[tuple[str, str]] = []
     if mocks_active(config):
         problems.append(
-            f"mock instruments are on ({_mock_source(config)}). Fix: turn them off for this run"
+            (f"mock instruments are on ({_mock_source(config)})", "turn them off for this run")
         )
     else:
         station = load_run_station(config)
@@ -179,8 +184,11 @@ def _mock_problems(session: pytest.Session, running: Sequence[pytest.Item]) -> l
             )
             if mocked:
                 problems.append(
-                    f"mocked in station {station.id!r}: {', '.join(mocked)}. Fix: remove "
-                    "`mock: true` from those roles, or use a station with the real instruments"
+                    (
+                        f"mocked in station {station.id!r}: {', '.join(mocked)}",
+                        "remove `mock: true` from those roles, or use a station with the real "
+                        "instruments",
+                    )
                 )
     patched: dict[str, list[str]] = {}
     for item in running:
@@ -194,8 +202,10 @@ def _mock_problems(session: pytest.Session, running: Sequence[pytest.Item]) -> l
     if patched:
         listed = "; ".join(f"{t} ({', '.join(dict.fromkeys(n))})" for t, n in patched.items())
         problems.append(
-            f"tests mock {listed}. Fix: remove those `mocks:`, or clear them in the profile "
-            "(`mocks: []`)"
+            (
+                f"tests mock {listed}",
+                "remove those `mocks:`, or clear them in the profile (`mocks: []`)",
+            )
         )
     return problems
 

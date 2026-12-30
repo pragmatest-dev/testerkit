@@ -39,9 +39,11 @@ WORDS: dict[Requirement, str] = {
     "require_inputs": "Each required input has a value",
     "require_committed_files": "The files the run uses are committed to git",
     "require_all_steps": "All steps of the sequence run",
+    "require_real_hardware": "No mock instruments",
+    "require_operator_answers": "A person answers the prompts",
     "require_fixture_serial_number": "A serialized fixture has a serial number",
     "require_calibration": "Real instruments are in calibration",
-    "require_characteristics": "Each measurement names a characteristic or pin of the part",
+    "require_characteristics": "Each measurement names a characteristic of the part",
     "require_band_coverage": "Instrument accuracy is stated for all conditions of the part",
 }
 """A requirement in a few words; one without them shows its field's description."""

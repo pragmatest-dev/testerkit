@@ -210,6 +210,28 @@ def test_a_rehearsal_is_refused_by_the_phase_it_rehearses(
     _refused(result, text, expected)
 
 
+def test_a_phase_may_allow_mocks_and_auto_answers_and_is_saved_as_that_phase(
+    pytester: pytest.Pytester,
+) -> None:
+    _project(pytester, "require_real_hardware: false;require_operator_answers: false")
+    _write(pytester, "test_rail.py", "def test_x(measure):\n    measure('v', 1.0)\n")
+    serial = uuid.uuid4().hex
+    result = run_pytest(
+        pytester,
+        "--test-phase=production",
+        "--station-definition=bench",
+        f"--uut-serial-number={serial}",
+        "--mock-instruments",
+        "--use-auto-answers",
+    )
+    result.assert_outcomes(passed=1)
+    text = "\n".join(result.outlines)
+    assert "(phases.production.require_real_hardware): mocks are allowed" in text
+    assert "(phases.production.require_operator_answers): auto answers are allowed" in text
+    run, _ = read_back(serial, want=1)
+    assert run.test_phase == "production"
+
+
 def test_a_required_input_is_asked_for_in_a_rehearsal(pytester: pytest.Pytester) -> None:
     _project(
         pytester,
@@ -371,7 +393,7 @@ def test_which_launches_rehearse_and_override(pytester: pytest.Pytester) -> None
 
 
 def test_a_rehearsal_asks_which_fixture_as_its_phase_does(pytester: pytest.Pytester) -> None:
-    """Outside development an operator is asked which of two fixtures is on the bench."""
+    """An operator is asked which of two fixtures is on the bench, in development too."""
     _project(pytester, conftest=_COMMITTED)
     for name in ("left", "right"):
         _write(pytester, f"fixtures/{name}.yaml", f"name: {name}\n")
@@ -380,6 +402,8 @@ def test_a_rehearsal_asks_which_fixture_as_its_phase_does(pytester: pytest.Pytes
         pytester, "--station-definition=bench", "--uut-serial-number=A1", crashes=True
     )
     assert "asked: 'Which fixture is on the bench?'" in text, text
+    result = run_pytest(pytester, "--station-definition=bench", crashes=True)
+    assert "asked: 'Which fixture is on the bench?'" in "\n".join(result.outlines + result.errlines)
 
 
 # Stands for a repository that does not track drivers/ and assets/.

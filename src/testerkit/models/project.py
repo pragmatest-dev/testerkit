@@ -366,6 +366,8 @@ Requirement = Literal[
     "require_inputs",
     "require_committed_files",
     "require_all_steps",
+    "require_real_hardware",
+    "require_operator_answers",
     "require_fixture_serial_number",
     "require_calibration",
     "require_characteristics",
@@ -382,7 +384,16 @@ DEFAULT_ON: tuple[Requirement, ...] = (
     "require_inputs",
     "require_committed_files",
     "require_all_steps",
+    "require_real_hardware",
+    "require_operator_answers",
 )
+
+
+def defaults_for(phase: str) -> tuple[Requirement, ...]:
+    """The policies on in *phase* when nothing is written: none in ``development``, and
+    :data:`DEFAULT_ON` in every other phase. The one place the two sets differ."""
+    return () if phase == DEVELOPMENT else DEFAULT_ON
+
 
 _RETIRED_PHASE_KEYS = ("calibration", "limits", "traceability", "guardband_pct", "tur_min")
 
@@ -392,8 +403,8 @@ class PhasePolicy(BaseModel):
 
     Each setting is yes or no. One that is left out keeps its default: off in
     ``development``; in every other phase on for the serial, the required inputs, the
-    limit, committed files and all steps selected, off for the rest. A phase with nothing
-    under it declares the phase name.
+    limit, committed files, all steps selected, real hardware and the operator's answers,
+    off for the rest. A phase with nothing under it declares the phase name.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -413,6 +424,14 @@ class PhasePolicy(BaseModel):
     )
     require_all_steps: bool | None = Field(
         default=None, description="The run must contain all steps of its sequence."
+    )
+    require_real_hardware: bool | None = Field(
+        default=None,
+        description="The run must use real instruments: no mock instruments and no `mocks:`.",
+    )
+    require_operator_answers: bool | None = Field(
+        default=None,
+        description="A person must answer the run's prompts: auto answers are refused.",
     )
     require_fixture_serial_number: bool | None = Field(
         default=None,
@@ -478,7 +497,7 @@ class PhasePolicy(BaseModel):
         written = getattr(self, name)
         if written is not None:
             return written
-        return phase != DEVELOPMENT and name in DEFAULT_ON
+        return name in defaults_for(phase)
 
     def complete(self, phase: str) -> PhasePolicy:
         """These settings with every default filled in, as a run of *phase* records them."""
@@ -493,9 +512,8 @@ def _require_conversion(phase: str, names: Any) -> ConfigError:
     listed = [n for n in named if n in get_args(Requirement)]
     unknown = [n for n in named if n not in listed]
     # The list replaced the defaults, so a default it left out is written off.
-    was_on = ("require_limits",)
-    if phase != DEVELOPMENT:
-        was_on += ("require_uut_serial_number", "require_inputs")
+    listable = ("require_limits", "require_uut_serial_number", "require_inputs")
+    was_on = [name for name in listable if name in defaults_for(phase)]
     lines = [f"{name}: true" for name in listed]
     lines += [f"{name}: false" for name in was_on if name not in listed]
     return ConfigError(

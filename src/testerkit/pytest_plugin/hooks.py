@@ -218,7 +218,6 @@ from testerkit.models.names_and_units import (
     set_project_root,
 )
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import DEVELOPMENT
 from testerkit.models.sequence import CODE_STEPS, ActionStep, CallStep, CodeStep, PromptStep
 from testerkit.models.test_config import (
     FixtureConnection,
@@ -5778,7 +5777,7 @@ def _without_the_sequence(config: pytest.Config) -> str:
     """How to run a test the sequence does not use (Y219)."""
     return (
         "--no-sequence"
-        if phase_rules(config).phase == DEVELOPMENT
+        if phase_rules(config).requirement("require_all_steps") is None
         else "--test-phase development: this run's phase does not allow steps left out"
     )
 
