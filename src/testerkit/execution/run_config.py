@@ -19,7 +19,9 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.files import write_run_file
 from testerkit.environment import PackageList, installed_packages
 from testerkit.execution._git import file_source_kinds
+from testerkit.execution.phase_policy import policy_for
 from testerkit.execution.redaction import redact_section, redact_value
+from testerkit.models.project import DEVELOPMENT, ProjectConfig
 from testerkit.models.run_config import (
     ConfigSection,
     LaunchValue,
@@ -29,6 +31,7 @@ from testerkit.models.run_config import (
     canonical_json,
     sha256_hex,
 )
+from testerkit.models.test_config import FixtureDefinition
 
 # The file-store name the manifest is written under (``run_config.json``).
 MANIFEST_NAME = "run_config"
@@ -89,6 +92,34 @@ def store_section(content: BaseModel, data_dir: Path | None = None) -> str:
         temp.write_text(text, encoding="utf-8")
         os.replace(temp, path)
     return digest
+
+
+def project_section_content(project: ProjectConfig, phase: str) -> ProjectConfig:
+    """The ``testerkit.yaml`` settings as the ``project`` section of a run of *phase* holds
+    them: no profiles (they have their own section) and every phase with its defaults filled
+    in, so a rule turned on later can find the earlier runs that broke it."""
+    return project.model_copy(
+        update={
+            "profiles": {},
+            "phases": {
+                name: policy_for(name, project).complete(name)
+                for name in dict.fromkeys((DEVELOPMENT, *project.phases, phase))
+            },
+        }
+    )
+
+
+def fixture_at_site(fixture: FixtureDefinition, site_index: int) -> FixtureDefinition:
+    """The fixture as one site uses it: that site's connections as the flat ``connections``."""
+    if site_index >= len(fixture.sites):
+        return fixture
+    return fixture.model_copy(
+        update={
+            "connections": fixture.site_connections(site_index),
+            "sites": [],
+            "uut_resource_name": fixture.site_uut_resource_name(site_index),
+        }
+    )
 
 
 def combined_source(kinds: Sequence[str]) -> SectionSource:

@@ -41,8 +41,32 @@ def _run_git(
         text=True,
         timeout=GIT_TIMEOUT_SECONDS,
         cwd=cwd,
-        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+        env=_git_env(),
     )
+
+
+def git_output(*args: str, cwd: Path, stdin: bytes | None = None) -> bytes | None:
+    """The bytes git printed, ``None`` when it failed, timed out or is not installed.
+
+    Paths are taken literally (no pathspec patterns) and ``GIT_*`` is not passed on, as in
+    :func:`_run_git`.
+    """
+    try:
+        done = subprocess.run(
+            ["git", "--no-optional-locks", "--literal-pathspecs", *args],
+            input=stdin,
+            capture_output=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+            cwd=cwd,
+            env=_git_env(),
+        )
+    except (subprocess.TimeoutExpired, FileNotFoundError, NotADirectoryError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def _git_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 
 
 @dataclass(frozen=True, slots=True)

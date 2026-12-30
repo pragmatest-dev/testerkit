@@ -4,6 +4,8 @@ The run configuration is a file, `run_config.json`, that TesterKit saves with ea
 
 A YAML file can change after the run. The saved configuration has a fingerprint of the content each file had, and TesterKit [keeps that content](#sections) separately.
 
+The [Configuration tab](../operator-ui/run-page.md#configuration-tab) of a run compares it with git.
+
 ## Saved configuration
 
 This is part of the configuration of a production run. The project checks the 3.3 V rail of a board:
