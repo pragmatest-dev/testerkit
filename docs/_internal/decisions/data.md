@@ -223,3 +223,13 @@ is empty. *Why (owner):* "anyone seeing the commit hash wouldn't accidentally us
 `git_uncommitted`, `git_dirty`). Each name was easily confused, untrue in one case or a contradiction beside a
 commit, and a reader had to know that the second field exists. One can still be added later, with the mark
 kept. *Decides #68.*
+
+**Y375 – A channel saves `site_index` in place of `site` (2026-12-29).** In the channel file's metadata, the live
+stream, the channel events and the index: the number of the site, as runs have it, and empty where `site` is
+empty today. The site's name is not copied onto channels; a screen shows it from the run. *Why (owner):* the
+"underlying index is most consistent with other strings as display". `site` held the name or, without one,
+the number as text, so `site="0"` found nothing for a site called `left`, without a message. A channel saves
+what identifies it and the run describes it: of the station, too, a channel has only the hostname.
+*Considered:* `site_index` and `site_name`; the name can still be added later. *Built with the one change of the
+saved format (Y357). Before that, check that names of older files and links to them keep working, because the
+site's name is part of the code in them, and settle what a filter accepts.*
