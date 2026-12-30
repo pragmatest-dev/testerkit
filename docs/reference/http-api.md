@@ -474,8 +474,8 @@ Query channel data.
 | <a id="instrument_role"></a>`instrument_role` | query | string |  |  | Only samples that the instrument with this role read. |
 | <a id="instrument_channel"></a>`instrument_channel` | query | string |  |  | Only samples from this channel of the instrument. |
 | <a id="uut_pin"></a>`uut_pin` | query | string |  |  | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
-| <a id="site"></a>`site` | query | string |  |  | Only samples of this site in a run with several sites; an empty text selects samples from outside one. |
-| <a id="kind"></a>`kind` | query | string |  |  | Only samples of one kind: `number`, `bool`, `text`, `array` or `record`. |
+| <a id="site_index"></a>`site_index` | query | integer or string |  |  | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
+| <a id="kind"></a>`kind` | query | string |  |  | Only samples of one kind: `number`, `bool`, `text`, `list` or `dict`. |
 
 Returns: an object with `channel_id`, `data` or an object with `channel_id`, `streams`.
 
@@ -814,7 +814,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="rehearse"></a>`rehearse` | bool | `false` | `true` asks for all that the phase asks for, and saves the run as a rehearsal, which does not count. |
 | <a id="relayed"></a>`relayed` | list[str] or None |  | Required with `started_by: agent`, also when empty, if the request sends `inputs`, `uut_serial_number`, `uut_serial_numbers` or `uut_part_number`: the names of those that the user named or said yes to. |
 | <a id="launchrequest-sequence"></a>`sequence` | str or None |  | Sequence that runs: its file name in `sequences/` without `.yaml`; left out, the project's `default_sequence`. |
-| <a id="launchrequest-site"></a>`site` | str or None |  | Only this site, by its number from 0 or its name. |
+| <a id="site"></a>`site` | str or None |  | Only this site, by its number from 0 or its name. |
 | <a id="started_by"></a>`started_by` | `operator` or `agent` | `operator` | Who starts the run: `operator` for a person, `agent` for an AI agent. |
 | <a id="launchrequest-station_definition"></a>`station_definition` | str or None |  | Station that the run uses: its file name in `stations/` without `.yaml`. |
 | <a id="station_serial_number"></a>`station_serial_number` | str or None |  | Serial number of the station, in place of its file name. |

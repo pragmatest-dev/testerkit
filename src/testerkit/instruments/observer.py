@@ -95,7 +95,7 @@ class InstrumentEventBuilder:
         )
         show_warning(message, stacklevel=3)
 
-    def _store_value(self, channel_id: str, value: Any, source: str) -> Any:
+    def _store_value(self, channel_id: str, value: Any, driver_method: str) -> Any:
         """Route a value to the right store; return URI or the raw value.
 
         - Blobs (PIL image, raw bytes, Path, Pydantic model, anything
@@ -139,7 +139,7 @@ class InstrumentEventBuilder:
                 fields = {"value": stored}
             uri = self._channel_store.write(
                 channel_id,
-                source=source,
+                driver_method=driver_method,
                 instrument_role=self._role,
                 instrument_resource_name=self._resource_name,
                 run_id=self._run_id,
@@ -203,7 +203,7 @@ class InstrumentEventBuilder:
                     run_id=self._run_id,
                     channel_id=channel,
                     instrument_role=self._role,
-                    source_method=method,
+                    driver_method=method or None,
                     instrument_resource_name=self._resource_name,
                     **wiring,
                 )
@@ -229,7 +229,13 @@ class InstrumentEventBuilder:
                 # no pin and no sample, so it opens every wiring of this site only.
                 first = parse_channel_uri(existing)
                 ctx._observations[channel] = make_channel_uri(
-                    first.channel_id, first.session_id, site=first.wiring.site
+                    first.channel_id,
+                    first.session_id,
+                    site_index=(
+                        first.wiring.site_index
+                        if isinstance(first.wiring.site_index, int)
+                        else None
+                    ),
                 )
 
     def set(self, channel: str, value: Any, attr: str = "") -> None:

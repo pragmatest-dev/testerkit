@@ -52,7 +52,7 @@ class TestInstrumentEventBuilderRead:
         assert isinstance(event, ChannelStarted)
         assert event.channel_id == "dmm.voltage"
         assert event.instrument_role == "dmm"
-        assert event.source_method == "measure_voltage"
+        assert event.driver_method == "measure_voltage"
         assert event.instrument_resource_name == "GPIB::16"
 
     def test_subsequent_reads_do_not_emit_per_sample(self):
@@ -119,7 +119,7 @@ class TestInstrumentEventBuilderChannelStore:
                 self,
                 channel_id: str,
                 value,
-                source: str = "",
+                driver_method: str = "",
                 instrument_role: str = "",
                 resource: str = "",
                 run_id=None,  # noqa: ANN001
@@ -134,7 +134,7 @@ class TestInstrumentEventBuilderChannelStore:
                             run_id=run_id,
                             channel_id=channel_id,
                             instrument_role=instrument_role or None,
-                            source_method=source or None,
+                            driver_method=driver_method or None,
                             instrument_resource_name=resource or None,
                         )
                     )
@@ -207,11 +207,11 @@ def test_a_waveform_from_a_driver_is_stored_as_a_channel(tmp_path: Path):
         [(descriptor, _)] = store.list_channel_info()
     finally:
         store.close()
-    assert [(r["value"], r["sample_interval"], r["sampled_at"]) for r in rows] == [
+    assert [(r["value"], r["sample_interval_seconds"], r["sampled_at"]) for r in rows] == [
         ([1.0, 2.0], 1e-6, t0),
         ([], 2e-6, None),
     ]
-    assert (descriptor.value_type, descriptor.unit) == ("array:float", "V")
+    assert (descriptor.value_type, descriptor.unit) == ("list[float]", "V")
 
 
 class TestDriverObserverBase:

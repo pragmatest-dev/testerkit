@@ -65,6 +65,7 @@ def channel_detail_page(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
+    site_index: str | None = None,
     site: str | None = None,
     kind: str = "",
 ) -> None:
@@ -72,8 +73,8 @@ def channel_detail_page(
 
     A name read through several wirings (or by several sites of a launch) is several
     streams. The filters (``instrument_role``, ``instrument_channel``, ``uut_pin``,
-    ``site``) narrow the page to one; with more than one stream left, the chart draws one
-    series per stream.
+    ``site_index``; ``site`` in a link saved by 0.7) narrow the page to one; with more than one
+    stream left, the chart draws one series per stream.
 
     A name holding several kinds of value is read one ``kind`` at a time: a switch beside
     the name picks it, starting on the kind written last.
@@ -82,17 +83,25 @@ def channel_detail_page(
     so a deep link reopens the same view. Same pattern as
     ``/metrics`` and ``/explore``.
     """
-    wiring = WiringFilter(
-        instrument_role=instrument_role,
-        instrument_channel=instrument_channel,
-        uut_pin=uut_pin,
-        site=site,
-    )
+    if site_index and not site_index.isdecimal():
+        create_layout(f"Channel {channel_id}")
+        reason = f"site_index is the number of a site (the first is 0), not {site_index!r}."
+        _render_bad_link_card(channel_id, "Unknown site.", reason)
+        return
     try:
+        wiring = WiringFilter.model_validate(
+            {
+                "instrument_role": instrument_role,
+                "instrument_channel": instrument_channel,
+                "uut_pin": uut_pin,
+                "site_index": site_index,
+                "site": site,
+            }
+        )
         chosen = parse_channel_kind(kind or None)
     except ValueError as exc:
         create_layout(f"Channel {channel_id}")
-        _render_wrong_kind_card(channel_id, str(exc))
+        _render_bad_link_card(channel_id, "Unknown kind.", str(exc))
         return
     try:
         named = [d for d in list_channels() if d.channel_id == channel_id]
@@ -360,6 +369,7 @@ def channel_detail_page(
                             st.instrument_role,
                             st.instrument_channel,
                             st.uut_pin,
+                            st.site_index,
                             st.site,
                         ),
                         st.data,
@@ -381,6 +391,7 @@ def channel_detail_page(
                         st.instrument_role,
                         st.instrument_channel,
                         st.uut_pin,
+                        st.site_index,
                         st.site,
                     )
                     series_by_tag[key.tag] = i
@@ -562,7 +573,7 @@ def _kinds_held(
     found: dict[ChannelKind, datetime] = {}
     for desc in streams:
         if desc.kind:
-            found[desc.kind] = max(desc.first_seen, found.get(desc.kind, desc.first_seen))
+            found[desc.kind] = max(desc.first_seen_at, found.get(desc.kind, desc.first_seen_at))
     if len(found) > 1 or (streams and session_id):
         found = {}
         for sid, key, kind, last in list_stream_kinds(channel_id):
@@ -571,10 +582,10 @@ def _kinds_held(
     return {kind: found[kind] for kind in ChannelKind if kind in found}
 
 
-def _render_wrong_kind_card(channel_id: str, reason: str) -> None:
-    """The card of a URL naming a kind that does not exist."""
+def _render_bad_link_card(channel_id: str, title: str, reason: str) -> None:
+    """The card of a URL naming a kind or a site that cannot exist."""
     holder = page_layout()
-    render_no_data_card(holder, title="Unknown kind.", reason=reason, icon="signal_cellular_off")
+    render_no_data_card(holder, title=title, reason=reason, icon="signal_cellular_off")
     with holder:
         ui.link(f"Open {channel_id}", channel_href(channel_id)).classes(
             "text-accent hover:underline"
@@ -766,10 +777,10 @@ def _render_descriptor_card(descriptor: ChannelDescriptor) -> None:
                     info_field("Instrument channel", descriptor.instrument_channel)
                 if descriptor.uut_pin:
                     info_field("UUT pin", descriptor.uut_pin)
-                if descriptor.site:
-                    info_field("Site", descriptor.site)
+                if descriptor.stream_key.site_label:
+                    info_field("Site", descriptor.stream_key.site_label)
                 info_field("Units", descriptor.unit or "")
-                info_field("First seen", format_datetime(descriptor.first_seen))
+                info_field("First seen", format_datetime(descriptor.first_seen_at))
                 attrs = descriptor.attributes
                 if attrs:
                     info_field("Attributes", ", ".join(f"{k}={v}" for k, v in attrs.items()))
@@ -833,7 +844,7 @@ def _render_chart(
         last_values = last_row.get("value")
         y_axis_scale = False
         if isinstance(last_values, list) and last_values:
-            interval = last_row.get("sample_interval") or 0.0
+            interval = last_row.get("sample_interval_seconds") or 0.0
             if interval:
                 # Sample interval recorded → label X as time using the
                 # most readable unit for the capture window.
@@ -964,7 +975,7 @@ def _append_live_samples(
         if sample.wiring not in series_by_tag:
             continue  # another stream's sample
         if isinstance(value, list) and value:
-            interval = sample.sample_interval or 0.0
+            interval = sample.sample_interval_seconds or 0.0
             if interval:
                 x_axis_data, _ = _format_time_axis(interval, len(value))
             else:
@@ -1009,7 +1020,7 @@ def _live_rows(
         {
             "received_at": s.received_at.isoformat(),
             "value": s.value,
-            "source_method": s.source_method,
+            "driver_method": s.driver_method,
             "session_id": s.session_id,
             "stream": labels[s.wiring],
         }
@@ -1100,7 +1111,7 @@ class _DataTable:
             "stream": r.get("stream", ""),
             "received_at": format_datetime(r.get("received_at")),
             "value": _value_summary(r),
-            "source": r.get("source_method") or "",
+            "source": r.get("driver_method") or "",
             "session": lookup_session_label(sid)[0] if sid else "",
         }
 
@@ -1174,7 +1185,7 @@ def _extract_scalar(row: dict[str, Any]) -> Any:
             return row[key]
     # Fallback: first non-metadata field
     for k, v in row.items():
-        if k not in ("received_at", "sampled_at", "source_method", "session_id") and v is not None:
+        if k not in ("received_at", "sampled_at", "driver_method", "session_id") and v is not None:
             return v
     return None
 

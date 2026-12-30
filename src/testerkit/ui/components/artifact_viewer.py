@@ -220,7 +220,7 @@ def _capture_plot(table: pa.Table, unit: str | None = None) -> _Plot | None:
     values = rows[0].get("value") if rows else None
     if not isinstance(values, list) or not all(isinstance(v, (int, float)) for v in values):
         return None
-    return _over_time(values, rows[0].get("sample_interval") or 0.0, unit)
+    return _over_time(values, rows[0].get("sample_interval_seconds") or 0.0, unit)
 
 
 def _render_plot(plot: _Plot) -> None:

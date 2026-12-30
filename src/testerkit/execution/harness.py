@@ -418,7 +418,7 @@ class Context:
           (role ``output``) directly.
         - **Waveform** → ChannelStore (item 6 verb-layer unpack:
           writes ``wf.Y`` as the array payload with
-          ``sample_interval=wf.dt``); the outputs IO entry carries the
+          ``sample_interval_seconds=wf.dt``); the outputs IO entry carries the
           ``channel://`` URI. **Caveat**: ``t0`` and
           ``Waveform.attributes`` have no row-level home in today's
           schema (open per design doc §15) — they're dropped with a
@@ -508,14 +508,13 @@ class Context:
             # Item 6: Waveform routes to ChannelStore via verb-layer
             # unpack. classify_value reports Waveform as ``blob`` (no
             # ``tolist``); the design doc §4 says channel-shaped, so we
-            # route directly. Y → value; dt → sample_interval; t0 →
+            # route directly. Y → value; dt → sample_interval_seconds; t0 →
             # sampled_at; attributes → channel descriptor attributes.
             if isinstance(value, Waveform):
                 fields = waveform_channel_fields(value, observe_key=full_key, unit=unit)
                 if self._channel_store is not None:
                     uri = self._channel_store.write(
                         full_key,
-                        source="observe",
                         run_id=self._current_run_id(),
                         **fields,
                     )
@@ -541,7 +540,7 @@ class Context:
                         "block that wires the ChannelStore ContextVar."
                     )
                 uri = self._channel_store.write(
-                    full_key, value, source="observe", run_id=self._current_run_id(), unit=unit
+                    full_key, value, run_id=self._current_run_id(), unit=unit
                 )
                 self._default_io_unit_from_channel(full_key)
                 self._stamp_observation(full_key, uri, run_only=run_only, stored="list")
@@ -1020,7 +1019,6 @@ class Context:
         return self._channel_store.write(
             full_name,
             sample,
-            source="stream",
             run_id=self._current_run_id(),
             unit=unit,
             instrument_role=instrument_role,

@@ -249,7 +249,7 @@ def test_channel_array_file():
         ("scalar:bool", pa.array([True, False]), "bool"),
         ("struct", pa.array(["a", "b"]), "dict"),
         ("array:any", pa.array([[[1.0]], [[2.0]]]), "list[list[float]]"),
-        ("array:any", pa.array([["a"], ["b"]]), "array:any"),
+        ("array:any", pa.array([["a"], ["b"]]), "list"),
     ],
 )
 def test_channel_value_type(old: str, value: pa.Array, new: str):

@@ -77,7 +77,7 @@ CURRENT_SCHEMA_VERSION: dict[SchemaStore, str] = {
     SchemaStore.RUNS: "0.3",
     SchemaStore.EVENTS_ENVELOPE: "0.4",
     SchemaStore.EVENT_CATALOG: "0.4",
-    SchemaStore.CHANNELS: "0.2",
+    SchemaStore.CHANNELS: "0.3",
     SchemaStore.FILES: "0.2",
 }
 

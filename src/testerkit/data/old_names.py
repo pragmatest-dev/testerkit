@@ -151,7 +151,7 @@ _RENAMED_TYPES = {
     "file.checkpoint": "file.checkpointed",
 }
 # Types that keep their name and have a renamed field.
-_RENAMED_FIELDS_ONLY = frozenset({"instrument.reserved"})
+_RENAMED_FIELDS_ONLY = frozenset({"instrument.reserved", "channel.started", "channel.ended"})
 
 # What ``source_method`` of a channel said when the test's own code recorded the sample (Y367).
 _OWN_CODE = frozenset({"observe", "stream", "remote"})
@@ -162,6 +162,9 @@ _IO_FIELDS = {
     "value_timestamp": "value_datetime",
 }
 _MEASUREMENT_FIELDS = {"timestamp": "measured_at"}
+# The time of a reading in events and live documents; a run file's entry calls it ``timestamp``.
+_READING_FIELDS = {"measurement_timestamp": "measured_at"}
+_DURATION_FIELDS = {"duration_s": "duration_seconds"}
 # What a channel file, its metadata and a channel record call these. ``site`` is ``_rename_site``.
 _CHANNEL_NAMES = {
     "source_method": "driver_method",
@@ -176,6 +179,11 @@ _CHANNEL_DESCRIPTOR = b"testerkit.channel_descriptor"
 def _move(data: dict[str, Any], old: str, new: str) -> None:
     if old in data:
         data[new] = data.pop(old)
+
+
+def _move_all(data: dict[str, Any], renames: dict[str, str]) -> None:
+    for old, new in renames.items():
+        _move(data, old, new)
 
 
 def _as_site_index(site: str | None) -> tuple[bool, int | None]:
@@ -212,18 +220,15 @@ def _rename_event(data: dict[str, Any]) -> dict[str, Any]:
     if event_type == "site.ended":
         _move(data, "error_message", "message")
     elif event_type == "measurement.recorded":
-        _move(data, "measurement_timestamp", "measured_at")
+        _move_all(data, _READING_FIELDS)
     elif event_type == "instrument.reserved" and "waited_ms" in data:
         waited = data.pop("waited_ms")
         data["waited_seconds"] = None if waited is None else waited / 1000
-    return data
+    return _rename_channel_event(data)
 
 
 def _rename_channel_event(data: dict[str, Any]) -> dict[str, Any]:
-    """The renamed fields of ``channel.started`` and ``channel.ended`` (Y367, Y375).
-
-    No reader calls this yet: it comes with the channel files.
-    """
+    """The renamed fields of ``channel.started`` and ``channel.ended`` (Y367, Y375)."""
     event_type = data.get("event_type")
     if event_type == "channel.started":
         if "source_method" in data:
@@ -327,6 +332,40 @@ def upgrade_run_table(table: pa.Table) -> pa.Table:
     return _rename_in_entries(table, "measurements", _MEASUREMENT_FIELDS)
 
 
+def _upgrade_io_columns(columns: dict[str, list[Any]]) -> None:
+    """One document's inputs or outputs, a list per column, as :func:`_upgrade_io_entry` does."""
+    _move_all(columns, _IO_FIELDS)
+    names = [n for n in ("value_type", "value_json", "source_method") if n in columns]
+    for row, values in enumerate(zip(*(columns[n] for n in names), strict=True)):
+        entry = dict(zip(names, values, strict=True))
+        _upgrade_io_entry(entry)
+        for name in names:
+            columns[name][row] = entry[name]
+
+
+def upgrade_live_push(data: dict[str, Any]) -> dict[str, Any]:
+    """*data*, one live push of wire version 2, as version 3. Changed in place and returned.
+
+    A push of another version is returned as it is.
+    """
+    if data.get("v") != 2:
+        return data
+    data["v"] = 3
+    if header := data.get("header"):
+        _move_all(header["run"], _DURATION_FIELDS)
+    for doc in data.get("upserts") or ():
+        doc["v"] = 3
+        for name in ("step", "vectors"):
+            if row := doc.get(name):
+                _move_all(row, _DURATION_FIELDS)
+        if measurements := doc.get("measurements"):
+            _move_all(measurements, _READING_FIELDS)
+        for name in ("inputs", "outputs"):
+            if columns := doc.get(name):
+                _upgrade_io_columns(columns)
+    return data
+
+
 def _channel_value_type(value_type: str, column_type: pa.DataType | None) -> str:
     """``value_type`` of a channel as Python writes the type (Y368)."""
     if value_type == "struct":
@@ -349,7 +388,7 @@ def _channel_value_type(value_type: str, column_type: pa.DataType | None) -> str
             ):
                 if is_type(inner.value_type):
                     return f"list[list[{name}]]"
-    return value_type
+    return "list" if leaf == "any" else value_type
 
 
 def upgrade_channel_table(table: pa.Table) -> pa.Table:
@@ -430,6 +469,7 @@ for _version in ("0.2", "0.3"):
     register_adapter(SchemaStore.EVENTS_ENVELOPE, _version, upgrade_event_table)
     register_adapter(SchemaStore.EVENT_CATALOG, _version, _as_saved)
 register_adapter(SchemaStore.RUNS, "0.2", upgrade_run_table)
+register_adapter(SchemaStore.CHANNELS, "0.2", upgrade_channel_table)
 
 
 _NEVER_WRITTEN = "it was removed in 0.8.0 because nothing wrote it"

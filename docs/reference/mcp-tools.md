@@ -151,12 +151,12 @@ Query channel data from the streaming channel store.
 | <a id="channel_id"></a>`channel_id` | string | required |  | Name of the channel, such as `scope.ch1_waveform`. |
 | <a id="instrument_channel"></a>`instrument_channel` | string |  |  | Only samples from this channel of the instrument. |
 | <a id="instrument_role"></a>`instrument_role` | string |  |  | Only samples that the instrument with this role read. |
-| <a id="kind"></a>`kind` | string |  |  | Only samples of one kind: `number`, `bool`, `text`, `array` or `record`. |
+| <a id="kind"></a>`kind` | string |  |  | Only samples of one kind: `number`, `bool`, `text`, `list` or `dict`. |
 | <a id="last_n"></a>`last_n` | integer |  |  | Only the newest samples, at most this many. |
 | <a id="max_points"></a>`max_points` | integer |  |  | Reduce the answer to at most this many samples that keep the shape of the curve. |
 | <a id="testerkit_channels-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_channels-session_id"></a>`session_id` | string |  |  | Only samples of this session. |
-| <a id="testerkit_channels-site"></a>`site` | string |  |  | Only samples of this site in a run with several sites; an empty text selects samples from outside one. |
+| <a id="site_index"></a>`site_index` | integer or string |  |  | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
 | <a id="uut_pin"></a>`uut_pin` | string |  |  | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
 
 ### `testerkit_events`

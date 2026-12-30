@@ -81,6 +81,7 @@ from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
 from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION, read_event_file
 from testerkit.data.events import EVENT_CATALOG_VERSION
 from testerkit.data.files.models import FileArtifactMetadata
+from testerkit.data.old_names import upgrade_channel_table
 
 #: The Arrow IPC schema of an event WAL segment (envelope columns + typed payload
 #: columns), carrying the two version stamps in its metadata. A replicated segment
@@ -487,7 +488,9 @@ def read_closed_channel_segments(
             continue
         if table.num_rows == 0:
             continue
-        out.append(ChannelSegment(channel_id=m["name"], rel_path=rel, table=table))
+        out.append(
+            ChannelSegment(channel_id=m["name"], rel_path=rel, table=upgrade_channel_table(table))
+        )
     return out
 
 
@@ -593,7 +596,7 @@ def read_channel_file(file: ChannelFile) -> pa.Table | None:
     Arrow IPC stream (still being written, or torn); an empty table when it has no rows."""
     try:
         with pa.OSFile(str(file.path), "rb") as src:
-            return ipc.open_stream(src).read_all()
+            return upgrade_channel_table(ipc.open_stream(src).read_all())
     except (pa.ArrowInvalid, OSError):
         return None
 

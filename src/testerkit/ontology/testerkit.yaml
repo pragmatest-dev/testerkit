@@ -715,7 +715,7 @@ concepts:
     category: runtime
     summary: >
       Single channel data point delivered to subscribers — channel_id,
-      timestamp, value, unit, sample_interval, source_method.
+      received_at, value, unit, sample_interval_seconds, driver_method.
     model: testerkit.data.channels.models.ChannelSample
     relationships:
       - { kind: stored_in,  target: channel_store }

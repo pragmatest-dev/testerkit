@@ -25,6 +25,7 @@ from testerkit.cli._time import (
     utc_from_variable,
     utc_or_variable,
 )
+from testerkit.cli.metrics import _renamed
 from testerkit.cli.root import main
 from testerkit.cli.runs import _wait_for_index
 from testerkit.data._json_numbers import spell_non_finite
@@ -158,6 +159,8 @@ def _value_type(annotation: Any) -> Any:
         kinds = [kind for kind in get_args(annotation) if kind is not type(None)]
         # ``str | list[str]``: the list form takes one value too.
         annotation = next((k for k in kinds if get_origin(k) is list), kinds[0])
+        if Literal[""] in kinds:  # a number, or "" to ask for none: read as text
+            annotation = str
     if get_origin(annotation) is Annotated:
         annotation = get_args(annotation)[0]
     return annotation
@@ -263,7 +266,11 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
             raise click.ClickException(str(exc)) from None
         _answer(name, result, as_json=as_json, utc=utc)
 
-    return click.Command(name, params=params, callback=run, help=_help_text(description))
+    command = click.Command(name, params=params, callback=run, help=_help_text(description))
+    if "site_index" in signature.parameters:
+        note = ", the number of the site (the first is 0)"
+        command = _renamed("--site", "--site-index", note)(command)
+    return command
 
 
 def _read(

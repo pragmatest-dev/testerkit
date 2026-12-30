@@ -83,8 +83,8 @@ Reading needs no connection to a station. It finds the data of the project in th
 
 | Parameter | Meaning |
 |---|---|
-| `instrument_role`, `instrument_channel`, `uut_pin`, `site` | only series with this value; `""` is those with none, and `None`, the default, is all |
-| `kind` | only `number`, `bool`, `text`, `array` or `record` samples |
+| `instrument_role`, `instrument_channel`, `uut_pin`, `site_index` | only series with this value; `""` is those with none, and `None`, the default, is all. `site_index` is the number of the [site](../fixtures/sites.md), from 0 |
+| `kind` | only `number`, `bool`, `text`, `list` or `dict` samples |
 
 ```text
 ValueError: unknown channel kind 'float'; one of: number, bool, text, array, record
@@ -94,7 +94,7 @@ ValueError: unknown channel kind 'float'; one of: number, bool, text, array, rec
 
 `channels.query(name: str, *, namespace: str | None = None, session_id: str | None = None, start: datetime | None = None, end: datetime | None = None, last_n: int | None = None, max_points: int | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site: str | None = None, kind: str | None = None) → pa.Table`
 
-Returns saved samples as an [Arrow table](https://arrow.apache.org/docs/python/generated/pyarrow.Table.html) with the columns `received_at`, `sampled_at`, `value`, `source_method`, `session_id` and `sample_interval`. A channel that doesn't exist gives an empty table.
+Returns saved samples as an [Arrow table](https://arrow.apache.org/docs/python/generated/pyarrow.Table.html) with the columns `received_at`, `sampled_at`, `value`, `driver_method`, `session_id` and `sample_interval_seconds`. A channel that doesn't exist gives an empty table.
 
 | Parameter | Meaning |
 |---|---|
@@ -107,7 +107,7 @@ Returns saved samples as an [Arrow table](https://arrow.apache.org/docs/python/g
 
 `channels.latest(name: str, callback: Callable[[ChannelSample], None], *, namespace: str | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site: str | None = None, kind: str | None = None) → Callable[[], None]`
 
-Calls `callback` with the newest sample each time one arrives, and skips older ones if your code is slower. The sample has `channel_id`, `value`, `unit`, `received_at` and `session_id`. For a list channel, `value` is the list and `sample_interval` the seconds between its values, as `channels.query` gives them. Returns a function that ends the subscription.
+Calls `callback` with the newest sample each time one arrives, and skips older ones if your code is slower. The sample has `channel_id`, `value`, `unit`, `received_at` and `session_id`. For a list channel, `value` is the list and `sample_interval_seconds` the seconds between its values, as `channels.query` gives them. Returns a function that ends the subscription.
 
 ### `channels.live`
 

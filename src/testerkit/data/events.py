@@ -1231,7 +1231,7 @@ class RouteOpened(EventBase):
 # ---------------------------------------------------------------------------
 
 
-class ChannelStarted(EventBase):
+class ChannelStarted(EventBase, RefusesOldNames):
     """A stream received its first sample in this session.
 
     Position 2 lifecycle event: emitted once per stream — a channel name read
@@ -1246,6 +1246,8 @@ class ChannelStarted(EventBase):
     ``stream(...)`` / ``channels.write`` / service-driven writes).
     """
 
+    renamed_fields: ClassVar[Mapping[str, str]] = {"source_method": "driver_method"}
+
     event_type: Literal["channel.started"] = "channel.started"
     channel_id: str = Field(description="Name of the channel.")
     unit: str | None = Field(default=None, description="Unit of the samples.")
@@ -1256,8 +1258,12 @@ class ChannelStarted(EventBase):
             "Role of the instrument that the samples come from; empty when a script wrote them."
         ),
     )
-    source_method: str | None = Field(
-        default=None, description="Method of the driver that read the samples."
+    driver_method: str | None = Field(
+        default=None,
+        description=(
+            "Method of the driver that read or set the value; empty when the test's own code "
+            "recorded it."
+        ),
     )
     instrument_resource_name: str | None = Field(
         default=None, description="Address of the instrument."
@@ -1267,9 +1273,9 @@ class ChannelStarted(EventBase):
     uut_pin: str | None = Field(
         default=None, description="Pin of the unit where the samples were read."
     )
-    site: str | None = Field(
+    site_index: int | None = Field(
         default=None,
-        description="Site that recorded the channel, by name or number; empty with one site.",
+        description="Number of the site that recorded the channel; empty with one site.",
     )
 
 
@@ -1288,9 +1294,9 @@ class ChannelEnded(EventBase):
 
     event_type: Literal["channel.ended"] = "channel.ended"
     channel_id: str = Field(description="Name of the channel.")
-    site: str | None = Field(
+    site_index: int | None = Field(
         default=None,
-        description="Site that recorded the channel, by name or number; empty with one site.",
+        description="Number of the site that recorded the channel; empty with one site.",
     )
     reason: str = Field(description="Why the recording ended.")
 

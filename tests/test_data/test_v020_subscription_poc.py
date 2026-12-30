@@ -205,7 +205,7 @@ class TestEventSubscriptionPoC:
         assert len(started) == 1
         assert started[0].channel_id == "dmm.voltage"
         assert started[0].instrument_role == "dmm"
-        assert started[0].source_method == "measure_dc_voltage"
+        assert started[0].driver_method == "measure_dc_voltage"
         assert str(started[0].session_id) == str(session.session_id)
 
     def test_observation_lands_in_subscriber(self, session: Any) -> None:

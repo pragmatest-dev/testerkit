@@ -67,8 +67,13 @@ from testerkit.models.data_options import ChannelOptions
 from testerkit.utils.renamed_keywords import renamed_keywords
 
 _WRITE_ERRORS = (OSError, pa.ArrowException)  # type: ignore[attr-defined]
+_OLD_WRITE_KEYWORDS = {
+    "resource": "instrument_resource_name",
+    "sample_interval": "sample_interval_seconds",
+    "source": "driver_method",
+}
 # Columns every segment row has; the others carry the written value.
-_ENVELOPE = {"received_at", "sampled_at", "source_method", "session_id", "sample_offset"}
+_ENVELOPE = {"received_at", "sampled_at", "driver_method", "session_id", "sample_offset"}
 
 
 def _instead_of_a_channel(value: Any) -> str:
@@ -149,7 +154,7 @@ class _ChannelWriter(BufferedIPCWriter):
             if self._closed:
                 self._warn_dropped(batch.num_rows)
                 return batch
-            if self._ints_fit_floats and self.value_type.endswith(":int"):
+            if self._ints_fit_floats and self.value_type in ("int", "list[int]"):
                 self._ints_fit_floats = _fit_floats(batch.column("value"))
             self._pending_batches.append(batch)
             self._pending_rows += batch.num_rows
@@ -283,7 +288,7 @@ class ChannelStore:
         index: bool = False,
         station_hostname: str | None = None,
         checkpoint_interval_seconds: float | None = None,
-        site: str = "",
+        site_index: int | None = None,
     ) -> None:
         # Parent-only convention — caller passes the results parent
         # (containing ``runs/``, ``channels/``, ``events/`` …); the
@@ -295,10 +300,10 @@ class ChannelStore:
         # host — resolve it here rather than depending on a station config (which
         # not every producer path has). Tests may pass an explicit value.
         self._station_hostname = station_hostname or socket.gethostname()
-        # The producing site of a multi-site launch (its name, else its index), "" in every
+        # The number of the producing site of a multi-site launch, None in every
         # other session. Every stream this store writes carries it as part of its identity:
         # a stream is its producer (session + site) plus its signal (Y218 (104)).
-        self._site = site
+        self._site_index = site_index
         # Producer-local data options (testerkit.yaml ``channels:``). An explicit
         # ``flush_threshold`` overrides ``options.writer_flush_threshold`` — the
         # one knob with a direct shortcut, since it's the dominant test lever.
@@ -536,7 +541,7 @@ class ChannelStore:
         instrument_role: str = "",
         instrument_resource_name: str = "",
         attributes: dict[str, Any] | None = None,
-        source: str = "",
+        driver_method: str = "",
         run_id: UUID | None = None,
         started: list[ChannelStarted],
         now: datetime | None = None,
@@ -554,7 +559,7 @@ class ChannelStore:
 
         The event of a new stream is added to ``started``, for :meth:`_storing` to emit.
         """
-        key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site)
+        key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site_index)
         existing = self._registry.get(key)
         if existing is not None:
             # Type is the more egregious conflict (a shape mismatch can't be
@@ -586,15 +591,15 @@ class ChannelStore:
 
         self._registry[key] = ChannelDescriptor(
             channel_id=channel_id,
-            value_type=value_type or "scalar:float",
+            value_type=value_type or "float",
             unit=unit,
             instrument_role=instrument_role,
             instrument_resource_name=instrument_resource_name or None,
             instrument_channel=instrument_channel or None,
             uut_pin=uut_pin or None,
-            site=self._site,
+            site_index=self._site_index,
             attributes=dict(attributes) if attributes else {},
-            first_seen=now or datetime.now(UTC),
+            first_seen_at=now or datetime.now(UTC),
             hostname=self._station_hostname,
             session_id=str(self._session_id),
         )
@@ -606,11 +611,11 @@ class ChannelStore:
                 channel_id=channel_id,
                 unit=unit,
                 instrument_role=instrument_role or None,
-                source_method=source or None,
+                driver_method=driver_method or None,
                 instrument_resource_name=instrument_resource_name or None,
                 instrument_channel=instrument_channel or None,
                 uut_pin=uut_pin or None,
-                site=self._site or None,
+                site_index=self._site_index,
             )
         )
         return key
@@ -667,7 +672,7 @@ class ChannelStore:
             raise ValueError(
                 f"Invalid channel_id '{channel_id}': must not contain path separators, '..' or '~'"
             )
-        key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site)
+        key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site_index)
         with self._storing(key) as started:
             self._register(
                 channel_id,
@@ -681,15 +686,15 @@ class ChannelStore:
                 uut_pin=uut_pin,
             )
 
-    @renamed_keywords({"resource": "instrument_resource_name"})
+    @renamed_keywords(_OLD_WRITE_KEYWORDS)
     def write(  # noqa: PLR0913
         self,
         channel_id: str,
         value: object,
         *,
         unit: str | None = None,
-        sample_interval: float | None = None,
-        source: str = "observe",
+        sample_interval_seconds: float | None = None,
+        driver_method: str = "",
         instrument_role: str = "",
         instrument_resource_name: str = "",
         sampled_at: datetime | None = None,
@@ -707,8 +712,9 @@ class ChannelStore:
             channel_id: User-chosen channel name (e.g. "scope.ch1_waveform").
             value: Scalar, array, dict, string, bool, or numpy array.
             unit: Optional unit string.
-            sample_interval: For array data, seconds between samples.
-            source: Source label for the channel registry.
+            sample_interval_seconds: For array data, seconds between samples.
+            driver_method: The driver method that read or set the value; empty when the
+                test's own code recorded it.
             instrument_role: Station-config role of the instrument
                 producing this channel (e.g. ``"psu"``, ``"dmm"``).
                 Stamped on the registry descriptor on first write so
@@ -744,9 +750,9 @@ class ChannelStore:
             channel_id,
             values=[value],
             sampled_ats=[sampled_at],
-            source=source,
+            driver_method=driver_method,
             unit=unit,
-            sample_interval=sample_interval,
+            sample_interval_seconds=sample_interval_seconds,
             instrument_role=instrument_role,
             instrument_resource_name=instrument_resource_name,
             attributes=attributes,
@@ -755,15 +761,15 @@ class ChannelStore:
             uut_pin=uut_pin,
         )
 
-    @renamed_keywords({"resource": "instrument_resource_name"})
+    @renamed_keywords(_OLD_WRITE_KEYWORDS)
     def write_many(  # noqa: PLR0913
         self,
         channel_id: str,
         samples: Sequence[Any],
         *,
         unit: str | None = None,
-        sample_interval: float | None = None,
-        source: str = "observe",
+        sample_interval_seconds: float | None = None,
+        driver_method: str = "",
         instrument_role: str = "",
         instrument_resource_name: str = "",
         attributes: dict[str, Any] | None = None,
@@ -788,7 +794,9 @@ class ChannelStore:
         """
         if not samples:
             return stream_uri(
-                stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site),
+                stream_key(
+                    channel_id, instrument_role, instrument_channel, uut_pin, self._site_index
+                ),
                 str(self._session_id),
             )
 
@@ -813,9 +821,9 @@ class ChannelStore:
             channel_id,
             values=values,
             sampled_ats=sampled_ats,
-            source=source,
+            driver_method=driver_method,
             unit=unit,
-            sample_interval=sample_interval,
+            sample_interval_seconds=sample_interval_seconds,
             instrument_role=instrument_role,
             instrument_resource_name=instrument_resource_name,
             attributes=attributes,
@@ -834,9 +842,9 @@ class ChannelStore:
         *,
         values: Sequence[Any],
         sampled_ats: Sequence[datetime | None],
-        source: str,
+        driver_method: str,
         unit: str | None = None,
-        sample_interval: float | None = None,
+        sample_interval_seconds: float | None = None,
         instrument_role: str = "",
         instrument_resource_name: str = "",
         attributes: dict[str, Any] | None = None,
@@ -861,7 +869,9 @@ class ChannelStore:
         """
         if not values:
             return stream_uri(
-                stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site),
+                stream_key(
+                    channel_id, instrument_role, instrument_channel, uut_pin, self._site_index
+                ),
                 str(self._session_id),
             )
         if "/" in channel_id or "\\" in channel_id or ".." in channel_id or "~" in channel_id:
@@ -890,7 +900,9 @@ class ChannelStore:
             self._index is not None or self._subscribers.get(channel_id) or self._global_subscribers
         )
 
-        stream = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site)
+        stream = stream_key(
+            channel_id, instrument_role, instrument_channel, uut_pin, self._site_index
+        )
 
         if isinstance(first, (bool, int, float, str)):
             # ---- Scalar fast path: columnar, no per-row objects ----
@@ -900,11 +912,12 @@ class ChannelStore:
                     kind = _leaf_kind(values)
                     if kind == "list":
                         raise ValueError("cannot store single values and lists together")
-                    value_type = self._widened(writer, f"scalar:{kind}")
+                    # ``first`` is a value, so there is always a kind
+                    value_type = self._widened(writer, str(kind))
                     schema = (
                         self._schema_for(writer, value_type)
                         if writer
-                        else _infer_schema(0.0 if value_type == "scalar:float" else first)
+                        else _infer_schema(0.0 if value_type == "float" else first)
                     )
                     # A type the writer cannot take is left for ``_register`` to refuse.
                     if writer is None or writer.can_take(value_type):
@@ -918,7 +931,7 @@ class ChannelStore:
                     instrument_role=instrument_role,
                     instrument_resource_name=instrument_resource_name,
                     attributes=attributes,
-                    source=source,
+                    driver_method=driver_method,
                     run_id=run_id,
                     now=now,
                     started=started,
@@ -936,7 +949,7 @@ class ChannelStore:
                             "received_at": received,
                             "sampled_at": sampled_col,
                             "value": pa.array(values, type=writer.schema.field("value").type),
-                            "source_method": pa.array([source] * n, type=pa.utf8()),
+                            "driver_method": pa.array([driver_method] * n, type=pa.utf8()),
                             "session_id": pa.array([sid] * n, type=pa.utf8()),
                             "sample_offset": pa.array(offsets, type=pa.int64()),
                         },
@@ -953,13 +966,15 @@ class ChannelStore:
                         "received_at": received,
                         "sampled_at": sampled_col,
                         "value": pa.array([encode_value(v) for v in values], type=pa.utf8()),
-                        "source_method": pa.array([source] * n, type=pa.utf8()),
+                        "driver_method": pa.array([driver_method] * n, type=pa.utf8()),
                         "unit": pa.array([unit or ""] * n, type=pa.utf8()),
-                        "sample_interval": pa.array([sample_interval] * n, type=pa.float64()),
+                        "sample_interval_seconds": pa.array(
+                            [sample_interval_seconds] * n, type=pa.float64()
+                        ),
                         "session_id": pa.array([sid] * n, type=pa.utf8()),
                         "sample_offset": pa.array(offsets, type=pa.int64()),
                         "wiring": pa.array([key.tag] * n, type=pa.utf8()),
-                        "site": pa.array([key.site] * n, type=pa.utf8()),
+                        "site_index": pa.array([key.site_index] * n, type=pa.int64()),
                     },
                     schema=sample_schema(),
                 )
@@ -971,12 +986,12 @@ class ChannelStore:
                         sampled_at=sampled[i],
                         value=values[i],
                         unit=unit,
-                        sample_interval=sample_interval,
-                        source_method=source,
+                        sample_interval_seconds=sample_interval_seconds,
+                        driver_method=driver_method,
                         session_id=sid,
                         sample_offset=offsets[i],
                         wiring=key.tag,
-                        site=key.site,
+                        site_index=key.site_index,
                     )
                     for i in range(n)
                 ]
@@ -999,9 +1014,9 @@ class ChannelStore:
                         channel_id,
                         value,
                         now,
-                        source,
+                        driver_method,
                         unit=unit,
-                        sample_interval=sample_interval,
+                        sample_interval_seconds=sample_interval_seconds,
                         sampled_at=sampled[i],
                     )
                     if row is None:
@@ -1012,12 +1027,12 @@ class ChannelStore:
                     rows.append(row)
 
                 # One type for the whole block, from every row.
-                if all(t.startswith("array:") for t in value_types):
+                if all(t.startswith("list") for t in value_types):
                     elements = [x for r in rows for x in r["value"]]
                     value_type = _value_type_for(elements)
                     # A list that is empty or holds only None has no type of its own.
-                    if writer is not None and writer.value_type.startswith("array:"):
-                        if value_type == "array:float" and _leaf_kind(elements) is None:
+                    if writer is not None and writer.value_type.startswith("list"):
+                        if value_type == "list[float]" and _leaf_kind(elements) is None:
                             value_type = writer.value_type
                 elif len(set(value_types)) == 1:
                     value_type = value_types[0]
@@ -1033,8 +1048,8 @@ class ChannelStore:
                     schema = self._schema_for(writer, value_type)
                 else:
                     prototype = {name: _prototype(c) for name, c in columns.items()}
-                    if "sample_interval" in prototype:
-                        prototype["sample_interval"] = 0.0
+                    if "sample_interval_seconds" in prototype:
+                        prototype["sample_interval_seconds"] = 0.0
                     schema = _infer_schema(prototype)
                 if writer is None or writer.can_take(value_type):
                     for name in set(names) & set(schema.names):
@@ -1055,7 +1070,7 @@ class ChannelStore:
                 instrument_role=instrument_role,
                 instrument_resource_name=instrument_resource_name,
                 attributes=attributes,
-                source=source,
+                driver_method=driver_method,
                 run_id=run_id,
                 now=now,
                 started=started,
@@ -1069,7 +1084,7 @@ class ChannelStore:
             for sample, offset in zip(samples, offsets, strict=True):
                 sample.sample_offset = offset
                 sample.wiring = key.tag
-                sample.site = key.site
+                sample.site_index = key.site_index
             writer.append_batch(
                 pa.record_batch(
                     {col: [r[col] for r in rows] for col in writer.schema.names},
@@ -1077,7 +1092,7 @@ class ChannelStore:
                 )
             )
         wire = (
-            samples_to_batch(samples, key.tag, key.site)
+            samples_to_batch(samples, key.tag, key.site_index)
             if samples and (self._flight_location is not None or self._has_batch_subs(channel_id))
             else None
         )
@@ -1109,8 +1124,10 @@ class ChannelStore:
     @staticmethod
     def _widened(writer: _ChannelWriter | None, value_type: str) -> str:
         """Ints arriving on a float stream are stored as floats."""
-        if writer is not None and _int_to_float(value_type, writer.value_type):
-            return writer.value_type
+        # in a list at any depth: the values are cast to the floats the stream holds
+        if writer is not None and "int" in value_type:
+            if writer.value_type == value_type.replace("int", "float"):
+                return writer.value_type
         return value_type
 
     @staticmethod
@@ -1163,7 +1180,7 @@ class ChannelStore:
     @staticmethod
     def _normalize_value(
         value: object,
-        sample_interval: float | None = None,
+        sample_interval_seconds: float | None = None,
     ) -> object:
         """Normalize legacy tuple format and numpy arrays for schema inference.
 
@@ -1181,17 +1198,17 @@ class ChannelStore:
             if isinstance(first, (list, tuple)):
                 items = list(first)
                 dt = float(value[1]) if len(value) > 1 else 0.0
-                return {"value": items, "sample_interval": dt}
+                return {"value": items, "sample_interval_seconds": dt}
 
         # numpy array → list
         tolist = getattr(value, "tolist", None)
         if tolist is not None:
-            return {"value": tolist(), "sample_interval": sample_interval or 0.0}
+            return {"value": tolist(), "sample_interval_seconds": sample_interval_seconds or 0.0}
 
-        # Plain non-empty list/tuple → array with sample_interval (any leaf
+        # Plain non-empty list/tuple → array with sample_interval_seconds (any leaf
         # type — bool / int / float / str supported per build item 14).
         if isinstance(value, (list, tuple)) and value:
-            return {"value": list(value), "sample_interval": sample_interval or 0.0}
+            return {"value": list(value), "sample_interval_seconds": sample_interval_seconds or 0.0}
 
         return value
 
@@ -1200,10 +1217,10 @@ class ChannelStore:
         channel_id: str,
         value: object,
         received_at: datetime,
-        source: str,
+        driver_method: str,
         *,
         unit: str | None = None,
-        sample_interval: float | None = None,
+        sample_interval_seconds: float | None = None,
         sampled_at: datetime | None = None,
     ) -> tuple[str, dict | None, ChannelSample | None]:
         """Convert a value to an Arrow-compatible row dict.
@@ -1213,14 +1230,14 @@ class ChannelStore:
         sampling time; callers with a hardware-timestamped sample
         pass it through.
         """
-        normalized = self._normalize_value(value, sample_interval)
+        normalized = self._normalize_value(value, sample_interval_seconds)
 
         sid = str(self._session_id)
 
         common = {
             "received_at": received_at,
             "sampled_at": sampled_at,
-            "source_method": source,
+            "driver_method": driver_method,
             "session_id": sid,
         }
 
@@ -1229,18 +1246,18 @@ class ChannelStore:
             # A normalized dict with a ``value`` list is an array
             # write (the result of ``_normalize_value`` folding an
             # array / tuple / numpy ndarray into ``{value,
-            # sample_interval}``). Tag it with the typed array form
-            # (build item 14: ``"array:<leaf>"``); ``"struct"`` is kept
+            # sample_interval_seconds}``). Tag it with the typed array form
+            # (build item 14: ``"list[<leaf>]"``); ``"dict"`` is kept
             # for arbitrary structured records (the dict shape).
             payload = normalized.get("value")
-            if isinstance(payload, list) and "sample_interval" in normalized:
+            if isinstance(payload, list) and "sample_interval_seconds" in normalized:
                 value_type = _value_type_for(payload)
                 # The live sample carries the list and its spacing apart, as a query
                 # reads them back.
                 sample_value = payload
-                sample_interval = normalized["sample_interval"]
+                sample_interval_seconds = normalized["sample_interval_seconds"]
             else:
-                value_type = "struct"
+                value_type = "dict"
                 sample_value = normalized
         elif isinstance(normalized, (bool, int, float, str)):
             # Per build item 14, leaf type is preserved on the row's
@@ -1256,7 +1273,7 @@ class ChannelStore:
                 f"Channel {channel_id}: cannot store {type(value).__name__}",
                 stacklevel=3,
             )
-            return "scalar:float", None, None
+            return "float", None, None
 
         sample = ChannelSample(
             channel_id=channel_id,
@@ -1264,8 +1281,8 @@ class ChannelStore:
             sampled_at=sampled_at,
             value=sample_value,
             unit=unit,
-            sample_interval=sample_interval,
-            source_method=source,
+            sample_interval_seconds=sample_interval_seconds,
+            driver_method=driver_method,
             session_id=sid,
         )
         return value_type, row, sample
@@ -1558,7 +1575,7 @@ class ChannelStore:
         wiring = key.tag
         # The fan-out names its stream: every live batch carries the stream's wiring
         # tag (Y218 (90)), stamped from the put descriptor's key.
-        batch = stamp_wiring(batch, wiring, key.site)
+        batch = stamp_wiring(batch, wiring, key.site_index)
         self._notify_batch(channel_id, batch)
 
         # Keep the registry row's last_updated fresh for a live (low-rate) channel
@@ -1574,7 +1591,7 @@ class ChannelStore:
         desc = None
         if self._index is not None and batch.num_rows and "session_id" in batch.schema.names:
             desc = self._index.session_descriptor(key, batch.column("session_id")[0].as_py() or "")
-        is_scalar = desc is not None and desc.value_type.startswith("scalar:")
+        is_scalar = desc is not None and desc.value_type in ("bool", "int", "float", "str")
         has_sample_subs = bool(self._subscribers.get(channel_id) or self._global_subscribers)
         # Columnar fast path: for a scalar channel with no per-sample in-process
         # subscriber, the wire ``value`` (JSON utf8) is already the index
@@ -1704,9 +1721,9 @@ class ChannelStore:
         return self._push_relay.dropped if self._push_relay is not None else 0
 
     @property
-    def site(self) -> str:
-        """The producing site of a multi-site launch this store writes for, ``""`` elsewhere."""
-        return self._site
+    def site_index(self) -> int | None:
+        """The number of the site of a multi-site launch this store writes for, else None."""
+        return self._site_index
 
     @property
     def session_id(self) -> UUID:
@@ -1745,7 +1762,7 @@ class ChannelStore:
                         session_id=self._session_id,
                         run_id=self._channel_run_ids.get(key),
                         channel_id=key.channel_id,
-                        site=key.site or None,
+                        site_index=key.site_index,
                         reason="session_ended",
                     )
                 )

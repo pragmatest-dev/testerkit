@@ -450,7 +450,7 @@ A channel was sealed for this session.
 |---|---|---|---|
 | <a id="channelended-channel_id"></a>`channel_id` | str | required | Name of the channel. |
 | <a id="channelended-reason"></a>`reason` | str | required | Why the recording ended. |
-| <a id="site"></a>`site` | str or None |  | Site that recorded the channel, by name or number; empty with one site. |
+| <a id="channelended-site_index"></a>`site_index` | int or None |  | Number of the site that recorded the channel; empty with one site. |
 
 ### `channel.started`
 
@@ -459,11 +459,11 @@ A stream received its first sample in this session.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="channelstarted-channel_id"></a>`channel_id` | str | required | Name of the channel. |
+| <a id="driver_method"></a>`driver_method` | str or None |  | Method of the driver that read or set the value; empty when the test's own code recorded it. |
 | <a id="channelstarted-instrument_channel"></a>`instrument_channel` | str or None |  | Channel of the instrument. |
 | <a id="instrument_resource_name"></a>`instrument_resource_name` | str or None |  | Address of the instrument. |
 | <a id="channelstarted-instrument_role"></a>`instrument_role` | str or None |  | Role of the instrument that the samples come from; empty when a script wrote them. |
-| <a id="channelstarted-site"></a>`site` | str or None |  | Site that recorded the channel, by name or number; empty with one site. |
-| <a id="channelstarted-source_method"></a>`source_method` | str or None |  | Method of the driver that read the samples. |
+| <a id="channelstarted-site_index"></a>`site_index` | int or None |  | Number of the site that recorded the channel; empty with one site. |
 | <a id="channelstarted-unit"></a>`unit` | str or None |  | Unit of the samples. |
 | <a id="channelstarted-uut_pin"></a>`uut_pin` | str or None |  | Pin of the unit where the samples were read. |
 

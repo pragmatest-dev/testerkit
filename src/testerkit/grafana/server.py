@@ -87,7 +87,7 @@ _VIEW_SQL: dict[str, str] = {
         "SELECT channel_id, session_id, "
         "received_at AT TIME ZONE 'UTC' AS received_at, "
         "sampled_at AT TIME ZONE 'UTC' AS sampled_at, "
-        "source_method, sample_interval, TRY_CAST(value AS DOUBLE) AS value, sample_offset "
+        "driver_method, sample_interval_seconds, TRY_CAST(value AS DOUBLE) AS value, sample_offset "
         "FROM (SELECT * FROM channel_index UNION ALL SELECT * FROM live.channel_live)"
     ),
 }

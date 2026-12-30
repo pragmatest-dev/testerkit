@@ -58,7 +58,9 @@ class TestWiringFilter:
     def test_from_descriptor_selects_exactly_that_stream(self) -> None:
         desc = ChannelDescriptor(channel_id="v_sense", instrument_role="dmm", uut_pin=None)
         f = WiringFilter.from_descriptor(desc)
-        assert f == WiringFilter(instrument_role="dmm", instrument_channel="", uut_pin="", site="")
+        assert f == WiringFilter(
+            instrument_role="dmm", instrument_channel="", uut_pin="", site_index=""
+        )
         assert f.matches(desc)
         assert not f.matches(_WIRED)  # a wired sibling of the same name is not this stream
 
@@ -75,7 +77,7 @@ class TestWiringFilter:
 class TestStreamKey:
     def test_the_key_is_a_named_tuple_normalised_to_empty_strings(self) -> None:
         key = stream_key("v", None, "ch1", None)
-        assert key == ("v", "", "ch1", "", "")
+        assert key == ("v", "", "ch1", "", None, "")
         assert (key.channel_id, key.instrument_channel) == ("v", "ch1")
 
     def test_a_descriptor_names_its_own_key(self) -> None:
@@ -98,7 +100,7 @@ class TestTicketWiring:
         ticket = parse_channel_uri(make_channel_uri("v", "S", 3, uut_pin="TP2"))
         # A sample link names its stream's full wiring: fields the stream has none of are "".
         assert ticket.wiring == WiringFilter(
-            instrument_role="", instrument_channel="", uut_pin="TP2", site=""
+            instrument_role="", instrument_channel="", uut_pin="TP2", site_index=""
         )
         assert parse_channel_uri("channel://v?session=S").wiring.is_any
         whole = parse_channel_uri(make_channel_uri("v", "S", uut_pin="TP2"))
@@ -232,7 +234,7 @@ class TestPutHook:
             hook = _make_put_hook(store)
             desc = ChannelDescriptor(
                 channel_id="dmm.v",
-                value_type="scalar:float",
+                value_type="float",
                 instrument_role="dmm",
                 uut_pin="TP1",
                 session_id=sid,

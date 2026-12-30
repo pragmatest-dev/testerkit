@@ -5,7 +5,7 @@ channel-shaped values to FileStore:
 
 - ``Waveform`` was ``blob`` (no ``tolist``) → FileStore as ``.npz``.
   Post-item-6: verb-layer unpack routes to ChannelStore as a typed
-  array write (``wf.Y`` + ``sample_interval=wf.dt``). ``t0`` /
+  array write (``wf.Y`` + ``sample_interval_seconds=wf.dt``). ``t0`` /
   ``Waveform.attributes`` have no row-level home in today's schema
   (open per design doc §15) — dropped with a ``RuntimeWarning`` when
   non-default.
@@ -115,7 +115,7 @@ class TestObserveWaveformRoutesToChannelStore:
         # The channel actually got the Y array as the row's value
         result = store.query("scope.cap")
         assert result.column("value")[0].as_py() == [1.0, 2.0, 3.0]
-        assert result.column("sample_interval")[0].as_py() == 1e-6
+        assert result.column("sample_interval_seconds")[0].as_py() == 1e-6
 
     def test_waveform_with_t0_round_trips_to_sampled_at(self, context_with_channel_store) -> None:
         """Waveform.t0 → ChannelStore row's ``sampled_at`` column (no data loss)."""

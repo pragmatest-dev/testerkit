@@ -62,6 +62,7 @@ from testerkit.data.backends._row_helpers import (
     step_entry_dict,
     vector_entry_dict,
 )
+from testerkit.data.channels.models import site_label_of
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import (
     UUT,
@@ -989,9 +990,11 @@ def _streams_of_name(channel_store: Any, channel_id: str, session_id: str) -> in
     if not rows:  # an unindexed store has no registry: its own streams are what it lists
         rows = [desc.model_dump() for desc, _schema in channel_store.list_channel_info()]
     streams = {
-        tuple(
-            row.get(name) or ""
-            for name in ("instrument_role", "instrument_channel", "uut_pin", "site")
+        (
+            row.get("instrument_role") or "",
+            row.get("instrument_channel") or "",
+            row.get("uut_pin") or "",
+            site_label_of(row.get("site_index"), row.get("site") or ""),
         )
         for row in rows
         if row["channel_id"] == channel_id and str(row["session_id"]).startswith(session_id)

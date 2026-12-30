@@ -225,7 +225,7 @@ def test_make_channel_uri_uses_the_wiring_query_params() -> None:
     )
     ticket = parse_channel_uri(uri)
     assert ticket.wiring == WiringFilter(
-        instrument_role="dmm", instrument_channel="2", uut_pin="TP1", site=""
+        instrument_role="dmm", instrument_channel="2", uut_pin="TP1", site_index=""
     )
 
 
@@ -247,7 +247,7 @@ def test_registry_row_carries_the_fields_onto_the_wire_descriptor() -> None:
     row = {
         "channel_id": "dmm.vout",
         "session_id": "s1",
-        "value_type": "scalar:float",
+        "value_type": "float",
         "hostname": "bench",
         "instrument_role": "dmm",
         "instrument_channel": "1",

@@ -1727,7 +1727,8 @@ def _schema_type(schema: dict[str, Any]) -> tuple[str, str]:
             ", ".join(dict.fromkeys(p[1] for p in parts if p[1])),
         )
     values = schema.get("enum", [schema["const"]] if "const" in schema else [])
-    allowed = ", ".join(f"`{v}`" for v in values)
+    # "" (ask for none) is told in the description; empty backticks would say nothing
+    allowed = ", ".join(f"`{v}`" for v in values if v != "")
     if "$ref" in schema:
         return "object", allowed
     if schema.get("type") == "array":

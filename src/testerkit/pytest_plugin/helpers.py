@@ -34,7 +34,6 @@ from testerkit.execution._state import (
     get_active_profile,
     get_active_profile_name,
     get_current_site_index,
-    get_current_site_name,
 )
 from testerkit.execution.inline import (
     inline_sequence_path,
@@ -54,7 +53,6 @@ from testerkit.execution.profiles import (
 )
 from testerkit.execution.sequence import sequences_run
 from testerkit.execution.site_runner import is_worker_mode
-from testerkit.execution.sites import site_label
 from testerkit.execution.value_sources import SourceWord
 from testerkit.models.asset import Asset
 from testerkit.models.names_and_units import find_project_root, project_folder
@@ -1427,15 +1425,15 @@ def is_xdist_worker_of_launched_session(config: pytest.Config) -> bool:
     return hasattr(config, "workerinput") and bool(os.environ.get("_TESTERKIT_SESSION_ID"))
 
 
-def stream_site(config: pytest.Config | None = None) -> str:
-    """The site this process's channel streams carry (Y218 (104), (106)): the site's name when
-    the fixture names its sites, else its index, in a multi-site launch's worker and in a
-    single-process run that selects one site (``--site=N``, given as *config*); ``""`` in every
-    other process (plain pytest, a single-site run, an interactive ``connect()`` session)."""
+def stream_site_index(config: pytest.Config | None = None) -> int | None:
+    """The number of the site that this process's channel streams carry (Y218 (104), (106)): in
+    a multi-site launch's worker and in a single-process run that selects one site
+    (``--site=N``, given as *config*); ``None`` in every other process (plain pytest, a single-site
+    run, an interactive ``connect()`` session)."""
     selected = config is not None and bool(config.getoption("--site", default=None))
     if not (is_multi_site_worker() or selected):
-        return ""
-    return site_label(get_current_site_name(), get_current_site_index())
+        return None
+    return get_current_site_index()
 
 
 def identity_prompts_allowed(config: pytest.Config) -> bool:

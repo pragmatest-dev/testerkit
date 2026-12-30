@@ -19,7 +19,7 @@ from testerkit.api.params import (
     ChannelPin,
     ChannelRole,
     ChannelSession,
-    ChannelSite,
+    ChannelSiteIndex,
     DaySince,
     DayUntil,
     EventRole,
@@ -193,7 +193,7 @@ def channels(
     instrument_role: ChannelRole = None,
     instrument_channel: ChannelInstrumentChannel = None,
     uut_pin: ChannelPin = None,
-    site: ChannelSite = None,
+    site_index: ChannelSiteIndex = None,
     kind: ChannelKind = None,
 ) -> dict[str, Any]:
     """Query channel data from the streaming channel store."""
@@ -206,7 +206,7 @@ def channels(
         instrument_role,
         instrument_channel,
         uut_pin,
-        site,
+        site_index,
         kind,
     )
 

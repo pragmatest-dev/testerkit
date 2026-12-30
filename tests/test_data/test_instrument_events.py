@@ -27,7 +27,7 @@ class TestSerialization:
             session_id=uuid4(),
             channel_id="dmm.dc_voltage",
             instrument_role="dmm",
-            source_method="measure_dc_voltage",
+            driver_method="measure_dc_voltage",
             instrument_resource_name="GPIB0::22::INSTR",
             unit="V",
         )
@@ -35,7 +35,7 @@ class TestSerialization:
         assert data["event_type"] == "channel.started"
         assert data["channel_id"] == "dmm.dc_voltage"
         assert data["instrument_role"] == "dmm"
-        assert data["source_method"] == "measure_dc_voltage"
+        assert data["driver_method"] == "measure_dc_voltage"
         assert data["instrument_resource_name"] == "GPIB0::22::INSTR"
         assert data["unit"] == "V"
 

@@ -61,7 +61,7 @@ for row in table.to_pylist():
 | `last_n` | the latest samples |
 | `start`, `end` | the samples between two times, given as `datetime` values with a time zone; one without is read as UTC |
 | `session_id` | the samples of one [session](sessions.md); without it, those of all sessions |
-| `instrument_role`, `instrument_channel`, `uut_pin`, `site` | one stream of the name |
+| `instrument_role`, `instrument_channel`, `uut_pin`, `site_index` | one stream of the name |
 | `kind` | one kind of value, such as `"number"` |
 | `max_points` | fewer samples for a chart, with the peaks kept |
 

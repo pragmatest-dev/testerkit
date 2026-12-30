@@ -12,7 +12,7 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Callable, Collection, Coroutine
+from collections.abc import Callable, Collection, Coroutine, Mapping
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -46,13 +46,18 @@ def channel_stream_label(
     instrument_role: str | None,
     instrument_channel: str | None,
     uut_pin: str | None,
+    site_index: int | None = None,
     site: str | None = None,
+    *,
+    site_names: Mapping[int, str] | None = None,
 ) -> str:
     """The label of one stream: its name, then its wiring (``v_sense · TP1``).
 
     A UUT pin wins; with no pin the instrument role and channel (``v_sense ·
     dmm:ch1``); with no wiring at all, just the name. A stream of a multi-site launch
-    ends with its site (``v_sense · TP1 @ left``).
+    ends with its site's number (``v_sense · TP1 @ Site 0``), or with its name where the
+    caller has it from a run (``site_names``). ``site`` is the text 0.7 saved for a site
+    with a name.
     """
     if uut_pin:
         label = f"{channel_id} · {uut_pin}"
@@ -62,6 +67,8 @@ def channel_stream_label(
         label = f"{channel_id} · {instrument_role or instrument_channel}"
     else:
         label = channel_id
+    if site_index is not None:
+        site = (site_names or {}).get(site_index) or f"Site {site_index}"
     return f"{label} @ {site}" if site else label
 
 

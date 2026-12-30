@@ -41,13 +41,13 @@ class TestWriteVerbAlignment:
         s_write = ChannelStore(tmp_path / "write", uuid4(), flush_threshold=4)
         s_write.open()
         for v in values:
-            s_write.write("dmm.v", v, source="stream")
+            s_write.write("dmm.v", v, driver_method="stream")
         s_write.close()
 
         # write_many() — one N-sample block
         s_many = ChannelStore(tmp_path / "many", uuid4(), flush_threshold=4)
         s_many.open()
-        s_many.write_many("dmm.v", values, source="stream")
+        s_many.write_many("dmm.v", values, driver_method="stream")
         s_many.close()
 
         # stream sink — buffers, flushes through write_many under the hood

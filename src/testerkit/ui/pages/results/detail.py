@@ -487,7 +487,12 @@ async def result_detail_page(
 
         async def _load_channels() -> None:
             streams = await run.io_bound(get_run_channels, chosen, multi_site=is_multi_site)
-            rows = sorted((channel_row(s) for s in streams), key=lambda r: r["key"])
+            names = {
+                r.site_index: r.site_name
+                for r in chosen
+                if r.site_index is not None and r.site_name
+            }
+            rows = sorted((channel_row(s, names) for s in streams), key=lambda r: r["key"])
             table = opened.get("Channels")
             if table is not None:
                 table.rows = rows

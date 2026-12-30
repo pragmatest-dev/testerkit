@@ -22,7 +22,7 @@ pass/fail row in `/results/{run_id}` to the supporting trace with one click.
 A scalar `verify` is the judgment; the waveform is the evidence behind it.
 Calling `observe("scope_step", wf)` before the two `verify`s does two things:
 
-1. Routes the waveform to ChannelStore (typed array row + `sample_interval`),
+1. Routes the waveform to ChannelStore (typed array row + `sample_interval_seconds`),
    returning a `channel://scope_step?session=…` URI.
 2. Stamps that URI as the `scope_step` output on every measurement row in
    this vector — so the two verify rows (`rise_time_us`, `overshoot_v`) both
@@ -33,7 +33,7 @@ clickable link to the waveform in `/channels/scope_step`. Failing a limit
 takes you one click from "what" to "why."
 
 The Waveform routes to ChannelStore (not FileStore) because it has a typed
-array of samples plus a `sample_interval` — exactly what ChannelStore's
+array of samples plus a `sample_interval_seconds` — exactly what ChannelStore's
 typed-row schema is for. Plain blobs (PIL images, vendor binaries, PDFs)
 route to FileStore instead; that's example 10.
 

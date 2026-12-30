@@ -1550,7 +1550,7 @@ def get_run_channels(runs: list[RunSummary], *, multi_site: bool) -> list[Channe
     if not multi_site:
         return streams
     own = {"", *(r.site_name for r in runs), *(str(r.site_index) for r in runs)}
-    return [s for s in streams if s.site in own]
+    return [s for s in streams if s.stream_key.site_label in own]
 
 
 def get_run_events(run_ids: list[str], session_id: str, limit: int) -> list[dict[str, Any]]:

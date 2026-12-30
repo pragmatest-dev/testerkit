@@ -12,12 +12,14 @@ EVENTS: list[dict] = [
         "instrument_role": "dmm",
         "instrument_channel": "1",
         "uut_pin": "TP1",
-        "site": site,
+        "site_index": index,
+        "run_id": site,
         "unit": "V",
     }
-    for site in ("left", "right")
+    for index, site in enumerate(("left", "right"))
 ]
-SCOPE = SiteScope(lambda run_id: "")
+# Each site has a run of its own, whose name for the site the panel shows.
+SCOPE = SiteScope(lambda run_id: run_id or "")
 
 
 class _ReplayStore:

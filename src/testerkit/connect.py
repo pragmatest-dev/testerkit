@@ -56,6 +56,7 @@ from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import is_switch
 from testerkit.signals import deregister_cleanup, register_cleanup
 from testerkit.store import find_station_config, load_project_file
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 # Interactive sessions outlive long human pauses at the bench, so the owner
 # declares a patient lease floor — never shorter than this, though a project
@@ -504,13 +505,14 @@ class StationConnection:
             since=since,
         )
 
+    @renamed_keywords({"sample_interval": "sample_interval_seconds"})
     def observe(
         self,
         key: str,
         value: object,
         *,
         unit: str | None = None,
-        sample_interval: float | None = None,
+        sample_interval_seconds: float | None = None,
     ) -> str:
         """Write an observation to the ChannelStore.
 
@@ -521,7 +523,7 @@ class StationConnection:
             value: Scalar, numeric array or ``Waveform``. A waveform is saved with its
                 sample interval, start time, unit and attributes.
             unit: Optional unit string.
-            sample_interval: For array data, seconds between samples.
+            sample_interval_seconds: For array data, seconds between samples.
 
         Returns:
             ``channel://`` URI pointing to the stored data.
@@ -534,10 +536,10 @@ class StationConnection:
         if self._channel_store is None:
             raise RuntimeError("ChannelStore not available")
         if isinstance(value, Waveform):
-            if sample_interval is not None:
+            if sample_interval_seconds is not None:
                 raise ValueError(
                     f"observe({key!r}): the Waveform carries its own dt, "
-                    "so leave sample_interval out."
+                    "so leave sample_interval_seconds out."
                 )
             fields = waveform_channel_fields(value, observe_key=key, unit=unit)
             return self._channel_store.write(key, **fields)
@@ -545,7 +547,7 @@ class StationConnection:
             key,
             value,
             unit=unit,
-            sample_interval=sample_interval,
+            sample_interval_seconds=sample_interval_seconds,
         )
 
     @property

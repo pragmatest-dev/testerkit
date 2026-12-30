@@ -414,7 +414,7 @@ class TestChannelStorePerf:
 
         def write_arrays():
             for _ in range(1_000):
-                store.write("scope.ch1", waveform, sample_interval=1e-6)
+                store.write("scope.ch1", waveform, sample_interval_seconds=1e-6)
 
         benchmark(write_arrays)
         store.close()

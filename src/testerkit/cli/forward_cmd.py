@@ -771,9 +771,9 @@ _SEGMENT_ENVELOPE = frozenset(
     {
         "received_at",
         "sampled_at",
-        "source_method",
+        "driver_method",
         "session_id",
-        "sample_interval",
+        "sample_interval_seconds",
         "sample_offset",
     }
 )
@@ -782,8 +782,8 @@ _SEGMENT_ENVELOPE = frozenset(
 def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
     """Build the wire table for ``/ingest/channels/{channel_id}`` — testerkit's
     REAL channel-segment shape (docs/25 re-alignment): the same columns
-    ``ChannelIndex`` reads — ``received_at, sampled_at, value, source_method,
-    session_id, sample_interval, sample_offset`` — carrying the segment's
+    ``ChannelIndex`` reads — ``received_at, sampled_at, value, driver_method,
+    session_id, sample_interval_seconds, sample_offset`` — carrying the segment's
     ``ChannelDescriptor`` in the Arrow schema metadata so the server catalog can
     read ``value_type``/``units`` without a registry lookup. The server stores
     this shape as-is and windows it on ``received_at``. ``channel_id`` is NOT a
@@ -816,9 +816,9 @@ def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
             "received_at": _col("received_at", pa.timestamp("us", tz="UTC")),
             "sampled_at": _col("sampled_at", pa.timestamp("us", tz="UTC")),
             "value": value_col,
-            "source_method": _col("source_method", pa.utf8()),
+            "driver_method": _col("driver_method", pa.utf8()),
             "session_id": _col("session_id", pa.utf8()),
-            "sample_interval": _col("sample_interval", pa.float64()),
+            "sample_interval_seconds": _col("sample_interval_seconds", pa.float64()),
             "sample_offset": _col("sample_offset", pa.int64()),
         }
     )

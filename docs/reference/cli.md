@@ -512,8 +512,8 @@ Query channel data from the streaming channel store.
 | `--instrument-role` | `text` | Only samples that the instrument with this role read. |
 | `--instrument-channel` | `text` | Only samples from this channel of the instrument. |
 | `--uut-pin` | `text` | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
-| `--site` | `text` | Only samples of this site in a run with several sites; an empty text selects samples from outside one. |
-| `--kind` | `text` | Only samples of one kind: number, bool, text, array or record. |
+| `--site-index` | `text` | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
+| `--kind` | `text` | Only samples of one kind: number, bool, text, list or dict. |
 | `--json` | `flag` | Output as JSON |
 
 See [Read channel data](../data/read-channel-data.md).

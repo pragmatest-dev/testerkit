@@ -215,12 +215,12 @@ def test_files_golden_is_0_2() -> None:
     assert meta.instrument_resource_name is None  # no instrument source: null, not ""
 
 
-def test_channel_golden_is_0_2() -> None:
+def test_channel_golden_0_2_is_read_under_the_current_names() -> None:
     reader = ipc.open_stream(pa.OSFile(str(GOLDEN / _CHANNEL_SEGMENT_V02), "rb"))
     stamp = stamp_from_arrow_metadata(reader.schema.metadata)
     assert stamp == "0.2"  # frozen at the 0.2 epoch
-    dispatch(SchemaStore.CHANNELS, stamp)
-    raw = json.loads(reader.schema.metadata[b"testerkit.channel_descriptor"])
+    table = dispatch(SchemaStore.CHANNELS, stamp)(reader.read_all())
+    raw = json.loads(table.schema.metadata[b"testerkit.channel_descriptor"])
     assert set(raw) <= set(ChannelDescriptor.model_fields)
     descriptor = ChannelDescriptor.model_validate(raw)
     assert descriptor.instrument_role == "dmm"
