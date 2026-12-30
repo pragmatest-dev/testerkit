@@ -1,6 +1,6 @@
 # Run page
 
-The run page shows everything one run recorded. Open it with a click on a run in [Results](results.md).
+The run page shows everything one run recorded. Open it with a click on a run in [Results](results.md), or, while the run goes on and waits for no answer, in the list of running tests at the top right.
 
 ![The page of a failed run on the Measurements tab, with each value, its limits and its outcome](../_assets/operator-ui/run-page.png)
 

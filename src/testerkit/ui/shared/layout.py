@@ -7,9 +7,8 @@ from nicegui import run, ui
 from testerkit.api.runner import get_runner
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
-from testerkit.data.run_ids import short_run_id
 from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_prompts, prompts_ready
-from testerkit.ui.shared.services import get_running_runs
+from testerkit.ui.shared.services import LaunchSite, get_running_runs, get_running_sites
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +31,7 @@ def _get_pending_prompts() -> list[dict]:
 def get_prompt_counts_by_run() -> dict[str, int]:
     """Map ``run_id`` → number of pending prompts.
 
-    Shared by the sidebar's Active Tests indicator, the header bell,
+    Shared by the running tests in the header, the bell beside them,
     and per-row badges on ``/results`` + ``/dashboard``. Single source
     of truth so the counts can't drift between surfaces. Cheap — reads
     the open-prompt state this process keeps from the event log.
@@ -58,45 +57,28 @@ def _read_running_runs() -> list[tuple[str, str]]:
         return []
 
 
-def _get_active_runs(running: list[tuple[str, str]]) -> list[dict]:
-    """Get active test runs: this server's launches, runs with pending prompts, and every
-    other run of the store that is ``running`` (``(run id, session id)``)."""
-    runner = get_runner()
-    active = []
-    seen_run_ids = set()
+def _active_launches(running: list[tuple[str, str]]) -> dict[str, list[str]]:
+    """The launches that go on, each with its running runs: every one of the store, wherever it
+    was started, and this server's own, also one that has no saved run yet.
 
-    prompt_count_by_run = get_prompt_counts_by_run()
-
-    for run_id, run_info in list(runner.runs.items()):
-        if run_info.status in ("pending", "running"):
-            prompt_count = prompt_count_by_run.get(run_id, 0)
-            active.append(
-                {
-                    "run_id": run_id,
-                    "status": "prompt" if prompt_count > 0 else "running",
-                    "prompt_count": prompt_count,
-                }
-            )
-            seen_run_ids.add(run_id)
-
-    for run_id, prompt_count in prompt_count_by_run.items():
-        if run_id not in seen_run_ids:
-            active.append(
-                {
-                    "run_id": run_id,
-                    "status": "prompt",
-                    "prompt_count": prompt_count,
-                }
-            )
-            seen_run_ids.add(run_id)
-
+    A launch is the session of its runs, one for each site.
+    """
+    launches: dict[str, list[str]] = {}
     for run_id, session_id in running:
-        # A launch of this server is its runs' session, and is listed already.
-        if run_id not in seen_run_ids and session_id not in seen_run_ids:
-            active.append({"run_id": run_id, "status": "running", "prompt_count": 0})
-            seen_run_ids.add(run_id)
+        launches.setdefault(session_id or run_id, []).append(run_id)
+    for launch_id, launch in list(get_runner().runs.items()):
+        if launch.status in ("pending", "running"):
+            launches.setdefault(launch_id, [])
+    return launches
 
-    return active
+
+def _read_running_sites(run_ids: list[str]) -> list[LaunchSite]:
+    """:func:`get_running_sites`, none when the store can't answer."""
+    try:
+        return get_running_sites(run_ids)
+    except (ConfigError, FlightQueryError, OSError, ValueError, RuntimeError) as exc:
+        logger.debug("Running sites unavailable: %s", exc)
+        return []
 
 
 class _Timer(ui.timer):
@@ -132,53 +114,6 @@ def create_sidebar() -> ui.left_drawer:
             ui.label("Hardware Test Platform").classes("text-xs text-slate-400")
 
         ui.separator().classes("bg-slate-700")
-
-        # Active Tests section (dynamic)
-        active_tests_container = ui.column().classes("p-2 gap-1 hidden")
-
-        shown: list[dict] = []
-
-        async def update_active_tests():
-            nonlocal shown
-            running = await run.io_bound(_read_running_runs)  # None while shutting down
-            active_runs = _get_active_runs(running or [])
-            if active_runs == shown:  # NiceGUI searches every open page to clear a list
-                return
-            shown = active_runs
-            if active_runs:
-                active_tests_container.classes(remove="hidden")
-                active_tests_container.clear()
-                with active_tests_container:
-                    ui.label("ACTIVE TESTS").classes("text-xs text-slate-500 px-3 pt-2")
-                    for entry in active_runs:
-                        run_id_short = short_run_id(entry["run_id"]) or "unknown"
-                        with ui.link(target=f"/live/{entry['run_id']}").classes("no-underline"):
-                            row_classes = (
-                                "w-full px-3 py-2 rounded hover:bg-slate-800 "
-                                "items-center gap-3 cursor-pointer"
-                            )
-                            if entry["status"] == "prompt":
-                                row_classes += " bg-amber-900/30 border border-amber-600/50"
-                            with ui.row().classes(row_classes):
-                                if entry["status"] == "prompt":
-                                    ui.icon("notification_important").classes("text-amber-400")
-                                else:
-                                    ui.icon("autorenew").classes("text-blue-400 animate-spin")
-                                with ui.column().classes("gap-0 flex-1"):
-                                    label = f"Run {run_id_short}"
-                                    ui.label(label).classes("text-sm text-slate-200")
-                                    if entry["status"] == "prompt":
-                                        count = entry["prompt_count"]
-                                        ui.label(f"{count} prompt(s) waiting").classes(
-                                            "text-xs text-amber-400"
-                                        )
-                                    else:
-                                        ui.label("Running...").classes("text-xs text-blue-400")
-                    ui.separator().classes("bg-slate-700 mt-2")
-            else:
-                active_tests_container.classes(add="hidden")
-
-        _Timer(1.0, update_active_tests)
 
         # Navigation
         with ui.column().classes("p-2 gap-1"):
@@ -355,8 +290,107 @@ def create_layout(title: str = "TesterKit") -> None:
                 'fit=contain no-spinner alt="TesterKit"'
             )
             ui.label("TesterKit").classes("text-lg font-semibold text-slate-800")
-            ui.element("div").classes("flex-1")  # spacer pushes the bell right
+            ui.element("div").classes("flex-1")  # spacer pushes what is live right
+            _create_running_tests()
             _create_prompts_bell()
+
+
+def _running_test_address(launch_id: str, sites: list[LaunchSite], waits: bool) -> str:
+    """Where a click on a running test leads: its readings, or the live page.
+
+    The live page answers prompts, and follows a launch whose run isn't saved yet.
+    """
+    if waits or not sites:
+        return f"/live/{launch_id}"
+    return f"/results/{sites[0].run_id}?tab=Measurements"
+
+
+def _running_test_text(sites: list[LaunchSite], waits: bool) -> tuple[str, str]:
+    """What the list says of one launch: which unit it is, and how far it is and where."""
+    from testerkit.ui.shared.components import local_time_text
+
+    if not sites:
+        return "New test", "starting"
+    first = sites[0]
+    name = first.uut_serial or f"Started {local_time_text(first.started_at)}"
+    if len(sites) > 1:
+        name += f" and {len(sites) - 1} more"
+    step = min(first.steps_done + 1, first.steps_total)
+    if waits:
+        progress = "waits for an answer"
+    elif len(sites) > 1:
+        progress = f"{len(sites)} sites"
+    else:
+        progress = f"step {step} of {first.steps_total}" if first.steps_total else "running"
+    return name, " · ".join(part for part in (progress, first.station) if part)
+
+
+def _create_running_tests() -> None:
+    """The tests that run now, in the header beside the bell; nothing while none runs (Y366).
+
+    The number is read each second. What the list says of each test is read only while it is open.
+    """
+    button = ui.button(color=None).props("flat dense no-caps").classes("text-blue-700")
+    button.set_visibility(False)
+    with button:
+        ui.spinner(size="1.1em").classes("mr-2")
+        count = ui.label()
+        with ui.menu().props("anchor='bottom right' self='top right'") as menu:
+            panel = ui.column().classes(
+                "p-2 gap-0 min-w-[320px] max-w-[400px] max-h-[400px] overflow-y-auto flex-nowrap"
+            )
+
+    shown: object = None
+
+    async def update() -> None:
+        nonlocal shown
+        running = await run.io_bound(_read_running_runs)  # None while shutting down
+        launches = _active_launches(running or [])
+        text = f"{len(launches)} running"
+        if count.text != text:
+            count.set_text(text)
+            button.set_visibility(bool(launches))
+        if not launches:
+            menu.close()
+        if not menu.value:
+            return
+        sites = await run.io_bound(
+            _read_running_sites, [r for ids in launches.values() for r in ids]
+        )
+        prompts = get_prompt_counts_by_run()
+        rows = []
+        for launch_id, run_ids in launches.items():
+            own = [site for site in sites or [] if site.run_id in run_ids]
+            waits = any(run_id in prompts for run_id in (launch_id, *run_ids))
+            address = _running_test_address(launch_id, own, waits)
+            rows.append((not waits, address, *_running_test_text(own, waits)))
+        rows.sort(key=lambda row: row[0])  # those that wait for an answer first
+        if rows == shown:  # NiceGUI searches every open page to clear a list
+            return
+        shown = rows
+        panel.clear()
+        with panel:
+            for goes_on, address, name, detail in rows:
+                _render_running_test(goes_on, address, name, detail)
+
+    menu.on_value_change(lambda event: update() if event.value else None)
+    _Timer(1.0, update)
+
+
+def _render_running_test(goes_on: bool, address: str, name: str, detail: str) -> None:
+    with (
+        ui.link(target=address).classes("no-underline w-full"),
+        ui.row().classes(
+            "w-full items-center gap-3 px-2 py-2 rounded hover:bg-slate-100 flex-nowrap"
+        ),
+    ):
+        if goes_on:
+            ui.icon("play_circle").classes("text-blue-600 shrink-0")
+        else:
+            ui.icon("notification_important").classes("text-amber-600 shrink-0")
+        with ui.column().classes("gap-0 min-w-0 flex-1"):
+            ui.label(name).classes("text-sm font-medium text-slate-800 truncate w-full")
+            ui.label(detail).classes("text-xs text-slate-500 truncate w-full")
 
 
 def _create_prompts_bell() -> None:
@@ -372,13 +406,15 @@ def _create_prompts_bell() -> None:
     (``<uut_serial_number> · <YYYY-MM-DD HH:MM:SS>`` via
     :func:`lookup_run_label`), and a ``Go →`` link straight to
     ``/live/{run_id}`` — bypasses the run detail page so the operator
-    can answer in one click. Refreshed by a 1 s timer matching the
-    sidebar's Active Tests indicator.
+    can answer in one click. Refreshed by a 1 s timer, as the running
+    tests beside it.
     """
     from testerkit.ui.shared.components import lookup_run_label
 
     bell_button = (
-        ui.button(icon="notifications").props("flat round dense").classes("text-slate-400")
+        ui.button(icon="notifications", color=None)
+        .props("flat round dense")
+        .classes("text-slate-400")
     )
 
     with bell_button:

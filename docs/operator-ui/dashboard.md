@@ -16,7 +16,7 @@ The Dashboard is the first screen of the operator UI. It shows the stations you 
 - **Station** is the name of the [station](../stations/stations.md) with its serial number, such as `Bench 01 · BENCH-1`. Without a name it is the name of the station file, and without a station file the hostname, the network name of the computer that ran the test.
 - **Started** is in the time zone of your browser.
 
-A run that is still going on is on [Results](results.md). **ACTIVE TESTS** in the sidebar has it too, also when it was started from a terminal or over MCP. The table doesn't add new runs by itself: reload the page to see them.
+A run that is still going on is on [Results](results.md). The number at the top right, such as **1 running**, lists it too, also when it was started from a terminal or over MCP. The table doesn't add new runs by itself: reload the page to see them.
 
 ## Actions
 
