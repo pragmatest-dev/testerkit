@@ -106,5 +106,12 @@ one. The old command is an error that gives the new one. *Why:* it was the only 
 `testerkit service`, in the singular like `instrument` and `station`, and messages and screens say "service",
 such as "Check the runs service". `TESTERKIT_DAEMON_IDLE_TIMEOUT` becomes
 `TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS`. The old command and the old variable are errors that give the new name.
-*Why:* the docs already said service, and a test engineer doesn't necessarily know the word daemon. *Part of
-#300; whether `restart` stays is open.*
+*Why:* the docs already said service, and a test engineer doesn't necessarily know the word daemon. `TESTERKIT_DAEMON_SPAWN_TIMEOUT`,
+`TESTERKIT_DAEMON_CPU_CAP` and `TESTERKIT_RUN_ORPHAN_TIMEOUT` follow this and Y357:
+`TESTERKIT_SERVICE_SPAWN_TIMEOUT_SECONDS`, `TESTERKIT_SERVICE_CPU_CAP` and
+`TESTERKIT_RUN_ORPHAN_TIMEOUT_SECONDS`.
+
+**Y373 – `restart` goes: there is only `testerkit service stop` (2026-12-29).** It did the same as `stop`. After
+stopping, `stop` says that the service starts again by itself when something needs it; `restart` is an error
+that points to `stop`. *Why:* nobody has to start a service, and two commands for one thing only raise the
+question which one is right. *With Y372, decides #300.*
