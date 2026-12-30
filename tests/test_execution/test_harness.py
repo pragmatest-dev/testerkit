@@ -509,6 +509,72 @@ def test_what_is_no_exception_still_marks_the_vector_it_stops(error, outcome):
     Context_().run(check)
 
 
+@pytest.mark.parametrize(
+    ("error", "outcome", "message"),
+    [
+        (RuntimeError("no answer"), Outcome.ERRORED, "RuntimeError: no answer"),
+        (AssertionError("wrong"), Outcome.FAILED, "wrong"),
+        (KeyboardInterrupt(), Outcome.TERMINATED, "KeyboardInterrupt"),
+        (SystemExit(1), Outcome.TERMINATED, "SystemExit: 1"),
+        (StepTimeout("too slow"), Outcome.ERRORED, "too slow"),
+        (CancelledError(), Outcome.ERRORED, "CancelledError"),
+        (pytest.skip.Exception("not available"), Outcome.SKIPPED, "not available"),
+        (pytest.fail.Exception("smoke"), Outcome.ERRORED, "Failed: smoke"),
+    ],
+)
+def test_step_exception_outside_vector_is_recorded(error, outcome, message):
+    def check():
+        from testerkit.execution._state import get_current_step
+        from testerkit.execution.run_scope import RunScope
+
+        scope = RunScope("SN1", "bench", test_phase="development")
+        harness = TestHarness(logger=scope)
+        with pytest.raises(type(error)) as raised, harness.step("s") as step:
+            raise error
+        assert raised.value is error
+        assert step.ended_at is not None
+        assert step.outcome == outcome
+        assert step.message == message
+        assert get_current_step() is None
+        assert scope.finalize().outcome == outcome
+
+    Context_().run(check)
+
+
+@pytest.mark.parametrize("mark_aborted", [False, True])
+def test_step_error_after_vector_survives_saving(tmp_path, mark_aborted):
+    def check():
+        from testerkit.data.backends.parquet import ParquetBackend, reconstruct_test_run_from_file
+        from testerkit.data.events import StepEnded
+        from testerkit.execution.run_scope import RunScope
+
+        scope = RunScope("SN1", "bench", test_phase="development")
+        events = []
+        log = type("Log", (), {"emit": lambda self, event: events.append(event)})()
+        scope.event_log = cast("EventLog", log)
+        harness = TestHarness({"limits": {"v": {"low": 3.2, "high": 3.4}}}, logger=scope)
+        vector = None
+        with pytest.raises(RuntimeError, match="no answer"), harness.step("s") as step:
+            with harness.run_vector(harness.vectors[0]) as vector:
+                harness.measure("v", 3.3)
+            raise RuntimeError("no answer")
+        assert vector is not None
+        assert vector.outcome == Outcome.PASSED
+        assert step.outcome == Outcome.ERRORED
+        assert step.message == "RuntimeError: no answer"
+        (ended,) = [event for event in events if isinstance(event, StepEnded)]
+        assert (ended.outcome, ended.message) == ("errored", "RuntimeError: no answer")
+        if mark_aborted:
+            scope.record_external_outcome(Outcome.ABORTED)
+        run = scope.finalize()
+        backend = ParquetBackend(data_dir=tmp_path)
+        saved = reconstruct_test_run_from_file(backend.save_test_run(run))
+        assert saved.steps[0].outcome == Outcome.ERRORED
+        assert saved.outcome == (Outcome.ABORTED if mark_aborted else Outcome.ERRORED)
+
+    Context_().run(check)
+
+
 class TestHarnessRunAll:
     """Tests for TestHarness.run_all method."""
 

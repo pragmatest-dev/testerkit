@@ -2268,6 +2268,15 @@ class TestHarness:
         try:
             with self._own_run_scope():
                 yield step
+        except GeneratorExit:
+            raise
+        except BaseException as exc:
+            # A step may fail before or after a vector: keep its own verdict.
+            outcome = Outcome.TERMINATED if isinstance(exc, SystemExit) else exception_outcome(exc)
+            step.outcome = escalate_outcome(step.outcome, outcome)
+            if step.message is None:
+                step.message = stated_reason(exc)
+            raise
         finally:
             step.ended_at = _utcnow()
 
