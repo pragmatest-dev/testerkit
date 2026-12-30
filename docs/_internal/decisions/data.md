@@ -184,3 +184,34 @@ second reading of one name.
 **Y349 – Not every export format has to be lossless (2026-12-28).** HDF5 and MDF4 keep every vector and the
 last of repeated readings in a vector, and the export says so. A reading that only an earlier attempt took is
 kept. CSV, JSON, STDF and TDMS hold them all.
+
+**Y367 – A channel sample names the driver method it came from: `driver_method` (2026-12-29).** It replaces
+`source_method` in channel files and in the event that starts a channel. It holds the method or attribute the
+test really used, such as `measure_current` or `set_current`, where a setting was saved as `current` before.
+It is empty when the test's own code recorded the sample, so `observe`, `stream` and `remote` are no longer
+told apart. Runs keep `source_method`, which says who gave a value. Files saved before stay readable. *Why:*
+one name had two meanings, and which call was made is a fact, while whether it was a reading or a setting is
+judged by the method's name. *Part of #231. Built with the other saved names, in one change agreed with Cloud.*
+
+**Y368 – `value_type` holds the type as Python writes it (2026-12-29).** `float`, `int`, `str`, `bool`,
+`datetime`, `list[float]`, `list[list[float]]` and `dict`, the same in runs and in channels, in place of
+`scalar:float`, `list` or `array:float`, and `dict` or `struct`. A list of mixed values, which only a run's
+inputs and outputs can hold, is `list`. `uri` and `other:<type>` stay. The rule has no exceptions:
+`value_type` is Python's word, although `float` has 64 bits here and 32 in some data tools; the reference says
+so. *Why:* `scalar:float` mixed a concept (one value) with a type, and one kind of value had several names.
+*Decides #245.*
+
+The channel filter `kind` says `number`, `bool`, `text`, `list` and `dict`: `list` was `array` and `dict`
+was `record`. It stays a level of its own, because a channel can go from `int` to `float` and both are
+`number`. The filter was never released.
+
+**Y369 – The fields that hold a value are named by the same types (2026-12-29).** In a run's inputs and
+outputs, `value_double` becomes `value_float`, `value_text` becomes `value_str` and `value_timestamp` becomes
+`value_datetime`. `value_int`, `value_bool` and `value_json` (lists and dicts, as JSON text) stay. *Why:* a
+reader finds the field from the type without a table, and the file's own column type already says how the
+value is stored. *Considered:* keeping `value_double`, as OpenTelemetry says `double_value`.
+
+*Old files, for Y358, Y367, Y368 and Y369:* they are built in one step, with one new version of the format,
+so there is one format before 0.8.0 and one after. TesterKit reads both. Other tools that read a folder with
+both (DuckDB and pandas by default) show the renamed fields of one of them as empty, without a warning, so the
+upgrade guide lists the old and new names and how to read both. After 0.8.0 no field in there is renamed.

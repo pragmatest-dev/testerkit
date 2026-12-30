@@ -96,11 +96,13 @@ from testerkit.ui.pages.explore_model import (
 )
 from testerkit.ui.shared.components import (
     data_table,
+    filter_row,
     format_datetime,
     multi_select_filter,
     page_header,
     page_layout,
     push_url_state,
+    refresh_button,
     render_definition_error,
     render_no_data_card,
     render_skeleton,
@@ -434,19 +436,19 @@ def _render_no_measurements_state() -> None:
         page_header("Measurements", icon="scatter_plot")
         with ui.card().classes("w-full max-w-3xl"):
             with ui.card_section():
-                ui.label("No measurements recorded yet.").classes("text-lg text-slate-700")
+                ui.label("No measurements recorded yet.").classes("text-lg text-text")
                 ui.label(
                     "This page draws each measurement across runs, one cell per set of test "
                     "conditions — drift, spread, failures against limits. It needs at "
                     "least one finished run that recorded a value via "
                     "``logger.measure()`` or the ``verify`` fixture."
-                ).classes("text-sm text-slate-500 mt-1")
+                ).classes("text-sm text-muted mt-1")
             ui.separator()
             with ui.card_section():
-                ui.label("Quick start").classes("text-xs uppercase tracking-wider text-slate-500")
+                ui.label("Quick start").classes("text-xs text-muted")
                 ui.html(
                     """
-                    <pre class="text-xs bg-slate-50 p-3 rounded mt-2 overflow-auto">"""
+                    <pre class="text-xs bg-sunken p-3 rounded mt-2 overflow-auto">"""
                     """from testerkit.models.test_config import Limit\n\n"""
                     """def test_voltage_in_range(verify):\n"""
                     """    verify("vout", 3.3, limit=Limit(low=3.0, high=3.6, unit="V"))</pre>""",
@@ -455,7 +457,7 @@ def _render_no_measurements_state() -> None:
                 ui.label(
                     "Run that with ``testerkit serve`` (or ``pytest`` directly), "
                     "then revisit this page."
-                ).classes("text-xs text-slate-500 mt-2")
+                ).classes("text-xs text-muted mt-2")
 
 
 def _query_dict_from_request(request: Request) -> dict[str, list[str]]:
@@ -709,7 +711,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
         with cond_row:
             if not varying:
                 ui.label("This measurement ran at one input set; nothing varies.").classes(
-                    "text-sm text-slate-500"
+                    "text-sm text-muted"
                 )
             for name in varying:
 
@@ -782,11 +784,11 @@ async def explore_page(request: Request):  # noqa: PLR0915
 
     def _render_prompt(prompt: Prompt) -> None:
         with chart_status, ui.card().classes("w-full").props('data-testid="explore-prompt"'):
-            ui.label(prompt.title).classes("text-lg font-semibold text-slate-700")
-            ui.label(prompt.message).classes("text-sm text-slate-500")
+            ui.label(prompt.title).classes("text-lg font-semibold text-text")
+            ui.label(prompt.message).classes("text-sm text-muted")
             for name, counts in prompt.narrow_by:
                 with ui.row().classes("items-center gap-2 flex-wrap"):
-                    ui.label(name).classes("text-xs uppercase text-slate-500 w-28")
+                    ui.label(name).classes("text-xs text-muted w-28")
                     for key, label, count in counts:
 
                         async def _pick(input_name: str = name, picked: str = key) -> None:
@@ -796,7 +798,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
 
                         ui.button(
                             f"{label} ({count} {'set' if count == 1 else 'sets'})", on_click=_pick
-                        ).props("outline dense no-caps size=sm")
+                        ).classes("testerkit-button").props("outline dense no-caps size=sm")
 
     async def _on_point_click(e: Any) -> None:
         data = e.data if isinstance(e.data, dict) else {}
@@ -820,9 +822,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
         table_host.clear()
         ordered = worst_first(cells)
         with table_host:
-            ui.label(f"{len(ordered):,} cells, worst first").classes(
-                "text-xs uppercase tracking-wider text-slate-500"
-            )
+            ui.label(f"{len(ordered):,} cells, worst first").classes("text-xs text-muted")
             if not ordered:
                 render_no_data_card(
                     ui.column().classes("w-full"),
@@ -881,13 +881,13 @@ async def explore_page(request: Request):  # noqa: PLR0915
             .mark("explore-overlay"),
         ):
             ui.label(f"{ticked} selected, over the days").classes(
-                "text-base font-semibold text-slate-700"
+                "text-base font-semibold text-text"
             )
             if ticked > OVERLAY_LIMIT:
                 ui.label(
                     f"Drawing the first {OVERLAY_LIMIT} of {ticked} ticked cells, one colour "
                     "each. Untick some to compare others."
-                ).classes("text-sm text-amber-700").props('data-testid="explore-overlay-cap"').mark(
+                ).classes("text-sm text-warn").props('data-testid="explore-overlay-cap"').mark(
                     "explore-overlay-cap"
                 )
             plan = build_trend_plan(
@@ -900,7 +900,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
             )
             if not plan.cells:
                 ui.label("The selected cells have no values on any day in the window.").classes(
-                    "text-sm text-slate-500"
+                    "text-sm text-muted"
                 )
                 return
             ui.echart(build_option(plan)).classes("w-full").style("height: 320px")
@@ -922,13 +922,13 @@ async def explore_page(request: Request):  # noqa: PLR0915
             ui.label(
                 f"{set_label(info) if info else cell.code}"
                 + (f" · {cell.group}" if cell.group else "")
-            ).classes("text-base font-semibold text-slate-700")
+            ).classes("text-base font-semibold text-text")
             ui.label(
                 f"{cell.stats.n:,} values in {cell.stats.row_count:,} rows · "
                 f"{cell.failures:,} failed"
-            ).classes("text-sm text-slate-500")
-            trend_host = ui.column().classes("w-full")
-            raw_host = ui.column().classes("w-full")
+            ).classes("text-sm text-muted")
+            trend_host = ui.column().classes("testerkit-holder w-full")
+            raw_host = ui.column().classes("testerkit-holder w-full")
         await _fill_detail(data, cell, trend_host, raw_host)
 
     async def _fill_detail(data: ViewData, cell: Cell, trend_host: Any, raw_host: Any) -> None:
@@ -953,9 +953,11 @@ async def explore_page(request: Request):  # noqa: PLR0915
                     selected.update(day=None, all_days=True)
                     await _fill_raw(data, cell, raw_host)
 
-                ui.button("All days", on_click=_all).props("outline dense no-caps")
+                ui.button("All days", on_click=_all).classes("testerkit-button").props(
+                    "outline dense no-caps"
+                )
                 ui.label("Click a day on the trend to read its raw values.").classes(
-                    "text-xs text-slate-400"
+                    "text-xs text-muted"
                 )
         if selected["day"] is not None or selected["all_days"]:
             await _fill_raw(data, cell, raw_host)
@@ -976,7 +978,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
         day: date | None = selected["day"]
         with raw_host:
             ui.label(f"Raw values{f' on {day}' if day else ' in the window'}").classes(
-                "text-xs uppercase tracking-wider text-slate-500"
+                "text-xs text-muted"
             )
 
             async def _on_include(e: Any) -> None:
@@ -991,7 +993,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
                 ],
                 label="Include input / output values",
                 on_change=_on_include,
-            ).classes("w-72").props("use-chips dense outlined")
+            ).classes("w-72").props("use-chips")
         result = await run.io_bound(
             lambda: fetch_cell_rows(
                 data_dir,
@@ -1070,7 +1072,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
                 for name, value in r.outputs.items():
                     row[f"out_{name}"] = format_value(value)
                 table_rows.append(row)
-            ui.label("Click a row to open its run.").classes("text-xs text-slate-400")
+            ui.label("Click a row to open its run.").classes("text-xs text-muted")
             data_table(
                 columns,
                 table_rows,
@@ -1209,32 +1211,28 @@ async def explore_page(request: Request):  # noqa: PLR0915
 
         # FILTERS — above everything they filter
         with ui.card().classes("w-full").props('data-testid="explore-filters"'):
-            with ui.row().classes("w-full gap-3 flex-wrap items-end"):
-                identity_select = (
-                    ui.select(
-                        options,
-                        value=identity_key(state_identity(state)),
-                        label="Measurement",
-                        with_input=True,
-                        on_change=_on_identity,
-                    )
-                    .classes("w-72")
-                    .props("dense outlined")
-                )
+            with filter_row():
+                identity_select = ui.select(
+                    options,
+                    value=identity_key(state_identity(state)),
+                    label="Measurement",
+                    with_input=True,
+                    on_change=_on_identity,
+                ).classes("w-72 testerkit-wide")
                 ui.select(
                     parts,
                     value=state.part if state.part in parts else None,
                     label="Part",
                     clearable=True,
                     on_change=_on_part,
-                ).classes("w-48").props("dense outlined")
+                ).classes("w-48")
                 ui.select(
                     stations,
                     value=state.station if state.station in stations else None,
                     label="Station",
                     clearable=True,
                     on_change=_on_station,
-                ).classes("w-48").props("dense outlined")
+                ).classes("w-48")
                 phase_filter = multi_select_filter(
                     "Phase",
                     [PHASE_ALL, *catalog.phases],
@@ -1261,27 +1259,21 @@ async def explore_page(request: Request):  # noqa: PLR0915
                 ui.switch(
                     "Include retried attempts", value=state.include_retried, on_change=_on_retried
                 )
-                chip = (
-                    ui.chip(
-                        DEVELOPMENT_HIDDEN_LABEL,
-                        icon="visibility_off",
-                        on_click=_include_development,
-                    )
-                    .props('data-testid="explore-development-hidden"')
-                    .classes("self-center")
-                )
+                chip = ui.chip(
+                    DEVELOPMENT_HIDDEN_LABEL,
+                    icon="visibility_off",
+                    on_click=_include_development,
+                ).props('data-testid="explore-development-hidden"')
                 chip.tooltip("Click to include development runs")
                 chip.set_visibility(False)
                 note = (
                     ui.label(DEVELOPMENT_ONLY_NOTE)
                     .props('data-testid="explore-development-only"')
-                    .classes("self-center text-sm text-slate-600")
+                    .classes("text-sm text-muted")
                 )
                 note.set_visibility(False)
-                ui.button("Refresh", icon="refresh", on_click=_reload).props("outline")
-            ui.label("CONDITIONS").classes(
-                "text-xs font-semibold text-slate-500 tracking-wider mt-2"
-            )
+                refresh_button(_reload)
+            ui.label("Conditions").classes("text-xs font-semibold text-muted mt-2")
             cond_row = ui.row().classes("w-full gap-3 flex-wrap items-end")
 
         # PRESETS and drawing controls
@@ -1294,45 +1286,37 @@ async def explore_page(request: Request):  # noqa: PLR0915
             for name in PRESETS:
                 holder = ui.element("div")
                 with holder:
-                    button = ui.button(
-                        PRESET_LABELS[name], on_click=lambda _, n=name: _on_preset(n)
-                    ).props("outline color=primary dense no-caps")
+                    button = (
+                        ui.button(PRESET_LABELS[name], on_click=lambda _, n=name: _on_preset(n))
+                        .classes("testerkit-button")
+                        .props("outline color=primary dense no-caps")
+                    )
                 preset_buttons[name] = (button, holder)
-            x_select = (
-                ui.select({}, label="X", on_change=_on_x).classes("w-44").props("dense outlined")
-            )
-            facet_select = (
-                ui.select({"": "(none)"}, value="", label="Panels by", on_change=_on_facet)
-                .classes("w-44")
-                .props("dense outlined")
-            )
-            group_select = (
-                ui.select(
-                    {"": "(none)", **GROUP_BY_LABELS},
-                    value=state.group_by if state.group_by in GROUP_BY_LABELS else "",
-                    label="Group by",
-                    on_change=_on_group,
-                )
-                .classes("w-40")
-                .props("dense outlined")
-            )
-            connect_select = (
-                ui.select(
-                    {"": "(off)", **CONNECT_LABELS},
-                    value=state.connect if state.connect in CONNECT_LABELS else "",
-                    label="Connect",
-                    on_change=_on_connect,
-                )
-                .classes("w-48")
-                .props("dense outlined")
-            )
+            x_select = ui.select({}, label="X", on_change=_on_x).classes("w-44")
+            facet_select = ui.select(
+                {"": "(none)"}, value="", label="Panels by", on_change=_on_facet
+            ).classes("w-44")
+            group_select = ui.select(
+                {"": "(none)", **GROUP_BY_LABELS},
+                value=state.group_by if state.group_by in GROUP_BY_LABELS else "",
+                label="Group by",
+                on_change=_on_group,
+            ).classes("w-40")
+            connect_select = ui.select(
+                {"": "(off)", **CONNECT_LABELS},
+                value=state.connect if state.connect in CONNECT_LABELS else "",
+                label="Connect",
+                on_change=_on_connect,
+            ).classes("w-48")
             connect_select.set_visibility(False)
 
-        chart_status = ui.column().classes("w-full")
-        chart_host = ui.column().classes("w-full")
-        table_host = ui.column().classes("w-full").style("flex: none; height: 400px")
-        overlay_host = ui.column().classes("w-full")
-        detail_host = ui.column().classes("w-full")
+        chart_status = ui.column().classes("testerkit-holder w-full")
+        chart_host = ui.column().classes("testerkit-holder w-full")
+        table_host = (
+            ui.column().classes("testerkit-holder w-full").style("flex: none; height: 400px")
+        )
+        overlay_host = ui.column().classes("testerkit-holder w-full")
+        detail_host = ui.column().classes("testerkit-holder w-full")
         render_skeleton(chart_status, "h-64")
 
     async def _first_load() -> None:

@@ -221,9 +221,7 @@ def create_prompt_container(session_id: str | None = None) -> Callable[[str], No
                             ui.label(prompt.title).classes("text-lg font-semibold")
 
                         with ui.card_section():
-                            ui.label(prompt.message).classes(
-                                "text-slate-600 mb-4 whitespace-pre-wrap"
-                            )
+                            ui.label(prompt.message).classes("text-muted mb-4 whitespace-pre-wrap")
 
                             # The part that depends on the type
                             if prompt.type == "confirm":
@@ -292,10 +290,12 @@ def create_prompt_container(session_id: str | None = None) -> Callable[[str], No
                                     "saved as terminated."
                                 )
                                 with ui.row().classes("w-full justify-end gap-2"):
-                                    ui.button("Keep testing", on_click=confirm_stop.close).props(
-                                        "flat"
-                                    )
-                                    ui.button("Stop run", on_click=stop_run).props("color=negative")
+                                    ui.button("Keep testing", on_click=confirm_stop.close).classes(
+                                        "testerkit-button"
+                                    ).props("flat")
+                                    ui.button("Stop run", on_click=stop_run).classes(
+                                        "testerkit-button"
+                                    ).props("color=negative")
 
                             def respond_confirm():
                                 answer = PromptAnswer(confirmed=True)
@@ -314,11 +314,13 @@ def create_prompt_container(session_id: str | None = None) -> Callable[[str], No
                                 offer(captured_prompt, answer)
                                 close()
 
-                            ui.button("Stop run", on_click=confirm_stop.open).props("flat")
+                            ui.button("Stop run", on_click=confirm_stop.open).classes(
+                                "testerkit-button"
+                            ).props("flat")
                             ui.button(
                                 "Confirm" if prompt.type == "confirm" else "OK",
                                 on_click=respond_confirm,
-                            ).props("color=primary")
+                            ).classes("testerkit-button").props("color=primary")
 
     ui.timer(0.5, check_prompts)
     return reopen

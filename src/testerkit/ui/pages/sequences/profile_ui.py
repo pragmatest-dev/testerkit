@@ -380,7 +380,9 @@ class ProfileView(HistoryPage):
             with ui.dialog().classes("tk-dialog") as dialog, ui.card().classes("tk-card"):
                 with el("div", "tk-sheet-hd"):
                     self.changes_head(dialog.close)
-                    ui.button("Close", on_click=dialog.close).props("flat no-caps")
+                    ui.button("Close", on_click=dialog.close).classes("testerkit-button").props(
+                        "flat no-caps"
+                    )
                 self.draw_changes(dialog.close)
             dialog.on("hide", dialog.delete)
             dialog.open()

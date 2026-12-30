@@ -30,9 +30,11 @@ from testerkit.ui.shared.components import (
     channel_href,
     channel_stream_label,
     data_table,
+    filter_row,
     format_datetime,
     info_field,
     lookup_session_label,
+    page_layout,
     push_url_state,
     render_definition_error,
     render_no_data_card,
@@ -47,6 +49,7 @@ from testerkit.ui.shared.event_binding import (
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import list_channels, list_stream_kinds, query_channel
+from testerkit.ui.shared.theme import colour
 from testerkit.ui.shared.timestamps import local_time_text
 
 logger = logging.getLogger(__name__)
@@ -108,10 +111,10 @@ def channel_detail_page(
     streams = _one_per_stream(streams, page_kind)
     create_layout(f"Channel {page_label}")
 
-    with ui.column().classes("w-full p-6 gap-4"):
+    with page_layout():
         with ui.row().classes("items-center justify-between w-full"):
             with ui.row().classes("items-center gap-3"):
-                ui.label(page_label).classes("text-2xl font-semibold")
+                ui.label(page_label).classes("testerkit-title")
                 # Page-scoped so it survives chart rebuilds on every filter
                 # change. Driven by lifecycle events + sample activity below.
                 live_badge = LiveBadge()
@@ -120,14 +123,14 @@ def channel_detail_page(
                 "Back",
                 icon="arrow_back",
                 on_click=lambda: ui.navigate.to("/channels"),
-            ).props("flat")
+            ).classes("testerkit-button").props("flat")
 
         if not streams:
             _render_no_stream_card(channel_id, wiring, chosen)
             return
 
         # One card per stream; rebuilt by refresh() when the stream list changes.
-        descriptors_holder = ui.column().classes("w-full gap-4")
+        descriptors_holder = ui.column().classes("testerkit-holder w-full gap-4")
         _render_descriptor_cards(descriptors_holder, streams)
 
         # Session scoping is URL-only — no widget. The param is set
@@ -419,13 +422,15 @@ def channel_detail_page(
         if page_kind is not None and page_kind in kinds and len(kinds) > 1:
             names = [k.value for k in kinds]
             with kind_slot:
-                ui.toggle(names, value=page_kind.value, on_change=_on_kind).props(
-                    'dense no-caps data-testid="channel-kind"'
-                ).tooltip("This name holds several kinds of value; the page shows one at a time")
+                ui.toggle(names, value=page_kind.value, on_change=_on_kind).classes(
+                    "testerkit-button"
+                ).props('dense no-caps data-testid="channel-kind"').tooltip(
+                    "This name holds several kinds of value; the page shows one at a time"
+                )
 
         # Filters first (above chart + data) so the page reads top-down.
         with ui.card().classes("w-full"):
-            with ui.row().classes("items-end gap-3 flex-wrap p-2"):
+            with filter_row("w-full p-2"):
                 filters.since_handle = utc_date_input(
                     "Since",
                     value=since or None,
@@ -441,7 +446,7 @@ def channel_detail_page(
 
                 ui.button(
                     "Clear", icon="clear", on_click=lambda: _clear_filters(filters, refresh)
-                ).props("flat dense")
+                ).classes("testerkit-button").props("flat dense")
 
                 # X-axis mode: Time, or per-session Offset (sessions overlay
                 # for shape comparison). Applies to scalar and array channels
@@ -457,6 +462,7 @@ def channel_detail_page(
                         value=x_mode_state[0],
                         on_change=_on_x_mode,
                     )
+                    .classes("testerkit-button")
                     .props("dense")
                     .classes("ml-auto")
                     .tooltip(
@@ -567,11 +573,11 @@ def _kinds_held(
 
 def _render_wrong_kind_card(channel_id: str, reason: str) -> None:
     """The card of a URL naming a kind that does not exist."""
-    holder = ui.column().classes("w-full p-6")
+    holder = page_layout()
     render_no_data_card(holder, title="Unknown kind.", reason=reason, icon="signal_cellular_off")
     with holder:
         ui.link(f"Open {channel_id}", channel_href(channel_id)).classes(
-            "text-blue-600 hover:underline"
+            "text-accent hover:underline"
         )
 
 
@@ -579,7 +585,7 @@ def _render_no_stream_card(
     channel_id: str, wiring: WiringFilter, kind: ChannelKind | None = None
 ) -> None:
     """The empty state of a page whose name, wiring or kind filter matches no stream."""
-    holder = ui.column().classes("w-full")
+    holder = ui.column().classes("testerkit-holder w-full")
     if wiring.is_any and kind is None:
         render_no_data_card(
             holder,
@@ -591,7 +597,7 @@ def _render_no_stream_card(
             icon="signal_cellular_off",
         )
         with holder:
-            ui.link("← Back to Channels", "/channels").classes("text-blue-600 hover:underline")
+            ui.link("← Back to Channels", "/channels").classes("text-accent hover:underline")
         return
     params = wiring.to_query_params()
     if kind is not None:
@@ -609,7 +615,7 @@ def _render_no_stream_card(
     )
     with holder:
         ui.link(f"Show every stream of {channel_id}", channel_href(channel_id)).classes(
-            "text-blue-600 hover:underline"
+            "text-accent hover:underline"
         )
 
 
@@ -700,7 +706,7 @@ def _render_streams_chart(
             ui.label(
                 f"One series per stream. Every sample up to {limit:,} rows per stream; "
                 "above that, M4-reduced (first/last/min/max per pixel column)."
-            ).classes("text-xs text-slate-500")
+            ).classes("text-xs text-muted")
         if not any(rows for _, rows in per_stream):
             render_no_data_card(
                 ui.column().classes("w-full"),
@@ -797,7 +803,7 @@ def _render_chart(
             ui.label(
                 f"Every sample up to {limit:,} rows; above that, M4-reduced "
                 "(first/last/min/max per pixel column), so spikes are kept."
-            ).classes("text-xs text-slate-500")
+            ).classes("text-xs text-muted")
 
         if not rows:
             render_no_data_card(
@@ -971,7 +977,7 @@ def _append_live_samples(
                     "data": list(value),
                     "showSymbol": False,
                     "smooth": False,
-                    "lineStyle": {"width": 1.5, "color": "#2563eb"},
+                    "lineStyle": {"width": 1.5, "color": colour("chart-1")},
                 }
             ]
             series = opts["series"]
@@ -1111,7 +1117,7 @@ class _DataTable:
         with self._card:
             with ui.card_section():
                 ui.label("Data").classes("font-semibold")
-                self._count = ui.label(self._count_text()).classes("text-xs text-slate-500")
+                self._count = ui.label(self._count_text()).classes("text-xs text-muted")
 
             if not self._rows:
                 return
@@ -1381,7 +1387,7 @@ def _build_waveform_series(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "data": captures[0],
                 "showSymbol": False,
                 "smooth": False,
-                "lineStyle": {"width": 1.5, "opacity": 1.0, "color": "#3b82f6"},
+                "lineStyle": {"width": 1.5, "opacity": 1.0, "color": colour("chart-1")},
                 "tooltip": {"show": True},
             }
         ]
@@ -1434,7 +1440,7 @@ def _envelope_series(old: list[list[float]]) -> list[dict[str, Any]]:
             "stack": "envelope",
             "showSymbol": False,
             "lineStyle": invisible,
-            "areaStyle": {"color": "#94a3b8", "opacity": 0.18},
+            "areaStyle": {"color": colour("dot"), "opacity": 0.18},
             "tooltip": {"show": False},
             "silent": True,
             "z": 0,
@@ -1443,43 +1449,23 @@ def _envelope_series(old: list[list[float]]) -> list[dict[str, Any]]:
 
 
 def _recent_gradient_series(recent: list[list[float]]) -> list[dict[str, Any]]:
-    """Per-capture lines for the last K captures, fading by age.
-
-    All recent traces stay in the blue family — gray is reserved for
-    the historical-range band underneath. The newest is fully
-    saturated; each older step desaturates toward a duller blue
-    while keeping a hint of the brand color so the eye reads the
-    progression as "ages of the same signal," not "different
-    signal." Only the latest contributes to the tooltip.
+    """Per-capture lines for the last K captures, fading by age: one series, one colour, older
+    captures fainter. Gray is reserved for the historical-range band underneath. Only the
+    latest contributes to the tooltip.
     """
-    # Family of blues, saturated → muted. Hand-picked so each step
-    # is visibly distinct without bleeding into gray. ``recent[-1]``
-    # uses the saturated brand blue; every step backwards picks the
-    # next dimmer entry.
-    palette = [
-        "#3b82f6",  # newest: bold blue
-        "#5b8de6",
-        "#6e96d6",
-        "#7a99c4",
-        "#8197b3",
-        "#8693a3",
-        "#878d95",
-        "#888889",  # ~10 steps in — basically near-neutral but still
-        # cooler than the gray history band.
-    ]
+    color = colour("chart-1")
     n = len(recent)
     series: list[dict[str, Any]] = []
     for idx, samples in enumerate(recent):
         is_latest = idx == n - 1
         # idx counts up with newer traces; reverse so 0 → latest.
         steps_back = n - 1 - idx
-        color = palette[min(steps_back, len(palette) - 1)]
         if is_latest:
             line_style = {"width": 1.5, "opacity": 1.0, "color": color}
         else:
             # Slight fade so even the slow desaturation doesn't make
             # back-to-back captures stamp on top of each other.
-            opacity = max(0.45, 0.95 - 0.07 * steps_back)
+            opacity = max(0.3, 0.8 - 0.08 * steps_back)
             line_style = {"width": 1.0, "opacity": opacity, "color": color}
         series.append(
             {

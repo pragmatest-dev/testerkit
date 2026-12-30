@@ -3,7 +3,11 @@
 from nicegui import ui
 
 from testerkit.config_errors import ConfigError
-from testerkit.ui.shared.components import data_table, render_definition_error
+from testerkit.ui.shared.components import (
+    data_table,
+    page_layout,
+    render_definition_error,
+)
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_parts,
@@ -33,7 +37,7 @@ def requirements_page(part_id: str):
     else:
         create_layout("Part Not Found")
 
-    with ui.column().classes("w-full p-6 gap-6"):
+    with page_layout():
         if part:
             try:
                 _render_requirements(part_id, part)
@@ -49,7 +53,7 @@ def _render_requirements(part_id: str, part: dict):
 
     # Header with back link
     with ui.row().classes("items-center gap-4 mb-4"):
-        ui.link(f"← {part['name']}", f"/parts/{part_id}").classes("text-blue-600 hover:underline")
+        ui.link(f"← {part['name']}", f"/parts/{part_id}").classes("text-accent hover:underline")
 
     # Required capabilities card
     with ui.card().classes("w-full"):
@@ -58,7 +62,7 @@ def _render_requirements(part_id: str, part: dict):
             ui.label(
                 "These capabilities are needed to test this part. "
                 "Order missing instruments early - you can mock in the meantime."
-            ).classes("text-sm text-slate-500")
+            ).classes("text-sm text-muted")
 
         with ui.card_section():
             if part_model:
@@ -92,9 +96,9 @@ def _render_requirements(part_id: str, part: dict):
                 else:
                     ui.label(
                         "No characteristics defined - add characteristics to generate requirements."
-                    ).classes("text-slate-500 italic")
+                    ).classes("text-muted italic")
             else:
-                ui.label("Could not load part model.").classes("text-amber-600")
+                ui.label("Could not load part model.").classes("text-warn")
 
     # Station coverage card
     station_matches = get_all_station_matches_for_part(part_id)
@@ -108,37 +112,35 @@ def _render_requirements(part_id: str, part: dict):
         with ui.card_section():
             if compatible:
                 with ui.row().classes("items-center gap-2 mb-3"):
-                    ui.icon("check_circle").classes("text-emerald-500")
+                    ui.icon("check_circle").classes("text-pass")
                     ui.label(f"{len(compatible)} station(s) fully compatible").classes(
-                        "text-emerald-600 font-medium"
+                        "text-pass font-medium"
                     )
 
             if partial:
-                ui.label("Partially Compatible Stations").classes(
-                    "font-medium text-amber-600 mt-2 mb-2"
-                )
+                ui.label("Partially Compatible Stations").classes("font-medium text-warn mt-2 mb-2")
                 ui.label(
                     "These stations have some capabilities. "
                     "Add missing instruments to enable full testing."
-                ).classes("text-xs text-slate-500 mb-2")
+                ).classes("text-xs text-muted mb-2")
 
                 for station in partial:
-                    with ui.row().classes("items-center gap-3 py-2 border-b border-slate-100"):
-                        ui.icon("warning").classes("text-amber-500")
+                    with ui.row().classes("items-center gap-3 py-2 border-b border-line"):
+                        ui.icon("warning").classes("text-warn")
                         with ui.column().classes("flex-1"):
                             ui.label(station.name or station.id).classes("font-medium")
                             with ui.row().classes("gap-1 flex-wrap"):
-                                ui.label("Missing:").classes("text-xs text-slate-500")
+                                ui.label("Missing:").classes("text-xs text-muted")
                                 for cap in station.missing:
-                                    ui.badge(cap, color="amber").props("outline dense")
-                        ui.badge(f"{station.coverage}%", color="amber")
+                                    ui.badge(cap, color="warning").props("outline dense")
+                        ui.badge(f"{station.coverage}%", color="warning")
 
             if not compatible and not partial:
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("info").classes("text-slate-400")
-                    ui.label("No stations have any required instruments.").classes("text-slate-500")
+                    ui.icon("info").classes("text-muted")
+                    ui.label("No stations have any required instruments.").classes("text-muted")
                 ui.label("Consider creating a station or ordering instruments.").classes(
-                    "text-sm text-slate-400 mt-1"
+                    "text-sm text-muted mt-1"
                 )
 
     # Action buttons
@@ -147,16 +149,16 @@ def _render_requirements(part_id: str, part: dict):
             "View Compatible Stations",
             icon="memory",
             on_click=lambda: ui.navigate.to(f"/parts/{part_id}/stations"),
-        ).props("outline")
+        ).classes("testerkit-button").props("outline")
         ui.button(
             "Launch with Mocks",
             icon="play_arrow",
             on_click=lambda: ui.navigate.to(f"/launch?part={part_id}&mock=1"),
-        ).props("color=primary")
+        ).classes("testerkit-button").props("color=primary")
 
 
 def _render_not_found():
     """Render part not found message."""
     with ui.card().classes("w-full p-6 text-center"):
-        ui.label("Part not found.").classes("text-xl text-slate-600")
-        ui.link("← Back to Parts", "/parts").classes("text-blue-600 hover:underline")
+        ui.label("Part not found.").classes("text-xl text-muted")
+        ui.link("← Back to Parts", "/parts").classes("text-accent hover:underline")

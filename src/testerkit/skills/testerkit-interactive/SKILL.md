@@ -135,6 +135,12 @@ def my_panel():
         data_table(columns=[...], rows=[...], row_key="name")
 ```
 
+**Colours:** name what a colour is for, never a hex value or a Tailwind palette class
+(`slate-500`, `green-700`): `text-muted`, `bg-raised`, `border-line`, `text-accent`,
+`text-pass` / `text-fail` / `text-warn` / `text-run` (soft ground: `bg-fail-soft`), or in a
+style `var(--tk-text-muted)`. A `ui.echart` takes the theme by itself. The names are
+listed in `testerkit docs show operator-ui/custom-pages`.
+
 **The live-update rule: only the event loop touches a NiceGUI element.**
 TesterKit's live data (channel samples, session/instrument events) arrives on a
 background gRPC Flight reader thread, not the UI loop. `testerkit.ui.channel_data(id)`

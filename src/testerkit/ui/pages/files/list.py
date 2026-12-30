@@ -15,11 +15,13 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.ui.shared.components import (
     data_table,
+    filter_row,
     format_datetime,
     format_file_size,
     page_header,
     page_layout,
     push_url_state,
+    refresh_button,
     render_definition_error,
     render_no_data_card,
     session_filter_banner,
@@ -224,7 +226,7 @@ def files_page(
             "Artifact files captured by ``observe(value)`` for non-channel-shaped "
             "values (images, bytes, Pydantic models) and by ``files.stream(...)`` "
             "byte streams. Click the filename to open or download."
-        ).classes("text-sm text-slate-500")
+        ).classes("text-sm text-muted")
 
         # Session scoping is URL-only — same shape as /events,
         # /channels. The banner is the only affordance to clear.
@@ -236,7 +238,7 @@ def files_page(
         # consistency rule: filters must always appear above the data
         # they filter.
         with ui.card().classes("w-full").props('data-testid="files-filters"'):
-            with ui.row().classes("items-end gap-3 flex-wrap p-2"):
+            with filter_row("w-full p-2"):
                 filters.mime_select = ui.select(
                     mime_options,
                     value=initial_mime,
@@ -253,15 +255,15 @@ def files_page(
                 filters.until_input = ui.input(
                     "Until (ISO)", value=until, on_change=lambda _: _apply_and_render()
                 ).classes("w-56")
-                ui.button("Refresh", icon="refresh", on_click=lambda: refresh()).props(
-                    "color=primary"
-                )
+                refresh_button(lambda: refresh())
 
-        count_label = ui.label("…").classes("text-sm text-slate-600")
+        count_label = ui.label("…").classes("text-sm text-muted")
         table_holder = (
-            ui.column().classes("w-full flex-1 min-h-0 gap-0").props('data-testid="files-table"')
+            ui.column()
+            .classes("testerkit-holder w-full flex-1 min-h-0 gap-0")
+            .props('data-testid="files-table"')
         )
-        empty_state = ui.column().classes("w-full")
+        empty_state = ui.column().classes("testerkit-holder w-full")
 
         def refresh() -> None:
             # Re-walk in case new artifacts landed since the last render;
@@ -347,12 +349,12 @@ def _build_table(rows: list[dict[str, Any]]) -> ui.table:
         row_key="uri",
         time_columns=["created_at"],
     )
-    # Live cell: green ● live for an open stream, gray ○ done for at-rest.
+    # Live cell: ``pass`` ● live for an open stream, muted ○ done for at-rest.
     table.add_slot(
         "body-cell-live",
         '<q-td :props="props">'
         "<span :class=\"props.value === '● live' "
-        "? 'text-emerald-600 font-semibold text-xs' : 'text-slate-400 text-xs'\">"
+        "? 'text-pass font-semibold text-xs' : 'text-muted text-xs'\">"
         "{{ props.value }}</span>"
         "</q-td>",
     )
@@ -361,7 +363,7 @@ def _build_table(rows: list[dict[str, Any]]) -> ui.table:
         "body-cell-filename",
         '<q-td :props="props">'
         '<a :href="props.row.detail_url" '
-        'class="text-blue-600 hover:underline font-mono text-xs">'
+        'class="text-accent hover:underline font-mono text-xs">'
         "{{ props.value }}</a>"
         "</q-td>",
     )
@@ -370,7 +372,7 @@ def _build_table(rows: list[dict[str, Any]]) -> ui.table:
         "body-cell-actions",
         '<q-td :props="props">'
         '<a :href="props.row.download_url" '
-        'class="text-blue-600 hover:underline text-xs">Download</a>'
+        'class="text-accent hover:underline text-xs">Download</a>'
         "</q-td>",
     )
     return table

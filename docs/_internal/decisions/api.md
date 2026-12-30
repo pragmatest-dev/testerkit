@@ -54,13 +54,13 @@ Saved results from 0.7.0 on still open. Stay: `dt` and `t0` of a `Waveform`, `st
 Another unit needs its own decision, and its name is written out as well (`_milliseconds`, not `_ms`). *Why:* a
 YAML key or a column has no other place for its unit, and tools on the same bench differ (PyVISA's `timeout`
 is in milliseconds). Kubernetes and Prometheus write it out too. *Not built yet: the saved names, once the
-timing is agreed with Cloud. The options of `testerkit forward` are not covered.*
+timing is agreed with Cloud. The options of `testerkit forward` follow in Y370.*
 
 **Y358 – A point in time ends in `_at` (2026-12-29):** the event in the past tense, then `_at`, as in
 `started_at`. So a reading's `timestamp`, also called `measurement_timestamp`, becomes `measured_at`
 everywhere, a channel's `first_seen` becomes `first_seen_at`, and the `last_attempt` of a run that couldn't be
 saved becomes `last_attempted_at`. Not covered: whole days (`since`, `until`, `day`, calibration dates),
-`value_timestamp`, the column for a value that is itself a date, and `t0` of a `Waveform`. *Why:* the owner
+`value_timestamp` (now `value_datetime`, Y369), the column for a value that is itself a date, and `t0` of a `Waveform`. *Why:* the owner
 wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open. *Not built
 yet: #316, once the timing is agreed with Cloud.*
 
@@ -84,3 +84,18 @@ by the names in the request. Those are saved as `agent_relayed`, every other val
 (Y280). The list is required as soon as the agent sends such a value, and it can be empty; without it the
 start is refused, and the message says what to add. *Why:* a forgotten mark must never claim that a
 person gave a value.
+
+**Y370 – Durations in command options end in `-seconds` too (2026-12-29).** `testerkit connect --timeout` and
+`testerkit forward --timeout` become `--timeout-seconds`; `--interval`, `--channel-flush-age`,
+`--event-flush-age`, `--live-min-interval-s` and `--live-keepalive-after` become `--interval-seconds`,
+`--channel-flush-age-seconds`, `--event-flush-age-seconds`, `--live-min-interval-seconds` and
+`--live-keepalive-after-seconds`. `--live-max-gate-s` and `--live-files-ended-grace-s` get the longer ending too.
+Five options also change from milliseconds to seconds: `--live-linger-ms`, `--live-files-linger-ms`,
+`--live-events-linger-ms`, `--live-channels-linger-ms` and `--live-channels-descriptor-refresh-ms` end in
+`-seconds` and take decimals. The environment variables follow. An old option or variable is an error that
+names the new one and says that it takes seconds. *Why:* one word everywhere (Y357); a short form can be added
+later without breaking anything.
+
+**Y371 – `testerkit new-test` becomes `testerkit test new` (2026-12-29),** the thing and then what to do with it,
+as in `testerkit instrument new`. `testerkit test` alone says that tests are run with `pytest` and how to create
+one. The old command is an error that gives the new one. *Why:* it was the only command the other way round.

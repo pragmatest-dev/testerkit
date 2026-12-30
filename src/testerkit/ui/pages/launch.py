@@ -14,6 +14,8 @@ from testerkit.models.test_config import PromptConfig
 from testerkit.store import scan_assets, scan_parts, scan_stations
 from testerkit.ui.shared.components import (
     definition_problem_lines,
+    page_header,
+    page_layout,
     push_url_state,
     render_definition_error,
 )
@@ -192,13 +194,13 @@ def launch_page(
         if station_hint:
             if not form["part_id"]:
                 station_hint.text = "Showing all stations. Select a part to filter."
-                station_hint.classes(replace="text-xs text-slate-500")
+                station_hint.classes(replace="text-xs text-muted")
             elif compatible:
                 station_hint.text = f"{len(compatible)} compatible station(s)"
-                station_hint.classes(replace="text-xs text-emerald-600")
+                station_hint.classes(replace="text-xs text-pass")
             else:
                 station_hint.text = "No compatible stations - consider mock mode"
-                station_hint.classes(replace="text-xs text-amber-600")
+                station_hint.classes(replace="text-xs text-warn")
             station_hint.update()
 
     # Initialize station options
@@ -344,7 +346,8 @@ def launch_page(
     # screenshot-regeneration script (scripts/regenerate-ui-
     # screenshots.py). Don't drop it without updating that script's
     # MANIFEST.
-    with ui.column().classes("w-full max-w-xl p-6 gap-6"):
+    with page_layout(), ui.column().classes("w-full max-w-xl gap-3"):
+        page_header("Launch Test", icon="play_arrow")
         with ui.card().classes("w-full").props('data-testid="launch-form"'):
             with ui.card_section():
                 ui.label("Test Configuration").classes("text-lg font-semibold")
@@ -352,18 +355,16 @@ def launch_page(
             with ui.card_section().classes("flex flex-col gap-4"):
                 # 1. Part selection (first)
                 with ui.column().classes("gap-1"):
-                    ui.label("Part").classes("text-sm font-medium text-slate-700")
+                    ui.label("Part").classes("text-sm font-medium text-text")
                     ui.select(
                         options={p["id"]: p["name"] for p in parts},
                     ).bind_value(form, "part_id").on_value_change(
                         lambda _: (update_station_options(), _mirror_to_url())
-                    ).classes("w-full").props(
-                        "outlined dense" if parts else "outlined dense clearable"
-                    )
+                    ).classes("w-full").props("" if parts else "clearable")
                     if unknown_part:
                         ui.markdown(
                             f"part `{unknown_part}` from the link has no part file"
-                        ).classes("text-xs text-amber-600")
+                        ).classes("text-xs text-warn")
                     definition_problem_lines(part_scan.problems)
 
                 # 2. UUT Serial
@@ -372,7 +373,7 @@ def launch_page(
                 )
 
                 with ui.column().classes("gap-1"):
-                    ui.label("Run as").classes("text-sm font-medium text-slate-700")
+                    ui.label("Run as").classes("text-sm font-medium text-text")
                     ui.select(
                         options={
                             "": "The profile's phase",
@@ -381,32 +382,30 @@ def launch_page(
                         },
                     ).bind_value(form, "run_as").on_value_change(
                         lambda _: (check_inputs(), _mirror_to_url())
-                    ).classes("w-full").props("outlined dense")
+                    ).classes("w-full")
 
                 # 3. Sequence and test path (both optional: with no sequence, the
                 # project's default_sequence runs, as `pytest` does; a path narrows it)
                 ui.separator().classes("my-2")
                 with ui.column().classes("gap-1"):
-                    ui.label("Sequence (optional)").classes("text-sm font-medium text-slate-700")
+                    ui.label("Sequence (optional)").classes("text-sm font-medium text-text")
                     sequence_select = (
                         ui.select(options={s: s for s in sequences})
                         .bind_value(form, "sequence")
                         .classes("w-full")
-                        .props("outlined dense clearable")
+                        .props("clearable")
                     )
                 with ui.column().classes("gap-1"):
-                    ui.label("Test Path (optional)").classes("text-sm font-medium text-slate-700")
+                    ui.label("Test Path (optional)").classes("text-sm font-medium text-text")
                     ui.select(
                         options={t["path"]: f"{t['name']} ({t['path']})" for t in tests},
-                    ).bind_value(form, "test_path").classes("w-full").props(
-                        "outlined dense clearable"
-                    )
+                    ).bind_value(form, "test_path").classes("w-full").props("clearable")
 
                 ui.separator().classes("my-2")
 
                 # 4. Station (filtered by part)
                 with ui.column().classes("gap-1"):
-                    ui.label("Station").classes("text-sm font-medium text-slate-700")
+                    ui.label("Station").classes("text-sm font-medium text-text")
                     station_select = (
                         ui.select(
                             options=station_options,
@@ -414,11 +413,10 @@ def launch_page(
                         .bind_value(form, "station_id")
                         .on_value_change(lambda _: _mirror_to_url())
                         .classes("w-full")
-                        .props("outlined dense")
                     )
                     station_hint = ui.label(
                         "Showing all stations. Select a part to filter."
-                    ).classes("text-xs text-slate-500")
+                    ).classes("text-xs text-muted")
                     definition_problem_lines(station_scan.problems, kind="station")
                     definition_problem_lines(asset_problems)
                     update_station_options()  # the hint now exists: say what is shown
@@ -428,7 +426,7 @@ def launch_page(
                 # profile (use the test's own defaults). Pre-filled with the one a
                 # run would use, or from ?test_profile=<name> (see /profiles/{name}).
                 with ui.column().classes("gap-1"):
-                    ui.label("Profile (optional)").classes("text-sm font-medium text-slate-700")
+                    ui.label("Profile (optional)").classes("text-sm font-medium text-text")
                     profile_options = {"": "(none)"} if none_offered else {}
                     for p in profiles:
                         profile_options[p.name] = p.name
@@ -445,9 +443,7 @@ def launch_page(
                         form, "test_profile"
                     ).on_value_change(
                         lambda _: (apply_profile(), check_inputs(), _mirror_to_url())
-                    ).classes("w-full").props(
-                        "outlined dense" if default_profile else "outlined dense clearable"
-                    )
+                    ).classes("w-full").props("" if default_profile else "clearable")
                 apply_profile()
 
                 # 6. Simulate checkbox
@@ -455,7 +451,7 @@ def launch_page(
                     ui.checkbox("Mock Hardware").bind_value(form, "mock").on_value_change(
                         lambda e: on_mock_change(e.value)
                     )
-                    ui.label("Run without real instruments").classes("text-xs text-slate-500")
+                    ui.label("Run without real instruments").classes("text-xs text-muted")
 
                 ui.separator().classes("my-2")
 
@@ -480,9 +476,11 @@ def launch_page(
                     element.on_value_change(lambda _: check_inputs())
 
             with ui.card_actions().classes("justify-end"):
-                start_button = ui.button(
-                    "Start Test", icon="play_arrow", on_click=submit_launch
-                ).props("color=primary")
+                start_button = (
+                    ui.button("Start Test", icon="play_arrow", on_click=submit_launch)
+                    .classes("testerkit-button")
+                    .props("color=primary")
+                )
     check_inputs()
 
 
@@ -502,14 +500,14 @@ def _required_input(
         return problem(key, "" if value is None else str(value))
 
     with ui.column().classes("gap-1"):
-        label = ui.label(name).classes("text-sm font-medium text-slate-700")
+        label = ui.label(name).classes("text-sm font-medium text-text")
         element: ValidationElement
         if prompt.prompt_type == "choice" and prompt.choices:
             element = ui.select(options=list(prompt.choices), validation=validate)
-            element.props("outlined dense clearable hide-bottom-space")
+            element.props("clearable hide-bottom-space")
         else:
             element = ui.input(validation=validate)
-            element.props("outlined dense hide-bottom-space")
+            element.props("hide-bottom-space")
             if prompt.prompt_type == "number":
                 element.props("inputmode=decimal")
         element.bind_value(values, value_key).classes("w-full")
@@ -519,10 +517,8 @@ def _required_input(
 def _labeled_input(form: dict, key: str, label: str, placeholder: str):
     """Create a labeled input field with binding."""
     with ui.column().classes("gap-1"):
-        ui.label(label).classes("text-sm font-medium text-slate-700")
-        ui.input(placeholder=placeholder).bind_value(form, key).classes("w-full").props(
-            "outlined dense"
-        )
+        ui.label(label).classes("text-sm font-medium text-text")
+        ui.input(placeholder=placeholder).bind_value(form, key).classes("w-full")
 
 
 def _id_name(station) -> tuple[str, str]:

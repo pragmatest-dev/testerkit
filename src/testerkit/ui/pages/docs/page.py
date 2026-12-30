@@ -1,7 +1,5 @@
 """Generic documentation page renderer."""
 
-from pathlib import Path
-
 from nicegui import ui
 from starlette.responses import RedirectResponse
 
@@ -33,15 +31,6 @@ def _create_docs_layout(address: str):
     topic = topic_of(sidebar, address)
     from testerkit.ui.shared.layout import create_sidebar, sidebar_button
 
-    # Cache-bust the stylesheet by mtime so end users always see CSS
-    # updates without a hard refresh. Same pattern as shared/layout.py.
-    css_path = Path(__file__).parent.parent.parent / "static" / "global.css"
-    try:
-        css_version = int(css_path.stat().st_mtime)
-    except OSError:
-        css_version = 0
-    ui.add_head_html(f'<link rel="stylesheet" href="/static/global.css?v={css_version}">')
-
     # Right-side TOC styles + populator script.
     # Styles live in <head>; script in <body> (after DOM exists).
     # NiceGUI's bundled Tailwind subset doesn't include `lg:block`,
@@ -58,10 +47,10 @@ def _create_docs_layout(address: str):
           }
           #docs-toc-list a {
             display: block; padding: 2px 0;
-            color: #475569; text-decoration: none;
+            color: var(--tk-text-muted); text-decoration: none;
           }
-          #docs-toc-list a:hover { color: #1e293b; }
-          #docs-toc-list a.toc-active { color: #1d4ed8; font-weight: 500; }
+          #docs-toc-list a:hover { color: var(--tk-text); }
+          #docs-toc-list a.toc-active { color: var(--tk-accent); font-weight: 500; }
           #docs-toc-list li.toc-h3 { padding-left: 0.75rem; font-size: 0.75rem; }
         </style>
     """)
@@ -132,7 +121,8 @@ def _create_docs_layout(address: str):
             div.mermaid {
                 cursor: zoom-in; position: relative;
                 padding: 12px; margin: 16px 0;
-                background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;
+                background: var(--tk-surface-raised);
+                border: 1px solid var(--tk-line); border-radius: 6px;
                 text-align: center;
             }
             div.mermaid > svg {
@@ -143,29 +133,30 @@ def _create_docs_layout(address: str):
             div.mermaid:hover::after {
                 content: "click to expand";
                 position: absolute; top: 6px; right: 10px;
-                font-size: 11px; color: #475569;
-                background: rgba(255, 255, 255, 0.9);
-                border: 1px solid #cbd5e1;
+                font-size: 11px; color: var(--tk-text-muted);
+                background: var(--tk-surface);
+                border: 1px solid var(--tk-line-strong);
                 padding: 2px 8px; border-radius: 4px;
                 pointer-events: none;
             }
             .mermaid-overlay {
                 position: fixed; inset: 0;
-                background: rgba(15, 23, 42, 0.88);
+                background: color-mix(in srgb, var(--tk-menu) 88%, transparent);
                 z-index: 9999; cursor: zoom-out;
                 display: flex; align-items: center; justify-content: center;
                 padding: 24px;
                 overflow: auto;
             }
             .mermaid-overlay > svg {
-                background: white; border-radius: 8px; padding: 24px;
-                box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+                background: var(--tk-surface-raised); border-radius: 8px; padding: 24px;
+                box-shadow: var(--tk-shadow);
             }
             .mermaid-overlay-hint {
                 position: fixed; bottom: 16px; left: 50%;
                 transform: translateX(-50%);
-                color: #cbd5e1; font-size: 12px;
-                background: rgba(0,0,0,0.4); padding: 4px 10px; border-radius: 4px;
+                color: var(--tk-menu-text); font-size: 12px;
+                background: color-mix(in srgb, var(--tk-menu) 60%, transparent);
+                padding: 4px 10px; border-radius: 4px;
             }
         </style>
         <script type="module">
@@ -257,24 +248,24 @@ def _create_docs_layout(address: str):
             }
         </script>
     """)
-    ui.query("body").classes("bg-slate-50")
+    ui.query("body").classes("bg-surface")
 
     drawer = create_sidebar()
 
     # Header with breadcrumb
-    with ui.header().classes("bg-white border-b border-slate-200 shadow-sm"):
+    with ui.header().classes("testerkit-header bg-surface border-b border-line"):
         with ui.row().classes("gap-2 text-sm items-center"):
             sidebar_button(drawer)
-            ui.link("Docs", "/docs").classes("text-slate-500 hover:text-blue-600")
+            ui.link("Docs", "/docs").classes("text-muted hover:text-accent")
             if topic:
                 entries = [e for e in topic.walk() if e.address]
-                ui.icon("chevron_right").classes("text-xs text-slate-400")
+                ui.icon("chevron_right").classes("text-xs text-muted")
                 ui.link(topic.title, f"/docs/{entries[0].address}").classes(
-                    "text-slate-500 hover:text-blue-600"
+                    "text-muted hover:text-accent"
                 )
-                ui.icon("chevron_right").classes("text-xs text-slate-400")
+                ui.icon("chevron_right").classes("text-xs text-muted")
                 title = next(e.title for e in entries if e.address == address)
-                ui.label(title).classes("text-slate-800 font-medium")
+                ui.label(title).classes("text-text font-medium")
 
 
 class _DocsMarkdown(ui.markdown):
@@ -311,9 +302,9 @@ def _render_doc_page_content(address: str):
                 github_url = (
                     f"https://github.com/pragmatest-dev/testerkit/blob/main/docs/{address}.md"
                 )
-                with ui.row().classes("mt-8 text-sm text-slate-500"):
+                with ui.row().classes("mt-8 text-sm text-muted"):
                     ui.link("Edit this page on GitHub →", target=github_url, new_tab=True).classes(
-                        "text-slate-500 hover:text-slate-800 hover:underline no-underline"
+                        "text-muted hover:text-text hover:underline no-underline"
                     )
 
                 # Next/prev navigation — prominent button cards so the next step is
@@ -329,37 +320,31 @@ def _render_doc_page_content(address: str):
 
                 btn_base = (
                     "block flex-1 p-4 border rounded-lg "
-                    "bg-white border-slate-200 hover:border-blue-500 hover:shadow-md "
+                    "bg-raised border-line hover:border-accent "
                     "transition no-underline"
                 )
-                with ui.row().classes("mt-8 pt-8 border-t border-slate-200 gap-4 w-full"):
+                with ui.row().classes("mt-8 pt-8 border-t border-line gap-4 w-full"):
                     if prev_slug:
                         with ui.link(target=f"/docs/{prev_slug}").classes(btn_base + " text-left"):
-                            ui.label(f"← Previous · {topic.title}").classes(
-                                "text-xs uppercase tracking-wide text-slate-500"
-                            )
+                            ui.label(f"← Previous · {topic.title}").classes("text-xs text-muted")
                             ui.label(title_for[prev_slug]).classes(
-                                "text-lg font-semibold text-blue-700"
+                                "text-lg font-semibold text-accent"
                             )
                     else:
                         ui.element("div").classes("flex-1")
                     if next_slug:
                         with ui.link(target=f"/docs/{next_slug}").classes(btn_base + " text-right"):
-                            ui.label(f"Next · {topic.title} →").classes(
-                                "text-xs uppercase tracking-wide text-slate-500"
-                            )
+                            ui.label(f"Next · {topic.title} →").classes("text-xs text-muted")
                             ui.label(title_for[next_slug]).classes(
-                                "text-lg font-semibold text-blue-700"
+                                "text-lg font-semibold text-accent"
                             )
                     else:
                         ui.element("div").classes("flex-1")
             else:
                 with ui.column().classes("gap-4"):
-                    ui.icon("warning").classes("text-amber-500 text-4xl")
-                    ui.label(f"Page not found: {address}").classes("text-lg text-slate-700")
-                    ui.link("Back to the overview", "/docs").classes(
-                        "text-blue-600 hover:underline"
-                    )
+                    ui.icon("warning").classes("text-warn text-4xl")
+                    ui.label(f"Page not found: {address}").classes("text-lg text-text")
+                    ui.link("Back to the overview", "/docs").classes("text-accent hover:underline")
 
         # Right-side TOC. The aside itself is mounted here as a flex
         # sibling of the content column; the script that populates it
@@ -369,8 +354,8 @@ def _render_doc_page_content(address: str):
             sanitize=False,
             content=(
                 '<aside class="docs-toc w-56 shrink-0 px-4 py-6" id="docs-toc-aside">'
-                '<p class="text-xs font-semibold uppercase tracking-wide '
-                'text-slate-500 mb-3">On this page</p>'
+                '<p class="text-xs font-semibold '
+                'text-muted mb-3">On this page</p>'
                 '<nav><ol id="docs-toc-list" class="space-y-1 text-sm"></ol></nav>'
                 "</aside>"
             ),

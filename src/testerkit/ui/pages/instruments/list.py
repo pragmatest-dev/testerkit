@@ -76,13 +76,9 @@ def instruments_page(filter: str = "All", status: str = ""):
             ),
         )
 
-        with ui.tabs().props("inline-label no-caps dense").classes("w-full") as tabs:
+        with ui.tabs().classes("w-full") as tabs:
             catalog_tab = ui.tab("Catalog", icon="menu_book")
             inventory_tab = ui.tab("Inventory", icon="inventory_2")
-        ui.add_css(
-            ".q-tab__icon { font-size: 1rem !important; }"
-            ".q-tab { min-height: 32px !important; padding: 0 12px !important; }"
-        )
         with ui.tab_panels(tabs, value=catalog_tab).classes("w-full"):
             with ui.tab_panel(catalog_tab):
                 _render_catalog_tab(catalog_scan, problems_only)
@@ -108,11 +104,11 @@ def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_onl
             instrument_types.append(entry)
     if not instrument_types and not scan.problems:
         with ui.card().classes("w-full p-6 text-center"):
-            ui.icon("precision_manufacturing").classes("text-4xl text-slate-300")
-            ui.label("No instrument types defined.").classes("text-slate-500 mt-2")
+            ui.icon("precision_manufacturing").classes("text-4xl text-line-strong")
+            ui.label("No instrument types defined.").classes("text-muted mt-2")
             ui.label(
                 "Run `testerkit instrument new --from generic_dmm`, or add instruments/<id>.yaml."
-            ).classes("text-sm text-slate-400")
+            ).classes("text-sm text-muted")
         return
 
     columns = [
@@ -167,22 +163,22 @@ def _render_inventory_tab(active_filter: str, scan: DefinitionScan[Asset], probl
         shown.update(p.file for p in problems)
 
     with ui.row().classes("w-full justify-end"):
-        ui.button("Edit", icon="edit", on_click=lambda: ui.navigate.to("/assets/edit")).props(
-            "color=primary dense"
-        )
+        ui.button("Edit", icon="edit", on_click=lambda: ui.navigate.to("/assets/edit")).classes(
+            "testerkit-button"
+        ).props("color=primary dense")
     if not rows_data and not scan.problems:
-        with ui.card().classes("w-full bg-blue-50 border-blue-200"):
+        with ui.card().classes("w-full bg-accent-soft border-line"):
             with ui.card_section():
                 with ui.row().classes("items-start gap-3"):
-                    ui.icon("info", color="blue").classes("mt-1")
+                    ui.icon("info", color="primary").classes("mt-1")
                     with ui.column().classes("gap-1"):
                         ui.label("No instrument assets configured or observed.").classes(
-                            "font-semibold text-blue-900"
+                            "font-semibold text-text"
                         )
                         ui.label(
                             "Add one as assets/<name>.yaml (instrument: <definition>, "
                             "serial_number: ...), or run `testerkit station setup`."
-                        ).classes("text-sm text-blue-800")
+                        ).classes("text-sm text-text")
         return
 
     columns = [
@@ -266,10 +262,12 @@ def _render_inventory_tab(active_filter: str, scan: DefinitionScan[Asset], probl
 
     with ui.card().classes("w-full").props('data-testid="instruments-filters"'):
         with ui.row().classes("items-center gap-2"):
-            ui.label("Show").classes("text-sm font-medium text-slate-600 mr-2")
+            ui.label("Show").classes("text-sm font-medium text-muted mr-2")
             for opt in _FILTER_OPTIONS:
-                btn = ui.button(opt, on_click=lambda _e, o=opt: _apply_filter(o)).props(
-                    "dense no-caps"
+                btn = (
+                    ui.button(opt, on_click=lambda _e, o=opt: _apply_filter(o))
+                    .classes("testerkit-button")
+                    .props("dense no-caps")
                 )
                 if opt == active_filter:
                     btn.props("unelevated color=primary")

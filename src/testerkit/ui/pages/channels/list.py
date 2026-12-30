@@ -17,10 +17,12 @@ from testerkit.ui.shared.components import (
     channel_href,
     channel_stream_label,
     data_table,
+    filter_row,
     format_datetime,
     page_header,
     page_layout,
     push_url_state,
+    refresh_button,
     render_no_data_card,
     session_filter_banner,
     subscribe_with_refresh,
@@ -83,7 +85,7 @@ def channels_page(
         # the refresh callback rebuilds the dropdown from observed
         # values once data has been walked.
         with ui.card().classes("w-full").props('data-testid="channels-filters"'):
-            with ui.row().classes("items-end gap-3 flex-wrap p-2"):
+            with filter_row("w-full p-2"):
                 filters.name_input = ui.input(
                     "Channel ID contains",
                     value=name,
@@ -113,19 +115,19 @@ def channels_page(
                     value=until,
                     on_change=lambda _: _refresh_render(),
                 ).classes("w-56")
-                ui.button("Refresh", icon="refresh", on_click=lambda: refresh()).props(
-                    "color=primary"
-                )
+                refresh_button(lambda: refresh())
 
-        count_label = ui.label("…").classes("text-sm text-slate-600")
+        count_label = ui.label("…").classes("text-sm text-muted")
         # Persistent containers — never cleared. We swap visibility
         # between the table and the empty-state card depending on the
         # registry being populated. data-testid attributes are stable
         # selectors for scripts/regenerate-ui-screenshots.py.
         table_holder = (
-            ui.column().classes("w-full flex-1 min-h-0 gap-0").props('data-testid="channels-table"')
+            ui.column()
+            .classes("testerkit-holder w-full flex-1 min-h-0 gap-0")
+            .props('data-testid="channels-table"')
         )
-        empty_state = ui.column().classes("w-full")
+        empty_state = ui.column().classes("testerkit-holder w-full")
 
         # ``state[table]`` is built lazily on the first tick that has
         # data, so the heavy ``data_table()`` setup only runs once;
@@ -478,7 +480,7 @@ def channel_row(stream: ChannelWithRecent) -> dict[str, Any]:
 def _format_latest(value: Any, unit: str) -> str:
     """Render the most recent sample as a small inline value+unit."""
     if value is None:
-        return '<span class="text-slate-400">—</span>'
+        return '<span class="text-muted">—</span>'
     if isinstance(value, (int, float)):
         rendered = f"{value:.6g}"
     else:
@@ -486,7 +488,7 @@ def _format_latest(value: Any, unit: str) -> str:
     if unit:
         return (
             f'<span class="font-mono">{rendered}</span>'
-            f' <span class="text-xs text-slate-500">{unit}</span>'
+            f' <span class="text-xs text-muted">{unit}</span>'
         )
     return f'<span class="font-mono">{rendered}</span>'
 
@@ -510,7 +512,7 @@ def _sparkline_svg(samples: list[Any]) -> str:
             numeric.append(float(v))
 
     if len(numeric) < 2:
-        return '<span class="text-slate-400">—</span>'
+        return '<span class="text-muted">—</span>'
 
     lo = min(numeric)
     hi = max(numeric)
@@ -532,8 +534,8 @@ def _sparkline_svg(samples: list[Any]) -> str:
         f'<svg width="{_SPARK_W}" height="{_SPARK_H}" '
         f'viewBox="0 0 {_SPARK_W} {_SPARK_H}" '
         'xmlns="http://www.w3.org/2000/svg" style="display:inline-block;vertical-align:middle">'
-        f'<polyline points="{polyline}" fill="none" stroke="#3b82f6" '
+        f'<polyline points="{polyline}" fill="none" style="stroke:var(--tk-chart-1)" '
         'stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/>'
-        f'<circle cx="{last_x}" cy="{last_y}" r="1.75" fill="#3b82f6"/>'
+        f'<circle cx="{last_x}" cy="{last_y}" r="1.75" style="fill:var(--tk-chart-1)"/>'
         "</svg>"
     )

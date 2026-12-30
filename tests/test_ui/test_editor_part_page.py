@@ -289,14 +289,16 @@ def test_a_row_without_a_tolerance_judges_nothing(tmp_path: Path) -> None:
     page.part = data.Part(ws, "board")
 
     drawing = page._strip(_rows(ws)["leak", 0])
-    assert "var(--rail)" not in drawing and "<rect" not in drawing
-    assert 'stroke="var(--faint)"' in drawing
-    assert 'd="" stroke="var(--fail)"' in drawing and "2 readings, no limits" in drawing
-    assert "var(--faint)" in limit_strip_svg(None, None, middle=3.3)  # also without readings
+    assert "var(--tk-band-edge)" not in drawing and "<rect" not in drawing
+    assert 'stroke="var(--tk-text-muted)"' in drawing
+    assert 'd="" stroke="var(--tk-fail)"' in drawing and "2 readings, no limits" in drawing
+    assert "var(--tk-text-muted)" in limit_strip_svg(
+        None, None, middle=3.3
+    )  # also without readings
 
     drawing = page._strip(_rows(ws)["rail", 0])
-    assert "var(--rail)" in drawing and 'd="" stroke="var(--fail)"' not in drawing
-    assert "var(--faint)" not in drawing
+    assert "var(--tk-band-edge)" in drawing and 'd="" stroke="var(--tk-fail)"' not in drawing
+    assert "var(--tk-text-muted)" not in drawing
 
 
 def test_rows_with_comments_change_together(tmp_path: Path) -> None:
