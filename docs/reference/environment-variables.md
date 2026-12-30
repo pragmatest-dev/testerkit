@@ -8,7 +8,7 @@ A variable that switches something on or off takes `1`, `true`, `yes` or `on` fo
 
 | Variable | Meaning | Option |
 |---|---|---|
-| `TESTERKIT_TEST_PROFILE` | the [profile](../profiles/profiles.md) to use. `--no-test-profile` doesn't switch it off: unset the variable | `--test-profile` |
+| `TESTERKIT_TEST_PROFILE` | the [profile](../profiles/profiles.md) to use instead of `default_profile`. Use `--no-test-profile` to skip both defaults for one run. Giving both options together is an error. | `--test-profile`, `--no-test-profile` |
 | `TESTERKIT_TEST_PHASE` | the [phase](../profiles/phases.md), such as `production` | `--test-phase` |
 | `TESTERKIT_MOCK_INSTRUMENTS` | on replaces the instruments with mocks; off uses the real ones, also when a profile or `testerkit.yaml` asks for mocks. See [Mocks](../stations/mocks.md) | `--mock-instruments` |
 | `TESTERKIT_USE_AUTO_ANSWERS` | [auto answers](../tests/automatic-answers.md) to prompts: on or off, or `stop`, which stops the run at every prompt | `--use-auto-answers` |

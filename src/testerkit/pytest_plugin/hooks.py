@@ -966,11 +966,13 @@ def _install_profile_checks(config) -> None:
     if profile is None:
         return
     requested_test_phase(config)
-    add_selection_line(
-        "profile",
-        get_active_profile_name() or "",
-        "--test-profile" if config.getoption("--test-profile", default=None) else "default_profile",
-    )
+    if config.getoption("--test-profile", default=None):
+        source = "--test-profile"
+    elif os.environ.get("TESTERKIT_TEST_PROFILE"):
+        source = "TESTERKIT_TEST_PROFILE"
+    else:
+        source = "default_profile"
+    add_selection_line("profile", get_active_profile_name() or "", source)
     if profile.use_auto_answers and not auto_answers_is_set(
         os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
     ):
@@ -3087,7 +3089,7 @@ def pytest_addoption(parser):
     )
     group.addoption(
         "--test-profile",
-        default=os.environ.get("TESTERKIT_TEST_PROFILE"),
+        default=None,
         help="Named profile from `profiles/` (its phase, fixture, sequence and step "
         "overrides for the session).",
     )
@@ -3095,8 +3097,8 @@ def pytest_addoption(parser):
         "--no-test-profile",
         action="store_true",
         default=False,
-        help="Skip profile resolution. Use when profiles are declared "
-        "but you want to run with bare project defaults (ad-hoc runs).",
+        help="Ignore the environment and project profile defaults for this run. "
+        "Cannot be combined with --test-profile.",
     )
     # The one allowed key whose flag is already a built-in flag (Y180); every other built-in
     # flag's key is refused when testerkit.yaml loads (Y218 (41)).

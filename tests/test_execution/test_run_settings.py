@@ -27,6 +27,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "TESTERKIT_USE_AUTO_ANSWERS",
         "TESTERKIT_MOCK_INSTRUMENTS",
         "TESTERKIT_TEST_PHASE",
+        "TESTERKIT_TEST_PROFILE",
     ):
         monkeypatch.delenv(name, raising=False)
 
@@ -55,6 +56,55 @@ def test_profile_line_names_the_flag(pytester: pytest.Pytester) -> None:
 def test_profile_line_names_default_profile(pytester: pytest.Pytester) -> None:
     _project(pytester, "test_phase: production\n", default_profile="prod")
     assert "profile:  prod   (default_profile)" in _header(pytester)
+
+
+@pytest.mark.parametrize(
+    ("args", "expected", "source"),
+    [
+        ((), "lab", "TESTERKIT_TEST_PROFILE"),
+        (("--test-profile=prod",), "prod", "--test-profile"),
+        (("--no-test-profile",), None, None),
+    ],
+)
+def test_profile_flags_override_the_environment_and_project_default(
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+    args: tuple[str, ...],
+    expected: str | None,
+    source: str | None,
+) -> None:
+    _project(pytester, "test_phase: production\n", default_profile="prod")
+    (pytester.path / "profiles" / "lab.yaml").write_text("description: lab\n")
+    monkeypatch.setenv("TESTERKIT_TEST_PROFILE", "lab")
+    pytester.makeconftest(
+        """
+        from testerkit.execution._state import get_active_profile_name
+
+        def pytest_collection_finish(session):
+            print(f"selected={get_active_profile_name()!r}")
+        """
+    )
+    result = run_pytest(pytester, "--collect-only", "-s", *args)
+    assert result.ret == pytest.ExitCode.OK
+    out = result.stdout.str()
+    assert f"selected={expected!r}" in out
+    if source:
+        assert f"profile:  {expected}   ({source})" in out
+    else:
+        assert "profile:  " not in out
+
+
+@pytest.mark.parametrize("named", [("--test-profile=prod",), ("--test-profile", "prod")])
+@pytest.mark.parametrize("disable_first", [False, True])
+def test_conflicting_profile_flags_are_a_usage_error(
+    pytester: pytest.Pytester, named: tuple[str, ...], disable_first: bool
+) -> None:
+    _project(pytester, "test_phase: production\n")
+    args = ("--no-test-profile", *named) if disable_first else (*named, "--no-test-profile")
+    result = run_pytest(pytester, "--collect-only", *args)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    error = result.stderr.str()
+    assert "--test-profile" in error and "--no-test-profile" in error
 
 
 def test_profile_files_without_a_selection_print_the_tip(pytester: pytest.Pytester) -> None:
