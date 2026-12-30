@@ -136,7 +136,25 @@ def test_a_lookup_of_a_busy_unlisted_connection_says_what_to_list(
     with _held(pytester, load_resource):
         result = _run(pytester)
     result.assert_outcomes(failed=1)
-    result.stdout.fnmatch_lines(["*connections: [[]load]*"])
+    result.stdout.fnmatch_lines(["*as an argument of the test (`eload`)*"])
+
+
+def test_what_the_message_advises_waits_for_the_instrument(
+    pytester: pytest.Pytester, load_resource: str
+) -> None:
+    test = """
+        from pathlib import Path
+
+        import pytest
+
+        @pytest.mark.testerkit_characteristics("rail")
+        def test_x(connections, eload):
+            assert Path("released").exists()
+            assert connections["load"].instrument.read() == 3.3
+    """
+    _project(pytester, load_resource, test)
+    with _held(pytester, load_resource):
+        _run(pytester).assert_outcomes(passed=1)
 
 
 @pytest.mark.parametrize(

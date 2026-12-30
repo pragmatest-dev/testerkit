@@ -92,7 +92,7 @@ To see that it follows the part, change `nominal` to 3.35 and run again: the lim
 characteristic 'rail_33' is not on part 'buck_3v3'
 ```
 
-A run with that part stops before its first step with the same message. For a limit at the top of a sequence, both only warn, since the sequence may serve several parts.
+A run with that part stops before its first step with the same message. A limit that several tests get, at the top of a sequence or in a marker on a class or module, is only a warning: not every one of them may measure it. A test that judges by it is errored.
 
 ## Related pages
 

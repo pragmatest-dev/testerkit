@@ -300,6 +300,14 @@ class ConnectionIterator:
 
     def _from_fixture(self, name: str) -> FixtureConnection:
         """A connection the step does not list, from the site's fixture."""
+        fixture = self._fixture_to_search(name)
+        if name not in fixture.connections:
+            have = ", ".join(sorted(fixture.connections)) or "none"
+            raise KeyError(f"No fixture connection named {name!r} (the fixture has: {have})")
+        return fixture.connections[name]
+
+    def _fixture_to_search(self, name: str) -> FixtureDefinition:
+        """The site's fixture, to find *name* in; with none selected, an error."""
         fixture = self._fixture() if self._fixture is not None else None
         if fixture is None:
             raise ConfigError(
@@ -309,13 +317,14 @@ class ConnectionIterator:
                 "or have "
                 "the test take the `connections` fixture so the fixture that fits is chosen",
             )
-        if name not in fixture.connections:
-            have = ", ".join(sorted(fixture.connections)) or "none"
-            raise KeyError(f"No fixture connection named {name!r} (the fixture has: {have})")
-        return fixture.connections[name]
+        return fixture
 
-    def __contains__(self, key: object) -> bool:
-        return key in self._by_name
+    def __contains__(self, name: object) -> bool:
+        """Whether ``[name]`` finds a connection: a False for one that it finds would skip
+        the checks under ``if name in connections``."""
+        if not isinstance(name, str):
+            return False
+        return name in self._by_name or name in self._fixture_to_search(name).connections
 
     def keys(self) -> KeysView[str]:
         self._check_something_to_visit()

@@ -60,8 +60,6 @@ from testerkit.execution import dead_output, lifeline
 from testerkit.execution._state import (
     add_selection_line,
     clear_selection_lines,
-    get_active_characteristic,
-    get_active_connection,
     get_active_instruments,
     get_active_part_context,
     get_active_profile,
@@ -1847,8 +1845,9 @@ def _check_limit_names(session: pytest.Session) -> None:
 
 def _check_limit_characteristics(session: pytest.Session) -> None:
     """Refuse, before anything runs, a limit of a test or step that names a characteristic the
-    run's part doesn't have. One at the top of a sequence warns: the sequence may serve several
-    parts, and no step of this one may measure it."""
+    run's part doesn't have. One that several tests get, from the top of a sequence or a marker
+    of a class or module, warns: not every one of them may measure it, and the one that does
+    errors."""
     config = session.config
     goes_on = config.option.continue_on_collection_errors
     if config.option.collectonly or is_worker_mode() or (session.testsfailed and not goes_on):
@@ -1868,14 +1867,27 @@ def _check_limit_characteristics(session: pytest.Session) -> None:
             continue
         with _config_errors_as_usage():
             limits = limits_of(item)[0]
+        own = _own_limit_names(item)
         for name, limit in limits.items():
             for char_id in unknown_characteristics(limit, [part]):
                 error = unknown_characteristic_error(part, char_id, field=f"limits.{name}")
-                if name not in item.stash.get(DEFAULT_LIMITS, frozenset()):
+                if name in own:
                     raise pytest.UsageError(f"{item.nodeid}: {error}")
                 if str(error) not in warned:
                     warned.add(str(error))
                     show_config_warning(str(error))
+
+
+def _own_limit_names(item: pytest.Function) -> set[str]:
+    """The limits of *item* that are its own test's or step's, and no other's."""
+    # A sequence step's markers hold every layer merged: its test's own are on the function,
+    # and the file says which names it and the step state.
+    step = isinstance(item, SequenceStepItem)
+    marks = marks_of(item.obj) if step else item.own_markers
+    names = {n for m in marks if m.name == "testerkit_limits" for n in m.kwargs}
+    if step:
+        names |= item.stash.get(FILE_LIMITS, frozenset())
+    return names - item.stash.get(DEFAULT_LIMITS, frozenset())
 
 
 def _check_launch(session: pytest.Session) -> None:
@@ -3518,24 +3530,18 @@ def reserve_looked_up(item: pytest.Item, connection: FixtureConnection, route_ma
             else:
                 pool.reserve(role, step_index=hold.step_index, step_retry=hold.step_retry)
         except ResourceInUse as exc:
-            exc.args = (f"{exc}. {_how_to_wait_for(connection)}",)
+            exc.args = (f"{exc}. {_how_to_wait_for(role)}",)
             raise
         hold.held.taken.append((role, channels))
 
 
-def _how_to_wait_for(connection: FixtureConnection) -> str:
-    """What to list on the step so that a connection taken at first use is waited for."""
-    char = get_active_characteristic() if get_active_connection() is connection else None
-    key, marker, value = (
-        ("characteristics", "testerkit_characteristics", char)
-        if char
-        else ("connections", "testerkit_connections", connection.name)
-    )
-    written = f'("{value}")' if char else f'(["{value}"])'
+def _how_to_wait_for(role: str) -> str:
+    """How a test gets the instrument of *role*, one it took at first use, waited for. What
+    a step lists can select other connections too, or contradict its characteristics."""
     return (
         "A connection the step doesn't list is reserved when the test first uses it, and is not "
-        f"waited for. To reserve it before the test starts, and wait for it, add `{key}: "
-        f"[{value}]` to the step (on a test, `@pytest.mark.{marker}{written}`)"
+        "waited for. To reserve it before the test starts, and wait for it, take the instrument "
+        f"as an argument of the test (`{role}`)"
     )
 
 

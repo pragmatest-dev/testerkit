@@ -1724,6 +1724,11 @@ def band_limit(
     return row.model_copy(update={"unit": entry.unit})
 
 
+def _as_in_the_file(value: Any) -> str:
+    """A value of a limit as a file writes it, a ``{param: name}`` too."""
+    return f"{{param: {value.param}}}" if isinstance(value, ParamRef) else str(value)
+
+
 def _check_band(entry: MeasurementLimitConfig, row: MeasurementLimitConfig, field: str) -> None:
     """A band is a complete limit, which can judge without the fields beside `bands:`."""
     if row.bands:
@@ -1739,7 +1744,8 @@ def _check_band(entry: MeasurementLimitConfig, row: MeasurementLimitConfig, fiel
             field=field,
             problem="the band states a tolerance of no characteristic; a band takes nothing "
             "from the fields beside `bands`, `characteristic` neither",
-            fix=f"name the characteristic in the band: `characteristic: {entry.characteristic}`",
+            fix="name the characteristic in the band: "
+            f"`characteristic: {_as_in_the_file(entry.characteristic)}`",
         )
     try:
         check_units_meet(entry.unit, row.unit, project_names_and_units())

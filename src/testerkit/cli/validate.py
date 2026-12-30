@@ -880,12 +880,20 @@ def _band_condition_names(
 
 def _test_loader(root, import_step_test, code_layers):
     """A step's test and the configuration its markers carry, for ``check_sequence``."""
-    from testerkit.execution.test_source import module_file, read_source, visible_fixtures
+    from testerkit.execution.test_source import (
+        limit_names,
+        module_file,
+        read_source,
+        visible_fixtures,
+    )
     from testerkit.models.sequence import ActionStep
+    from testerkit.pytest_plugin.step_code import marks_of
 
     def load(step):
         func, marks = import_step_test(step.test, root, action=isinstance(step, ActionStep))
         code = code_layers(marks, step.test)
+        # What the module or the class states and the test itself does not.
+        code.shared_limits = limit_names(marks) - limit_names(marks_of(func))
         target, _, rest = step.test.partition("::")
         names = rest.split("::")
         try:

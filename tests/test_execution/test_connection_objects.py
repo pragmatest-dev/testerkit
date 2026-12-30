@@ -61,6 +61,9 @@ TESTS = """
 
     def test_names(pins, connections, context, verify, measure):
         vout = pins["VOUT"]
+        for found in (connections, context.connections):
+            assert "vin" in found and "vout" in found  # as ``[name]`` finds them
+            assert "nope" not in found
         other = connections["vin"]  # not listed by the step
         assert context.connections["vin"] == other
         reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
@@ -400,6 +403,8 @@ def test_connection_lookup(pytester: pytest.Pytester) -> None:
 NO_FIXTURE = """
     import pytest
 
+    from testerkit.config_errors import ConfigError
+
 
     @pytest.mark.testerkit_connections(dmm=["1"])
     def test_channels(connections):
@@ -409,6 +414,11 @@ NO_FIXTURE = """
     @pytest.mark.testerkit_limits(v_rail={"characteristic": "rail", "tolerance_pct": 90})
     def test_linked_limit(dmm, verify):
         verify("v_rail", dmm.measure_dc_voltage())
+
+
+    def test_in_asks_the_fixture_too(context):
+        with pytest.raises(ConfigError, match="needs a fixture and none is selected"):
+            "vout" in context.connections
 """
 
 
@@ -439,7 +449,7 @@ def test_no_fixture_file(pytester: pytest.Pytester) -> None:
         },
     )
     result, _ = run_inner(pytester, textwrap.dedent(NO_FIXTURE), "--station-definition=bench")
-    result.assert_outcomes(passed=2)
+    result.assert_outcomes(passed=3)
     assert "but the test used none of" not in result.stdout.str()
 
 
@@ -540,15 +550,12 @@ def test_a_connection_can_be_copied_and_refuses_pickle() -> None:
         pickle.dumps(connection)
 
 
-@pytest.mark.parametrize(
-    ("in_loop", "to_list"),
-    [(True, "characteristics: [rail]"), (False, "connections: [vin]")],
-    ids=["for_characteristic", "by name"],
-)
-def test_a_busy_instrument_taken_at_first_use_says_what_to_list(
-    monkeypatch: pytest.MonkeyPatch, in_loop: bool, to_list: str
+@pytest.mark.parametrize("in_loop", [False, True])
+def test_a_busy_instrument_taken_at_first_use_says_how_to_wait_for_it(
+    monkeypatch: pytest.MonkeyPatch, in_loop: bool
 ) -> None:
-    """It is not waited for; listed on the step it is reserved before the test, which waits."""
+    """It is not waited for; taken as an argument of the test it is reserved before the test,
+    which waits. Listing it on the step would not do in every case."""
 
     def busy(role: str, **_kwargs: object) -> None:
         raise ResourceInUse("SIM::dmm")
@@ -576,4 +583,4 @@ def test_a_busy_instrument_taken_at_first_use_says_what_to_list(
     finally:
         push_active_connection(None)
         push_active_characteristic(None)
-    assert to_list in str(raised.value)
+    assert "take the instrument as an argument of the test (`dmm`)" in str(raised.value)

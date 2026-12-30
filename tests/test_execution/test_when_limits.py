@@ -16,6 +16,7 @@ import textwrap
 import pytest
 from pydantic import ValidationError
 
+from testerkit.models.sequence import SequenceLimit
 from testerkit.models.test_config import MeasurementLimitConfig
 from tests.test_execution.test_sequence_run import write_default_profile
 
@@ -406,3 +407,8 @@ def test_a_band_with_only_a_tolerance_under_an_entry_with_a_characteristic_is_re
         MeasurementLimitConfig.model_validate(entry)
     entry["bands"] = [{"when": {"vin": 5.0}, "characteristic": "rail_3v3", "tolerance_pct": 2}]
     MeasurementLimitConfig.model_validate(entry)
+    entry = {"characteristic": {"param": "rail"}, "bands": [{"tolerance_pct": 2}]}
+    with pytest.raises(ValidationError, match=r"`characteristic: \{param: rail\}`"):
+        SequenceLimit.model_validate(
+            entry | {"bands": [{"when": {"vin": 5.0}, "tolerance_pct": 2}]}
+        )

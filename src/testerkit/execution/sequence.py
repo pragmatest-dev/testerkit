@@ -201,6 +201,8 @@ class CodeLayers:
     unread: dict[str, str] = field(default_factory=dict)
     # Whether the test carries ``@pytest.mark.skip``.
     skipped: bool = False
+    # The limits that only a marker of the module or the class states, so several tests get them.
+    shared_limits: frozenset[str] = frozenset()
     # Whether it carries ``skipif``, whose condition only a run decides.
     may_skip: bool = False
 
@@ -926,6 +928,7 @@ def check_when_names(
     maybe: Collection[str] = (),
     gaps: bool = False,
     unknown: bool = False,
+    shared: Collection[str] = (),
 ) -> list[str]:
     """Every ``when:`` name of a limit's bands has a value source; no planned vector is in a gap.
 
@@ -941,7 +944,8 @@ def check_when_names(
 
     For the same entries of a step that is *judged* (not skipped), a ``characteristic:`` that no
     part in *parts* has is an error, and so is a planned vector that no band of the
-    characteristic holds in any part that has it (Y23).
+    characteristic holds in any part that has it (Y23). A limit in *shared*, which a marker
+    gives several tests, is not refused for an unknown one.
     """
     params = params or {}
     supplied = set(params)
@@ -956,7 +960,8 @@ def check_when_names(
             continue
         # One named beside the limit's own numbers reads no band, and the reading errors on it.
         for char_id in unknown_characteristics(cfg, parts) if unknown and parts else ():
-            if limit_name in own and char_id not in limit_characteristics(limit_name, cfg):
+            refused = limit_name in own and limit_name not in shared
+            if refused and char_id not in limit_characteristics(limit_name, cfg):
                 raise unknown_characteristic_error(
                     parts[0], char_id, f"{where}.limits.{limit_name}"
                 )
@@ -974,6 +979,7 @@ def check_when_names(
             named = {row.characteristic for row in (cfg, *cfg.bands)}
             if (
                 unknown
+                and limit_name not in shared
                 and parts
                 and not declaring
                 and char_id in named
@@ -1166,6 +1172,7 @@ def plan_step(
                 where=step.where,
                 gaps=judged,
                 unknown=judged and validating,
+                shared=code.shared_limits - set(step.limits),
             )
         )
         if judged and check_callable is not None and not code.partial:
@@ -1794,6 +1801,11 @@ def check_sequence(
                 unfilled.extend(found)
                 notes.extend(w.line() for w in found)
                 _check_connections(step, effective, connections, file)
+                for name in sorted(code.shared_limits - set(step.limits) - set(sequence.limits)):
+                    if (limit := effective.entry.limits.get(name)) is not None and parts:
+                        found = list(_unknown_warnings(name, limit, parts, step.name))
+                        unfilled.extend(found)
+                        notes.extend(w.line() for w in found)
                 if func is not None and not code.partial:
                     set_by_profile = (profiled_limits or {}).get(step.name) or ()
                     found = list(
@@ -1821,14 +1833,45 @@ def check_sequence(
         check_auto_answer_names(sequence, file, prompt_names)
     # A limit at the top may be for steps of one of the sequence's parts only: a warning.
     for name, limit in sequence.limits.items():
-        for char_id in unknown_characteristics(limit, parts) if limit is not None and parts else ():
-            error = unknown_characteristic_error(parts[0], char_id)
-            warning = StepWarning(
-                step="", problem=error.problem, fix=error.fix or "", field=f"limits.{name}"
-            )
+        if limit is None or not parts:
+            continue
+        for warning in _unknown_warnings(name, _as_the_params_give(limit, sequence), parts):
             previews.append(warning.line())
             warned.append(warning)
     return previews
+
+
+def _unknown_warnings(
+    name: str,
+    limit: MeasurementLimitConfig,
+    parts: Sequence[PartDefinition],
+    step: str = "",
+) -> Iterator[StepWarning]:
+    """A warning for each characteristic that *limit*, one that several tests or steps share,
+    names and no part has: the test that judges by it is the one that errors."""
+    for char_id in unknown_characteristics(limit, parts):
+        error = unknown_characteristic_error(parts[0], char_id)
+        yield StepWarning(
+            step=step,
+            problem=f"limits.{name}: {error.problem}",
+            fix=error.fix or "",
+            field=f"limits.{name}",
+        )
+
+
+def _as_the_params_give(limit: SequenceLimit, sequence: SequenceConfig) -> MeasurementLimitConfig:
+    """*limit* with each ``characteristic: {param:}`` read from the sequence's params; ``None``
+    where they give no name, or a loop of the sequence does, so nothing is said about it."""
+    swept = {arg for entry in sequence.sweeps for arg in entry.root}
+
+    def named(row: MeasurementLimitConfig) -> str | None:
+        value: Any = row.characteristic
+        if isinstance(value, ParamRef):
+            value = None if value.param in swept else sequence.params.get(value.param)
+        return value if isinstance(value, str) else None
+
+    bands = [band.model_copy(update={"characteristic": named(band)}) for band in limit.bands]
+    return limit.model_copy(update={"characteristic": named(limit), "bands": bands})
 
 
 def _blaming(layer: Layer | None, within: str = "") -> AbstractContextManager[None]:
