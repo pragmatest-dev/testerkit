@@ -26,7 +26,12 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import ConfigError, EmptyRoute, ImpossibleValue
+from testerkit.config_errors import (
+    ConfigError,
+    EmptyRoute,
+    ImpossibleValue,
+    refuse_old_durations,
+)
 from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.capability import check_band_list, parse_when_value
 from testerkit.models.enums import Comparator, InstrumentType, MeasurementFunction
@@ -307,7 +312,7 @@ class RetryConfig(BaseModel):
     max_retries: int = Field(
         default=0, ge=0, description="How many more times the test runs after its first attempt."
     )
-    delay: float = Field(default=0.0, ge=0.0, description="Seconds between two attempts.")
+    delay_seconds: float = Field(default=0.0, ge=0.0, description="Seconds between two attempts.")
     when: Literal["failed", "errored"] | None = Field(
         default=None,
         description="Which result is tried again: `failed` or `errored`; left out, both.",
@@ -317,6 +322,7 @@ class RetryConfig(BaseModel):
     @classmethod
     def _refuse_on(cls, data: Any) -> Any:
         # An unquoted ``on:`` in YAML arrives as the key ``True``.
+        refuse_old_durations(data, {"delay": ("delay_seconds", 1)})
         if isinstance(data, dict) and ("on" in data or True in data):
             raise ValueError(
                 "retry no longer takes `on`; use `when: failed` (a missed limit or assert) or "
@@ -612,7 +618,7 @@ class SwitchRoute(BaseModel):
         route:
           switch_role: matrix
           channels: ["r0c0", "r0c1"]
-          settling_ms: 10
+          settling_seconds: 0.01
     """
 
     model_config = {"extra": "forbid"}
@@ -621,14 +627,15 @@ class SwitchRoute(BaseModel):
     channels: list[str] = Field(
         description="Channels of the switch that are closed for this connection."
     )
-    settling_ms: float = Field(
-        default=0, description="Milliseconds to wait after the channels are closed."
+    settling_seconds: float = Field(
+        default=0, description="Seconds to wait after the channels are closed."
     )
 
     @model_validator(mode="before")
     @classmethod
     def _reject_old_keys(cls, data: Any) -> Any:
         _reject_old_fixture_keys(data, {"switch": "`switch_role:`"})
+        refuse_old_durations(data, {"settling_ms": ("settling_seconds", 0.001)})
         return data
 
     @field_validator("channels")
@@ -648,15 +655,15 @@ class SwitchRoute(BaseModel):
             )
         return channels
 
-    @field_validator("settling_ms")
+    @field_validator("settling_seconds")
     @classmethod
-    def _wait_is_not_negative(cls, settling_ms: float) -> float:
-        if settling_ms < 0:
+    def _wait_is_not_negative(cls, settling_seconds: float) -> float:
+        if settling_seconds < 0:
             raise ImpossibleValue(
-                problem=f"`settling_ms: {settling_ms:g}` is a wait below zero",
-                fix="write 0 or more milliseconds",
+                problem=f"`settling_seconds: {settling_seconds:g}` is a wait below zero",
+                fix="write 0 or more seconds",
             )
-        return settling_ms
+        return settling_seconds
 
 
 class FixtureConnection(BaseModel):
@@ -690,7 +697,7 @@ class FixtureConnection(BaseModel):
           route:
             switch_role: matrix
             channels: ["r0c0"]
-            settling_ms: 10
+            settling_seconds: 0.01
     """
 
     model_config = {"extra": "forbid"}
@@ -1244,7 +1251,7 @@ class PromptConfig(BaseModel):
     choices: list[str] | None = Field(
         default=None, description="Answers to choose from, for the type `choice`."
     )
-    timeout_seconds: int | None = Field(
+    timeout_seconds: float | None = Field(
         default=None,
         description=(
             "Seconds to wait for the answer before the run stops; left out, the run waits "

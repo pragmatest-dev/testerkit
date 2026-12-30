@@ -134,7 +134,7 @@ A value that can never be right is refused with one message, which names the fil
 | a negative accuracy (`pct_reading`, `pct_range`, `absolute`) or resolution (`bits`, `digits`, `value`) | instrument and part definitions |
 | a negative `sigma` of a simulated reading | `mock_config` of a station or fixture role |
 | `cal_due` before `cal_last` | instrument and fixture assets |
-| a switch route with no channel, one channel twice, or a negative `settling_ms` | fixture connections |
+| a switch route with no channel, one channel twice, or a negative `settling_seconds` | fixture connections |
 | a route channel that the switch doesn't have, or an instrument channel or terminal that the instrument doesn't have | fixture connections, when the role's instrument definition lists its `channels` (or the channel its `terminals`) |
 | a unit of another quantity, such as `ac_voltage` in `A` | instrument definitions: the `voltage` of `dc_voltage` and `ac_voltage`, the `current` of `dc_current` and `ac_current`, the `resistance` of `resistance`, and the capability's `unit`. A prefix such as `mV` is fine, and `ac_voltage` may be in `Vpp`, `dBm` or `dB` |
 

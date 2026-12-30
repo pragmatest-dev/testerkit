@@ -18,6 +18,10 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
         r"""`dimensions:?`|^\s*(?:# )?dimensions:|["']dimensions["']""", re.MULTILINE
     ),
     "renamed key 'connector_pin' (now 'connector_pins')": re.compile(r"\bconnector_pin\b"),
+    "renamed duration setting (now ends in '_seconds')": re.compile(
+        r"\b(?:settling_ms|sink_flush_interval|writer_flush_interval|checkpoint_cadence)\b"
+        r"|\bpush_max_wait\b|(?:testerkit_retry\(|retry: \{)[^)}\n]*\bdelay\b"
+    ),
     "renamed serial option (now '-serial-number')": re.compile(
         r"--(?:uut|fixture|station)-serials?(?![\w-])"
     ),

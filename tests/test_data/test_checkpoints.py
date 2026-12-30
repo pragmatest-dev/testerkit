@@ -52,13 +52,13 @@ def test_cadence_defaults_to_lease_over_three():
 
 
 def test_cadence_explicit_override():
-    assert StreamTuning(checkpoint_cadence=60.0).resolve_cadence(900.0) == 60.0
+    assert StreamTuning(checkpoint_interval_seconds=60.0).resolve_cadence(900.0) == 60.0
 
 
 def test_cadence_must_be_under_lease():
     # A cadence >= the lease would let a live stream age out between checkpoints.
     with pytest.raises(ValueError, match="must be < idle_lease_seconds"):
-        StreamTuning(checkpoint_cadence=900.0).resolve_cadence(900.0)
+        StreamTuning(checkpoint_interval_seconds=900.0).resolve_cadence(900.0)
 
 
 # --------------------------------------------------------------------------- #
@@ -84,7 +84,7 @@ def test_channel_emits_checkpoint_once_per_cadence(tmp_path: Path):
     log = CollectingLog()
     sid = uuid4()
     store = ChannelStore(
-        tmp_path, sid, flush_threshold=1000, event_log=log, checkpoint_cadence=10.0
+        tmp_path, sid, flush_threshold=1000, event_log=log, checkpoint_interval_seconds=10.0
     )
     store.open()
     # First write announces ChannelStarted (a spine event) and arms the clock —
@@ -110,7 +110,7 @@ def test_channel_emits_checkpoint_once_per_cadence(tmp_path: Path):
 def test_channel_no_checkpoint_within_cadence(tmp_path: Path):
     log = CollectingLog()
     store = ChannelStore(
-        tmp_path, uuid4(), flush_threshold=1000, event_log=log, checkpoint_cadence=3600.0
+        tmp_path, uuid4(), flush_threshold=1000, event_log=log, checkpoint_interval_seconds=3600.0
     )
     store.open()
     for i in range(50):
@@ -144,7 +144,7 @@ def test_file_stream_emits_checkpoint_once_per_cadence(tmp_path: Path):
         format="raw",
         session_id=str(uuid4()),
         event_log=log,
-        checkpoint_cadence=10.0,
+        checkpoint_interval_seconds=10.0,
     )
     assert isinstance(sink, _BaseSink)
     sink.write(b"first")  # FileStarted armed the clock at construction

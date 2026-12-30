@@ -18,8 +18,11 @@ by scope (store or session) and by *who can change them*:
 from __future__ import annotations
 
 import os
+from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
+
+from testerkit.config_errors import refuse_old_durations
 
 # A run with no events for this long is force-closed by the runs daemon's orphan
 # sweep. A session outlives its runs, so a session's idle lease must never be
@@ -56,6 +59,19 @@ class ChannelOptions(BaseModel):
 
     model_config = {"extra": "forbid", "frozen": True}
 
+    @model_validator(mode="before")
+    @classmethod
+    def _old_keys(cls, data: Any) -> Any:
+        refuse_old_durations(
+            data,
+            {
+                "sink_flush_interval": ("sink_flush_interval_seconds", 1),
+                "writer_flush_interval": ("writer_flush_interval_seconds", 1),
+                "push_max_wait": ("push_max_wait_seconds", 1),
+            },
+        )
+        return data
+
     sink_flush_rows: int = Field(
         default=1000,
         gt=0,
@@ -63,7 +79,7 @@ class ChannelOptions(BaseModel):
             "How many samples `testerkit.channels.stream` collects before it passes them on."
         ),
     )
-    sink_flush_interval: float = Field(
+    sink_flush_interval_seconds: float = Field(
         default=0.005,
         gt=0,
         description=(
@@ -77,7 +93,7 @@ class ChannelOptions(BaseModel):
         gt=0,
         description="How many samples are collected before they are written to disk.",
     )
-    writer_flush_interval: float = Field(
+    writer_flush_interval_seconds: float = Field(
         default=1.0,
         gt=0,
         description="Longest time in seconds that samples wait before they are written to disk.",
@@ -96,7 +112,7 @@ class ChannelOptions(BaseModel):
         gt=0,
         description="How many samples are collected before they are sent to the live charts.",
     )
-    push_max_wait: float = Field(
+    push_max_wait_seconds: float = Field(
         default=0.05,
         gt=0,
         description=(
@@ -193,7 +209,13 @@ class StreamTuning(BaseModel):
 
     model_config = {"extra": "forbid", "frozen": True}
 
-    checkpoint_cadence: float | None = Field(
+    @model_validator(mode="before")
+    @classmethod
+    def _old_keys(cls, data: Any) -> Any:
+        refuse_old_durations(data, {"checkpoint_cadence": ("checkpoint_interval_seconds", 1)})
+        return data
+
+    checkpoint_interval_seconds: float | None = Field(
         default=None,
         gt=0,
         description=(
@@ -209,13 +231,13 @@ class StreamTuning(BaseModel):
         lease so a live stream always asserts before it expires.
         """
         cadence = (
-            self.checkpoint_cadence
-            if self.checkpoint_cadence is not None
+            self.checkpoint_interval_seconds
+            if self.checkpoint_interval_seconds is not None
             else idle_lease_seconds / 3
         )
         if cadence >= idle_lease_seconds:
             raise ValueError(
-                f"checkpoint_cadence ({cadence}s) must be < idle_lease_seconds "
+                f"checkpoint_interval_seconds ({cadence}s) must be < idle_lease_seconds "
                 f"({idle_lease_seconds}s) so a live stream asserts within the lease"
             )
         return cadence

@@ -37,7 +37,7 @@ phases:
 required_inputs:
   operator_id: {message: Your badge number, prompt_type: text}
   shift: Which shift?
-stream: {checkpoint_cadence: 5}  # no field for this
+stream: {checkpoint_interval_seconds: 5}  # no field for this
 """
 _FILES = {
     "testerkit.yaml": _PROJECT,
@@ -72,7 +72,7 @@ def test_values_change_only_their_lines(tmp_path: Path) -> None:
     _ed(ws).value(("server", "url"), "https://results.example")
     _ed(ws).value(("session", "idle_lease_seconds"), 1200)
     _ed(ws).value(("default_fixture",), "jig")
-    assert "stream: {checkpoint_cadence: 5}  # no field for this" in _text(ws)
+    assert "stream: {checkpoint_interval_seconds: 5}  # no field for this" in _text(ws)
     assert "default_station: bench  # the usual one" in _text(ws)
     assert _new(ws) == []
     _ed(ws).value(("server", "url"), "")
@@ -335,7 +335,7 @@ def test_random_edits_load_or_are_refused(tmp_path: Path) -> None:
                 store.load_project_file(tmp_path)
             except ConfigError as exc:
                 assert exc.problem, (turn, said)
-        assert "stream: {checkpoint_cadence: 5}" in said, turn
+        assert "stream: {checkpoint_interval_seconds: 5}" in said, turn
     assert made > 85 and saves, (made, saves)
     assert not [r for r in refusals if not _EXPECTED.search(r)], sorted(refusals)
     while ws.can_undo:

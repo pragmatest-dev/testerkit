@@ -1296,7 +1296,7 @@ class ChannelCheckpoint(EventBase):
     A channel's samples ride the off-spine fan-out, so a long active channel
     emits nothing durable between ``ChannelStarted`` and ``ChannelEnded``. The
     producer's write path emits one of these when more than the configured
-    cadence (``StreamTuning.checkpoint_cadence``, default ``lease/3``) has
+    cadence (``StreamTuning.checkpoint_interval_seconds``, default ``lease/3``) has
     elapsed since its last spine event, carrying the sample offset reached so far.
 
     It renews the session lease like any spine event (so the reaper tells a live
@@ -1426,7 +1426,7 @@ class FileCheckpoint(EventBase):
     A file stream's frames ride the off-spine fan-out, so a long active stream
     emits nothing durable between ``FileStarted`` and ``FileEnded``. The sink's
     write path emits one of these when more than the configured cadence
-    (``StreamTuning.checkpoint_cadence``, default ``lease/3``) has elapsed since
+    (``StreamTuning.checkpoint_interval_seconds``, default ``lease/3``) has elapsed since
     its last spine event, carrying the byte offset reached so far.
 
     It renews the session lease like any spine event (so the reaper tells a live

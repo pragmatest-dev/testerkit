@@ -229,8 +229,8 @@ class RouteManager:
             raise
 
         # Settle
-        if route.settling_ms > 0:
-            time.sleep(route.settling_ms / 1000.0)
+        if route.settling_seconds > 0:
+            time.sleep(route.settling_seconds)
 
         # Record active state
         self._active_routes[connection_name] = route

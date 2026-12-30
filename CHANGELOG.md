@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** the settings that are a duration are in seconds and end in `_seconds` (Y357): `delay` of a retry is `delay_seconds` (also in `testerkit_retry`), `settling_ms` of a switch route is `settling_seconds` (`settling_ms: 10` is `settling_seconds: 0.01`), and `sink_flush_interval`, `writer_flush_interval`, `push_max_wait` and `checkpoint_cadence` are `sink_flush_interval_seconds`, `writer_flush_interval_seconds`, `push_max_wait_seconds` and `checkpoint_interval_seconds`. An old key is an error that gives the line to write. The `timeout_seconds` of a prompt takes decimals.
 - **Breaking:** `channels:` of a capability and `pins:` of a characteristic take one name or a list of names (Y356). A range such as `CH[1:4]` or `1:4`, and several names in one text such as `CH1, CH2`, are errors that give the list to write. Before, `CH1, CH2` was one channel.
 - **Breaking:** in an instrument file, `connector_pin:` is `connector_pins:`, and each terminal takes one pin or a list of them (Y355). The old key is an error: rename it. Several pins in one text, such as `"9, 10, 11"`, are an error too: write a list.
 - **Breaking:** the list of condition names in `testerkit.yaml` is `condition_names:`, not `dimensions:` (Y352). The old key is an error. Rename it.

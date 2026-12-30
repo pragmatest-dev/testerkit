@@ -1638,7 +1638,7 @@ per-store Pydantic options in `models/data_options.py` — `ChannelOptions`
 reused by both the channel and file checkpoint paths — all settable in
 `testerkit.yaml` under `channels:` / `files:` / `session:` / `stream:`.
 `StreamTuning` keeps its name ("stream" = the streaming activity, a verb),
-and the cadence field is already `cadence` (the `checkpoint_cadence` rename
+and the cadence field is already `cadence` (the `checkpoint_interval_seconds` rename
 was considered and declined — redundant under the `stream:` block). Landed
 across the streaming-unification Phase 2 work.
 

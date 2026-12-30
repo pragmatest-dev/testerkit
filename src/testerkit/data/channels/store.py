@@ -282,7 +282,7 @@ class ChannelStore:
         event_log: EventLog | None = None,
         index: bool = False,
         station_hostname: str | None = None,
-        checkpoint_cadence: float | None = None,
+        checkpoint_interval_seconds: float | None = None,
         site: str = "",
     ) -> None:
         # Parent-only convention — caller passes the results parent
@@ -347,12 +347,12 @@ class ChannelStore:
         # bringup paths with no session event log.
         self._event_log = event_log
         # Stream liveness checkpoint: when set, the write path emits one
-        # ``ChannelCheckpoint`` (carrying sample_offset) per ``checkpoint_cadence``
+        # ``ChannelCheckpoint`` (carrying sample_offset) per ``checkpoint_interval_seconds``
         # of off-spine writing, so a long active channel stream renews the session
         # lease instead of going silent on the spine. ``_last_spine_emit`` tracks
         # the store's most recent event-log emission (ChannelStarted / checkpoint
         # / ChannelEnded) — any of them resets the cadence clock.
-        self._checkpoint_cadence = checkpoint_cadence
+        self._checkpoint_interval_seconds = checkpoint_interval_seconds
         self._last_spine_emit: datetime | None = None
         # First-write run_id per channel — pairs with ChannelEnded
         # on session-end so the two events carry the same run context.
@@ -409,7 +409,7 @@ class ChannelStore:
                     key=lambda item: item[0],
                     weight=lambda item: item[1].num_rows,
                     max_weight=self._options.push_max_rows,
-                    max_wait=self._options.push_max_wait,
+                    max_wait=self._options.push_max_wait_seconds,
                     queue_max=self._options.push_queue_max,
                     thread_name="channel-pusher",
                 )
@@ -509,7 +509,7 @@ class ChannelStore:
             schema,
             path,
             self._flush_threshold,
-            self._options.writer_flush_interval,
+            self._options.writer_flush_interval_seconds,
             on_segment_closed=self._announce_segment,
         )
         self._writers[key] = writer
@@ -620,12 +620,12 @@ class ChannelStore:
         elapsed since the store's last spine event — bounded to one per cadence,
         carrying the channel's sample offset so the session lease renews and
         progress is recorded. No-op without a cadence or event log."""
-        if self._checkpoint_cadence is None or self._event_log is None:
+        if self._checkpoint_interval_seconds is None or self._event_log is None:
             return
         now = datetime.now(UTC)
         if (
             self._last_spine_emit is not None
-            and (now - self._last_spine_emit).total_seconds() < self._checkpoint_cadence
+            and (now - self._last_spine_emit).total_seconds() < self._checkpoint_interval_seconds
         ):
             return
         self._event_log.emit(

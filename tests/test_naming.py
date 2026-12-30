@@ -145,6 +145,8 @@ _NAMES_RENAMED_NAMES = {
     "src/testerkit/models/project.py",  # the error for the old key
     "src/testerkit/models/capability.py",  # the error for the old instrument key
     "src/testerkit/renamed.py",  # the errors for the old serial options and variables
+    "src/testerkit/models/test_config.py",  # the errors for the old duration keys
+    "src/testerkit/models/data_options.py",  # the same, of the project file
 }
 # A line that declares a command's old option, to refuse it.
 _REFUSES_AN_OLD_OPTION = re.compile(r"^.*\b_renamed\(.*$", re.MULTILINE)

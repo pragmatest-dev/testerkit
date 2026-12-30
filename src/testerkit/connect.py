@@ -153,7 +153,9 @@ class StationConnection:
             options=_proj[1].channels if _proj else None,
             serve=True,
             event_log=self._event_log,
-            checkpoint_cadence=_stream_tuning.resolve_cadence(_session_opts.idle_lease_seconds),
+            checkpoint_interval_seconds=_stream_tuning.resolve_cadence(
+                _session_opts.idle_lease_seconds
+            ),
         )
 
         # Wire the ChannelStore ContextVar (open_session wired the EventStore) so

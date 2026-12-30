@@ -2214,8 +2214,8 @@ class TestHarness:
                     break
 
                 # Retry delay — only sleep if there's another retry left
-                if retry < self._retry.max_retries and self._retry.delay > 0:
-                    time.sleep(self._retry.delay)
+                if retry < self._retry.max_retries and self._retry.delay_seconds > 0:
+                    time.sleep(self._retry.delay_seconds)
         except BaseException:
             # Interrupted before a last attempt could decide: what failed stays.
             if step is not None:

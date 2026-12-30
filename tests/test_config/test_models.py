@@ -190,17 +190,17 @@ class TestRetryConfig:
     def test_retry_defaults(self):
         config = RetryConfig()
         assert config.max_retries == 0
-        assert config.delay == 0
+        assert config.delay_seconds == 0
         assert config.when is None
 
     def test_retry_custom(self):
         config = RetryConfig(
             max_retries=2,
-            delay=0.5,
+            delay_seconds=0.5,
             when="errored",
         )
         assert config.max_retries == 2
-        assert config.delay == 0.5
+        assert config.delay_seconds == 0.5
         assert config.when == "errored"
 
 

@@ -838,7 +838,7 @@ class Editor(FileEditor):
 
     def route(self, name: str, part: str, text: str, site: int | None) -> None:
         """Change one thing of a wire's switch route: ``switch_role``, ``channels`` or
-        ``settling_ms``."""
+        ``settling_seconds``."""
         now = self.fixture.wires(site)[name].get("route")
         route = copy.deepcopy(as_map(now))
         if part == "switch_role":
@@ -846,15 +846,15 @@ class Editor(FileEditor):
                 self.set_wire(name, {"route": None}, site, f"{name} is wired directly now")
                 return
             route = {"switch_role": text, "channels": as_list(route.get("channels"))}
-            route["settling_ms"] = as_map(now).get("settling_ms", 10)
+            route["settling_seconds"] = as_map(now).get("settling_seconds", 0.01)
         elif part == "channels":
             route["channels"] = [c.strip() for c in text.split(",") if c.strip()]
         else:
             value = number(text)
             if value is None:
-                route.pop("settling_ms", None)
+                route.pop("settling_seconds", None)
             else:
-                route["settling_ms"] = value
+                route["settling_seconds"] = value
         self.typing_channels = part == "channels"
         try:
             self.set_wire(name, {"route": route}, site, f"Switch of {name} changed")

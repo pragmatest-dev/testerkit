@@ -229,7 +229,7 @@ class FileStore:
         attributes: dict[str, Any] | None = None,
         event_log: EventLog | None = None,
         run_id: UUID | None = None,
-        checkpoint_cadence: float | None = None,
+        checkpoint_interval_seconds: float | None = None,
     ) -> StreamingSink:
         """Open a streaming sink — one file, written incrementally.
 
@@ -332,8 +332,8 @@ class FileStore:
         # Stream liveness cadence is set post-construction so custom formats
         # (any StreamingSink) need not accept it; only _BaseSink subclasses
         # carry the checkpoint machinery.
-        if checkpoint_cadence is not None and isinstance(sink, _BaseSink):
-            sink._checkpoint_cadence = checkpoint_cadence
+        if checkpoint_interval_seconds is not None and isinstance(sink, _BaseSink):
+            sink._checkpoint_interval_seconds = checkpoint_interval_seconds
         return sink
 
     def read(self, uri: str) -> bytes | None:

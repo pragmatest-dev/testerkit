@@ -105,7 +105,7 @@ steps:
     params: {load: 3}
     sweeps: [{load: [1, 2]}]
     mocks: [{target: dmm.read, return_value: 1}]
-    retry: {max_retries: 2, delay: 1}
+    retry: {max_retries: 2, delay_seconds: 1}
     prompts: {ready: {message: "Ready?", prompt_type: confirm}}
     characteristics: [v_out]
     connections: [a]
@@ -163,11 +163,14 @@ def test_taking_back_a_call_step_keeps_what_it_changes_inside(tmp_path: Path) ->
 
 
 def test_the_retry_of_a_step_keeps_its_delay(tmp_path: Path) -> None:
-    retried = "    retry: {max_retries: 1, delay: 2}\n    limits:"
+    retried = "    retry: {max_retries: 1, delay_seconds: 2}\n    limits:"
     sequence = _SEQUENCE.replace("    limits:", retried)
     ws = _board(tmp_path, _EMPTY, sequence)
     _edit(ws).retry("rail", "3")
-    assert ws.content("profile", "p")["steps"]["rail"]["retry"] == {"max_retries": 3, "delay": 2}
+    assert ws.content("profile", "p")["steps"]["rail"]["retry"] == {
+        "max_retries": 3,
+        "delay_seconds": 2,
+    }
 
 
 def test_a_change_in_a_profile_while_the_sequence_has_unsaved_changes(tmp_path: Path) -> None:

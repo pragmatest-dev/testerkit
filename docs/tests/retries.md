@@ -7,7 +7,7 @@ A retry runs a test again when it went wrong, such as when an instrument didn't 
 _attempts = [0]
 
 
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.05)
+@pytest.mark.testerkit_retry(max_retries=2, delay_seconds=0.05)
 def test_intermittent_glitch(verify, psu, dmm) -> None:
     """First execution raises; retry catches it; the retry passes.
 
@@ -33,7 +33,7 @@ The marker also retries a reading outside its limit, so a unit near its limit ca
 ## Retry settings
 
 - **`max_retries`** is the number of extra attempts: with 2, the test runs at most three times.
-- **`delay`** is the wait before each retry, in seconds.
+- **`delay_seconds`** is the wait before each retry, in seconds.
 - **`when`** is what to retry: `errored` or `failed`; without it, both.
 
 A [sequence](../sequences/sequences.md), the YAML file that lists what to run, or a [profile](../profiles/profiles.md), a file of run settings, can hold them too. [Retry a step](retry-a-step.md) shows each place and which one applies.
@@ -49,7 +49,7 @@ An attempt with a failed reading and then an error in the test counts as errored
 
 ```python
 # tests/test_rail.py (the changed line)
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.05, when="errored")
+@pytest.mark.testerkit_retry(max_retries=2, delay_seconds=0.05, when="errored")
 def test_intermittent_glitch(verify, psu, dmm) -> None:
     ...  # the body stays the same
 ```

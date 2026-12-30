@@ -37,7 +37,7 @@ from testerkit import linear
 
 @pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
 @pytest.mark.testerkit_sweeps([{"vin": linear(start=4.5, stop=5.5, count=3)}])
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, when="failed")
+@pytest.mark.testerkit_retry(max_retries=2, delay_seconds=0.5, when="failed")
 def test_line_regulation(verify, dmm, vin: float) -> None:
     """Runs once for each input voltage."""
     verify("v_rail", dmm.measure_dc_voltage())
@@ -83,12 +83,12 @@ It takes no keywords: `testerkit_sweeps(vin=[1, 2])` is an error. See [Sweeps](.
 
 ### `testerkit_retry`
 
-`testerkit_retry(max_retries=0, delay=0.0, when=None)`
+`testerkit_retry(max_retries=0, delay_seconds=0.0, when=None)`
 
 | Argument | Meaning |
 |---|---|
 | `max_retries` | runs after the first one; 2 means at most three runs |
-| `delay` | seconds between runs |
+| `delay_seconds` | seconds between runs |
 | `when` | `"failed"` retries only a missed limit or a false `assert`, `"errored"` only other errors; left out, both |
 
 See [Retries](../tests/retries.md).
@@ -178,7 +178,7 @@ steps:
       v_rail: {low: 3.2, high: 3.4, unit: V}
     sweeps:
       - vin: {linear: {start: 4.5, stop: 5.5, count: 3}}
-    retry: {max_retries: 2, delay: 0.5, when: failed}
+    retry: {max_retries: 2, delay_seconds: 0.5, when: failed}
   - name: rail_at_pin
     test: tests/test_rail_plain.py::test_rail_at_pin
     characteristics: [rail_3v3]

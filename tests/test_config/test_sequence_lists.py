@@ -154,13 +154,13 @@ class TestUnknownKeys:
             (
                 {"test": T, "retry": {"max_attempts": 3}},
                 "retry.max_attempts",
-                "`retry:` takes: `max_retries`, `delay`, `when`",
+                "`retry:` takes: `max_retries`, `delay_seconds`, `when`",
                 "max_retries",
             ),
             (
                 {"action": T, "retry": {"bogus": 3}},
                 "retry.bogus",
-                "`retry:` takes: `max_retries`, `delay`, `when`",
+                "`retry:` takes: `max_retries`, `delay_seconds`, `when`",
                 None,
             ),
             (

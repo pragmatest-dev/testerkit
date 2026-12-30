@@ -679,7 +679,7 @@ _FILLED_DEFAULTS: dict[tuple[str, str], str] = {
     ("PartDefinition", "part_number"): "the file name",
     ("InstrumentDefinition", "name"): "`manufacturer` and `model`",
     ("MeasurementLimitConfig", "comparator"): "`GELE`; `EQ` for a text `nominal` alone",
-    ("StreamTuning", "checkpoint_cadence"): "a third of the session's idle lease",
+    ("StreamTuning", "checkpoint_interval_seconds"): "a third of the session's idle lease",
 }
 
 # One sentence for a group whose keys need it: the other forms an entry takes.

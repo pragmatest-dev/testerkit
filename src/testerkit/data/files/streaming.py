@@ -227,7 +227,7 @@ class _BaseSink:
         session_id: str,
         event_log: EventLog | None,
         run_id: UUID | None = None,
-        checkpoint_cadence: float | None = None,
+        checkpoint_interval_seconds: float | None = None,
     ) -> None:
         self._uri = uri
         self._files_dir = files_dir
@@ -240,11 +240,11 @@ class _BaseSink:
         self._byte_offset = 0
         self._closed = False
         # Stream liveness checkpoint: when set, the write path emits one
-        # ``FileCheckpoint`` (carrying byte_offset) per ``checkpoint_cadence``
+        # ``FileCheckpoint`` (carrying byte_offset) per ``checkpoint_interval_seconds``
         # so a long active file stream renews the session lease instead of going
         # silent on the spine. ``_last_spine_emit`` (monotonic) tracks the sink's
         # most recent event-log emission — FileStarted / checkpoint reset it.
-        self._checkpoint_cadence = checkpoint_cadence
+        self._checkpoint_interval_seconds = checkpoint_interval_seconds
         self._last_spine_emit: float | None = None
         # Resolve the live frame fan-out ONCE (not per chunk). ``None`` when no
         # catalog daemon serves this dir — the writer's hot path then skips all
@@ -334,12 +334,12 @@ class _BaseSink:
         """Emit a ``FileCheckpoint`` if a cadence of writing has elapsed since
         the sink's last spine event — one per cadence, carrying byte_offset, so a
         long active stream renews the session lease. No-op without a cadence/log."""
-        if self._checkpoint_cadence is None or self._event_log is None:
+        if self._checkpoint_interval_seconds is None or self._event_log is None:
             return
         now = time.monotonic()
         if (
             self._last_spine_emit is not None
-            and now - self._last_spine_emit < self._checkpoint_cadence
+            and now - self._last_spine_emit < self._checkpoint_interval_seconds
         ):
             return
         self._event_log.emit(

@@ -224,7 +224,7 @@ def stream(
         attributes=attributes,
         event_log=event_log,
         run_id=run_id,
-        checkpoint_cadence=_proj.stream.resolve_cadence(_proj.session.idle_lease_seconds),
+        checkpoint_interval_seconds=_proj.stream.resolve_cadence(_proj.session.idle_lease_seconds),
     )
     try:
         yield sink

@@ -103,7 +103,7 @@ default_station: bench_01
 
 channels:
   writer_flush_threshold: 10    # samples
-  writer_flush_interval: 0.2    # seconds
+  writer_flush_interval_seconds: 0.2    # seconds
 ```
 
 Only the `channels` lines are new. The disk is then written to more often. They apply to tests and to scripts that connect to a station.

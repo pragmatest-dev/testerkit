@@ -61,7 +61,7 @@ connections:
     instrument_role: dmm
     instrument_channel: "1"
     instrument_terminal: hi
-    route: {switch_role: mux, channels: [ch1], settling_ms: 5}
+    route: {switch_role: mux, channels: [ch1], settling_seconds: 0.005}
 """
 _FILES = {
     "testerkit.yaml": "name: example\n",
@@ -194,11 +194,11 @@ _CASES = {
     ),
     "wait": Case(
         "fixture",
-        "settling_ms: 5",
-        "settling_ms: -5",
-        "connections.v.route.settling_ms",
-        "`settling_ms: -5` is a wait below zero",
-        lambda ed: ed.route("v", "settling_ms", "-5", None),
+        "settling_seconds: 0.005",
+        "settling_seconds: -0.005",
+        "connections.v.route.settling_seconds",
+        "`settling_seconds: -0.005` is a wait below zero",
+        lambda ed: ed.route("v", "settling_seconds", "-0.005", None),
     ),
     "switch_channel": Case(
         "fixture",

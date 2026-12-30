@@ -825,7 +825,7 @@ def pytest_configure(config):
         "multi-key dict = zipped axes (paired argvalues). Stacking "
         "multiple testerkit_sweeps markers on one test is an error; put "
         "every level in the one list.",
-        "testerkit_retry(max_retries=N, delay=S, when='failed'|'errored'): Declare retry "
+        "testerkit_retry(max_retries=N, delay_seconds=S, when='failed'|'errored'): Declare retry "
         "policy — runner-neutral alias for retry markers. Translates to "
         "pytest-rerunfailures' @pytest.mark.flaky in pytest; OpenHTF / "
         "unittest wrappers map to their own retry primitives. "
@@ -1167,7 +1167,9 @@ def _open_session_for_pytest(session) -> None:
         options=project.channels,
         serve=True,
         event_log=scope.event_log,
-        checkpoint_cadence=project.stream.resolve_cadence(project.session.idle_lease_seconds),
+        checkpoint_interval_seconds=project.stream.resolve_cadence(
+            project.session.idle_lease_seconds
+        ),
         site=stream_site(session.config),
     )
     scope.attach_channel_store(channel_store)

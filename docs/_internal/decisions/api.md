@@ -53,8 +53,8 @@ such as `avg_s` → `avg_seconds`. An old setting is an error that gives the new
 Saved results from 0.7.0 on still open. Stay: `dt` and `t0` of a `Waveform`, `station_utc_offset_minutes`.
 Another unit needs its own decision, and its name is written out as well (`_milliseconds`, not `_ms`). *Why:* a
 YAML key or a column has no other place for its unit, and tools on the same bench differ (PyVISA's `timeout`
-is in milliseconds). Kubernetes and Prometheus write it out too. *Not built yet: #316; the saved names once
-the timing is agreed with Cloud. The options of `testerkit forward` are not covered.*
+is in milliseconds). Kubernetes and Prometheus write it out too. *Not built yet: the saved names, once the
+timing is agreed with Cloud. The options of `testerkit forward` are not covered.*
 
 **Y358 – A point in time ends in `_at` (2026-12-29):** the event in the past tense, then `_at`, as in
 `started_at`. So a reading's `timestamp`, also called `measurement_timestamp`, becomes `measured_at`
