@@ -8,10 +8,10 @@ These runs in the project `02-verify-example` are of two boards, the first teste
 $ testerkit runs
 Run ID         Started                    UUT Serial      Project              Station              Outcome    Phase
 -------------------------------------------------------------------------------------------------------------------------------
-0640c960-956b  2026-12-25T18:45:37-0700                   02-verify-example                         passed     development
-d6c7f004-5327  2026-12-25T18:45:34-0700   SN002           02-verify-example                         passed     development
-7e5a120d-2c3a  2026-12-25T18:45:31-0700   SN001           02-verify-example                         passed     development
-aff08ba1-9273  2026-12-25T18:45:29-0700   SN001           02-verify-example                         passed     development
+0640c960-956b  2026-12-25T18:45:37-0700                   02-verify-example    lab-pc               passed     development
+d6c7f004-5327  2026-12-25T18:45:34-0700   SN002           02-verify-example    lab-pc               passed     development
+7e5a120d-2c3a  2026-12-25T18:45:31-0700   SN001           02-verify-example    lab-pc               passed     development
+aff08ba1-9273  2026-12-25T18:45:29-0700   SN001           02-verify-example    lab-pc               passed     development
 ```
 
 TesterKit takes the serial number from the unit itself, from your command (`pytest --uut-serial-number=SN001`) or from a question before the first test. It never suggests an earlier number, because picking the last one would save one unit's data under another.

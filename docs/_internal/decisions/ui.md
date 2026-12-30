@@ -29,3 +29,11 @@ the reports take the colours from one place. *Why:* green for done claims a pass
 **Y330 – In the VS Code extension's side panel, a step or a reading says its outcome in its line unless
 it passed;** for a passed one the word shows when you point at the line. *Why:* problems stand out, and
 "passed" does not repeat down the list. *Amends Y326, whose word stands beside every colour.*
+
+**Y366 – What goes on now is in the top bar, not in the sidebar (2026-12-29).** The tests that run are a number
+beside the bell, such as "2 running", with a list like the bell's; nothing is shown while none runs. Each
+entry names the unit, the step and the station, never the run ID, and a click opens its readings, or the live
+page when it waits for an answer. A launch with several sites is one entry. The Active Tests block of the
+sidebar goes away. *Why:* it pushed the menu down with every test, and the entries of the menu are about the
+past. Rejected: a line in the sidebar that is always there, a list that opens out of the sidebar, and a count
+beside Results. *Built with #367.*

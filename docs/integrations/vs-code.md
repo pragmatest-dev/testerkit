@@ -4,7 +4,7 @@ At the end, you run and debug tests and [sequence](../sequences/sequences.md) st
 
 ## Test Explorer
 
-Open the project folder itself, the one with `testerkit.yaml`. A project made with `testerkit init` already has the settings that turn on pytest. In another project, add them to `.vscode/settings.json`:
+Open the project folder itself, the one with `testerkit.yaml`. A project made with `testerkit init` already has the settings that turn on pytest. In another project, the TesterKit extension adds them, if there is a `tests` folder and you haven't chosen a test setup yourself. Without the extension, add them to `.vscode/settings.json`:
 
 ```json
 {
@@ -60,7 +60,7 @@ Set a breakpoint in a test or a driver, and choose **Debug Test** on the test or
 
 **An output that a step switched on stays on while you are stopped.** The step's [`timeout_seconds`](../sequences/timeouts.md) doesn't end it while the debugger is attached. In a sequence, the cleanup steps also run when you quit the debugger with `q` at a `(Pdb)` prompt; [Debug a test](../tests/debug-a-test.md#debugger-exit) lists what each way of leaving does.
 
-The TesterKit extension adds **Run step** and **Debug** above each step of a sequence file, and a list of runs. It also gives Copilot TesterKit's [tools](../ai-agents/mcp-server.md), in VS Code 1.101 or later. For another assistant, use its command **Set Up AI Assistant**. The extension needs TesterKit 0.8.0 or later. Build it from a copy of the [TesterKit repository](https://github.com/pragmatest-dev/testerkit/tree/main/editors/vscode), with Node.js 22 or later installed:
+The TesterKit extension adds **Run step** and **Debug** above each step of a sequence file, and a list of runs. Set **Part** and **UUT** in its **Run** section to repeat a test on the same unit without typing its part number and serial number. Only development runs keep the serial number. Runs in any other phase ask for it each time, and a run on a fixture with several sites asks for each site's. It also gives Copilot TesterKit's [tools](../ai-agents/mcp-server.md), in VS Code 1.101 or later. **Set Up AI Assistant**, in the **…** menu of its **Project** section, adds the [skills](../ai-agents/skills.md) that tell Copilot when to use them, and sets up other assistants. The same menu updates TesterKit. The extension needs TesterKit 0.8.0 or later. Build it from a copy of the [TesterKit repository](https://github.com/pragmatest-dev/testerkit/tree/main/editors/vscode), with Node.js 22 or later installed:
 
 ```bash
 cd editors/vscode

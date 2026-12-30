@@ -272,6 +272,23 @@ def test_the_run_and_status_tools_carry_their_hints() -> None:
     assert tools["testerkit_run_status"]["annotations"]["readOnlyHint"] is True
 
 
+def test_every_tool_that_only_reads_says_so() -> None:
+    """An assistant asks the user before a call it can't tell is harmless. These five can start
+    a run, answer for a person, change files, talk to instruments or add refused runs again."""
+    asks = {
+        name
+        for name, tool in _listed_tools().items()
+        if not (tool["annotations"] or {}).get("readOnlyHint")
+    }
+    assert asks == {
+        "testerkit_run",
+        "testerkit_prompts",
+        "testerkit_project",
+        "testerkit_discover",
+        "testerkit_runs",
+    }
+
+
 def test_mock_instruments_is_optional_on_the_mcp_tool_like_the_launch_request() -> None:
     schema = _listed_tools()["testerkit_run"]["inputSchema"]
     assert set(schema["required"]) == {"project"}

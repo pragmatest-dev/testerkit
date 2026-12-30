@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { afterEach, beforeEach, test } = require('node:test');
 const { state, reset } = require('./vscode');
-const { copilotServers, toSetUp, isSetUp } = require('../assistants');
+const { copilotServers, copilotSkills, toSetUp, isSetUp } = require('../assistants');
 
 let home;
 let root;
@@ -52,6 +52,18 @@ test('each assistant is found set up where its own settings are', () => {
   assert.ok(!isSetUp('Claude Code', root), 'another project\'s setup does not count');
   put(path.join(home, '.claude.json'), 'not json');
   assert.ok(!isSetUp('Claude Code', root));
+});
+
+test('Copilot\'s skills are offered where there are none, and renewed where setup wrote them', () => {
+  assert.equal(copilotSkills(root), undefined, 'no Copilot');
+  state.installed = ['github.copilot-chat'];
+  assert.equal(toSetUp(root).label, 'GitHub Copilot');
+  assert.equal(copilotSkills(root).there, false);
+  put(path.join(root, '.claude', 'skills', 'testerkit-data', 'SKILL.md'), '');
+  assert.equal(copilotSkills(root), undefined, 'it reads Claude Code\'s');
+  assert.equal(toSetUp(root), undefined);
+  put(path.join(root, '.github', 'skills', 'testerkit-data', 'SKILL.md'), '');
+  assert.deepEqual([copilotSkills(root).there, copilotSkills(root).args], [true, ['setup', 'copilot', '--no-mcp']]);
 });
 
 test('Copilot gets the project\'s own TesterKit, once', () => {

@@ -158,10 +158,13 @@ class Project {
 
   python() { return setup.pythonOf(this.root); }
 
+  /** Nothing may start while the package is replaced. */
+  ready() { if (this.updating) throw new Error('TesterKit is being updated. Try again when that is done.'); }
+
   async command() {
+    this.ready();
     const python = await this.python();
-    if (!path.isAbsolute(python)) return 'testerkit';
-    return path.join(path.dirname(python), process.platform === 'win32' ? 'testerkit.exe' : 'testerkit');
+    return path.isAbsolute(python) ? setup.program(python) : 'testerkit';
   }
 
   async call(tool, args) {
@@ -226,7 +229,25 @@ class Project {
       sequence: this.chosen.sequence || config?.sequence || (this.defaults.default_sequence || null),
       station: this.chosen.station || (this.defaults.default_station || null),
       mock: this.chosen.mock ?? this.defaults.mock_instruments === 'true',
+      part: this.chosen.part || null,
+      serial: this.develops(profile) && !this.sites(profile).length ? this.chosen.serial || null : null,
     };
+  }
+
+  profile(id) { return (this.lists.profile || []).find((p) => p.id === id)?.config; }
+
+  /** Whether a run with this profile is development. Only there may a serial number be kept for the next
+   * run (Y33): elsewhere it could save one unit's results under another. */
+  develops(profile) {
+    if (!profile) return true;
+    const config = this.profile(profile);
+    return Boolean(config) && (config.test_phase || 'development') === 'development';
+  }
+
+  /** The sites of the fixture that a run uses, by default the profile's or else the project's, if it has several. */
+  sites(profile, fixture = this.profile(profile)?.fixture || this.defaults.default_fixture) {
+    const sites = (this.lists.fixture || []).find((e) => e.id === fixture)?.sites || [];
+    return sites.length > 1 ? sites : [];
   }
 
   choose(change) {
@@ -239,7 +260,7 @@ class Project {
   // --- the four views ------------------------------------------------------------------------
 
   nextItems() {
-    const { profile, sequence, station, mock } = this.upNext();
+    const { profile, sequence, station, mock, part, serial } = this.upNext();
     const row = (label, value, command, icon) => item(label, {
       description: value, icon, command: { command: 'testerkit.' + command, title: 'Change' },
       tooltip: 'Click to change',
@@ -249,6 +270,8 @@ class Project {
       row('Sequence', sequence || 'none', 'chooseSequence', 'list-ordered'),
       row('Station', station || 'none', 'chooseStation', 'server-environment'),
       row('Instruments', mock ? 'Mock (simulated)' : 'Real', 'chooseInstruments', mock ? 'beaker' : 'zap'),
+      row('Part', part || 'none', 'choosePart', 'circuit-board'),
+      row('UUT', serial || (this.sites(profile).length ? 'asked for each site' : 'asked at each run'), 'chooseUut', 'tag'),
     ];
   }
 
@@ -281,10 +304,11 @@ class Project {
       this.runItem(run, `${run.uut_serial_number || 'No serial'} ${run.outcome}`, this.failure(this.details.get(run.run_id)))))];
   }
 
-  /** Each unit's runs that failed a sequence it has not passed since. Passing only some of the steps does not count. */
+  /** Each unit's runs that failed a sequence it has not passed since. Passing only some of the steps does not count, nor does a rehearsal. */
   async findFailing() {
     const failing = [];
-    for (const [, runs] of this.units()) {
+    for (const [, all] of this.units()) {
+      const runs = all.filter((r) => !r.run_rehearsal);
       const settled = new Set();
       for (const [i, run] of runs.entries()) {
         if (!run.ended_at || settled.has(run.sequence_id)) continue;
@@ -354,7 +378,7 @@ class Project {
     });
     const assistant = assistants.toSetUp(this.root);
     return assistant ? [item('Set Up AI Assistant', {  // First: at the end, a longer project hides it.
-      icon: 'sparkle', description: assistant.label, tooltip: `${assistant.label} does not have TesterKit's tools in this project.`,
+      icon: 'sparkle', description: assistant.label, tooltip: `${assistant.label} is not set up for TesterKit in this project.`,
       command: { command: 'testerkit.setupAssistant', title: 'Set Up AI Assistant' },
     }), ...kinds] : kinds;
   }
@@ -410,7 +434,7 @@ class Project {
     const seen = this.details.get(run.run_id);
     const some = !BAD.has(run.outcome) && seen && partial(seen) ? ' (some steps)' : '';
     return item(label || (run.ended_at ? (run.outcome || 'ended') + some : 'running'), {
-      description: about || [when(run.started_at), run.station_definition, run.profile_id || run.sequence_id].filter(Boolean).join(' · '),
+      description: about || [when(run.started_at), run.run_rehearsal && `Rehearsal of ${run.test_phase}`, run.station_definition, run.profile_id || run.sequence_id].filter(Boolean).join(' · '),
       tooltip: run.message || undefined, contextValue: BAD.has(run.outcome) ? 'badRun' : 'run', run, ...outcomeIcon(run.ended_at ? run : { started_at: run.started_at }),
       children: () => this.runSteps(run),
     });
@@ -501,28 +525,54 @@ class Project {
   }
 
   async start(target, debug = false) {
-    const { profile, sequence, station, mock } = { ...this.upNext(), ...target?.as };
+    const { profile, sequence, station, mock, part, fixture, rehearse, phase, ...next } = { ...this.upNext(), ...target?.as };
     const chosen = target?.sequence || sequence;
     const ofProfile = profile && (!target?.sequence || target.sequence === sequence);
     const what = target?.step ? `${chosen} › ${target.step}`
       : target?.steps ? `${chosen} › ${target.steps.join(', ')}` : chosen || 'the project\'s tests';
-    const serial = await vscode.window.showInputBox({
-      title: `${debug ? 'Debug' : 'Run'} ${what} on ${station || 'no station'} with ${mock ? 'mock' : 'REAL'} instruments`,
-      prompt: 'Serial number of the unit', placeHolder: 'SN-0001', value: target?.serial, ignoreFocusOut: true,
-      validateInput: (text) => (text.trim() ? null : 'Type the serial number of the unit on the bench'),
-    });
-    if (!serial) return;
-    const args = ['-m', 'pytest', mock ? '--mock-instruments' : '--no-mock-instruments', '--uut-serial-number', serial.trim()];
+    // A rerun names the fixture of its run, null if it had none: another one may be the default by now.
+    const sites = this.sites(ofProfile && profile, fixture);
+    const one = sites.length && target?.site !== undefined;  // A rerun tests one unit again, at its site.
+    const each = sites.length && !one;
+    const develops = phase ? phase === 'development' : this.develops(ofProfile && profile);
+    const kept = !sites.length && !rehearse && develops && next.serial;
+    const quiet = kept && (target?.serial || kept) === kept;
+    const serials = quiet ? [kept] : [];
+    for (let i = 0; !quiet && i < (each ? sites.length : 1); i++) {
+      const at = one ? target.site : i;
+      const serial = await vscode.window.showInputBox({
+        title: `${debug ? 'Debug' : 'Run'} ${what}${part ? ', part ' + part : ''} on ${station || 'no station'} with ${mock ? 'mock' : 'REAL'} instruments${rehearse ? ', as a rehearsal' : ''}`,
+        prompt: 'Serial number of the unit' + (sites.length ? ` at site ${sites[at]?.name || at}` : ''),
+        placeHolder: 'SN-0001', value: each ? target?.serials?.[i] : target?.serial, ignoreFocusOut: true,
+        validateInput: (text) => {
+          if (!text.trim()) return 'Type the serial number of the unit on the bench';
+          if (each && text.includes(',')) return 'With several sites, a serial number cannot have a comma';
+          return serials.includes(text.trim()) ? 'This unit is already at another site' : null;
+        },
+      });
+      if (!serial?.trim()) return;
+      serials.push(serial.trim());
+    }
+    const args = ['-m', 'pytest', mock ? '--mock-instruments' : '--no-mock-instruments',
+      ...(each ? ['--uut-serial-numbers', serials.map((serial, i) => `${i}=${serial}`).join(',')] : ['--uut-serial-number', serials[0]])];
+    if (one) args.push('--site', String(target.site));
+    if (part) args.push('--uut-part-number', part);
     if (ofProfile) args.push('--test-profile', profile);
     else {
       args.push('--no-test-profile');
       if (chosen) args.push('--sequence', chosen);
     }
     if (station) args.push('--station', station);
+    if (fixture) args.push('--fixture', fixture);
+    // Nobody was asked for this unit, so the run must not count, whatever phase the environment sets.
+    if (quiet) args.push('--test-phase', 'development');
+    else if (phase && phase !== (ofProfile && this.profile(profile)?.test_phase)) args.push('--test-phase', phase);
+    if (rehearse) args.push('--rehearse');
     for (const step of target?.steps || (target?.step ? [target.step] : [])) args.push(`sequences/${chosen}.yaml::${step}`);
-    const name = `${serial.trim()} ${what}`;
+    const name = `${serials.join(' + ')} ${what}`;
     const some = target?.step || target?.steps;
-    this.whole.set(name, some && (() => this.start({ ...target, step: undefined, steps: undefined, serial: serial.trim() }, debug)));
+    this.whole.set(name, some && (() => this.start({ ...target, step: undefined, steps: undefined, serial: serials[0], serials }, debug)));
+    this.ready();
     if (debug) await this.debug(name, args.slice(2));
     else await this.inTerminal(name, args);
   }
@@ -530,8 +580,10 @@ class Project {
   /** A run TesterKit refused (a phase that requires every step, a wrong name): nothing ran. pytest prints the reason first. */
   async refused(name, whole = this.whole.get(name)) {
     const all = 'Run Whole Sequence';
+    // TesterKit takes the only fixture when a step needs one, which is known only after the start.
+    const unnamed = !this.defaults.default_fixture && (this.lists.fixture || []).some((f) => this.sites(null, f.id).length);
     const got = await vscode.window.showErrorMessage(
-      `The run did not start: ${name}. Scroll up in its terminal for the reason.`, ...(whole ? [all] : []));
+      `The run did not start: ${name}. Scroll up in its terminal for the reason.${unnamed ? ' For a fixture with several sites, set default_fixture in testerkit.yaml.' : ''}`, ...(whole ? [all] : []));
     if (got === all) await whole();
   }
 
@@ -589,7 +641,7 @@ class Project {
     else if (!names.length) vscode.window.showInformationMessage('No run started from this window is going. Stop a run where it was started.');
   }
 
-  /** The failed steps of a run again: same unit, sequence, profile and station. */
+  /** The failed steps of a run again: same unit, sequence, profile, phase, station, fixture and site. */
   async rerunFailed(run) {
     const { steps } = await this.detail(run);
     const failed = run.sequence_id ? failedSteps(steps) : [];
@@ -600,8 +652,11 @@ class Project {
       return;
     }
     await this.start({
-      sequence: run.sequence_id, steps: failed, serial: run.uut_serial_number,
-      as: { sequence: run.sequence_id, profile: run.profile_id, station: run.station_definition },
+      sequence: run.sequence_id, steps: failed, serial: run.uut_serial_number, site: run.site_index ?? 0,
+      as: {
+        sequence: run.sequence_id, profile: run.profile_id, station: run.station_definition, part: run.uut_part_number,
+        fixture: run.fixture_definition || null, rehearse: run.run_rehearsal, phase: run.test_phase,
+      },
     });
   }
 
@@ -896,6 +951,7 @@ async function activate(context) {
 
   /** Shows the project, or what is missing before there is one. */
   const look = async () => {
+    if (project?.updating) return;  // The end of the update looks again.
     const folder = projectFolder();
     const found = folder && await setup.look(folder.uri.fsPath);
     const state = folder ? setup.stateOf(found) : folders().length ? 'none' : 'closed';
@@ -923,6 +979,7 @@ async function activate(context) {
     version = found.version;
     tools.fire();  // Now that there is a project to ask.
     await project.open();
+    await setup.showTests(folder);
   };
   let checking = Promise.resolve();
   const check = () => (checking = checking.then(look).catch((e) => log(e.stack || e.message)));
@@ -934,7 +991,22 @@ async function activate(context) {
     try { await run(folder.uri.fsPath); } catch (e) { vscode.window.showErrorMessage(e.message); }
     await check();
   };
-  const buttons = { createProject: setup.create, install: setup.install, choosePython: setup.choosePython };
+  const buttons = {
+    createProject: (root) => setup.create(root, assistants.copilotSkills(root)),
+    install: (root) => {
+      if (project?.live.size) throw new Error('A run is going. Update TesterKit when it has ended.');
+      return setup.install(root, assistants.copilotSkills(root), () => {
+        if (!project) return;
+        if (project.live.size) throw new Error('A run is going. Update TesterKit when it has ended.');
+        project.updating = true;
+        project.close();
+        project.page?.kill();
+        using = null;
+        tools.fire();
+      }).finally(() => { if (project) project.updating = false; });
+    },
+    choosePython: setup.choosePython,
+  };
   for (const [name, run] of Object.entries(buttons)) {
     context.subscriptions.push(vscode.commands.registerCommand('testerkit.' + name, button(run)));
   }
@@ -975,6 +1047,26 @@ async function activate(context) {
         { label: '$(zap) Real', description: 'drives the instruments on the bench', mock: false },
       ], { title: 'Instruments for the next run' });
       if (got) project.choose({ mock: got.mock });
+    },
+    choosePart: async () => {
+      const other = { label: '$(edit) Another part number…', other: true };
+      const known = (project.lists.part || []).map((p) => ({ label: p.part_number, description: p.name || '' }));
+      const got = await vscode.window.showQuickPick([{ label: 'No part', none: true }, ...known, other], { title: 'Part for the next runs' });
+      if (!got) return;
+      const part = got.other ? await vscode.window.showInputBox({ title: 'Part for the next runs', prompt: 'Part number', value: project.chosen.part }) : got.none ? '' : got.label;
+      if (part === undefined || part.trim() === (project.chosen.part || '')) return;
+      project.choose({ part: part.trim(), serial: '' });  // The kept unit is one of the other part.
+    },
+    chooseUut: async () => {
+      if (!project.develops(project.upNext().profile)) {
+        vscode.window.showInformationMessage('This profile is not for development, so each run asks for its UUT.');
+        return;
+      }
+      const serial = await vscode.window.showInputBox({
+        title: 'UUT for the next development runs', prompt: 'Serial number. Runs use it without asking. Empty: ask at each run.',
+        placeHolder: 'SN-0001', value: project.chosen.serial,
+      });
+      if (serial !== undefined) project.choose({ serial: serial.trim() });
     },
     openRun: (it) => project.openRun(it.run),
     openLastRun: () => project.runs[0] && project.openRun(project.runs[0]),

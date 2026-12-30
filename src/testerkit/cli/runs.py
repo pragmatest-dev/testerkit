@@ -23,7 +23,7 @@ from testerkit.data.measurement_text import (
     step_status,
     values_text,
 )
-from testerkit.data.models import Outcome
+from testerkit.data.models import Outcome, station_label
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
 from testerkit.execution.phase_policy import phase_label, rehearsal_line
 
@@ -283,23 +283,32 @@ def _echo_refused_table(refused_runs: list[Any], utc_mode: bool) -> None:
 
 
 def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
-    """Print the runs as a fixed-width table."""
+    """Print the runs as a fixed-width table; Station is as wide as its longest value."""
+    stations = [
+        station_label(
+            name=run.station_name,
+            definition=run.station_definition,
+            serial_number=run.station_serial_number,
+            hostname=run.station_hostname,
+        )
+        for run in test_runs
+    ]
+    width = max([20, *map(len, stations)])
 
     click.echo(
         f"{'Run ID':<14} {'Started':<26} {'UUT Serial':<15} "
-        f"{'Project':<20} {'Station':<20} {'Outcome':<10} {'Phase':<16}"
+        f"{'Project':<20} {'Station':<{width}} {'Outcome':<10} {'Phase':<16}"
     )
-    click.echo("-" * 127)
+    click.echo("-" * (107 + width))
 
-    for run in test_runs:
+    for run, station in zip(test_runs, stations, strict=True):
         run_id = short_run_id(run.run_id)
         started = format_ts(run.started_at, utc=utc_mode)
         uut = run.uut_serial_number or ""
         project = run.project_name or ""
-        station = run.station_definition or ""
         outcome = run.outcome or "RUNNING"
         click.echo(
-            f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<20} {outcome:<10} "
+            f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<{width}} {outcome:<10} "
             f"{phase_label(run.test_phase, run.run_rehearsal):<16}"
         )
 

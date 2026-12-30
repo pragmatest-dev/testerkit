@@ -1137,6 +1137,7 @@ Configure TesterKit for GitHub Copilot (VS Code + CLI).
 | Argument / option | Type | Description |
 |---|---|---|
 | `--print-only` | `flag` | Print config instead of installing |
+| `--no-mcp` | `flag` | Leave out .vscode/mcp.json, where the TesterKit extension gives Copilot the tools. |
 
 #### `testerkit setup cursor`
 

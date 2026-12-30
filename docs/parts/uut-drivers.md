@@ -115,7 +115,7 @@ This run in the phase `production` was started without `--uut-serial-number`, an
 
 ```text
 Run ID         UUT Serial      Station              Outcome    Phase
-f2180296-888a  PB-0001         bench_01             passed     production
+f2180296-888a  PB-0001         Bench 01             passed     production
 ```
 
 A serial number that you give as well must be the same, or no test runs:
