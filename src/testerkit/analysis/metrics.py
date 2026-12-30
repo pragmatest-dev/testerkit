@@ -333,12 +333,13 @@ def _run_time_stats(runs: list[dict]) -> dict:
 
 def _step_time_stats(rows: list[dict]) -> dict:
     """Compute per-step duration stats."""
-    # Deduplicate to one entry per (run_id, step_name)
+    # Deduplicate to one entry per (run_id, step). A step is its path: two calls of a
+    # sequence have steps of one name.
     seen: set[tuple] = set()
     by_step: dict[str, list[float]] = defaultdict(list)
 
     for r in rows:
-        step = r.get("step_name")
+        step = r.get("step_path") or r.get("step_name")
         started = r.get("step_started_at")
         ended = r.get("step_ended_at")
         if not step or started is None or ended is None:
@@ -364,8 +365,8 @@ def _step_time_stats(rows: list[dict]) -> dict:
     result = _compute_duration_stats(all_durations)
 
     per_step = {}
-    for step_name in sorted(by_step):
-        per_step[step_name] = _compute_duration_stats(by_step[step_name])
+    for step in sorted(by_step):
+        per_step[step] = _compute_duration_stats(by_step[step])
     result["per_step"] = per_step
 
     return result

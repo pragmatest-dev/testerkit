@@ -44,7 +44,7 @@ Concept page: [Pareto](../analysis/pareto.md)
 |---|---|---|---|
 | `part` | `failed` and `errored` runs | runs that have ended, with or without readings | each part number |
 | `step` | `failed` and `errored` attempts | attempts of the step, in runs that have ended | each step path |
-| `measurement` | `failed` readings | readings | each part, station, step and measurement name |
+| `measurement` | `failed` readings | readings | each part, station, step path and measurement name |
 
 - **Rate:** failed / total. By step, skipped attempts are in the total.
 - **Without a value:** a run without a part number has no row by part, and a step without a path has none by step.

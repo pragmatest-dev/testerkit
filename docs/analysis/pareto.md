@@ -12,7 +12,7 @@ You choose what the failures are grouped by:
 |---|---|---|
 | `part` (default) | a part number | failed and errored runs |
 | `step` | a [step](../sequences/steps.md), one named part of a test | failed and errored attempts of the step |
-| `measurement` | a measurement of a step, on one part and station | failed readings |
+| `measurement` | a measurement of a step, on one part and station; a step that a sequence calls twice has a row for each call | failed readings |
 
 `Rate` is the failed ones divided by all in the same row. The order follows the number of failures, not the rate.
 

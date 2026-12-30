@@ -883,7 +883,8 @@ _PARETO_SQL = """
 SELECT
     COALESCE(uut_part_number, 'unknown') AS part,
     COALESCE(station_hostname, 'unknown') AS station,
-    step_name,
+    COALESCE(NULLIF(step_path, ''), step_name) AS step_path,
+    ANY_VALUE(step_name) AS step_name,
     measurement_name,
     COUNT(*) AS total_count,
     COUNT(*) FILTER (WHERE measurement_outcome = 'failed') AS fail_count,
@@ -892,7 +893,7 @@ SELECT
 FROM measurements
 WHERE true
     {and_clauses}
-GROUP BY part, station, step_name, measurement_name
+GROUP BY part, station, COALESCE(NULLIF(step_path, ''), step_name), measurement_name
 HAVING COUNT(*) FILTER (WHERE measurement_outcome = 'failed') > 0
 ORDER BY fail_count DESC
 LIMIT {top_n}
@@ -1423,7 +1424,8 @@ class MeasurementsQuery:
     ) -> list[ParetoRow]:
         """Failure pareto analysis: top failure modes by count.
 
-        Returns one row per (part, station, step, measurement).
+        Returns one row per (part, station, step, measurement). A step is identified by its
+        path, so one that two calls of a sequence share has a row for each.
         """
         sql = _PARETO_SQL.format(
             and_clauses=_build_and_clauses(

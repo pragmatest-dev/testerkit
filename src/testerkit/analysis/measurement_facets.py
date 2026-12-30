@@ -259,6 +259,7 @@ class ParetoRow(BaseModel):
 
     part: str
     station: str
+    step_path: str | None = None
     step_name: str | None = None
     measurement_name: str | None = None
     total_count: int
@@ -268,7 +269,7 @@ class ParetoRow(BaseModel):
     def to_bucket_dict(self) -> dict[str, object]:
         """Normalize to the shared failure-pareto display shape."""
         return {
-            "bucket": f"{self.step_name or ''}: {self.measurement_name or ''}",
+            "bucket": f"{self.step_path or ''}: {self.measurement_name or ''}",
             "failed_count": self.fail_count,
             "total": self.total_count,
             "fail_rate_pct": self.fail_rate,
