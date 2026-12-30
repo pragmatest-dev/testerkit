@@ -10,6 +10,7 @@ const setup = require('./setup');
 
 const RUN_POLL_MS = 2000;
 const MARK_RUNS = 10;
+const LISTED_RUNS = 10;  // The Results page has the rest.
 const PYTEST_INTERRUPTED = 2;  // pytest's exit code for a stopped run, and for files that do not load
 const PYTEST_REFUSED = 4;  // pytest's exit code for a run that was not started
 const KINDS = [
@@ -36,7 +37,7 @@ const MARKS = { passed: 'passed', done: 'done', failed: 'failed', aborted: 'fail
 const BAD = new Set(['failed', 'errored', 'terminated', 'aborted']);
 
 let output;
-const log = (text) => output.appendLine(text);
+const log = (text) => output?.appendLine(text);
 
 function item(label, options = {}) {
   const { children, icon, color, open, ...rest } = options;
@@ -104,11 +105,21 @@ const reason = (step) => {
 const topStep = (step) => (step.step_path || step.step_name).split('/')[0];
 const sequenceId = (file) => path.basename(file).replace(/\.ya?ml$/, '');
 
+/** The bad readings of an attempt that still count. A sweep's vectors share one attempt, and only the one
+ * that went wrong is tried again: its new readings take the place of the old ones, the others stay. */
+function badReadings(step, later) {
+  const again = new Set(later.flatMap((s) => s.measurements.map((m) => m.vector_index)));
+  return step.measurements.filter((m) => BAD.has(m.measurement_outcome) && !again.has(m.vector_index));
+}
+const laterTries = (step, steps) => steps.filter((s) => s.step_path === step.step_path && s.vector_outer_index === step.vector_outer_index && s.step_retry > step.step_retry);
+const stayedBad = (step, steps) => {
+  const later = laterTries(step, steps);
+  return BAD.has(step.outcome) && (!later.length || badReadings(step, later).length > 0);
+};
+
 /** The steps whose last attempt failed. Setup and cleanup run with any step, so they are not picked. */
 function failedSteps(steps) {
-  const last = new Map();
-  for (const step of steps) if (step.step_section === 'main') last.set(step.step_path || step.step_name, step);
-  const failed = [...last].filter(([, s]) => BAD.has(s.outcome)).map(([name]) => name);
+  const failed = [...new Set(steps.filter((s) => s.step_section === 'main' && stayedBad(s, steps)).map((s) => s.step_path || s.step_name))];
   return failed.filter((name) => !failed.some((other) => other.startsWith(name + '/')));  // A call step: its own failed steps.
 }
 
@@ -150,7 +161,8 @@ class Project {
     this.next = new Tree('testerkit.next', () => this.nextItems());
     this.attention = new Tree('testerkit.attention', () => this.attentionItems());
     this.project = new Tree('testerkit.project', () => this.projectItems());
-    this.tree = new Tree('testerkit.runs', () => this.unitItems());
+    this.calm = new Tree('testerkit.calm', () => []);  // Needs Attention, collapsed while it is empty.
+    this.tree = new Tree('testerkit.runs', () => this.runRows());
     this.step = new Tree('testerkit.step', () => this.stepRows);
     this.bar = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.lenses = new vscode.EventEmitter();
@@ -320,7 +332,9 @@ class Project {
         if (!run.ended_at || settled.has(run.sequence_id)) continue;
         const bad = BAD.has(run.outcome);
         const failedBefore = () => runs.slice(i + 1).some((r) => r.sequence_id === run.sequence_id && BAD.has(r.outcome));
-        if (!bad && failedBefore() && partial(await this.detail(run))) continue;
+        // Of a run that cannot be read, nobody knows whether it was whole: the failure stays listed.
+        const some = () => this.detail(run).then(partial, (e) => { log(e.message); return true; });
+        if (!bad && failedBefore() && await some()) continue;
         settled.add(run.sequence_id);
         if (bad) failing.push(run);
       }
@@ -330,10 +344,11 @@ class Project {
 
   /** The first reading outside its limit, else why a step ended badly. */
   failure(view) {
-    for (const step of view?.steps || []) {
-      const bad = step.measurements.find((m) => BAD.has(m.measurement_outcome));
+    const steps = view?.steps || [];
+    for (const step of steps) {
+      const [bad] = badReadings(step, laterTries(step, steps));
       if (bad) return `${bad.measurement_name} ${number(bad.measurement_value)} ${bad.measurement_unit || ''}, ${limitText(bad)}`;
-      if (BAD.has(step.outcome) && reason(step)) return reason(step);
+      if (stayedBad(step, steps) && reason(step)) return reason(step);
     }
     return undefined;
   }
@@ -343,7 +358,8 @@ class Project {
     this.tree.refresh();
     const items = this.attentionItems();
     const count = items.length;
-    this.attention.view.badge = { value: count, tooltip: count === 1 ? '1 needs attention' : count + ' need attention' };
+    vscode.commands.executeCommand('setContext', 'testerkit.needsAttention', count > 0);
+    this.attention.view.badge = count ? { value: count, tooltip: count === 1 ? '1 needs attention' : count + ' need attention' } : undefined;
     this.attention.refresh();
     const unread = items.filter((it) => it.run && !this.details.has(it.run.run_id));
     if (unread.length) {
@@ -428,20 +444,21 @@ class Project {
     }));
   }
 
-  unitItems() {
-    return [...this.units()].map(([serial, runs], i) => item(serial || 'No serial number', {
-      description: runs[0].uut_part_number || '', open: i < 3, id: 'unit:' + serial,
-      ...outcomeIcon(runs[0].ended_at && this.failing.find((run) => runs.includes(run)) || runs[0]),
-      children: runs.map((run) => this.runItem(run)),
-    }));
+  runRows() {
+    if (!this.runs.length) return [];
+    return [...this.runs.filter((run, i) => i < LISTED_RUNS || !run.ended_at).map((run) => this.runItem(run)), item('All Runs', {
+      icon: 'list-unordered', tooltip: 'Open the Results page', command: { command: 'testerkit.openResults', title: 'All Runs' },
+    })];
   }
 
   runItem(run, label, about) {
     const seen = this.details.get(run.run_id);
     const some = !BAD.has(run.outcome) && seen && partial(seen) ? ' (some steps)' : '';
-    return item(label || (run.ended_at ? (run.outcome || 'ended') + some : 'running'), {
-      description: about || [when(run.started_at), run.run_rehearsal && `Rehearsal of ${run.test_phase}`, run.station_definition, run.profile_id || run.sequence_id].filter(Boolean).join(' · '),
-      tooltip: run.message || undefined, contextValue: BAD.has(run.outcome) ? 'badRun' : 'run', run, ...outcomeIcon(run.ended_at ? run : { started_at: run.started_at }),
+    const word = (run.ended_at ? run.outcome || 'ended' : 'running') + some;
+    const unit = run.uut_serial_number || 'No serial number';
+    return item(label || unit, {
+      description: about || [word === 'passed' ? '' : word, run.profile_id || run.sequence_id, when(run.started_at), run.run_rehearsal && `Rehearsal of ${run.test_phase}`].filter(Boolean).join(' · '),
+      tooltip: [`${unit}: ${word}`, run.uut_part_number, run.station_definition, run.message].filter(Boolean).join('\n'), id: run.run_id, contextValue: BAD.has(run.outcome) ? 'badRun' : 'run', run, ...outcomeIcon(run.ended_at ? run : { started_at: run.started_at }),
       children: () => this.runSteps(run),
     });
   }
@@ -868,13 +885,17 @@ class Project {
     throw ended;
   }
 
-  async openRun(run) {
+  openRun(run) {
     const title = [run.uut_serial_number || 'Run', run.sequence_id].filter(Boolean).join(' · ');
+    return this.openPage(title, (run.ended_at ? 'results/' : 'live/') + run.run_id);
+  }
+
+  /** One of TesterKit's own pages, in a tab beside the code. */
+  async openPage(title, where) {
     const panel = vscode.window.createWebviewPanel('testerkit.page', title, vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
-    panel.webview.html = '<body style="font-family:var(--vscode-font-family);padding:2em">Opening the run…</body>';
+    panel.webview.html = '<body style="font-family:var(--vscode-font-family);padding:2em">Opening…</body>';
     try {
       const port = await this.server();
-      const where = run.ended_at ? 'results/' + run.run_id : 'live/' + run.run_id;
       // The outside address of the server: WSL, Codespaces and a browser each give their own.
       const outside = await vscode.env.asExternalUri(vscode.Uri.parse(`http://127.0.0.1:${port}/`));
       const url = outside.toString(true).replace(/\/?$/, '/') + where;
@@ -1077,6 +1098,7 @@ async function activate(context) {
       if (serial !== undefined) project.choose({ serial: serial.trim() });
     },
     openRun: (it) => project.openRun(it.run),
+    openResults: () => project.openPage('Results', 'results'),
     openLastRun: () => project.runs[0] && project.openRun(project.runs[0]),
     openLastFailure: () => {
       const run = project.runs.find((r) => BAD.has(r.outcome));

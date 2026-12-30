@@ -14,7 +14,7 @@ let details;
 let runs;
 
 const step = (step_path, outcome, more) => ({
-  step_path, step_name: step_path, step_section: 'main', outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
+  step_path, step_name: step_path, step_section: 'main', step_retry: 0, outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
 });
 const left = (name) => step(name, 'skipped', { message: 'not selected (narrowed by sequences/rail.yaml::a)' });
 /** The next run, newest first as TesterKit lists them. */
@@ -134,9 +134,31 @@ test('a reading says its outcome the same way', () => {
 
 test('failed steps: the last attempt counts, setup and cleanup never', () => {
   assert.deepEqual(failedSteps([
-    step('retried', 'failed'), step('retried', 'passed'), step('bad', 'failed'),
+    step('retried', 'failed'), step('retried', 'passed', { step_retry: 1 }), step('bad', 'failed'),
     step('power_on', 'errored', { step_section: 'setup' }), step('power_off', 'errored', { step_section: 'cleanup' }),
   ]), ['bad']);
+});
+
+test('the reason is that of a step that stayed bad, not of an attempt that a retry made good', () => {
+  assert.equal(project.failure({ steps: [
+    step('glitch', 'errored', { message: 'VISA timeout' }), step('glitch', 'passed', { step_retry: 1 }), step('idle', 'errored', { message: 'no supply' }),
+  ] }), 'no supply');
+});
+
+test('a retry of one condition does not hide another that failed', () => {
+  const read = (vector_index, measurement_outcome) => ({ measurement_name: 'v', measurement_value: vector_index, vector_index, measurement_outcome });
+  const steps = [step('sweep', 'errored', { measurements: [read(0, 'failed'), read(1, 'failed')] }), step('sweep', 'passed', { step_retry: 1, measurements: [read(1, 'passed')] })];
+  assert.deepEqual(failedSteps(steps), ['sweep']);
+  assert.match(project.failure({ steps }), /^v 0 /);
+});
+
+test('a run that cannot be read does not clear its unit', async () => {
+  ran('A', 'failed', [step('a', 'failed')]);
+  ran('A', 'passed', [step('a', 'passed')]);
+  const { detail } = project;
+  project.detail = (run) => (run === runs[0] ? Promise.reject(new Error('not readable')) : detail(run));
+  await project.poll();
+  assert.deepEqual(await attention(), ['A']);
 });
 
 test('failed steps: a call gives way to its own failed steps', () => {
@@ -150,6 +172,19 @@ test('Rerun Failed uses the failed run\'s unit, profile and station', async () =
   assert.equal(state.shown[0].options.value, 'A');
   assert.deepEqual(state.tasks[0].execution.args, ['-m', 'pytest', '--mock-instruments', '--uut-serial-number', 'A', '--test-profile', 'dev',
     '--station-definition', 'bench_02', 'sequences/rail.yaml::a', 'sequences/rail.yaml::c']);
+});
+
+test('the newest ten runs are listed, one line each, then a way to all of them', async () => {
+  assert.deepEqual(project.runRows(), [], 'the empty text shows');
+  for (let i = 1; i <= 12; i++) ran('SN-' + i, i === 12 ? 'failed' : 'passed', [step('a', 'passed')], { started_at: new Date().toISOString() });
+  await project.poll();
+  const rows = project.runRows();
+  assert.deepEqual([rows.length, rows[0].label, rows[9].label, rows[10].label], [11, 'SN-12', 'SN-3', 'All Runs']);
+  assert.match(rows[0].description, /^failed · rail · /);
+  assert.match(rows[1].description, /^rail · /);
+  runs[11].ended_at = null;
+  await project.poll();
+  assert.equal(project.runRows()[10].label, 'SN-1', 'a run still going is always listed');
 });
 
 test('without a serial number nothing runs', async () => {
@@ -373,4 +408,13 @@ test('every command in the manifest exists, and every command the code runs is i
   }
   const known = new Set([...manifest.matchAll(/"command":"(testerkit\.\w+)"/g)].map((m) => m[1]));
   for (const [, used] of manifest.matchAll(/command:(testerkit\.\w+)/g)) assert.ok(known.has(used), used);
+});
+
+test('setup is in the menu of the first section too: VS Code keeps the one above it to itself', () => {
+  const menu = require('../package.json').contributes.menus['view/title'];
+  for (const name of ['install', 'choosePython', 'setupAssistant', 'showLog']) {
+    const { when } = menu.find((entry) => entry.command === `testerkit.${name}`);
+    const shown = new RegExp(when.match(/^view =~ \/(.*)\/$/)[1]);
+    assert.ok(shown.test('testerkit.next') && shown.test('testerkit.project') && !shown.test('testerkit.runs'), name);
+  }
 });
