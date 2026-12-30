@@ -39,6 +39,7 @@ from testerkit.data.models import Outcome
 from testerkit.execution._state import get_current_run_scope
 from testerkit.execution.site_runner import is_orchestrator_mode
 from testerkit.execution.step_timeout import suspended_step_timeout
+from testerkit.execution.verify import is_failed_check
 from testerkit.prompts import PromptStoppedError
 from testerkit.pytest_plugin.pytest_internals import finish_interrupted_start
 from testerkit.pytest_plugin.sequence_levels import levels_of
@@ -465,7 +466,7 @@ class SequenceCleanup:
             return None
         if issubclass(call.excinfo.type, PromptStoppedError):
             return None
-        is_check = call.when == "call" and issubclass(call.excinfo.type, AssertionError)
+        is_check = call.when == "call" and is_failed_check(call.excinfo.value)
         return "failed" if is_check else "errored"
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:

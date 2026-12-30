@@ -114,7 +114,7 @@ Measurements:
   i_in: 0.05 A [passed]  limit <= 0.1
 ```
 
-**Failed** means a reading was outside its limit or an `assert` was false. **Errored** means something else stopped the test, so the board wasn't judged. [Outcomes](../../runs/outcomes.md) lists the others.
+**Failed** means a reading was outside its limit, an `assert` was false or the test called `pytest.fail()`. **Errored** means something else stopped the test, so the board wasn't judged. [Outcomes](../../runs/outcomes.md) lists the others.
 
 Change the line back to `simulated.measure_dc_voltage.return_value = 3.31`.
 

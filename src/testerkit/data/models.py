@@ -48,14 +48,15 @@ class Outcome(StrEnum):
       pytest ``passed`` propagates when no measurement-level outcome
       contradicts.
     * ``FAILED`` — measurement violated its limit OR the test failed an
-      assertion. Producer: ``_compute_outcome`` when ``value not in
+      assertion or called ``pytest.fail``. Producer: ``_compute_outcome`` when ``value not in
       limit``; ``pytest_runtest_makereport`` escalates ``step.outcome``
       to ``FAILED`` when pytest reports ``failed`` and no measurement
       already failed.
-    * ``ERRORED`` — exception during execution (not an assertion).
-      Producer: pytest ``error`` (setup/teardown failures); uncaught
-      non-AssertionError during call; ``_compute_outcome`` when value
-      is ``None`` (couldn't measure → can't judge).
+    * ``ERRORED`` — exception during execution (no failed check).
+      Producer: pytest ``error`` (setup/teardown failures); during the call,
+      an exception that is neither an ``AssertionError`` nor the test's own
+      ``pytest.fail``; ``_compute_outcome`` when value is ``None``
+      (couldn't measure → can't judge).
     * ``SKIPPED`` — explicit skip by operator/marker/condition.
       Producer: pytest ``skipped`` (``pytest.skip()`` /
       ``@pytest.mark.skip`` / skipif); ``VectorBuilder.skip()`` on the

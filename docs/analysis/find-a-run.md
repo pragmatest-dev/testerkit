@@ -56,7 +56,7 @@ Measurements:
   i_idle: 12.1 mA [passed]  limit <= 15
 ```
 
-Start with `Outcome`. `failed` means that a reading was outside its limit or an `assert` was false, `errored` that something else went wrong, such as an instrument that didn't reply. [Outcomes](../runs/outcomes.md) describes them all.
+Start with `Outcome`. `failed` means that a reading was outside its limit, an `assert` was false or the test called `pytest.fail()`, `errored` that something else went wrong, such as an instrument that didn't reply. [Outcomes](../runs/outcomes.md) describes them all.
 
 ## Steps
 

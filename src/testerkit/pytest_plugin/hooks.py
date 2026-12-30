@@ -204,6 +204,8 @@ from testerkit.execution.verify import (
     LimitFailure,
     exception_message,
     exception_outcome,
+    is_failed_check,
+    refuse,
     stated_reason,
 )
 from testerkit.instruments.loader import check_identical_models_are_pinned
@@ -264,6 +266,7 @@ from testerkit.pytest_plugin.autouse import (
     note_break,
     warn_of_shared_loops,
 )
+from testerkit.pytest_plugin.helper_asserts import assert_counts, register_helper_asserts
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PHASE_RULES_ENV,
@@ -570,35 +573,41 @@ def pytest_assertion_pass(item: pytest.Item, lineno: int, orig: str, expl: str) 
 
     This is the runtime version of the AST scan we tried first —
     accurate by construction (per assert hit, per step), no static
-    analysis, no module/function scoping puzzles. Cross-module
-    helpers come along for free as long as their module is
-    registered with ``pytest.register_assert_rewrite()``.
+    analysis, no module/function scoping puzzles. pytest reports the asserts of
+    the modules it rewrites, which for the helper files of the tests folder
+    TesterKit asks it to (:mod:`~testerkit.pytest_plugin.helper_asserts`).
 
-    Only an assert in the project's own code is a verdict. pytest also rewrites
+    Only an assert in the project's own tests is a verdict
+    (:func:`~testerkit.pytest_plugin.helper_asserts.assert_counts`). pytest also rewrites
     TesterKit and every other installed pytest plugin, whose asserts check their
     own workings and say nothing about the unit (Y124: a step that only records
     is ``DONE``).
     """
-    _ = item, lineno, orig, expl
+    _ = lineno, orig, expl
     from testerkit.execution._state import get_current_step
 
     step = get_current_step()
-    if step is not None and _is_project_code(_asserting_file()):
+    if step is None:
+        return
+    file, module = _asserting_file()
+    if _is_project_code(file) and assert_counts(file, module, item):
         _STEP_JUDGMENT_INTENT.add(str(step.id))
 
 
 _TESTERKIT_DIR = Path(__file__).resolve().parents[1]
 
 
-def _asserting_file() -> str:
-    """The file of the assert that fired :func:`pytest_assertion_pass`: the hook is given
-    none, so it is the nearest caller that is not the pytest or pluggy code calling the hook."""
+def _asserting_file() -> tuple[str, str]:
+    """The file and module name of the assert that fired :func:`pytest_assertion_pass`: the hook
+    is given none, so it is the nearest caller that is not the pytest or pluggy code calling
+    the hook."""
     frame: types.FrameType | None = sys._getframe(2)  # past this function and the hook
     while frame is not None:
         if str(frame.f_globals.get("__name__", "")).partition(".")[0] not in ("_pytest", "pluggy"):
-            return str(frame.f_globals.get("__file__") or frame.f_code.co_filename)
+            file = frame.f_globals.get("__file__") or frame.f_code.co_filename
+            return str(file), str(frame.f_globals.get("__name__", ""))
         frame = frame.f_back
-    return ""
+    return "", ""
 
 
 @functools.cache
@@ -2934,6 +2943,7 @@ def pytest_load_initial_conftests(early_config, parser, args):
         )
     _enable_hook_in_rewriter_cache_key()
     if isinstance(early_config, pytest.Config):
+        register_helper_asserts(early_config)
         saved_warnings.start_early(early_config)
 
 
@@ -4616,14 +4626,13 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
         - otherwise → ``DONE`` (the step ran code, recorded no
           judgment; "recorded but unjudged" is the right semantic)
     * ``Skipped`` (``pytest.skip``, ``@pytest.mark.skip``, skipif) → SKIPPED
-    * ``AssertionError`` (rewritten or bare) → FAILED
+    * ``AssertionError`` (rewritten or bare), or the test's own ``pytest.fail`` → FAILED
     * Anything else → ERRORED
 
     The PASSED-vs-DONE branch consults the runtime
     ``_STEP_JUDGMENT_INTENT`` set instead of guessing from the AST.
-    Accurate by construction; cross-module helpers come along for
-    free if their module is registered via
-    ``pytest.register_assert_rewrite()``.
+    Accurate by construction, for the asserts that count
+    (:func:`~testerkit.pytest_plugin.helper_asserts.assert_counts`).
 
     Uses ``escalate_outcome`` so a measurement-level FAILED that already
     cascaded into the step is not weakened by a later runner-side stamp.
@@ -4649,7 +4658,7 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
         return
     # A stop interrupted the step (the run's message and outcome were set when it came).
     new_outcome = Outcome.TERMINATED if isinstance(exc, StopRequested) else exception_outcome(exc)
-    if isinstance(exc, AssertionError):
+    if is_failed_check(exc):
         _STEP_ASSERT_FAILED.add(str(step.id))
     elif isinstance(exc, PromptStoppedError):
         logger_inst.record_run_message(exception_message(exc))
@@ -5072,7 +5081,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         reasons = "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors())
     if reasons is not None:
         # Outside the ``except``: inside it, pytest prints the pydantic traceback too.
-        pytest.fail(f"{metafunc.definition.nodeid}: testerkit_sweeps: {reasons}", pytrace=False)
+        refuse(f"{metafunc.definition.nodeid}: testerkit_sweeps: {reasons}")
 
     outer_calls: list[tuple[Any, list[Any], dict[str, Any]]] = []
     for entry in outer_sweeps:
@@ -5848,10 +5857,14 @@ def _named_steps(
     return named, items if one_vector else None
 
 
-def _marker_params(func: Callable[..., Any]) -> dict[str, Any]:
-    """The values a bare test's own ``testerkit_params`` marker gives its arguments."""
+def _marker_params(
+    collector: pytest.Module | pytest.Class, func: Callable[..., Any]
+) -> dict[str, Any]:
+    """The values the ``testerkit_params`` markers give a bare test's arguments: its module's,
+    then its classes', then its own, which wins per name."""
     params: dict[str, Any] = {}
-    for mark in marks_of(func):
+    inherited = [m for node in collector.listchain() for m in node.own_markers]
+    for mark in [*inherited, *marks_of(func)]:
         if mark.name == "testerkit_params":
             params.update(mark.kwargs)
     return params
@@ -5924,9 +5937,7 @@ def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Ca
         # An ``{output:}`` param is the answer of a prompt step that has run by now.
         return func(*args, **kwargs, **resolve_answers(params))
 
-    return _with_signature(
-        wrapper, signature.replace(parameters=remaining), testerkit_params_applied=True
-    )
+    return _with_signature(wrapper, signature.replace(parameters=remaining))
 
 
 def _role_filler(target: str) -> Callable[..., Any]:
@@ -6107,11 +6118,16 @@ def pytest_pycollect_makeitem(
                 return None  # pytest's own ``unittest`` support makes the class node
             return pytest.Class.from_parent(collector, name=name)
         return []
-    if not callable(obj) or getattr(obj, "testerkit_params_applied", False):
+    # What this node's own pass applied is collected as it is.
+    if not callable(obj) or getattr(obj, "testerkit_params_applied_at", None) == collector.nodeid:
         return None
-    params = _marker_params(obj)
-    if params and collector.istestfunction(obj, name):
-        arguments = inspect.signature(obj).parameters
+    # A test inherited from a class that was collected first comes here wrapped with that
+    # class's values: this class's start from the function itself.
+    original = getattr(obj, "testerkit_params_original", obj)
+    params = _marker_params(collector, original)
+    kept: dict[str, Any] = {}
+    if params and collector.istestfunction(original, name):
+        arguments = inspect.signature(original).parameters
         unknown = [n for n in params if n not in arguments]
         if unknown:
             raise pytest.UsageError(
@@ -6123,16 +6139,20 @@ def pytest_pycollect_makeitem(
                     )
                 )
             )
-        kept = _params_not_swept(collector, name, obj, params)
-        if not kept:
-            return None
-        applied = _with_params_applied(obj, kept)
-        setattr(collector.obj, name, applied)
-        # pytest reads the arguments to look up as fixtures from the callable it is handed.
-        return collector.ihook.pytest_pycollect_makeitem(
-            collector=collector, name=name, obj=applied
-        )
-    return None
+        kept = _params_not_swept(collector, name, original, params)
+    if kept:
+        applied = _with_params_applied(original, kept)
+        applied.testerkit_params_applied_at = collector.nodeid  # type: ignore[attr-defined]
+        applied.testerkit_params_original = original  # type: ignore[attr-defined]
+        # Recorded as the test's inputs (:func:`item_conditions`).
+        applied.testerkit_marker_params = kept  # type: ignore[attr-defined]
+    elif original is not obj:
+        applied = original
+    else:
+        return None
+    setattr(collector.obj, name, applied)
+    # pytest reads the arguments to look up as fixtures from the callable it is handed.
+    return collector.ihook.pytest_pycollect_makeitem(collector=collector, name=name, obj=applied)
 
 
 class SequenceFile(pytest.File):

@@ -8,7 +8,7 @@ They are separate because a failed reading is a result, and later readings can s
 
 ## Failed and errored
 
-- **`failed`:** a reading was outside its limit, an `assert` was false, or the operator's answer to a [prompt](../tests/prompts.md) missed its limit.
+- **`failed`:** a reading was outside its limit, an `assert` was false, the operator's answer to a [prompt](../tests/prompts.md) missed its limit, or the test called `pytest.fail()`. **`pytest.fail()` doesn't end the sequence by itself: write `on_fail: stop` on the step for that.**
 - **`errored`:** something else broke. Examples are an exception from a driver, a reading of `None`, or a step that ran past its [time limit](timeouts.md). When the [limit of a sequence](timeouts.md#sequence-limit) runs out, nothing more of that sequence starts but its cleanup steps, whatever `on_error` says on its steps.
 
 pytest prints `FAILED` for both, or `ERROR` if a fixture broke. TesterKit's [results](../runs/outcomes.md) tell them apart.
