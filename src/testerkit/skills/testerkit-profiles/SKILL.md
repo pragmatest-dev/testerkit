@@ -20,7 +20,7 @@ description: "Production line, tighter than development"
 test_phase: production            # the run's phase
 sequence: buck                    # the sequence this profile runs
 stations: [production_bench]      # the chosen station (or one it builds on with base:) must be listed
-fixture: buck_3v3_production      # CLI --fixture wins
+fixture: buck_3v3_production      # CLI --fixture-definition wins
 steps:                            # overrides keyed by step path
   rail:
     limits:
@@ -96,7 +96,7 @@ testerkit validate                  # profiles/*.yaml against ProfileConfig
   once — that's a CLI flag.
 - Put what every scenario shares in the sequence; a profile holds only deltas.
 - List `stations:` and `fixture` when a scenario always runs on one bench
-  design — don't make the operator remember a matching `--fixture`.
+  design — don't make the operator remember a matching `--fixture-definition`.
 
 ## Deeper
 ```bash

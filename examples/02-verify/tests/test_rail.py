@@ -46,7 +46,7 @@ def test_rail_holds_across_input(verify, psu, dmm, vin: float) -> None:
 _attempts = [0]
 
 
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.05)
+@pytest.mark.testerkit_retry(max_retries=2, delay_seconds=0.05)
 def test_intermittent_glitch(verify, psu, dmm) -> None:
     """First execution raises; retry catches it; the retry passes.
 

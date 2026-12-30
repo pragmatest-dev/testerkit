@@ -26,7 +26,7 @@ def unreadable_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
-@pytest.mark.parametrize("command", [["runs"], ["daemon", "status"], ["show", "abc"]])
+@pytest.mark.parametrize("command", [["runs"], ["service", "status"], ["show", "abc"]])
 def test_the_cli_prints_the_error_and_exits_1(unreadable_project: Path, command: list[str]) -> None:
     result = CliRunner().invoke(main, command)
     assert result.exit_code == 1

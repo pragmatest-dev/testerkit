@@ -107,7 +107,7 @@ def _launched(monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 def _args(phase: str = "production", *extra: str) -> tuple[str, ...]:
-    return (f"--test-phase={phase}", f"--uut-serial=SN-{uuid.uuid4().hex[:12]}", *extra)
+    return (f"--test-phase={phase}", f"--uut-serial-number=SN-{uuid.uuid4().hex[:12]}", *extra)
 
 
 def _open_question(session_id: str, message: str, timeout: float = 60) -> OpenPrompt:
@@ -414,8 +414,8 @@ def test_every_site_of_a_multi_site_launch_has_its_question_answered(
             "-m",
             "pytest",
             str(tmp_path / "test_site.py"),
-            f"--fixture={tmp_path / 'fixture.yaml'}",
-            f"--station={tmp_path / 'station.yaml'}",
+            f"--fixture-definition={tmp_path / 'fixture.yaml'}",
+            f"--station-definition={tmp_path / 'station.yaml'}",
             "--mock-instruments",
             "-p",
             "no:cacheprovider",

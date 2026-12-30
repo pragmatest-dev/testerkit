@@ -252,9 +252,9 @@ class TestReindex:
 class TestMetricsAnalytics:
     """Verify metrics analytics commands return data."""
 
-    def test_metrics_summary(self, starter_project: tuple[Path, Path]):
+    def test_metrics_yield(self, starter_project: tuple[Path, Path]):
         project, home = starter_project
-        result = _testerkit("metrics", "summary", "--test-phase", "all", cwd=project, home=home)
+        result = _testerkit("metrics", "yield", "--test-phase", "all", cwd=project, home=home)
         assert result.returncode == 0
         assert "Runs" in result.stdout or "FPY" in result.stdout or "No data" in result.stdout
 

@@ -61,7 +61,7 @@ def test_the_values_reach_the_test_and_are_saved_as_inputs(pytester: pytest.Pyte
     pytester.makeini(INI)
     pytester.makepyfile(test_marked=TESTS)
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, f"--uut-serial={serial}", "-p", "no:randomly")
+    result = run_pytest(pytester, f"--uut-serial-number={serial}", "-p", "no:randomly")
     result.assert_outcomes(passed=9)
     run, _ = read_back(serial, want=9)
     assert run.run_id is not None

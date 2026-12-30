@@ -106,7 +106,7 @@ testerkit validate instruments/bd_65.yaml
 ```
 
 ```text
-instruments/bd_65.yaml OK
+instruments/bd_65.yaml passed
 
 1 passed, 0 failed
 ```

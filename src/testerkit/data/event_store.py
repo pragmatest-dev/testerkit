@@ -184,7 +184,7 @@ class EventStore:
     """Storage-agnostic event API. Callers never see paths, files, or SQL.
 
     Construct once and reuse. ``close()`` / ``with`` are optional — the
-    daemon is a separate process that self-manages via PID-ref and idle
+    service is a separate process that self-manages via PID-ref and idle
     timeout. Use ``get_shared()`` to share the watcher thread across callers
     in the same process.
     """
@@ -282,7 +282,7 @@ class EventStore:
         return self._events_dir
 
     def ingest_files(self, paths: list[Path]) -> bool:
-        """Have the events daemon read the event files at *paths* into its index now.
+        """Have the events service read the event files at *paths* into its index now.
 
         True when it has read every one of them.
         """
@@ -390,9 +390,9 @@ class EventStore:
 
         Call this after emitting events that must be visible to other
         processes immediately (e.g., sync events). Drains the
-        persistent do_put stream too so the events daemon has acked
+        persistent do_put stream too so the events service has acked
         every batch before flush returns — without that drain, IPC is
-        on disk but the events daemon's table may not yet contain the
+        on disk but the events service's table may not yet contain the
         rows that subsequent cross-process queries / subscribers
         depend on.
         """
@@ -403,7 +403,7 @@ class EventStore:
         except Exception as exc:  # noqa: BLE001 — never fails the caller; data is in IPC
             # Said aloud: a session ended by another process would refuse these events later.
             logger.warning(
-                "The events daemon did not acknowledge %d event(s) (%s); they are in the "
+                "The events service did not acknowledge %d event(s) (%s); they are in the "
                 "event files under %s",
                 self._put_stream.unacked_rows,
                 exc,
@@ -435,7 +435,7 @@ class EventStore:
         ``run_id_prefix`` / ``session_id_prefix`` match ids that start with
         the given text (the CLI's short ids), filtered in SQL.
 
-        ``limit`` pushes the row cap into the SQL so the daemon
+        ``limit`` pushes the row cap into the SQL so the service
         returns at most ``limit`` rows instead of streaming the
         full event log over Flight. Critical for projects with
         large IPC histories — without it, even a "show me the
@@ -606,7 +606,7 @@ class EventStore:
 
         * **Materialized** — a ``RunMaterialized`` event exists. The run is
           durably stored somewhere (today: parquet ingested into the runs
-          daemon's ``runs_materialized`` table; future: Postgres, Snowflake,
+          service's ``runs_materialized`` table; future: Postgres, Snowflake,
           etc.). The materializer pool no longer needs to track it.
         * **Unmaterialized** — no ``RunMaterialized`` yet. The run's events
           are persisted in the EventStore but no derived view exists. The
@@ -615,7 +615,7 @@ class EventStore:
         A run whose file could not be written stays in this set; its ``RunMaterialized``
         comes last, so a reader sees it after the run it is about.
 
-        Called by the runs daemon on attach to replay the unmaterialized set
+        Called by the runs service on attach to replay the unmaterialized set
         into its in-memory accumulator pool. The replay set is naturally
         bounded by the rate at which runs are materialized; in production
         steady state, it's the count of currently-in-flight runs plus a
@@ -906,7 +906,7 @@ class EventStore:
                 try:
                     location = self._acquire(self._events_dir)
                 except Exception as racq:  # noqa: BLE001 — keep old location, retry
-                    logger.debug("Re-acquire events daemon failed: %s", racq)
+                    logger.debug("Re-acquire events service failed: %s", racq)
                 self._watcher_stop.wait(timeout=backoff)
                 backoff = min(backoff * 2, 5.0)
             finally:

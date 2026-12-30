@@ -319,7 +319,7 @@ def stop_scratch_project_daemons(tmp_path: Path) -> Iterator[None]:
 
 @pytest.fixture
 def use_project_root() -> Iterator[Callable[[Path | None], None]]:
-    """Make a folder the project whose ``dimensions:`` / ``units:`` apply, for one test.
+    """Make a folder the project whose ``condition_names:`` / ``units:`` apply, for one test.
 
     pytest itself runs in this repo's project, so a test that writes its own
     ``testerkit.yaml`` under ``tmp_path`` points the names and units at it with

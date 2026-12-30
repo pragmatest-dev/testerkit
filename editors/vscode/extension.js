@@ -562,7 +562,7 @@ class Project {
       serials.push(serial.trim());
     }
     const args = ['-m', 'pytest', mock ? '--mock-instruments' : '--no-mock-instruments',
-      ...(each ? ['--uut-serials', serials.map((serial, i) => `${i}=${serial}`).join(',')] : ['--uut-serial', serials[0]])];
+      ...(each ? ['--uut-serial-numbers', serials.map((serial, i) => `${i}=${serial}`).join(',')] : ['--uut-serial-number', serials[0]])];
     if (one) args.push('--site', String(target.site));
     if (part) args.push('--uut-part-number', part);
     if (ofProfile) args.push('--test-profile', profile);
@@ -570,8 +570,8 @@ class Project {
       args.push('--no-test-profile');
       if (chosen) args.push('--sequence', chosen);
     }
-    if (station) args.push('--station', station);
-    if (fixture) args.push('--fixture', fixture);
+    if (station) args.push('--station-definition', station);
+    if (fixture) args.push('--fixture-definition', fixture);
     // Nobody was asked for this unit, so the run must not count, whatever phase the environment sets.
     if (quiet) args.push('--test-phase', 'development');
     else if (phase && phase !== (ofProfile && this.profile(profile)?.test_phase)) args.push('--test-phase', phase);

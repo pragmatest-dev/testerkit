@@ -20,18 +20,18 @@ Code folders contain Python scripts:
 ```bash
 pytest                            # Run tests
 pytest --mock-instruments         # Run with mock instruments (precedence: CLI > TESTERKIT_MOCK_INSTRUMENTS env > testerkit.yaml mock_instruments: > false)
-pytest --station=my_bench         # Run against specific station (id or YAML path)
+pytest --station-definition=my_bench         # Run against specific station (id or YAML path)
 pytest --test-profile=production  # Apply a named profile
 
 testerkit init [name] [--tier bringup|bench|factory]  # Scaffold a new project (skip-if-exists)
-testerkit new-test <name>             # Scaffold tests/test_<name>.py from your station
+testerkit test new <name>             # Scaffold tests/test_<name>.py from your station
 testerkit validate [paths] [--json]   # Validate YAML config files
 testerkit serve                       # Operator UI (localhost:8000)
 testerkit serve --reload              # Dev mode with auto-reload
 testerkit runs [--json]               # List recent test runs
 testerkit show <run_id> [-f html|pdf|json|csv]  # Show run details / generate report
 testerkit history <run_id> [--json]   # Why a reading failed: the same reading in every other run
-testerkit metrics summary [--json]    # Yield / pareto / ppk / trend / retest / time-loss (see `testerkit metrics --help`)
+testerkit metrics yield [--json]      # Yield / pareto / ppk / trend / retest / time-loss (see `testerkit metrics --help`)
 testerkit discover [--json]           # Scan for instruments
 ```
 
@@ -104,7 +104,7 @@ you're asking for. Reach for:
 
 ## AI Agent Integration
 
-**Use the `testerkit_*` tools when you have them. Without them, use the command line with `--json`.** If your tools are loaded on demand, search for `testerkit` first. On the command line, most commands that read or list something accept `--json` for machine-readable output, such as `runs`, `history`, `validate`, `discover`, `metrics summary`, `profile show` and `prompts list`; `show` takes `-f json`.
+**Use the `testerkit_*` tools when you have them. Without them, use the command line with `--json`.** If your tools are loaded on demand, search for `testerkit` first. On the command line, most commands that read or list something accept `--json` for machine-readable output, such as `runs`, `history`, `validate`, `discover`, `metrics yield`, `profile show` and `prompts list`; `show` takes `-f json`.
 
 **MCP tools**:
 - `testerkit_project` — CRUD on stations, parts, sequences, fixtures, instruments, assets and profiles (list also takes `run`; save also takes `test`). Catalog entries are not `testerkit_project` types

@@ -115,7 +115,7 @@ def test_check_of_a_passive_fixture_reads_the_files_only(project):
         "instruments:\n  dmm: {type: dmm, mock: true}\n"
     )
 
-    result = _run("check", "jig", "--station", "bench")
+    result = _run("check", "jig", "--station-definition", "bench")
 
     assert result.exit_code == 0, result.output
     assert "wiring: fits station bench" in result.output
@@ -146,3 +146,13 @@ def test_check_connects_an_active_fixture_and_checks_its_model(project, driver):
     assert "jig: reachable; identity reported" in ok.output
     assert bad.exit_code == 1
     assert "identity mismatch" in bad.output
+
+
+@pytest.mark.parametrize(
+    ("old", "new"), [("--station", "--station-definition"), ("--part", "--part-definition")]
+)
+def test_check_gives_the_new_name_of_an_old_option(old: str, new: str):
+    result = _run("check", "jig", old, "x")
+
+    assert result.exit_code == 2
+    assert f"{old} is now {new}" in result.output

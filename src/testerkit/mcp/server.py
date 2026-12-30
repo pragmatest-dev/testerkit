@@ -18,7 +18,7 @@ servers in a multi-server agent setup. Within the prefix:
   is the table or store being queried. Sub-actions ride on an
   ``action=`` parameter so the tool count stays manageable:
   ``testerkit_runs(action="list"|"get")``, ``testerkit_steps(action=
-  "list"|"tree")``, ``testerkit_metrics(action="summary"|"pareto"|
+  "list"|"tree")``, ``testerkit_metrics(action="yield"|"pareto"|
   "ppk"|"trend"|"retest"|"time_loss")``. Single-action queries
   drop the ``action`` parameter: ``testerkit_events``, ``testerkit_
   sessions``, ``testerkit_channels``, ``testerkit_files``.
@@ -504,7 +504,8 @@ def create_mcp_server() -> FastMCP:
                  template="generic_dmm", project="/path/to/project")
 
         - validate: Validate a file or folder, as `testerkit validate --json` does; leave path
-          out to check the whole project as `testerkit validate --json` with no path does
+          out to check the whole project as `testerkit validate --json` with no path does.
+          Each file has its status, errors and warnings; a warning does not fail it
           testerkit_project(action="validate", path="instruments/bench_dmm.yaml",
                  project="/path/to/project")
           testerkit_project(action="validate", project="/path/to/project")
@@ -958,7 +959,7 @@ def create_mcp_server() -> FastMCP:
             str,
             Field(
                 description=(
-                    "What to compute: `summary`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`."
+                    "What to compute: `yield`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`."
                 )
             ),
         ],
@@ -978,7 +979,7 @@ def create_mcp_server() -> FastMCP:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
         Fast analytics without loading all data into Python. Supports:
-        - summary: FPY, final yield, total yield, runs per unit, run counts, duration stats,
+        - yield: FPY, final yield, total yield, runs per unit, run counts, duration stats,
           one row per part, station, phase, sequence and period
         - pareto: Top failure modes by count
         - ppk: Process performance (Ppk/Pp) per measurement

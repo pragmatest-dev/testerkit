@@ -29,7 +29,7 @@ def client() -> TestClient:
     return TestClient(app)
 
 
-@pytest.mark.parametrize("command", ["summary", "ppk", "trend", "retest", "time-loss"])
+@pytest.mark.parametrize("command", ["yield", "ppk", "trend", "retest", "time-loss"])
 def test_cli_metrics_lot(command: str, lot_part: str) -> None:  # noqa: F811
     runner = CliRunner()
     args = ["metrics", command, "--uut-part-number", lot_part, "--json"]
@@ -54,7 +54,7 @@ def test_cli_pareto_lot(group_by: str, lot_part: str) -> None:  # noqa: F811
     assert json.loads(miss.output) == []
 
 
-@pytest.mark.parametrize("route", ["summary", "pareto", "ppk", "trend", "retest", "time-loss"])
+@pytest.mark.parametrize("route", ["yield", "pareto", "ppk", "trend", "retest", "time-loss"])
 def test_http_metrics_lot(route: str, client: TestClient, lot_part: str) -> None:  # noqa: F811
     extra = {"min_samples": 1} if route == "ppk" else {}
     hit = client.get(
@@ -70,7 +70,7 @@ def test_http_metrics_lot(route: str, client: TestClient, lot_part: str) -> None
     assert miss.json()["data"] == []
 
 
-@pytest.mark.parametrize("action", ["summary", "pareto", "ppk", "trend", "retest", "time_loss"])
+@pytest.mark.parametrize("action", ["yield", "pareto", "ppk", "trend", "retest", "time_loss"])
 def test_mcp_metrics_lot(action: str, lot_part: str) -> None:  # noqa: F811
     hit = metrics_tool(action, uut_part_number=lot_part, uut_lot_number="LOT-A", min_samples=1)
     miss = metrics_tool(action, uut_part_number=lot_part, uut_lot_number="LOT-NONE", min_samples=1)
@@ -84,7 +84,7 @@ def test_every_metrics_surface_filters_by_profile(
 ) -> None:
     """The two LOT-A runs are the ones that used ``lot-a-profile``."""
     runner = CliRunner()
-    for action in ("summary", "pareto", "ppk", "trend", "retest", "time-loss"):
+    for action in ("yield", "pareto", "ppk", "trend", "retest", "time-loss"):
         extra = {"min_samples": 1} if action == "ppk" else {}
         for profile, found in (("lot-a-profile", True), ("no-such-profile", False)):
             args = ["metrics", action, "--uut-part-number", lot_part, "--profile-id", profile]

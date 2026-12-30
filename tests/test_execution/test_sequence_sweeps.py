@@ -1,6 +1,7 @@
 """Sweeps on a sequence step and on a whole sequence; the vector preview (L3a-7).
 
-Pytester subprocess runs write to the project data dir; runs are found by a unique ``--uut-serial``.
+Pytester subprocess runs write to the project data dir;
+runs are found by a unique ``--uut-serial-number``.
 """
 
 from __future__ import annotations

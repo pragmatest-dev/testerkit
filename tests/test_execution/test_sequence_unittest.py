@@ -432,7 +432,7 @@ def test_a_step_with_re_pointed_roles_runs_the_case(pytester: pytest.Pytester) -
     (pytester.path / "stations").mkdir()
     (pytester.path / "stations" / "bench.yaml").write_text(STATION)
     _, _, rows = run_all_steps(
-        pytester, "--sequence", "buck", "--station=bench", "--mock-instruments", want=1
+        pytester, "--sequence", "buck", "--station-definition=bench", "--mock-instruments", want=1
     )
     assert outcomes(rows) == {"m": "done"}
 

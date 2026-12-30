@@ -12,6 +12,7 @@ import click
 
 from testerkit.cli.root import main
 from testerkit.models.names_and_units import project_folder
+from testerkit.renamed import check_renamed_service_variables
 from testerkit.serve_state import clear_serve_state, write_serve_state
 
 _PKG_ROOT = Path(__file__).resolve().parent.parent
@@ -39,6 +40,7 @@ def serve(host: str, port: int, reload: bool):
     Stopping it stops the runs it started and waits for their cleanup.
     """
     # Before anything is written or said: the server itself fails only after "ready to go".
+    check_renamed_service_variables()
     _check_port(host, port)
     # Launches read this file to link a run's live page; it goes when the server does.
     from testerkit.api.runner import served_project_root  # heavy: loaded only to serve

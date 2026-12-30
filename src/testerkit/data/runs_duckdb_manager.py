@@ -19,7 +19,7 @@ from testerkit.data.schema_versions import SchemaStore
 
 
 class RunsDuckDBManager(DaemonManager):
-    """Manages the DuckDB runs index daemon."""
+    """Manages the DuckDB runs index service."""
 
     _state_name = "_runs_duckdb.json"
     _lock_name = "_runs_duckdb.lock"

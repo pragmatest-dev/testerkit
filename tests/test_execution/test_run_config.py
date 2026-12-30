@@ -57,7 +57,7 @@ class TestManifest:
         assert RunConfigManifest().derived_from_run_id is None
 
     def test_source_kinds(self) -> None:
-        kinds = {"committed", "modified", "inline", "env-launch", "unknown"}
+        kinds = {"committed", "modified", "inline", "unknown"}
         for kind in kinds:
             ConfigSection.model_validate(
                 {"kind": "station", "name": "x", "source": kind, "content_hash": "a" * 64}
@@ -166,7 +166,7 @@ class TestRunWritesItsManifest:
         proc = run_pytest(
             pytester,
             "--test-phase=production",
-            f"--uut-serial=SN-{uuid.uuid4().hex[:10]}",
+            f"--uut-serial-number=SN-{uuid.uuid4().hex[:10]}",
             "-p",
             "no:cacheprovider",
         )

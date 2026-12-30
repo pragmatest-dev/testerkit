@@ -28,6 +28,59 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - **Breaking:** time loss gives other numbers ([#133](https://github.com/pragmatest-dev/testerkit/issues/133), Y229): it counts every run that has ended, also one without a reading, such as a run that errored before its first one. Before, such a run was left out, so the total and the error time were too low. This is so in `testerkit metrics time-loss`, the HTTP API, MCP and the **Time loss** tab.
 - **Breaking:** matching compares the whole of what a part needs ([#138](https://github.com/pragmatest-dev/testerkit/issues/138), Y313), in `testerkit match`, the HTTP API, the MCP tool and the operator screens, so a station that was `compatible` can now be `partial` or `incompatible`. The values in a part's `bands` and their conditions are compared; before, they weren't, and a 500 V value matched a 10 V meter. Ranges are compared as a whole, not their middle, and a condition outside what the instrument states isn't covered. A condition that only one side has is listed under `unchecked`, also when the instrument doesn't mention it at all, so a phase with `bands_covered` can give new warnings. `bands_covered` also stops a run for a point outside the conditions the instrument states, or in a gap of a condition of a part's band, and `problems` says which. A missing characteristic written only in `bands` is named with its values, such as `dc_voltage output, 500 V`. An end that a `comparator` leaves out, such as 10 under `GELT`, isn't covered by it, and a part's range needs no cover there. The part's signals choose among an instrument's bands, the instrument's `default` of a condition counts when the part states none, and a unit written beside a range or `options` counts wherever it stands, also for a `when:` range that takes the unit of its sibling.
 - **Breaking:** one meter channel may serve several characteristics, and a supply channel or other source serves one ([#162](https://github.com/pragmatest-dev/testerkit/issues/162), Y313). The instrument is chosen to cover as many characteristics as possible, and then with as few readbacks, gaps and unchecked points as possible, whatever the order in the files or the names. Before, each capability was used once and the first fitting one was taken. A new list `notes` says when one meter serves characteristics on different pins, through a switch of the station or by moving the probe. A supply's readback is used only when nothing else measures, and is marked `readback`; before, it could take the place of a multimeter. A supply channel that sources one input no longer counts for a second one.
+- The warnings of `testerkit validate` are in `--json`, `GET /api/validate` and the MCP tool too, as `warnings` of each file: the file, the field, the problem and the fix ([#394](https://github.com/pragmatest-dev/testerkit/issues/394)). Before, only the terminal showed them. A warning about a `when:` name or an instrument type that is a synonym is now a `warning:` line of its file, not a Python warning, and the warnings about an unused param and a profile without a sequence say what to do. A warning about a `when:` name in a test's marker is given once, with the test and the key as its field.
+- `testerkit validate` warns when a name in `channels:` of a capability or `pins:` of a characteristic looks like a range, such as `CH1:4`, `Dev1/ai0:3` or `CH1-CH4`: it is read as one name, and the warning gives the list to write (Y385). `J1-4` and `1-4` give no warning, and neither does a text that holds more than one range, such as an address.
+- **Breaking:** where a setting or a limit of a profile comes from is `sequence_default`, `profile_default`, `removed_by_profile` or `removed_by_step` in the HTTP API and MCP, with underscores in place of spaces (Y384). The Profiles page still shows them as words. `env-launch` is no longer a `source` in `run_config.json`: nothing ever wrote it.
+- **Breaking:** `testerkit metrics summary` is `testerkit metrics yield`, `GET /api/metrics/summary` is `GET /api/metrics/yield`, and `action="summary"` of the MCP tool `testerkit_metrics` is `action="yield"` (Y381). The old command, action and address are errors that give the new one; over HTTP the old address answers 404.
+- **Breaking:** `testerkit validate` says `passed` or `failed` for each file, in place of `OK` and `FAIL` (Y380): in the terminal, in `--json`, in `GET /api/validate` and in the MCP tool. A script that reads `status` must read the new words.
+- **Breaking:** the background helpers are called services (Y372, Y373). `testerkit daemon` is `testerkit service`, with `status` and `stop`. `restart` is gone: use `stop`, and a stopped service starts again by itself when something needs it. An old command is an error that gives the new one, and an old variable that is set stops a program that would use a service. Messages and screens say "service". The durations among these variables take decimals.
+
+  | Old | New |
+  |---|---|
+  | `testerkit daemon status`, `testerkit daemon stop` | `testerkit service status`, `testerkit service stop` |
+  | `testerkit daemon restart` | `testerkit service stop` |
+  | `TESTERKIT_DAEMON_IDLE_TIMEOUT` | `TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS` |
+  | `TESTERKIT_DAEMON_SPAWN_TIMEOUT` | `TESTERKIT_SERVICE_SPAWN_TIMEOUT_SECONDS` |
+  | `TESTERKIT_DAEMON_CPU_CAP` | `TESTERKIT_SERVICE_CPU_CAP` |
+  | `TESTERKIT_RUN_ORPHAN_TIMEOUT` | `TESTERKIT_RUN_ORPHAN_TIMEOUT_SECONDS` |
+- **Breaking:** `testerkit new-test NAME` is `testerkit test new NAME` (Y371). The old command is an error that gives the new one, with what you typed. `testerkit test` alone says that tests are run with `pytest` and how to create one.
+- **Breaking:** every duration of `testerkit connect` and `testerkit forward` is an option that ends in `-seconds`, in seconds, with decimals allowed, and its variable ends in `_SECONDS` (Y370). An old option is an error that gives the new one, and an old variable that is set stops the command. **The five that were in milliseconds now take seconds: divide the number by 1000.** `replication.select_due_writers` takes `max_age_seconds` in place of `max_age_s`.
+
+  | Old | New | Old variable | New variable |
+  |---|---|---|---|
+  | `--timeout` (`connect`, `forward`) | `--timeout-seconds` | | |
+  | `--interval` | `--interval-seconds` | | |
+  | `--channel-flush-age` | `--channel-flush-age-seconds` | `TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE` | `TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE_SECONDS` |
+  | `--event-flush-age` | `--event-flush-age-seconds` | `TESTERKIT_FORWARD_EVENT_FLUSH_AGE` | `TESTERKIT_FORWARD_EVENT_FLUSH_AGE_SECONDS` |
+  | `--live-linger-ms` (0) | `--live-linger-seconds` (0) | `TESTERKIT_LIVE_LINGER_MS` | `TESTERKIT_LIVE_LINGER_SECONDS` |
+  | `--live-max-gate-s` | `--live-max-gate-seconds` | `TESTERKIT_LIVE_MAX_GATE_S` | `TESTERKIT_LIVE_MAX_GATE_SECONDS` |
+  | `--live-min-interval-s` | `--live-min-interval-seconds` | `TESTERKIT_LIVE_MIN_INTERVAL_S` | `TESTERKIT_LIVE_MIN_INTERVAL_SECONDS` |
+  | `--live-keepalive-after` | `--live-keepalive-after-seconds` | `TESTERKIT_LIVE_KEEPALIVE_AFTER_S` | `TESTERKIT_LIVE_KEEPALIVE_AFTER_SECONDS` |
+  | `--live-files-linger-ms` (0) | `--live-files-linger-seconds` (0) | `TESTERKIT_LIVE_FILES_LINGER_MS` | `TESTERKIT_LIVE_FILES_LINGER_SECONDS` |
+  | `--live-files-ended-grace-s` | `--live-files-ended-grace-seconds` | `TESTERKIT_LIVE_FILES_ENDED_GRACE_S` | `TESTERKIT_LIVE_FILES_ENDED_GRACE_SECONDS` |
+  | `--live-events-linger-ms` (0) | `--live-events-linger-seconds` (0) | `TESTERKIT_LIVE_EVENTS_LINGER_MS` | `TESTERKIT_LIVE_EVENTS_LINGER_SECONDS` |
+  | `--live-channels-linger-ms` (1000) | `--live-channels-linger-seconds` (1) | `TESTERKIT_LIVE_CHANNELS_LINGER_MS` | `TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS` |
+  | `--live-channels-descriptor-refresh-ms` (1000) | `--live-channels-descriptor-refresh-seconds` (1) | `TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS` | `TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS` |
+
+- **Breaking:** the settings that are a duration are in seconds and end in `_seconds` (Y357): `delay` of a retry is `delay_seconds` (also in `testerkit_retry`), `settling_ms` of a switch route is `settling_seconds` (`settling_ms: 10` is `settling_seconds: 0.01`), and `sink_flush_interval`, `writer_flush_interval`, `push_max_wait` and `checkpoint_cadence` are `sink_flush_interval_seconds`, `writer_flush_interval_seconds`, `push_max_wait_seconds` and `checkpoint_interval_seconds`. An old key is an error that gives the line to write. The `timeout_seconds` of a prompt takes decimals.
+- **Breaking:** `channels:` of a capability and `pins:` of a characteristic take one name or a list of names (Y356). A range such as `CH[1:4]` or `1:4`, and several names in one text such as `CH1, CH2`, are errors that give the list to write (of more than eight names, the first two and the last). Before, `CH1, CH2` was one channel.
+- **Breaking:** in an instrument file, `connector_pin:` is `connector_pins:`, and each terminal takes one pin or a list of them (Y355). The old key is an error: rename it. Several pins in one text, such as `"9, 10, 11"`, are an error too: write a list.
+- **Breaking:** the list of condition names in `testerkit.yaml` is `condition_names:`, not `dimensions:` (Y352). The old key is an error. Rename it.
+- **Breaking:** options of `pytest` and `testerkit` and environment variables say which thing they name: a serial number is `-serial-number` (Y353), and a station, fixture or part file is `-definition` (Y354). An old option is an error, and so is an old variable that is set. Change it in your scripts, `addopts` and CI:
+
+  | Old | New |
+  |---|---|
+  | `--uut-serial` | `--uut-serial-number` |
+  | `--uut-serials` | `--uut-serial-numbers` |
+  | `--fixture-serial` | `--fixture-serial-number` |
+  | `--station-serial` | `--station-serial-number` |
+  | `--station` | `--station-definition` |
+  | `--fixture` | `--fixture-definition` |
+  | `testerkit fixture check --part` | `testerkit fixture check --part-definition` |
+  | `TESTERKIT_UUT_SERIAL` | `TESTERKIT_UUT_SERIAL_NUMBER` |
+  | `TESTERKIT_UUT_SERIAL_SITE_<index>` | `TESTERKIT_UUT_SERIAL_NUMBER_SITE_<index>` |
+  | `TESTERKIT_FIXTURE_SERIAL` | `TESTERKIT_FIXTURE_SERIAL_NUMBER` |
+
 - Every page of the operator UI has the look of the editors ([#317](https://github.com/pragmatest-dev/testerkit/issues/317), Y298): one title line, one kind of tabs, fields and tables, a dark side menu, and colours that mean the same everywhere. What the pages show and do is the same. A page of your own gets the look from `page_layout()`, `page_header()`, `data_table()` or `create_layout()`, and also from one of TesterKit's tables, `create_event_timeline` or `create_channel_values_panel`. It can use the theme's names, such as `text-muted` or `var(--tk-accent)`. Charts, tabs and input fields of your own pages change with it unless they set their own.
 - The charts have eight new colours, picked so that lines stay apart on white and on dark, also for most colour-blind readers ([#317](https://github.com/pragmatest-dev/testerkit/issues/317)). Before, two of the eight could look the same to them. From the ninth line on a colour repeats, and the line or box is now dashed, on a channel's page and in Measurements. A `ui.echart` on a page of your own gets the new colours, but not the dashes. The names `--tk-chart-1` to `--tk-chart-8` are the same.
 - On a page of your own with that look, NiceGUI's named colours, such as `primary` and `negative`, are the theme's; the ones you set with `ui.colors()`, or with `app.colors()` on NiceGUI 3.6 or newer, stay yours. A `ui.header()` of your own has the theme's main colour as its ground, with dark text in dark mode, and starts at the left edge; before, it left room for a side menu, also on a page without one. In dark mode the main colour is light, so white text on a button of your own is harder to read.

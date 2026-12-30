@@ -257,7 +257,7 @@ Returns: an object with `station_id`, `capabilities`.
 
 ### `GET /api/validate`
 
-Validate a project file or folder, or the whole project when `path` is left out, as `testerkit validate --json` does.
+Validate a project file or folder, or the whole project when `path` is left out, as `testerkit validate --json` does: each file with its status, errors and warnings.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
@@ -652,24 +652,6 @@ The label for the station days of the runs of `uut_part_number` and `station_hos
 
 Returns: an object with `data`.
 
-### `GET /api/metrics/summary`
-
-Yield summary — FPY, final yield, total yield, runs per unit, RTY, DPMO per (part, station, phase, sequence, period).
-
-| Parameter | In | Type | Default | Allowed | Meaning |
-|---|---|---|---|---|---|
-| <a id="get-apimetricssummary-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
-| <a id="get-apimetricssummary-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
-| <a id="get-apimetricssummary-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
-| <a id="get-apimetricssummary-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
-| <a id="get-apimetricssummary-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
-| <a id="get-apimetricssummary-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
-| <a id="get-apimetricssummary-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
-| <a id="get-apimetricssummary-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
-| <a id="get-apimetricssummary-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
-
-Returns: an object with `data`.
-
 ### `GET /api/metrics/time-loss`
 
 Time lost to failures/errors.
@@ -703,6 +685,24 @@ Yield trend.
 | <a id="get-apimetricstrend-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstrend-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstrend-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
+
+Returns: an object with `data`.
+
+### `GET /api/metrics/yield`
+
+Yield — FPY, final yield, total yield, runs per unit, RTY, DPMO per (part, station, phase, sequence, period).
+
+| Parameter | In | Type | Default | Allowed | Meaning |
+|---|---|---|---|---|---|
+| <a id="get-apimetricsyield-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
+| <a id="get-apimetricsyield-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
+| <a id="get-apimetricsyield-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
+| <a id="get-apimetricsyield-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricsyield-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
+| <a id="get-apimetricsyield-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
+| <a id="get-apimetricsyield-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricsyield-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
+| <a id="get-apimetricsyield-period"></a>`period` | query | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 
 Returns: an object with `data`.
 

@@ -9,7 +9,7 @@ Every class and method of `testerkit.queries`.
 
 See [Query from Python](../analysis/query-from-python.md).
 
-Read-only client over the runs daemon's `runs` table.
+Read-only client over the runs service's `runs` table.
 
 `RunsQuery()`
 
@@ -17,7 +17,7 @@ Read-only client over the runs daemon's `runs` table.
 
 `RunsQuery.close()`
 
-Release daemon ref and close Flight client.
+Release service ref and close Flight client.
 
 #### `RunsQuery.count`
 
@@ -97,7 +97,7 @@ Aggregate run stats grouped by a column, entirely in SQL.
 
 See [Query from Python](../analysis/query-from-python.md).
 
-Read-only client over the runs daemon's `steps` table.
+Read-only client over the runs service's `steps` table.
 
 `StepsQuery()`
 
@@ -105,7 +105,7 @@ Read-only client over the runs daemon's `steps` table.
 
 `StepsQuery.close()`
 
-Release daemon ref and close Flight client.
+Release service ref and close Flight client.
 
 #### `StepsQuery.describe_columns`
 
@@ -149,7 +149,7 @@ Return the step tree for a run, built from `step_path`.
 
 See [Query from Python](../analysis/query-from-python.md).
 
-Read-only client over the runs DuckDB daemon's `measurements` view.
+Read-only client over the runs DuckDB service's `measurements` view.
 
 `MeasurementsQuery()`
 
@@ -157,7 +157,7 @@ Read-only client over the runs DuckDB daemon's `measurements` view.
 
 `MeasurementsQuery.close()`
 
-Release daemon ref and close Flight client.
+Release service ref and close Flight client.
 
 #### `MeasurementsQuery.describe_columns`
 
@@ -357,7 +357,7 @@ Return a process-wide shared instance for `data_dir`.
 
 `EventStore.ingest_files(paths: list[Path]) → bool`
 
-Have the events daemon read the event files at *paths* into its index now.
+Have the events service read the event files at *paths* into its index now.
 
 #### `EventStore.on_event`
 

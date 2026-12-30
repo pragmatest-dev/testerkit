@@ -184,7 +184,11 @@ def test_tip_prints_once_in_a_multi_site_session(pytester: pytest.Pytester) -> N
         yaml.safe_dump({"name": "Test Station", "instruments": {}})
     )
     result = run_pytest(
-        pytester, "--fixture=fixture.yaml", "--station=station.yaml", "--mock-instruments", "-v"
+        pytester,
+        "--fixture-definition=fixture.yaml",
+        "--station-definition=station.yaml",
+        "--mock-instruments",
+        "-v",
     )
     assert result.ret == 0, result.stdout.str() + result.stderr.str()
     assert "site[1]: PASS" in result.stdout.str()
@@ -297,7 +301,7 @@ def test_a_bare_run_has_an_empty_sequence_id(pytester: pytest.Pytester) -> None:
         )
     )
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, "tests/test_rail.py", f"--uut-serial={serial}")
+    result = run_pytest(pytester, "tests/test_rail.py", f"--uut-serial-number={serial}")
     result.assert_outcomes(passed=1)
     run, _ = read_back(serial, want=1)
     assert run.sequence_id is None

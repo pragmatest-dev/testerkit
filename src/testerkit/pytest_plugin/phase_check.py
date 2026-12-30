@@ -127,8 +127,8 @@ def _some(problems: Sequence[str]) -> str:
 
 
 def _serial_problems(config: pytest.Config) -> list[str]:
-    """Every site's serial in ``--uut-serials``, before any site starts."""
-    raw = config.getoption("--uut-serials")
+    """Every site's serial in ``--uut-serial-numbers``, before any site starts."""
+    raw = config.getoption("--uut-serial-numbers")
     if not raw or not is_orchestrator_mode(config):
         return []
     fixture = load_chosen_fixture(config)
@@ -138,19 +138,20 @@ def _serial_problems(config: pytest.Config) -> list[str]:
     try:
         serials = CLIUUTProvider.parse_serials(raw, sites)
     except UUTProviderError as exc:
-        return [f"{exc}. Fix: correct --uut-serials"]
+        return [f"{exc}. Fix: correct --uut-serial-numbers"]
     required = phase_rules(config).requirement("unit_serial_recorded")
     problems = []
     for site in sites:
         label = site_label(site.site_name, site.site_index)
         if site.site_index not in serials:
             problems.append(
-                f"--uut-serials names no serial for site {label}. Fix: add one for every site"
+                f"--uut-serial-numbers names no serial for site {label}. "
+                "Fix: add one for every site"
             )
         elif not serials[site.site_index] and required is not None:
             problems.append(
                 f"{required.describe()}: the serial of site {label} is empty. Fix: give it in "
-                "--uut-serials"
+                "--uut-serial-numbers"
             )
     return problems
 

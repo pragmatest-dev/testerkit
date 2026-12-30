@@ -54,7 +54,7 @@ def _project(pytester: pytest.Pytester, *, required: bool, with_part: bool = Tru
 
 def _run(pytester: pytest.Pytester):
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, "-v", f"--uut-serial={serial}", "--mock-instruments")
+    result = run_pytest(pytester, "-v", f"--uut-serial-number={serial}", "--mock-instruments")
     return result, read_back(serial, want=1)
 
 

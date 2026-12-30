@@ -29,7 +29,7 @@ To go back, use `pip install -r before-upgrade.txt` and the earlier commit of yo
 The upgrade doesn't change or delete saved runs. A version lists only runs in the data format it reads, though. TesterKit 0.6.0 writes format 0.1, and 0.7 writes and reads 0.2. Within one format, an upgrade only adds columns, which are empty in older runs. A new number means that columns were renamed or removed, or have another meaning. The first `testerkit runs` after the upgrade says so:
 
 ```text
-Restarting RunsDuckDBManager daemon (running instance is incompatible with this client)
+Restarting RunsDuckDBManager service (running instance is incompatible with this client)
 Reading the run files into a new index...
 No test runs found.
 1 run in data was written by an older TesterKit (data format 0.1) and is not shown. It is still on disk. See the upgrade notes.
@@ -58,7 +58,7 @@ Replace `data` with your [data directory](../data/data-directory.md), the folder
 A setting that the new version no longer has is an error, and a run that reads the file doesn't start. `testerkit validate` shows where. This station file has the name that 0.6.0 used for an instrument's address:
 
 ```text
-stations/starter_station.yaml FAIL
+stations/starter_station.yaml failed
 stations/starter_station.yaml: instruments.psu.resource: `resource` is no longer a key here
   Fix: use resource_name
 ```

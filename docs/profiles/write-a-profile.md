@@ -92,12 +92,12 @@ stations: [bench]
 `bench` is the station in `stations/bench.yaml`. The list doesn't choose a station; it only checks the one the run uses. Without the list, any station is allowed. On another station, the run doesn't start:
 
 ```bash
-pytest -v --test-profile lab --station bench_2
+pytest -v --test-profile lab --station-definition bench_2
 ```
 
 ```text
 ERROR: stations: station 'bench_2' is not in the `stations:` list of the profile: ['bench']
-  Fix: choose one of those stations (--station <id>), or add 'bench_2' to the profile's `stations:`
+  Fix: choose one of those stations (--station-definition <id>), or add 'bench_2' to the profile's `stations:`
 ```
 
 A station file that takes its settings from a listed station, with `base:`, is allowed too.
@@ -137,14 +137,14 @@ To use a profile whenever you don't name one, make it the [default profile](prof
 
 ## Profile inspection
 
-You can check a profile without running a test. `testerkit validate` finds unknown keys, and lays the profile over its sequence to find what would stop a run of it, such as a sweep of a name the test doesn't have. See [Profile checks](../configuration/validation.md#profile-checks). Under an OK profile, it lists the vectors of each swept step:
+You can check a profile without running a test. `testerkit validate` finds unknown keys, and lays the profile over its sequence to find what would stop a run of it, such as a sweep of a name the test doesn't have. See [Profile checks](../configuration/validation.md#profile-checks). Under a profile that passed, it lists the vectors of each swept step:
 
 ```bash
 testerkit validate profiles/lab.yaml
 ```
 
 ```text
-profiles/lab.yaml OK
+profiles/lab.yaml passed
   rail: vin(5) = [4.5, 4.75, 5.0, 5.25, 5.5]
   rail: 5 vectors = vin(5)
 

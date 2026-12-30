@@ -29,7 +29,7 @@ export TESTERKIT_HOME="${work}/home"
 cleanup() {
   # The run starts TesterKit's background services for this folder only; stop them first.
   if [[ -x "${work}/venv/bin/testerkit" && -d "${project}" ]]; then
-    (cd "${project}" && timeout 30 "${work}/venv/bin/testerkit" daemon stop --all >/dev/null) || true
+    (cd "${project}" && timeout 30 "${work}/venv/bin/testerkit" service stop --all >/dev/null) || true
   fi
   rm -rf "${work}"
 }

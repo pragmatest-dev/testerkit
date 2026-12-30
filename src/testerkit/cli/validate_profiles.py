@@ -31,6 +31,7 @@ from testerkit.execution.sequence import (
     load_called,
     sequences_run,
 )
+from testerkit.models.config_problem import FileWarning
 from testerkit.models.sequence import CallStep
 from testerkit.store import (
     definition_files,
@@ -60,6 +61,8 @@ class ProfileCheck:
     previews: list[str] = field(default_factory=list)
     vectors: list[StepVectors] = field(default_factory=list)
     warnings: list[StepWarning] = field(default_factory=list)
+    # The warnings about the profile itself; ``validate`` sets their file.
+    file_warnings: list[FileWarning] = field(default_factory=list)
 
 
 def settings_problems(
@@ -133,11 +136,14 @@ def check_profile_file(
         check_discovered(root, path, profile, found, on_file, roles)
     if project is not None:
         found.previews += stand_in_notes(profile, project)
-        found.previews += _sequence_settings_notes(profile, project)
+        found.file_warnings += _sequence_settings_warnings(path, profile, project)
+        found.previews += [w.line() for w in found.file_warnings]
     return found
 
 
-def _sequence_settings_notes(profile: ProfileConfig, project: ProjectConfig) -> list[str]:
+def _sequence_settings_warnings(
+    path: Path, profile: ProfileConfig, project: ProjectConfig
+) -> list[FileWarning]:
     """What the profile says about a sequence's run when nothing gives it one (Y333). A warning:
     `--sequence` can still give one, except to a profile with `steps:`."""
     keys = settings_needing_sequence(profile)
@@ -145,7 +151,17 @@ def _sequence_settings_notes(profile: ProfileConfig, project: ProjectConfig) -> 
     if not keys or profile.sequence or (project.default_sequence and not profile.steps):
         return []
     named, need = settings_in_words(keys)
-    return [f"warning: {named} {need} a sequence: a run of this profile without one is refused"]
+    fix = "add `sequence:` to the profile"
+    if not profile.steps:
+        fix += ", or start its runs with `--sequence`"
+    return [
+        FileWarning(
+            file=str(path),
+            field=keys[0] if len(keys) == 1 else None,
+            problem=f"{named} {need} a sequence: a run of this profile without one is refused",
+            fix=fix,
+        )
+    ]
 
 
 def _no_common_part(root: Path, path: Path, profile: ProfileConfig) -> list[Exception]:

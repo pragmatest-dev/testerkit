@@ -11,7 +11,7 @@ Start `testerkit serve` and open [**Metrics**](../operator-ui/metrics.md). Choos
 In the terminal, give the same phase and day:
 
 ```bash
-testerkit metrics summary --test-phase production --since 2026-12-30
+testerkit metrics yield --test-phase production --since 2026-12-30
 ```
 
 The command starts at [midnight in your time zone](metrics.md#filters). Use the same options with the `metrics` commands below, where they are left out.
@@ -69,7 +69,7 @@ A measurement with fewer than 10 readings isn't listed. Early in the day, choose
 
 A run that was stopped, or in which nothing was checked, is in `Runs` but not in the yields. A run that errored before its first reading is counted, as not passed.
 
-List the runs of the day with `--outcome` `terminated`, `aborted` and `done`. `summary --json` gives `units_without_attempt`, the boards that have no run that counts.
+List the runs of the day with `--outcome` `terminated`, `aborted` and `done`. `yield --json` gives `units_without_attempt`, the boards that have no run that counts.
 
 ## Related pages
 

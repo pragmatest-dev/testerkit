@@ -32,7 +32,7 @@ take turns on one instrument.
 - **`testerkit.yaml`** — `default_station: bench_dual`, `default_fixture:
   dual_site_bench`, local `data_dir: data` (this example's runs never
   touch the global data dir).
-- **`pytest.ini`** — `addopts = --mock-instruments --uut-serials
+- **`pytest.ini`** — `addopts = --mock-instruments --uut-serial-numbers
   left=SN-A,right=SN-B`, so a bare `pytest` is already a complete
   2-site parallel demo.
 
@@ -83,8 +83,8 @@ with at run start: `SN-A` → `site_index=0, site_name="left"`, `SN-B` →
 
 ## CLI overrides
 
-`pytest.ini`'s `addopts` is a *default*, not a lock — any `--uut-serials`
-/ `--site` / `--uut-serial` passed on the command line overrides it for
+`pytest.ini`'s `addopts` is a *default*, not a lock — any `--uut-serial-numbers`
+/ `--site` / `--uut-serial-number` passed on the command line overrides it for
 that invocation. Useful for experimenting with different serials or
 running one site in isolation without editing the file.
 
@@ -92,29 +92,29 @@ running one site in isolation without editing the file.
 gets the first):
 
 ```bash
-uv run pytest -q --uut-serials SN1,SN2
+uv run pytest -q --uut-serial-numbers SN1,SN2
 ```
 
 **Indexed** — `site_index=serial` pairs, any order:
 
 ```bash
-uv run pytest -q --uut-serials 0=SN1,1=SN2
+uv run pytest -q --uut-serial-numbers 0=SN1,1=SN2
 ```
 
 **Named** — `site_name=serial` pairs (works here because both sites in
 `dual_site_bench.yaml` have a `name:`):
 
 ```bash
-uv run pytest -q --uut-serials left=SN1,right=SN2
+uv run pytest -q --uut-serial-numbers left=SN1,right=SN2
 ```
 
-All three still spawn the 2-worker orchestrator — `--uut-serials` just
+All three still spawn the 2-worker orchestrator — `--uut-serial-numbers` just
 changes which serial lands on which site.
 
 **Single-lane** — target one site, single-process, no orchestrator:
 
 ```bash
-uv run pytest -q --site left --uut-serial SN1
+uv run pytest -q --site left --uut-serial-number SN1
 ```
 
 This runs in the current process (no `[site:N]` prefix, no "Multi-UUT
@@ -122,7 +122,7 @@ Results" banner) and records exactly as `left` would inside a parallel
 run — `site_index=0, site_name="left"` — useful for debugging one UUT
 position without waiting on its neighbor. `--site` always runs
 single-process, even against a multi-site fixture; pair it with
-`--uut-serial` (singular), not `--uut-serials`.
+`--uut-serial-number` (singular), not `--uut-serial-numbers`.
 
 ## Why this matters
 

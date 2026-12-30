@@ -5,7 +5,7 @@ The launch refuses what it can see; the run applies the same rule to the setting
 resolved (ini ``addopts`` included) before anything connects or is reserved. The launch marks
 an agent's run with ``_TESTERKIT_STARTED_BY``. A person's run is never checked.
 
-Pytester subprocess runs write to the project data dir; each takes a unique ``--uut-serial``.
+Pytester subprocess runs write to the project data dir; each takes a unique ``--uut-serial-number``.
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ def _run(
         monkeypatch.setenv(STARTED_BY_ENV, "agent")
     else:
         monkeypatch.delenv(STARTED_BY_ENV, raising=False)
-    return run_pytest(pytester, *args, f"--uut-serial=agent-{uuid4().hex}")
+    return run_pytest(pytester, *args, f"--uut-serial-number=agent-{uuid4().hex}")
 
 
 def _refused(result: pytest.RunResult, source: str) -> None:

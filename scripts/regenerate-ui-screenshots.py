@@ -286,7 +286,7 @@ def _run_page_test(project: Path, serial: str, nominal: float, profile: str) -> 
     station.write_text(original.replace(reading, f"measure_dc_voltage: {{nominal: {nominal},"))
     try:
         subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", f"--uut-serial={serial}"]
+            [sys.executable, "-m", "pytest", "-q", f"--uut-serial-number={serial}"]
             + [f"--test-profile={profile}"],
             cwd=project,
             stdin=subprocess.DEVNULL,

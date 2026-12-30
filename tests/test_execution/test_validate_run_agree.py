@@ -153,8 +153,10 @@ def test_validate_and_a_run_say_the_same(
     _project(pytester.path, files)
 
     count, validated = _validated(pytester.path)
-    fixture = ["--fixture=f"] if "fixtures/f.yaml" in files else []
-    result = run_pytest(pytester, "--sequence=s", "--station=bench", "--use-auto-answers", *fixture)
+    fixture = ["--fixture-definition=f"] if "fixtures/f.yaml" in files else []
+    result = run_pytest(
+        pytester, "--sequence=s", "--station-definition=bench", "--use-auto-answers", *fixture
+    )
 
     assert count == failed, validated
     assert said in validated
@@ -310,7 +312,7 @@ def test_an_unknown_characteristic_errors_only_its_step(pytester: pytest.Pyteste
     _project(pytester.path, {"sequences/s.yaml": wrong + second})
 
     count, validated = _validated(pytester.path)
-    result = run_pytest(pytester, "--sequence=s", "--station=bench")
+    result = run_pytest(pytester, "--sequence=s", "--station-definition=bench")
 
     assert count == 1, validated
     assert "characteristic 'rail_33' is not on part 'psu'" in validated

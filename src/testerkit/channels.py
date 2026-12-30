@@ -291,7 +291,7 @@ class _ChannelSink:
             if len(self._buf) >= opts.sink_flush_rows:
                 self._flush_locked()
             elif self._timer is None:
-                self._timer = threading.Timer(opts.sink_flush_interval, self._timer_flush)
+                self._timer = threading.Timer(opts.sink_flush_interval_seconds, self._timer_flush)
                 self._timer.daemon = True
                 self._timer.start()
         return stream_uri(self._key, str(self._store.session_id))

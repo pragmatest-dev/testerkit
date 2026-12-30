@@ -1,6 +1,7 @@
 """``params:``, ``{param: name}`` and the ``testerkit_params`` marker on sequence steps.
 
-Pytester subprocess runs write to the project data dir; runs are found by a unique ``--uut-serial``.
+Pytester subprocess runs write to the project data dir;
+runs are found by a unique ``--uut-serial-number``.
 """
 
 from __future__ import annotations

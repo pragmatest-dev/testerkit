@@ -119,8 +119,8 @@ def test_validate_reports_model_errors_with_file_and_field(project: Path, monkey
     monkeypatch.chdir(project)
     result = CliRunner().invoke(validate, ["sequences/"])
     assert result.exit_code == 1
-    assert "sequences/buck.yaml OK" in result.output
-    assert "sequences/bad.yaml FAIL" in result.output
+    assert "sequences/buck.yaml passed" in result.output
+    assert "sequences/bad.yaml failed" in result.output
     assert "gate" in result.output
     assert "use a `prompt:` step" in result.output
 
@@ -128,7 +128,7 @@ def test_validate_reports_model_errors_with_file_and_field(project: Path, monkey
 def test_validate_without_paths_scans_sequences(project: Path, monkeypatch):
     monkeypatch.chdir(project)
     result = CliRunner().invoke(validate, [])
-    assert "sequences/buck.yaml OK" in result.output
+    assert "sequences/buck.yaml passed" in result.output
 
 
 def test_a_range_string_sweep_gives_the_removal_text(tmp_path: Path):
@@ -161,7 +161,7 @@ def test_validate_reports_a_test_that_does_not_resolve(project: Path, monkeypatc
         "steps:\n  - name: a\n    test: tests/test_rail.py::test_missing\n"
     )
     out = _validate(project, monkeypatch, "sequences/bad.yaml")
-    assert "FAIL" in out
+    assert ".yaml failed\n" in out
     assert "which does not resolve" in out
     assert "steps.a.test" in out
 
@@ -174,7 +174,7 @@ def test_validate_refuses_a_step_that_names_a_class(project: Path, monkeypatch):
         "steps:\n  - name: group\n    test: tests/test_cls.py::TestGroup\n"
     )
     out = _validate(project, monkeypatch, "sequences/bad.yaml")
-    assert "FAIL" in out
+    assert ".yaml failed\n" in out
     assert "steps.group.test" in out
     assert "is a class, not a test" in out
     assert "tests/test_cls.py::TestGroup::test_bad" in out
@@ -185,7 +185,7 @@ def test_validate_reports_requires_naming_no_step(project: Path, monkeypatch):
         "steps:\n  - name: a\n    test: tests/test_rail.py::test_rail\n    requires: [ghost]\n"
     )
     out = _validate(project, monkeypatch, "sequences/bad.yaml")
-    assert "FAIL" in out
+    assert ".yaml failed\n" in out
     assert "requires 'ghost', which is not a step" in out
 
 
@@ -194,7 +194,7 @@ def test_validate_reports_a_param_the_test_has_no_argument_for(project: Path, mo
         "steps:\n  - name: a\n    test: tests/test_rail.py::test_rail\n    params: {gain: 2}\n"
     )
     out = _validate(project, monkeypatch, "sequences/bad.yaml")
-    assert "FAIL" in out
+    assert ".yaml failed\n" in out
     assert "has no argument `gain`" in out
 
 
@@ -209,14 +209,14 @@ def test_validate_reports_a_roles_target_the_station_lacks(project: Path, monkey
         "    roles: {dmm: dmm_other}\n"
     )
     out = _validate(project, monkeypatch, "sequences/bad.yaml")
-    assert "FAIL" in out
+    assert ".yaml failed\n" in out
     assert "`dmm_other` is not a role of the station" in out
 
 
 def test_validate_reports_an_unknown_default_sequence(project: Path, monkeypatch):
     (project / "testerkit.yaml").write_text("name: demo\ndefault_sequence: nope\n")
     out = _validate(project, monkeypatch)
-    assert "testerkit.yaml FAIL" in out
+    assert "testerkit.yaml failed" in out
     assert "default_sequence" in out
     assert "buck" in out
 
@@ -231,7 +231,7 @@ def test_validate_previews_the_sweeps_a_test_carries_in_code(project: Path, monk
         "steps:\n  - name: rail\n    test: tests/test_rail.py::test_rail\n"
     )
     out = _validate(project, monkeypatch, "sequences/code.yaml")
-    assert "sequences/code.yaml OK" in out
+    assert "sequences/code.yaml passed" in out
     assert "rail: vin(3) = [3.3, 5.0, 5.5]" in out
     assert "rail: 3 vectors = vin(3)" in out
 

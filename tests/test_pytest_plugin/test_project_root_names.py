@@ -1,4 +1,4 @@
-"""pytest reads the project's ``dimensions:`` / ``units:`` from its own project root (L2-10a).
+"""pytest reads the project's ``condition_names:`` / ``units:`` from its own project root (L2-10a).
 
 The names and units come from the project pytest runs in (its rootdir), not from the
 directory pytest was started in.
@@ -55,7 +55,7 @@ _TEST = textwrap.dedent(
 def _project(pytester: pytest.Pytester) -> Path:
     pytester.makeini(_INI)
     (pytester.path / "testerkit.yaml").write_text(
-        "name: p\ndimensions:\n  ripple: {}\nunits:\n  rpm: {quantity: frequency}\n"
+        "name: p\ncondition_names:\n  ripple: {}\nunits:\n  rpm: {quantity: frequency}\n"
     )
     (pytester.path / "parts").mkdir()
     (pytester.path / "parts" / "fan.yaml").write_text(_PART)

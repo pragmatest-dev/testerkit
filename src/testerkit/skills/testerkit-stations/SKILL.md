@@ -128,9 +128,9 @@ due date. When the station file has no `hostname:`, it also writes this machine'
 there, so the file is selected on this machine. It writes no `driver:` and no
 `mock_config:`; add them before a run needs them. A new file is a second station
 definition: on this machine its `hostname:` selects it, and on any other machine pass
-`--station <id>`.
+`--station-definition <id>`.
 
-`testerkit station check [NAME] [--station-serial S]` connects each role as a run does
+`testerkit station check [NAME] [--station-serial-number S]` connects each role as a run does
 and prints reachability, where identity and calibration came from, and the
 calibration date. It chooses the station and copy exactly as a run does and names
 them on its first line. When the station already exists and either has a copy record
@@ -143,7 +143,7 @@ An **asset** is one physical copy: `assets/<any name>.yaml` with exactly one of
 `cal_lab`, `location`) is found at connect by the serial the driver reports and the
 role's `definition:`, never by role name. A station asset (`hostname`,
 `instruments.<role>.{resource_name, serial_number}`, `location`) is a second bench of
-the same design; `--station-serial S` names it. It states a `resource_name` for every
+the same design; `--station-serial-number S` names it. It states a `resource_name` for every
 role that has one in the station file, also an identical one such as an alias, or the run,
 `testerkit.connect()`, `station check` and `validate` refuse it (not needed when both files have the same
 `hostname`). `station setup` writes the addresses it finds; add a role that the scan missed by hand. A bench instrument belongs in the
@@ -192,10 +192,10 @@ test, with the switch-off in a `finally:`.
 `uut_pin` references a pin key from the part spec — write the part
 (`testerkit-parts`) before the fixture. `parts: [..]` scopes the fixture to the
 listed parts (every `uut_pin` must exist on each); omit it for any part.
-`testerkit fixture check NAME [--station ID] [--part ID] [--fixture-serial S]` checks
+`testerkit fixture check NAME [--station-definition ID] [--part-definition ID] [--fixture-serial-number S]` checks
 from the files that the wiring fits. An active fixture's own roles are also connected
 and reported like `station check` (exit 1 on a failure); a passive fixture is not
-connected. `--fixture-serial` (env `TESTERKIT_FIXTURE_SERIAL`)
+connected. `--fixture-serial-number` (env `TESTERKIT_FIXTURE_SERIAL_NUMBER`)
 names the fixture copy at run time.
 
 A fixture with `driver:` / `resource_name:` / `instruments:` of its own is **active**
@@ -224,19 +224,19 @@ are `testerkit-mocks`, not this skill.
 testerkit validate stations/bench_01.yaml   # or: testerkit validate (scans instruments/, assets/, parts/, stations/, fixtures/, sequences/)
 testerkit station list                      # one station id per line
 testerkit station show bench_01             # the station as YAML, `base:` applied
-pytest --station=bench_01
-pytest --mock-instruments --station=bench_01
+pytest --station-definition=bench_01
+pytest --mock-instruments --station-definition=bench_01
 ```
 
 A run uses one station. One station file in the project (templates not counted): pytest takes it.
-More than one: `--station <id>` (or `--station-serial <serial>`), a station asset
+More than one: `--station-definition <id>` (or `--station-serial-number <serial>`), a station asset
 naming this machine's hostname, a `hostname:` in a station file that matches the
 machine, or `default_station:` in `testerkit.yaml` picks it, in that order. A
-station that a station asset names is not a template; `--station` on a template is an error. The pytest
+station that a station asset names is not a template; `--station-definition` on a template is an error. The pytest
 header says which rule chose it:
 
 ```
-station:  bench_01   (--station)
+station:  bench_01   (--station-definition)
 ```
 
 `base: <other_station_id>` builds a different design on another: same-named
@@ -279,8 +279,8 @@ Saving over a file that exists needs its `version`: `get` it first and pass `ver
 
 ## Gotchas
 
-- `--station <id>` or `default_station:` naming a file that does not exist stops
-  the run: `--station 'nope' matches no station definition (found: ...)`. It
+- `--station-definition <id>` or `default_station:` naming a file that does not exist stops
+  the run: `--station-definition 'nope' matches no station definition (found: ...)`. It
   never falls back to the only station.
 - A fixture's or profile's `stations:` list is checked once at session start; a
   station outside it stops the run with one error naming the list. A profile with a
@@ -295,7 +295,7 @@ Saving over a file that exists needs its `version`: `get` it first and pass `ver
 
 - Several station files and nothing selects one → the run stops before any
   test: `station: 2 station definitions found (a, b) and nothing selects one`.
-  Pass `--station <id>` or set `default_station`.
+  Pass `--station-definition <id>` or set `default_station`.
 - No station file at all → an instrument-named fixture (`psu`) fails as a
   missing pytest fixture, not a clear "no station" error.
 - A role's `serial_number:` and its definition's `model` are compared with what the

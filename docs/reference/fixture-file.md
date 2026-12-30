@@ -70,7 +70,7 @@ See [Routes](../fixtures/routes.md).
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="channels"></a>`channels` | list of text | required |  | Channels of the switch that are closed for this connection. |
-| <a id="settling_ms"></a>`settling_ms` | number | `0` |  | Milliseconds to wait after the channels are closed. |
+| <a id="settling_seconds"></a>`settling_seconds` | number | `0` |  | Seconds to wait after the channels are closed. |
 | <a id="switch_role"></a>`switch_role` | text | required |  | Role of the switch on the station. |
 
 ## Sites

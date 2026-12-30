@@ -1,6 +1,6 @@
 # Read events
 
-List the [events](events.md) of a run or a session: in the operator UI, in the terminal, through an AI agent, or in Python. You need a project with at least one run. The output here comes from the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), after `pytest --uut-serial SN001`.
+List the [events](events.md) of a run or a session: in the operator UI, in the terminal, through an AI agent, or in Python. You need a project with at least one run. The output here comes from the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), after `pytest --uut-serial-number SN001`.
 
 An event that a program writes after its session has ended is not in these lists; the event file keeps it. A run's `run.ended` is the exception: it is always listed, so that the run gets its outcome.
 

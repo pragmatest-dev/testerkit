@@ -95,7 +95,7 @@ def usage_stats_sql(by: str) -> str:
 class RunRow(BaseModel):
     """One row from the ``runs`` table — denormalized run-level summary.
 
-    Mirrors the daemon's ``runs`` table columns (see ``_rebuild_schema``).
+    Mirrors the service's ``runs`` table columns (see ``_rebuild_schema``).
     Field names match column names so ``RunRow(**dict_row)`` works
     directly off ``_query_dicts`` output.
     """
@@ -372,7 +372,7 @@ def _run_window(since: str | None, until: str | None) -> list[str]:
 
 
 class RunsQuery:
-    """Read-only client over the runs daemon's ``runs`` table.
+    """Read-only client over the runs service's ``runs`` table.
 
     Construct once and reuse — no explicit close needed::
 
@@ -403,7 +403,7 @@ class RunsQuery:
         return self._flight.query(sql)
 
     def close(self) -> None:
-        """Release daemon ref and close Flight client."""
+        """Release service ref and close Flight client."""
         self._flight.close()
         runs_duckdb_manager.release(self._runs_dir)
 
@@ -745,7 +745,7 @@ class RunsQuery:
         multi-select dropdowns. Only non-null, non-empty values
         appear; sort is alphabetical for consistent UI.
 
-        Per-column failure isolation: any column the daemon's
+        Per-column failure isolation: any column the service's
         schema doesn't know about raises ``FlightPermanentError``
         (fast-fail, classified at the Flight layer); we catch
         per-column and yield an empty list for it. The other
@@ -862,7 +862,7 @@ class RunsQuery:
         ``ValueError`` before any SQL is sent.
 
         Using SQL aggregation instead of Python-side grouping means the
-        daemon returns one row per distinct value rather than up to
+        service returns one row per distinct value rather than up to
         ``limit`` full run rows — safe regardless of total run count.
         """
         sql = usage_stats_sql(by)

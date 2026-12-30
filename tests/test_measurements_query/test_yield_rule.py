@@ -180,7 +180,7 @@ def test_every_metrics_surface_filters_by_sequence(client: TestClient) -> None:
         [("S1", 0, "failed", "ict", "production"), ("S1", 0, "failed", None, "production")]
     )
     runner = CliRunner()
-    for action in ("summary", "pareto", "ppk", "trend", "retest", "time-loss"):
+    for action in ("yield", "pareto", "ppk", "trend", "retest", "time-loss"):
         extra = {"min_samples": 1} if action == "ppk" else {}
         for sequence, found in (("ict", True), ("(no sequence)", True), ("nope", False)):
             args = ["metrics", action, "--uut-part-number", part, "--sequence-id", sequence]

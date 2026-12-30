@@ -29,7 +29,7 @@ test_phase: production
 ```
 
 ```bash
-pytest -v --test-profile line --uut-serial PB-0001
+pytest -v --test-profile line --uut-serial-number PB-0001
 ```
 
 ```text
@@ -59,7 +59,7 @@ Without a profile that names a phase, use `--test-phase production`, the `TESTER
 If you name a phase that isn't declared, the run doesn't start:
 
 ```bash
-pytest -v --sequence power_board --test-phase producton --uut-serial PB-0001
+pytest -v --sequence power_board --test-phase producton --uut-serial-number PB-0001
 ```
 
 ```text
@@ -82,7 +82,7 @@ phases:
 ```
 
 ```bash
-pytest -v --sequence power_board --test-phase characterization --uut-serial PB-0001
+pytest -v --sequence power_board --test-phase characterization --uut-serial-number PB-0001
 ```
 
 The start of the output also names a default policy that you turned off:
@@ -103,7 +103,7 @@ To turn a policy on, write `true`, in `development` too. [Policies](policies.md)
 What can be known at launch is checked before an instrument is connected. The problems found are listed together, each with its fix. This example asks for mock instruments and [auto answers](policies.md#mocks-and-auto-answers), and leaves out a step:
 
 ```bash
-pytest -v --test-profile line --uut-serial PB-0001 --mock-instruments --use-auto-answers -k rail
+pytest -v --test-profile line --uut-serial-number PB-0001 --mock-instruments --use-auto-answers -k rail
 ```
 
 ```text

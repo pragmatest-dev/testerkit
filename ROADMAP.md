@@ -1741,7 +1741,7 @@ Profiles can now select `station_type` + `fixture`, closing the
 "profile is a half-config" gap from before. Selecting
 `--test-phase=production` sets limits, the required station-type,
 AND the fixture in one flag — the operator no longer has to remember
-a matching `--fixture=...` per phase.
+a matching `--fixture-definition=...` per phase.
 
 Schema additions (all optional, additive):
 
@@ -1755,7 +1755,7 @@ Schema additions (all optional, additive):
 - `ProfileConfig.station_type: str | None` — required station-type
   contract for the phase. Profile cascades merge it last-wins via
   `extends:`.
-- `ProfileConfig.fixture: str | None` — fixture id; CLI `--fixture`
+- `ProfileConfig.fixture: str | None` — fixture id; CLI `--fixture-definition`
   wins on conflict (warning emitted).
 
 New `validate_station_against_type` (pure data check) +

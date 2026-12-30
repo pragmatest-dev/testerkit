@@ -91,7 +91,7 @@ and `testerkit-parts` (spec lookup) for the resolution order.
 | Symptom | Cause |
 |---|---|
 | a role fails to connect (`instruments["dmm"]`, `instrument("dmm")`, or before step 1) | the run stops: a lookup by name errors the step that asked, later steps do not start, and the run message names the role, its address and why (a `ConfigError`); a role every step takes up front stops the run before step 1 |
-| `--mock-instruments` set, but `psu`/`dmm` return an empty dict / are missing | no `station_config` resolved (no `--station`, no `stations/*.yaml`) — `--mock-instruments` swaps drivers for roles a station already declares; it does not invent roles |
+| `--mock-instruments` set, but `psu`/`dmm` return an empty dict / are missing | no `station_config` resolved (no `--station-definition`, no `stations/*.yaml`) — `--mock-instruments` swaps drivers for roles a station already declares; it does not invent roles |
 | a mocked call returns `None` instead of raising | a typo'd `mock_config:` key — the mock is built as `Mock(object, **mock_config)`; any attribute not in `mock_config` and not on `object` resolves to a no-op returning `None` |
 | `isinstance(dmm, MyDriverClass)` is `False` on a mocked instrument | same cause — the mock is `Mock(object, ...)`, not `Mock(MyDriverClass, ...)`; it doesn't inherit from the real driver |
 | `is not the one the role declares` (`IdentityMismatch`) | the instrument at the role's resource reports a different model or serial number than the role's definition `model:` or `serial_number:` — stops the run in every phase |
@@ -111,16 +111,16 @@ just without the intended override.
 
 ## 5. Stale index
 
-Runs/events/channels are read through background daemons caching a warm
+Runs/events/channels are read through background services caching a warm
 DuckDB index over the parquet on disk. If `testerkit runs`/`testerkit show` look
 out of date after another process wrote data:
 
 ```bash
-testerkit daemon status                            # PID, alive/dead, ref count per daemon
-testerkit daemon restart [events|runs|channels|--all]
+testerkit service status                           # PID, alive/dead, ref count per service
+testerkit service stop [events|runs|channels|--all]
 testerkit data index list [--store runs|events|channels|files|all]   # every index epoch: fingerprint, schema version, row count
 testerkit data index build [--store ...] [--rebuild] [--background]  # --rebuild needs --store; plain build covers all four
-testerkit data reindex [--store ...]               # stop the index daemons (all four unless named), drop index files, rebuild from the durable files
+testerkit data reindex [--store ...]               # stop the index services (all four unless named), drop index files, rebuild from the durable files
 ```
 
 Rebuilding an index is never a data-loss risk — it's a cache over durable
@@ -128,7 +128,7 @@ parquet.
 
 ## 6. Retries
 
-A test marked `@pytest.mark.testerkit_retry(max_retries=N, delay=S, when="failed"|"errored")`
+A test marked `@pytest.mark.testerkit_retry(max_retries=N, delay_seconds=S, when="failed"|"errored")`
 runs each attempt as its own step row (`step_retry` 0, 1, ... N). The
 container/run-level rollup keeps only the final attempt's outcome per test
 node id; earlier attempts stay as retest metadata, not separate
@@ -164,7 +164,7 @@ steps left out).
 
 | Requirement named | What happened | Fix |
 |---|---|---|
-| `unit_serial_recorded` / `fixture_serial_recorded` | run stopped before step 1: no serial from the unit's driver (or, for a `serialized: true` fixture, the fixture's own driver), `--uut-serial` / `--fixture-serial`, their `TESTERKIT_*` variables, or a prompt (`development` never prompts) | give the serial; a serial the unit reports must match one given |
+| `unit_serial_recorded` / `fixture_serial_recorded` | run stopped before step 1: no serial from the unit's driver (or, for a `serialized: true` fixture, the fixture's own driver), `--uut-serial-number` / `--fixture-serial-number`, their `TESTERKIT_*` variables, or a prompt (`development` never prompts) | give the serial; a serial the unit reports must match one given |
 | `instruments_in_calibration` | session stopped before the first step, or at the step that calls `instrument("<role>")`, listing each real instrument with its reason: no calibration record (a date the instrument reports itself is not one), past due, reported date differs from the record, or no identity | `testerkit asset cal <asset> --due YYYY-MM-DD`, pin `serial_number` on the role, or take the requirement out of the phase |
 | `measurements_linked_to_spec` | a test failed at its end: a measurement names neither a `characteristic` nor a `uut_pin` (only with a part in use) | give it a limit with `characteristic:` or measure on a fixture connection's pin |
 | `verify_limit_configured` | a step is `ERRORED` (a configuration mistake, not a failed unit; yield still counts the errored run as an attempt that did not pass): `verify('<name>', ...)` found no limit | give it a limit, or `<name>: null` under `limits:` to record it unjudged, or use `measure` |

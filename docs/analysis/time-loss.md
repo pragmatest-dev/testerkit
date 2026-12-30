@@ -19,7 +19,7 @@ The time of a run is from its start to its end on the clock. Waiting for an answ
 
 The loss is `Fail(s)` plus `Error(s)`. TesterKit doesn't add them up for you.
 
-`testerkit metrics summary` has the average time of a run as `Avg(s)`. With `--json` it also gives the shortest, the longest and the 95th percentile, the time that 95% of the runs stay under.
+`testerkit metrics yield` has the average time of a run as `Avg(s)`. With `--json` it also gives the shortest, the longest and the 95th percentile, the time that 95% of the runs stay under.
 
 ## Counted runs
 
@@ -42,7 +42,7 @@ Period           Total(s)    Pass(s)    Fail(s)   Error(s)
 2026-12-25           19.3       15.2        3.1        1.0
 ```
 
-The loss is 3.1 + 1.0 = 4.1 s, or 21% of the total. The average run took 19.3 / 12 = 1.6 s, as in the `Avg(s)` column of `summary`. The average hides that one passed run took 2.94 s; `summary --json` gives it as `max_duration_s`.
+The loss is 3.1 + 1.0 = 4.1 s, or 21% of the total. The average run took 19.3 / 12 = 1.6 s, as in the `Avg(s)` column of `yield`. The average hides that one passed run took 2.94 s; `yield --json` gives it as `max_duration_s`.
 
 ## Interpretation
 
@@ -53,7 +53,7 @@ The loss is 3.1 + 1.0 = 4.1 s, or 21% of the total. The average run took 19.3 / 
 **Time between runs is missing,** such as changing the board.
 ## Screens and commands
 
-- **Command line:** `testerkit metrics time-loss`, and `summary` for the times of a run.
+- **Command line:** `testerkit metrics time-loss`, and `yield` for the times of a run.
 - **[Metrics screen](../operator-ui/metrics.md):** the **Time loss** tab, by day. The average, shortest, longest and 95th percentile (P95) are on the **Yield** tab.
 - **[HTTP API](../reference/http-api.md):** `GET /api/metrics/time-loss`.
 

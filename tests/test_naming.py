@@ -20,8 +20,10 @@ from testerkit.api.app import create_app
 from testerkit.cli import main
 from testerkit.data import events
 from testerkit.mcp.server import create_mcp_server
+from tests.dead_names import RENAMED_NAMES
 
-_SRC = Path(__file__).resolve().parent.parent / "src" / "testerkit"
+_REPO = Path(__file__).resolve().parent.parent
+_SRC = _REPO / "src" / "testerkit"
 
 # Word no longer used, and the word to use. Matched inside names too (testerkit_dialogs).
 _NO_LONGER_USED = {
@@ -74,6 +76,30 @@ def test_no_command_tool_route_or_event_uses_an_old_word() -> None:
     assert not wrong, "Words that are no longer used (docs/_internal/naming.md):\n" + "\n".join(
         sorted(set(wrong))
     )
+
+
+# A word of an option's name that says it takes a duration, and the units written short.
+_A_DURATION = {"timeout", "interval", "age", "after", "linger", "grace", "gate", "delay", "refresh"}
+_A_SHORT_UNIT = {"ms", "s", "sec", "secs", "msec", "min", "h"}
+
+
+def _options(command: click.Command, path: str) -> Iterator[tuple[str, str]]:
+    for param in command.params:
+        if isinstance(param, click.Option) and not param.hidden:
+            yield from ((path, o) for o in param.opts if o.startswith("--"))
+    if isinstance(command, click.Group):
+        for name, sub in command.commands.items():
+            yield from _options(sub, f"{path} {name}")
+
+
+def test_a_command_option_for_a_duration_ends_in_seconds() -> None:
+    wrong = [
+        f"{path} {option}"
+        for path, option in _options(main, "testerkit")
+        if (words := option.lstrip("-").split("-"))[-1] != "seconds"
+        and (_A_DURATION.intersection(words) or words[-1] in _A_SHORT_UNIT)
+    ]
+    assert not wrong, f"A duration ends in -seconds and is in seconds (Y370): {wrong}"
 
 
 def test_creating_the_app_again_adds_no_route_twice() -> None:
@@ -133,3 +159,47 @@ def test_no_text_in_the_code_uses_an_old_word() -> None:
     assert not wrong, "Words that are no longer used (docs/_internal/naming.md):\n" + "\n".join(
         wrong
     )
+
+
+# The code, pages, skills and examples where a renamed name must not come back.
+_SCANNED = ("src", "docs", "examples", "editors", "scripts", "README.md", "CONTRIBUTING.md")
+_SCANNED_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".ini", ".toml", ".js", ".json"}
+# Where a renamed name is written on purpose.
+_NAMES_RENAMED_NAMES = {
+    "src/testerkit/models/project.py",  # the error for the old key
+    "src/testerkit/models/capability.py",  # the error for the old instrument key
+    "src/testerkit/renamed.py",  # the errors for the old serial options and variables
+    "src/testerkit/models/test_config.py",  # the errors for the old duration keys
+    "src/testerkit/models/data_options.py",  # the same, of the project file
+}
+# A line that declares a command's old option, to refuse it.
+_REFUSES_AN_OLD_OPTION = re.compile(r"^.*_renamed\(.*$", re.MULTILINE)
+
+
+def _scanned_files() -> Iterator[Path]:
+    skipped = {"_internal", "node_modules", "data", "__pycache__", ".venv"}
+    for top in _SCANNED:
+        root = _REPO / top
+        for path in [root] if root.is_file() else sorted(root.rglob("*")):
+            relative = path.relative_to(_REPO)
+            if path.suffix not in _SCANNED_SUFFIXES or not path.is_file():
+                continue
+            # src/testerkit/data is code; the other folders named data hold results.
+            if skipped & set(relative.parts[:-1]) and relative.parts[0] != "src":
+                continue
+            yield path
+
+
+def _code(path: Path) -> str:
+    return _REFUSES_AN_OLD_OPTION.sub("", path.read_text(encoding="utf-8"))
+
+
+def test_no_renamed_name_comes_back() -> None:
+    wrong = [
+        f"{relative}: {what}: {found.group(0).strip()!r}"
+        for path in _scanned_files()
+        if (relative := path.relative_to(_REPO).as_posix()) not in _NAMES_RENAMED_NAMES
+        for what, pattern in RENAMED_NAMES.items()
+        if (found := pattern.search(_code(path)))
+    ]
+    assert not wrong, "Renamed names (docs/_internal/naming.md):\n" + "\n".join(wrong)

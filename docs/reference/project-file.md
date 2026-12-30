@@ -82,7 +82,7 @@ See [Units](../limits/units.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="dimensions"></a>`dimensions` | map of name to [condition name keys](#condition-name-keys) | `{}` |  | Names of the conditions that the project uses; TesterKit warns about a name that isn't listed. |
+| <a id="condition_names"></a>`condition_names` | map of name to [condition name keys](#condition-name-keys) | `{}` |  | Names of the conditions that the project uses; TesterKit warns about a `when:` name that is close to a listed one but not the same. |
 | <a id="units"></a>`units` | map of name to [unit keys](#unit-keys) | `{}` |  | Units of your own, by symbol, besides the ones that TesterKit knows. |
 
 ### Condition name keys
@@ -125,11 +125,11 @@ See [Storage settings](../data/storage-settings.md).
 |---|---|---|---|---|
 | <a id="display_max_points"></a>`display_max_points` | whole number | `20000` |  | Most samples that a chart draws as they are; a longer recording is reduced for the chart, never in the saved data. |
 | <a id="push_max_rows"></a>`push_max_rows` | whole number | `1000` |  | How many samples are collected before they are sent to the live charts. |
-| <a id="push_max_wait"></a>`push_max_wait` | number | `0.05` |  | Longest time in seconds that samples wait before they are sent to the live charts; a shorter time makes the charts react faster but costs speed when several programs record at once. |
+| <a id="push_max_wait_seconds"></a>`push_max_wait_seconds` | number | `0.05` |  | Longest time in seconds that samples wait before they are sent to the live charts; a shorter time makes the charts react faster but costs speed when several programs record at once. |
 | <a id="push_queue_max"></a>`push_queue_max` | whole number | `10000` |  | How many samples may wait to be sent to the live charts; when more wait, the oldest are left out of the live chart but stay in the saved data. |
-| <a id="sink_flush_interval"></a>`sink_flush_interval` | number | `0.005` |  | Longest time in seconds that `testerkit.channels.stream` holds samples before it passes them on. |
+| <a id="sink_flush_interval_seconds"></a>`sink_flush_interval_seconds` | number | `0.005` |  | Longest time in seconds that `testerkit.channels.stream` holds samples before it passes them on. |
 | <a id="sink_flush_rows"></a>`sink_flush_rows` | whole number | `1000` |  | How many samples `testerkit.channels.stream` collects before it passes them on. |
-| <a id="writer_flush_interval"></a>`writer_flush_interval` | number | `1.0` |  | Longest time in seconds that samples wait before they are written to disk. |
+| <a id="writer_flush_interval_seconds"></a>`writer_flush_interval_seconds` | number | `1.0` |  | Longest time in seconds that samples wait before they are written to disk. |
 | <a id="writer_flush_threshold"></a>`writer_flush_threshold` | whole number | `100` |  | How many samples are collected before they are written to disk. |
 
 ### File keys
@@ -159,7 +159,7 @@ See [Storage settings](../data/storage-settings.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="checkpoint_cadence"></a>`checkpoint_cadence` | number | a third of the session's idle lease |  | Seconds between the signs of life of a long recording, less than `idle_lease_seconds`; left out, a third of it. |
+| <a id="checkpoint_interval_seconds"></a>`checkpoint_interval_seconds` | number | a third of the session's idle lease |  | Seconds between the signs of life of a long recording, less than `idle_lease_seconds`; left out, a third of it. |
 
 ### Server keys
 

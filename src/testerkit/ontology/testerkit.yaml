@@ -730,7 +730,7 @@ concepts:
     category: store
     summary: >
       Materialized parquet read model for runs, steps, vectors,
-      measurements. Backed by a long-lived daemon ingesting RunEnded
+      measurements. Backed by a long-lived service ingesting RunEnded
       cohorts into DuckDB-queryable parquet.
     model: testerkit.data.run_store.RunStore
     docs: docs/data/data-stores.md
@@ -1434,11 +1434,11 @@ ontology_ignored:
   - model: testerkit.models.names_and_units.NamesAndUnits
     reason: Shipped data file of units; a vocabulary, not a domain concept.
   - model: testerkit.models.names_and_units.ConditionName
-    reason: One condition name a project lists under `dimensions:` (an optional description).
+    reason: One condition name a project lists under `condition_names:` (an optional description).
   - model: testerkit.models.names_and_units.Unit
     reason: One entry of the shipped units table.
   - model: testerkit.models.names_and_units._ProjectNames
-    reason: Private reader of the `dimensions:` and `units:` keys of testerkit.yaml.
+    reason: Private reader of the `condition_names:` and `units:` keys of testerkit.yaml.
   - model: testerkit.models.names_and_units.ResolvedUnit
     reason: Internal result of splitting a unit symbol into prefix and base.
   - model: testerkit.models.capability.RangeSpec

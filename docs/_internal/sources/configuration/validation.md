@@ -28,6 +28,7 @@ Claims:
 - notes for mock instruments and auto-confirm: src/testerkit/cli/validate_profiles.py `_stand_in_notes`; the rule is `allows_stand_ins` in src/testerkit/execution/phase_policy.py
 - notes where pytest is set up: src/testerkit/cli/validate_discovered.py `_pytest_settings`
 - "A mistake in testerkit.yaml ends the check there": Y215; src/testerkit/cli/validate.py, _project_problem
+- warnings, in the terminal and as data: src/testerkit/cli/validate.py, _validate_project, _written_name_warnings, _range_name_warnings; src/testerkit/models/config_problem.py, FileWarning; tests/test_cli/test_validate_project.py, tests/test_mcp_project_actions.py
 - the parts of a message: src/testerkit/config_errors.py, ConfigError; "(and 2 more)": src/testerkit/models/config_problem.py, config_error_from_validation
 - retired keys: Y71; src/testerkit/models/test_config.py, _reject_old_fixture_keys; src/testerkit/models/project.py, ProfileConfig; src/testerkit/models/sequence.py
 - hardware checks: Y126; src/testerkit/cli/station.py, station_check; src/testerkit/cli/fixture.py, fixture_check

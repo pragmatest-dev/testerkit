@@ -31,7 +31,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 - Pass project= to ALL MCP calls after init.
 - Every step below is an MCP tool call. Read a schema with testerkit_schema before saving YAML of that kind.
 - Part characteristics use the full Capability schema (signals, conditions, controls, attributes) and their own `bands:`. Limits come from `bands:`, and testerkit_match compares them too, with their `when:`. Write the values in `bands:` with the keys `low`, `high`, `nominal`, `typical` and `accuracy`, each copied from the datasheet's column of that name (no `value`, `range` or `qualifier` in a part file's bands, and no `qualifier` anywhere in it). Read the schema with testerkit_project(action="read", path="docs:reference/part-file").
-- When `validate` reports a file with status `FAIL`, show the user its errors, fix the file and validate again before moving to the next step.
+- When `validate` reports a file with status `failed`, show the user its errors, fix the file and validate again before moving to the next step.
 - A sequence is written only at rung 2. Instrument matching (testerkit_match) runs only once definitions exist, at rung 4.
 </rules>
 
@@ -45,7 +45,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 | testerkit_project(action="read", path="...", project=...) | Read a project file or `template:` |
 | testerkit_project(action="read", path="docs:<page>") | Read a shipped docs page (e.g. `docs:sequences/write-a-sequence`) |
 | testerkit_project(action="new", type="instrument", id="<name>", template="generic_dmm", project=...) | Copy a shipped generic instrument definition to `instruments/<name>.yaml` |
-| testerkit_project(action="validate", path="<file or folder>", project=...) | Validate a file as `testerkit validate --json` does: `{files: [{file, status, errors}], passed, failed}` |
+| testerkit_project(action="validate", path="<file or folder>", project=...) | Validate a file as `testerkit validate --json` does: `{files: [{file, status, errors, warnings}], passed, failed}` |
 | testerkit_project(action="lookup_enum", id="FRES") | Resolve datasheet abbreviation to enum value |
 | testerkit_project(action="enum_reference") | Full enum abbreviation table (markdown) |
 | testerkit_schema(yaml_type="part\|station\|instrument\|sequence\|fixture") | JSON Schema for a YAML kind |

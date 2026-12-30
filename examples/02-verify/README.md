@@ -12,7 +12,7 @@ unchanged.
 - Added a module-level `V_RAIL = {"low": 3.2, "high": 3.4, "unit": "V"}`
   dict — same shape verify accepts inline
 - Added `test_intermittent_glitch` decorated with
-  `@pytest.mark.testerkit_retry(max_retries=2, delay=0.05)` — retry
+  `@pytest.mark.testerkit_retry(max_retries=2, delay_seconds=0.05)` — retry
   on transient failures (VISA timeouts, instrument-not-ready blips)
 
 The `drivers/` folder, the conditional-mock fixture (`mock_instruments`
@@ -67,7 +67,7 @@ Real benches misbehave. VISA timeouts, instrument-not-ready blips,
 thermal-soak races. `testerkit_retry` declares a retry budget per test:
 
 ```python
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.05)
+@pytest.mark.testerkit_retry(max_retries=2, delay_seconds=0.05)
 def test_intermittent_glitch(verify, psu, dmm): ...
 ```
 
@@ -76,7 +76,7 @@ execution (a module-level counter forces it). `pytest -v` shows
 `RERUN` then `PASSED` — the marker actually fires.
 
 `max_retries` counts retries beyond the original execution
-(0 = no retry, 2 = up to 2 retries → 3 total executions). `delay` is
+(0 = no retry, 2 = up to 2 retries → 3 total executions). `delay_seconds` is
 seconds between retries; optional `when="failed"` (a missed limit or
 `assert`) or `when="errored"` (no verdict was possible) retries only
 that, and both are retried when it is left out. Translates to

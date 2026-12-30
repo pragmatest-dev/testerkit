@@ -231,7 +231,7 @@ def test_make_channel_uri_uses_the_wiring_query_params() -> None:
 
 def test_checkpoint_uri_names_the_stream_wiring(tmp_path: Path) -> None:
     log = _Log()
-    store = ChannelStore(tmp_path, uuid4(), event_log=log, checkpoint_cadence=0.0)
+    store = ChannelStore(tmp_path, uuid4(), event_log=log, checkpoint_interval_seconds=0.0)
     store.open()
     try:
         store.write("dmm.vout", 1.0, instrument_role="dmm", uut_pin="TP_A")

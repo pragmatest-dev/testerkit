@@ -6,19 +6,19 @@ import json
 
 import click
 
-from testerkit.cli._common import _get_data_dir
+from testerkit.cli._common import _get_data_dir, add_renamed
 from testerkit.cli._time import resolve_since_until, resolve_until, utc_or_variable
 from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data._sql_helpers import NO_SEQUENCE
 
 
-def _renamed(old: str, new: str):
+def _renamed(old: str, new: str, note: str = ""):
     """A hidden option that fails naming the flag that replaced it."""
 
     def reject(ctx: click.Context, param: click.Parameter, value: str | None) -> None:
         if value is not None:
-            raise click.UsageError(f"{old} is now {new} (the run column name)")
+            raise click.UsageError(f"{old} is now {new}{note}")
 
     return click.option(
         old, "_" + old.lstrip("-"), hidden=True, expose_value=False, callback=reject
@@ -29,10 +29,11 @@ def _base_filters(func):
     """Shared filter options for yield and gold commands."""
     func = click.option("--data-dir", default=None, help="Results directory")(func)
     func = click.option("--test-phase", "phase", default=None, help="Test phase (or 'all')")(func)
-    func = _renamed("--phase", "--test-phase")(func)
-    func = _renamed("--part", "--uut-part-number")(func)
-    func = _renamed("--station", "--station-hostname")(func)
-    func = _renamed("--lot", "--uut-lot-number")(func)
+    column = " (the run column name)"
+    func = _renamed("--phase", "--test-phase", column)(func)
+    func = _renamed("--part", "--uut-part-number", column)(func)
+    func = _renamed("--station", "--station-hostname", column)(func)
+    func = _renamed("--lot", "--uut-lot-number", column)(func)
     func = click.option(
         "--since",
         default=None,
@@ -115,7 +116,10 @@ def metrics_group():
     pass
 
 
-@metrics_group.command("summary")
+add_renamed(metrics_group, "summary", "metrics yield")
+
+
+@metrics_group.command("yield")
 @_base_filters
 @click.option(
     "--period",
@@ -123,7 +127,7 @@ def metrics_group():
     default="day",
     help="Length of time that one row covers.",
 )
-def metrics_summary(
+def metrics_yield(
     data_dir,
     phase,
     since,
@@ -137,7 +141,7 @@ def metrics_summary(
     period,
     as_json,
 ):
-    """Yield summary: FPY, final yield, total yield, runs per unit, RTY, DPMO, duration stats."""
+    """Yield: FPY, final yield, total yield, runs per unit, RTY, DPMO, duration stats."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.yield_summary(

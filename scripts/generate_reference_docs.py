@@ -42,7 +42,7 @@ from inspect import cleandoc
 from pathlib import Path
 from typing import Any, Literal, Union, get_args, get_origin
 
-from pydantic import BaseModel
+from pydantic import BaseModel, WithJsonSchema
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
@@ -296,6 +296,8 @@ def _walk_commands(group: Any, prefix: str = "") -> list[tuple[str, Any]]:
     out: list[tuple[str, Any]] = []
     for name in sorted(group.commands):
         cmd = group.commands[name]
+        if cmd.hidden:  # an old name, kept only to say the new one
+            continue
         dotted = f"{prefix} {name}".strip()
         out.append((dotted, cmd))
         if isinstance(cmd, click.Group):
@@ -310,7 +312,6 @@ _CLI_HOMES: dict[str, tuple[str, str]] = {
     "benchmark": ("Project", "deployment/benchmark"),
     "channels": ("Data", "data/read-channel-data"),
     "connect": ("Servers", ""),
-    "daemon": ("Servers", "data/background-services"),
     "data": ("Data", "data/manage-data"),
     "prompts": ("Runs", "runs/answer-a-prompt"),
     "discover": ("Definitions", "stations/find-instruments"),
@@ -332,7 +333,6 @@ _CLI_HOMES: dict[str, tuple[str, str]] = {
     "mcp": ("AI setup", "ai-agents/mcp-server"),
     "measurement-identities": ("Metrics", "analysis/comparable-results"),
     "metrics": ("Metrics", "analysis/metrics"),
-    "new-test": ("Project", "tests/write-a-test"),
     "open": ("Servers", "operator-ui/tour"),
     "part": ("Definitions", "parts/parts"),
     "profile": ("Definitions", "profiles/profiles"),
@@ -342,12 +342,14 @@ _CLI_HOMES: dict[str, tuple[str, str]] = {
     "schema": ("Project", "configuration/editor-support"),
     "sequence": ("Definitions", "sequences/sequences"),
     "serve": ("Servers", "operator-ui/tour"),
+    "service": ("Servers", "data/background-services"),
     "sessions": ("Data", "data/sessions"),
     "setup": ("AI setup", "ai-agents/connect-an-agent"),
     "show": ("Runs", "analysis/reports"),
     "station": ("Definitions", "stations/stations"),
     "station-day-label": ("Metrics", "analysis/comparable-results"),
     "steps": ("Runs", "data/step-records"),
+    "test": ("Project", "tests/write-a-test"),
     "validate": ("Project", "configuration/validation"),
 }
 _CLI_SECTIONS = ["Project", "Definitions", "Runs", "Data", "Metrics", "Servers", "AI setup"]
@@ -356,7 +358,7 @@ _CLI_SECTIONS = ["Project", "Definitions", "Runs", "Data", "Metrics", "Servers",
 def _cli_body(main: Any) -> str:
     import click
 
-    unplaced = set(main.commands) - set(_CLI_HOMES)
+    unplaced = {name for name, cmd in main.commands.items() if not cmd.hidden} - set(_CLI_HOMES)
     if unplaced:
         raise SystemExit(
             f"error: command(s) {sorted(unplaced)} have no concept page: add them to _CLI_HOMES"
@@ -649,7 +651,7 @@ _SPLIT_KEYS: dict[str, dict[str, tuple[str, tuple[str, ...]]]] = {
         ),
         "Phases": ("profiles/phases", ("phases",)),
         "Required inputs": ("runs/required-inputs", ("required_inputs",)),
-        "Names and units": ("limits/units", ("dimensions", "units")),
+        "Names and units": ("limits/units", ("condition_names", "units")),
         "Storage": (
             "data/storage-settings",
             ("channels", "data_dir", "files", "server", "session", "stream"),
@@ -679,7 +681,7 @@ _FILLED_DEFAULTS: dict[tuple[str, str], str] = {
     ("PartDefinition", "part_number"): "the file name",
     ("InstrumentDefinition", "name"): "`manufacturer` and `model`",
     ("MeasurementLimitConfig", "comparator"): "`GELE`; `EQ` for a text `nominal` alone",
-    ("StreamTuning", "checkpoint_cadence"): "a third of the session's idle lease",
+    ("StreamTuning", "checkpoint_interval_seconds"): "a third of the session's idle lease",
 }
 
 # One sentence for a group whose keys need it: the other forms an entry takes.
@@ -761,6 +763,9 @@ class _Keys:
             return " or ".join(kinds), ", ".join(allowed)
         if origin is list:
             inner, allowed = self.type_of(get_args(ann)[0])
+            # A list that a file may also write as one value on its own says so in its schema.
+            if any(isinstance(m, WithJsonSchema) for m in metadata):
+                return f"{inner} or list of {inner}", allowed
             return f"list of {inner}", allowed
         if origin is dict:
             inner, allowed = self.type_of(get_args(ann)[1])
@@ -1225,13 +1230,18 @@ _PYTEST_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
             "--uut-lot-number",
             "--uut-part-number",
             "--uut-revision",
-            "--uut-serial",
-            "--uut-serials",
+            "--uut-serial-number",
+            "--uut-serial-numbers",
         ),
     ),
     "Station and fixture": (
         "runs/run-selection",
-        ("--fixture", "--fixture-serial", "--station", "--station-serial"),
+        (
+            "--fixture-definition",
+            "--fixture-serial-number",
+            "--station-definition",
+            "--station-serial-number",
+        ),
     ),
     "Sequence and profile": (
         "runs/run-selection",
@@ -1888,11 +1898,14 @@ def _http_body(router: Any) -> str:
     from fastapi.openapi.utils import get_openapi
     from fastapi.routing import APIRoute
 
+    from testerkit.renamed import ROUTES
+
     paths = get_openapi(title="api", version="1", routes=router.routes)["paths"]
     by_section: dict[str, list[tuple[str, str, Any]]] = {}
     bodies: list[type[BaseModel]] = []
     for path, route in _served_routes(router.routes):
-        if not isinstance(route, APIRoute):
+        # A renamed address is only an error that gives the new one.
+        if not isinstance(route, APIRoute) or path.removeprefix("/api") in ROUTES:
             continue
         matches = [
             (len(prefix), section)

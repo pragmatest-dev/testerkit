@@ -14,7 +14,7 @@ detail, or an export is `testerkit-data`; diagnosing a single failure is
 
 | Question | Reach for |
 |---|---|
-| First-pass / final / total yield, runs per unit, RTY, DPMO, counts | `testerkit metrics summary` (`--sequence-id` for one sequence) |
+| First-pass / final / total yield, runs per unit, RTY, DPMO, counts | `testerkit metrics yield` (`--sequence-id` for one sequence) |
 | Top-N failing parts / steps / measurements | `testerkit metrics pareto --group-by part\|step\|measurement` |
 | Process capability (Ppk / Pp) | `testerkit metrics ppk --min-samples N` |
 | Yield bucketed over time | `testerkit metrics trend --period day\|week\|month` |
@@ -31,7 +31,7 @@ are evidence, not proof of a cause. Use `testerkit show` for an individual run's
 ## 2. `testerkit metrics`
 
 ```bash
-testerkit metrics summary --station-hostname bench_01 --since 7d --json
+testerkit metrics yield --station-hostname bench_01 --since 7d --json
 testerkit metrics pareto --group-by step --top 5
 testerkit metrics ppk --uut-part-number PN-1042 --min-samples 30
 testerkit metrics trend --period week
@@ -64,7 +64,7 @@ metric, use `testerkit-data`.
 
 | MCP tool | Mirrors |
 |---|---|
-| `testerkit_metrics(action="summary"\|"pareto"\|"ppk"\|"trend"\|"retest"\|"time_loss", ...)` | `testerkit metrics <subcommand>` (note the underscore in `time_loss` vs the CLI's hyphen) |
+| `testerkit_metrics(action="yield"\|"pareto"\|"ppk"\|"trend"\|"retest"\|"time_loss", ...)` | `testerkit metrics <subcommand>` (note the underscore in `time_loss` vs the CLI's hyphen) |
 
 ## 5. Grafana / dashboards
 

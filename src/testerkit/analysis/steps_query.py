@@ -111,8 +111,8 @@ _STEP_IO_SELECT = (
 class StepRow(BaseModel):
     """One row from the ``steps`` table — full denormalized run + step context.
 
-    Mirrors the columns the daemon's ``steps`` table carries (see
-    ``_rebuild_schema``). Field names match the daemon's column names
+    Mirrors the columns the service's ``steps`` table carries (see
+    ``_rebuild_schema``). Field names match the service's column names
     so callers can construct via ``StepRow(**dict_row)`` from
     ``_query_dicts`` output.
     """
@@ -245,7 +245,7 @@ class StepNode(BaseModel):
 
 
 class StepsQuery:
-    """Read-only client over the runs daemon's ``steps`` table.
+    """Read-only client over the runs service's ``steps`` table.
 
     Construct once and reuse — no explicit close needed::
 
@@ -276,7 +276,7 @@ class StepsQuery:
         return self._flight.query(sql)
 
     def close(self) -> None:
-        """Release daemon ref and close Flight client."""
+        """Release service ref and close Flight client."""
         self._flight.close()
         runs_duckdb_manager.release(self._runs_dir)
 

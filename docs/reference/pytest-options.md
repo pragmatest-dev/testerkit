@@ -13,8 +13,8 @@ See [Unit identity](../runs/unit-identity.md).
 | <a id="--uut-lot-number"></a>`--uut-lot-number` | text |  | `TESTERKIT_UUT_LOT_NUMBER` | UUT lot/batch number (mirrors TESTERKIT_UUT_LOT_NUMBER env var) |
 | <a id="--uut-part-number"></a>`--uut-part-number` | text |  | `TESTERKIT_UUT_PART_NUMBER` | UUT part number |
 | <a id="--uut-revision"></a>`--uut-revision` | text |  | `TESTERKIT_UUT_REVISION` | UUT revision |
-| <a id="--uut-serial"></a>`--uut-serial` | text |  | `TESTERKIT_UUT_SERIAL` | UUT serial number |
-| <a id="--uut-serials"></a>`--uut-serials` | text |  |  | Per-site UUT serials: 0=SN1,1=SN2 (by index) or left=SN1,right=SN2 (by name) |
+| <a id="--uut-serial-number"></a>`--uut-serial-number` | text |  | `TESTERKIT_UUT_SERIAL_NUMBER` | UUT serial number |
+| <a id="--uut-serial-numbers"></a>`--uut-serial-numbers` | text |  |  | Per-site UUT serials: 0=SN1,1=SN2 (by index) or left=SN1,right=SN2 (by name) |
 
 ## Station and fixture
 
@@ -22,10 +22,10 @@ See [Run selection](../runs/run-selection.md).
 
 | Option | Type | Default | Environment variable | Meaning |
 |---|---|---|---|---|
-| <a id="--fixture"></a>`--fixture` | text |  |  | Fixture ID or YAML path. |
-| <a id="--fixture-serial"></a>`--fixture-serial` | text |  | `TESTERKIT_FIXTURE_SERIAL` | Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL). |
-| <a id="--station"></a>`--station` | text |  |  | Station ID or YAML path. |
-| <a id="--station-serial"></a>`--station-serial` | text |  |  | Serial number of the station copy to run on. |
+| <a id="--fixture-definition"></a>`--fixture-definition` | text |  |  | Fixture ID or YAML path. |
+| <a id="--fixture-serial-number"></a>`--fixture-serial-number` | text |  | `TESTERKIT_FIXTURE_SERIAL_NUMBER` | Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL_NUMBER). |
+| <a id="--station-definition"></a>`--station-definition` | text |  |  | Station ID or YAML path. |
+| <a id="--station-serial-number"></a>`--station-serial-number` | text |  |  | Serial number of the station copy to run on. |
 
 ## Sequence and profile
 

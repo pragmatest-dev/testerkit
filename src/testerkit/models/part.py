@@ -20,13 +20,12 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any, Self
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.config_errors import ConfigError
-from testerkit.models.capability import Capability, PartBand, select_band
+from testerkit.models.capability import Capability, PartBand, names_written_out, select_band
 from testerkit.models.names_and_units import check_units_meet, converted, project_names_and_units
-from testerkit.utils.ranges import expand_range
 
 _PIN_KEY_REPLACEMENTS = {"name": "designator", "role": "type"}
 
@@ -217,9 +216,7 @@ class PartCharacteristic(Capability):
     )
     pins: str | list[str] = Field(
         default_factory=list,
-        description=(
-            "Several pins with the same characteristic, as a list or a range such as `GPIO[0:7]`."
-        ),
+        description=("Several pins with the same characteristic: one name or a list of names."),
     )
     net: str | None = Field(
         default=None, description="Net where the characteristic is measured, in place of a pin."
@@ -265,19 +262,17 @@ class PartCharacteristic(Capability):
     @computed_field
     @property
     def resolved_pins(self) -> list[str]:
-        """Expand pins to list, handling range syntax.
-
-        Supports:
-        - Single pin: pin="TP_VOUT" → ["TP_VOUT"]
-        - Explicit list: pins=["GPIO0", "GPIO1"] → ["GPIO0", "GPIO1"]
-        - Range string: pins="GPIO[0:7]" → ["GPIO0", "GPIO1", ..., "GPIO7"]
-        - Non-contiguous: pins="GPIO[0,2,4:6]" → ["GPIO0", "GPIO2", "GPIO4", "GPIO5", "GPIO6"]
-        """
+        """``pin``, or ``pins`` as a list."""
         if self.pin:
             return [self.pin]
-        if self.pins:
-            return expand_range(self.pins)
-        return []
+        if isinstance(self.pins, str):
+            return [self.pins] if self.pins else []
+        return list(self.pins)
+
+    @field_validator("pins", mode="before")
+    @classmethod
+    def _pins_by_name(cls, value: Any) -> Any:
+        return names_written_out("pins", value)
 
     @model_validator(mode="before")
     @classmethod

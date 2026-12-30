@@ -76,7 +76,9 @@ def _run(pytester: pytest.Pytester, temperature: int, value: float) -> pytest.Ru
             """
         )
     )
-    return pytester.runpytest("-p", "no:cacheprovider", f"--uut-serial=s-{uuid.uuid4().hex[:8]}")
+    return pytester.runpytest(
+        "-p", "no:cacheprovider", f"--uut-serial-number=s-{uuid.uuid4().hex[:8]}"
+    )
 
 
 def test_a_swept_test_resolves_the_characteristic_at_its_vector(pytester: pytest.Pytester) -> None:
@@ -143,7 +145,7 @@ def test_the_warning_says_the_band_judges_nothing(pytester: pytest.Pytester) -> 
         "def test_m(verify, temperature):\n"
         "    verify('vout', 3.3)\n"
     )
-    serial = f"--uut-serial=s-{uuid.uuid4().hex[:8]}"
+    serial = f"--uut-serial-number=s-{uuid.uuid4().hex[:8]}"
     result = pytester.runpytest("-p", "no:cacheprovider", "-W", "default", serial)
     result.assert_outcomes(passed=1)
     result.stdout.fnmatch_lines(["*states only `nominal`, which judges nothing*"])

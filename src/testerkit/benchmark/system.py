@@ -92,7 +92,7 @@ def collect_versions() -> dict[str, object]:
 
 @dataclass(frozen=True)
 class ResourceFootprint:
-    """The store daemons' footprint as a share of the WHOLE machine — the
+    """The store services' footprint as a share of the WHOLE machine — the
     Task-Manager view ("how much is the data layer pulling from my other
     processes?"). A local scaling constraint: each machine has different totals."""
 

@@ -208,7 +208,9 @@ def host_words(content: dict[str, Any]) -> str:
     """How a run takes a station or fixture copy."""
     content = as_map(content)
     if kind_of(content) == "fixture":
-        return "A run takes this copy when it is started with --fixture-serial and this number."
+        return (
+            "A run takes this copy when it is started with --fixture-serial-number and this number."
+        )
     host = str(content.get("hostname") or "")
     on = f"A run on {host} takes this copy, and so does " if host else "A run takes this copy with "
-    return f"{on}--station-serial and this number."
+    return f"{on}--station-serial-number and this number."

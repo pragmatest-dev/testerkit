@@ -41,6 +41,7 @@ from webbrowser import open as open_browser
 import click
 
 from testerkit import __version__
+from testerkit.cli.metrics import _renamed
 from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.data_dir import (
@@ -49,6 +50,7 @@ from testerkit.data.data_dir import (
     save_credentials,
     save_server_url,
 )
+from testerkit.renamed import forward_note
 
 _URL_ENV = "TESTERKIT_SERVER_URL"
 _GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code"
@@ -154,8 +156,9 @@ def _wait_for_device_approval(
     default=None,
     help=f"Server base URL (or ${_URL_ENV}, or testerkit.yaml `server.url`)",
 )
-@click.option("--timeout", default=30.0, help="Per-request HTTP timeout (seconds)")
-def connect(url: str | None, timeout: float):
+@click.option("--timeout-seconds", default=30.0, help="Per-request HTTP timeout (seconds)")
+@_renamed("--timeout", "--timeout-seconds", forward_note("--timeout"))
+def connect(url: str | None, timeout_seconds: float):
     """Enroll this machine with a TesterKit cloud server.
 
     Runs the RFC 8628 device-authorization flow: prints a URL + code for
@@ -172,7 +175,7 @@ def connect(url: str | None, timeout: float):
         )
 
     try:
-        auth = _authorize(server, timeout=timeout)
+        auth = _authorize(server, timeout=timeout_seconds)
         click.echo("To connect this machine, open this link (code included):")
         click.echo(f"    {auth['verification_uri_complete']}")
         click.echo(f"  or visit {auth['verification_uri']} and enter code: {auth['user_code']}")
@@ -184,7 +187,7 @@ def connect(url: str | None, timeout: float):
             auth["device_code"],
             interval=float(auth["interval"]),
             expires_in=float(auth["expires_in"]),
-            timeout=timeout,
+            timeout=timeout_seconds,
         )
     except click.ClickException:
         raise

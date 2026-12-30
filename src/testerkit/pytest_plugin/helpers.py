@@ -233,7 +233,7 @@ def find_yaml_in_subdir(config, subdir: str, filename: str) -> Path | None:
 def is_yaml_path(value: str) -> bool:
     """Return True if ``value`` looks like a path to a YAML file.
 
-    Used by the unified ``--station`` / ``--fixture``
+    Used by the unified ``--station-definition`` / ``--fixture-definition``
     flags to dispatch between "look up ``<subdir>/<id>.yaml``" and "use
     this string as a path verbatim." A real ID never contains ``/`` or
     a ``.yaml`` / ``.yml`` extension, so the heuristic is safe.
@@ -266,7 +266,7 @@ def resolve_id_or_path(config, value: str, subdir: str) -> Path | None:
     finds nothing.
     """
     if is_yaml_path(value):
-        _refuse_other_project(f"--{subdir.removesuffix('s')}", Path(value))
+        _refuse_other_project(f"--{subdir.removesuffix('s')}-definition", Path(value))
         return Path(value)
     return find_yaml_in_subdir(config, subdir, f"{value}.yaml")
 
@@ -304,8 +304,8 @@ def select_station(config) -> tuple[Path, str] | None:
     The rules are :func:`testerkit.copies.choose_station`, shared with ``station check``
     (first match wins), Y64, Y96:
 
-    1. ``--station-serial <serial>`` — the station asset with that serial and its definition.
-    2. ``--station <id-or-path>`` — an id looks up ``stations/<id>.yaml``; a path
+    1. ``--station-serial-number <serial>`` — the station asset with that serial and its definition.
+    2. ``--station-definition <id-or-path>`` — an id looks up ``stations/<id>.yaml``; a path
        (containing ``/`` or ending in ``.yaml``/``.yml``) is used as-is. A station asset
        naming this machine and that station still lays its facts over it.
     3. A station asset naming this machine's hostname, then a station file's ``hostname:``.
@@ -317,7 +317,7 @@ def select_station(config) -> tuple[Path, str] | None:
     A name, serial or ``default_station`` matching nothing, and any ambiguity, is a
     :class:`ConfigError` (an explicit choice never falls back, a clash never picks one).
 
-    The second item is the reason: ``--station``, ``--station-serial``,
+    The second item is the reason: ``--station-definition``, ``--station-serial-number``,
     ``hostname <host>[, asset <id>]``, ``default_station`` or ``the only station definition``.
     """
     stash = getattr(config, "stash", None)
@@ -366,8 +366,8 @@ def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
     choice = choose_station(
         _station_files(config),
         lambda value: resolve_id_or_path(config, value, "stations"),
-        name=config.getoption("--station"),
-        serial=config.getoption("--station-serial"),
+        name=config.getoption("--station-definition"),
+        serial=config.getoption("--station-serial-number"),
         assets=_run_assets(config),
     )
     if choice is None:
@@ -902,9 +902,9 @@ def find_fixture_file(config) -> Path | None:
 
 
 def _explicit_fixture(config) -> tuple[Path, str] | None:
-    """The fixture named by ``--fixture``, the profile or ``default_fixture`` (Y96).
+    """The fixture named by ``--fixture-definition``, the profile or ``default_fixture`` (Y96).
 
-    1. ``--fixture <id-or-path>`` — an id looks up ``fixtures/<id>.yaml``; a path
+    1. ``--fixture-definition <id-or-path>`` — an id looks up ``fixtures/<id>.yaml``; a path
        (containing ``/`` or ending in ``.yaml``/``.yml``) is used as-is.
     2. The active profile's ``fixture:``.
     3. ``ProjectConfig.default_fixture``.
@@ -912,16 +912,16 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     A name that matches no file is a :class:`ConfigError`: an explicit choice that
     matches nothing never falls back. ``None`` when none of the three is set.
 
-    When ``--fixture <X>`` is passed and the active profile declares ``fixture: <Y>``
+    When ``--fixture-definition <X>`` is passed and the active profile declares ``fixture: <Y>``
     with ``Y != X``, the CLI wins with a warning.
     """
-    cli_fixture = config.getoption("--fixture")
+    cli_fixture = config.getoption("--fixture-definition")
     profile = get_active_profile()
     profile_fixture = profile.fixture if profile is not None else None
 
     if cli_fixture and profile_fixture and cli_fixture != profile_fixture:
         warn(
-            f"--fixture={cli_fixture!r} overrides active profile's "
+            f"--fixture-definition={cli_fixture!r} overrides active profile's "
             f"fixture={profile_fixture!r}. CLI wins (explicit beats "
             "declarative).",
             stacklevel=2,
@@ -930,8 +930,10 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     if cli_fixture:
         match = resolve_id_or_path(config, cli_fixture, "fixtures")
         if match is None:
-            raise no_such_fixture("--fixture", cli_fixture, _kind_files(config, "fixtures"))
-        return match, "--fixture"
+            raise no_such_fixture(
+                "--fixture-definition", cli_fixture, _kind_files(config, "fixtures")
+            )
+        return match, "--fixture-definition"
 
     if profile_fixture:
         match = find_yaml_in_subdir(config, "fixtures", f"{profile_fixture}.yaml")
@@ -953,14 +955,14 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
 
 
 def given_fixture_serial(config) -> str | None:
-    """The serial ``--fixture-serial`` or ``TESTERKIT_FIXTURE_SERIAL`` gives, stripped; one of
-    only spaces is none, as a UUT serial is."""
-    flag = (config.getoption("--fixture-serial") or "").strip()
-    return flag or os.environ.get("TESTERKIT_FIXTURE_SERIAL", "").strip() or None
+    """The serial ``--fixture-serial-number`` or ``TESTERKIT_FIXTURE_SERIAL_NUMBER`` gives,
+    stripped; one of only spaces is none, as a UUT serial is."""
+    flag = (config.getoption("--fixture-serial-number") or "").strip()
+    return flag or os.environ.get("TESTERKIT_FIXTURE_SERIAL_NUMBER", "").strip() or None
 
 
 def select_fixture_copy(config) -> FixtureCopy:
-    """The fixture copy named by ``--fixture-serial`` (or ``TESTERKIT_FIXTURE_SERIAL``).
+    """The fixture copy that ``--fixture-serial-number`` (or its environment variable) names.
 
     The serial must belong to an asset of the chosen fixture definition or of one it builds
     on; an asset of another definition is an error naming both. A serial no asset has is a
@@ -1033,7 +1035,7 @@ def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str
                 f"the station (fixtures found: "
                 f"{'; '.join(f'{name}: {why}' for name, why in rejected) or 'none'})"
             ),
-            fix="pass --fixture <id>, set default_fixture in testerkit.yaml, or add "
+            fix="pass --fixture-definition <id>, set default_fixture in testerkit.yaml, or add "
             "a fixture that wires this part to this station",
         )
     if stash is not None:
@@ -1082,7 +1084,7 @@ def role_not_chosen(role: str, owners: list[str]) -> ConfigError:
         problem=(
             f"role {role!r} belongs to fixture {', '.join(owners)}, which this run did not choose"
         ),
-        fix=f"pass --fixture {owners[0]}, or set default_fixture in testerkit.yaml",
+        fix=f"pass --fixture-definition {owners[0]}, or set default_fixture in testerkit.yaml",
     )
 
 
@@ -1124,7 +1126,7 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
     error = ConfigError(
         field="fixture",
         problem=f"more than one fixture fits this part and station: {names}",
-        fix="pass --fixture <id>, or set default_fixture in testerkit.yaml",
+        fix="pass --fixture-definition <id>, or set default_fixture in testerkit.yaml",
     )
     if config.getoption("--collect-only", default=False):
         return None
@@ -1145,7 +1147,7 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
                 "'Which fixture is on the bench?' is asked: CI is set, so nothing would answer it"
             ),
             fix=(
-                "pass --fixture <id>, or set default_fixture in testerkit.yaml "
+                "pass --fixture-definition <id>, or set default_fixture in testerkit.yaml "
                 f"({TESTERKIT_USE_AUTO_ANSWERS} never answers this)"
             ),
         ) from exc

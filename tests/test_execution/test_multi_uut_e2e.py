@@ -63,8 +63,8 @@ class TestMultiUutE2E:
                 "-m",
                 "pytest",
                 str(test_file),
-                f"--fixture={fixture_path}",
-                f"--station={station_path}",
+                f"--fixture-definition={fixture_path}",
+                f"--station-definition={station_path}",
                 "--mock-instruments",
                 "-v",
             ],
@@ -108,8 +108,8 @@ class TestMultiUutE2E:
                 "-m",
                 "pytest",
                 str(test_file),
-                f"--fixture={fixture_path}",
-                f"--station={station_path}",
+                f"--fixture-definition={fixture_path}",
+                f"--station-definition={station_path}",
                 "--mock-instruments",
                 "-v",
             ],
@@ -124,7 +124,7 @@ class TestMultiUutE2E:
         assert "site[1]: FAIL" in result.stdout
 
     def test_single_serial_with_several_sites_is_an_error(self, tmp_path):
-        """One --uut-serial with 2 sites stops the run naming --uut-serials (Y31, Y32)."""
+        """One serial with 2 sites stops the run naming --uut-serial-numbers (Y31, Y32)."""
         fixture_path = tmp_path / "fixture.yaml"
         station_path = tmp_path / "station.yaml"
         test_file = tmp_path / "test_pass.py"
@@ -145,10 +145,10 @@ class TestMultiUutE2E:
                 "-m",
                 "pytest",
                 str(test_file),
-                f"--fixture={fixture_path}",
-                f"--station={station_path}",
+                f"--fixture-definition={fixture_path}",
+                f"--station-definition={station_path}",
                 "--mock-instruments",
-                "--uut-serial=SINGLE_SN",
+                "--uut-serial-number=SINGLE_SN",
                 "-v",
             ],
             capture_output=True,
@@ -158,7 +158,7 @@ class TestMultiUutE2E:
 
         combined = result.stdout + result.stderr
         assert result.returncode != 0
-        assert "--uut-serials" in combined, f"Expected the error in output:\n{combined}"
+        assert "--uut-serial-numbers" in combined, f"Expected the error in output:\n{combined}"
         assert "Multi-UUT Results" not in combined
 
 
@@ -192,8 +192,8 @@ class TestLaunchedMultiSiteRunIds:
                 "-m",
                 "pytest",
                 str(test_file),
-                f"--fixture={fixture_path}",
-                f"--station={station_path}",
+                f"--fixture-definition={fixture_path}",
+                f"--station-definition={station_path}",
                 "--mock-instruments",
                 "-p",
                 "no:cacheprovider",

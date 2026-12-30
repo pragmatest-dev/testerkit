@@ -38,7 +38,7 @@ A run has the unit's serial number, part number, revision and lot number. If nob
 
 ## Bench
 
-A run has the station's name and location, the name of the computer, and the name of the fixture. When several benches are built from one station file, the serial number of the station says which one it was. The fixture can have a serial number too. The options `--station-serial` and `--fixture-serial` set them.
+A run has the station's name and location, the name of the computer, and the name of the fixture. When several benches are built from one station file, the serial number of the station says which one it was. The fixture can have a serial number too. The options `--station-serial-number` and `--fixture-serial-number` set them.
 
 ## Instruments
 

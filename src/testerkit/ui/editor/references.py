@@ -17,7 +17,6 @@ from testerkit.models.test_config import FixtureConnection
 from testerkit.schema_export import FileType
 from testerkit.ui.editor.project import file_content, folder_contents
 from testerkit.ui.editor.values import Refused, as_list, as_map
-from testerkit.utils.ranges import expand_range
 
 _T = TypeVar("_T")
 # the files whose steps name station roles and their channels
@@ -166,13 +165,12 @@ def roles_named(content: Any) -> set[str]:
 
 
 def channels_named(content: Any, roles: set[str]) -> set[str]:
-    """The channels that steps name for one of these roles, ranges written out."""
+    """The channels that steps name for one of these roles."""
     found: set[str] = set()
     if isinstance(content, dict):
         for role, channels in as_map(content.get("connections")).items():
             if role in roles:
-                for item in as_list(channels) or [channels]:
-                    found.update(expand_range(item))
+                found |= {str(item) for item in as_list(channels) or [channels]}
         for value in content.values():
             found |= channels_named(value, roles)
     elif isinstance(content, list):

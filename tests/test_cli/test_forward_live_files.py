@@ -505,16 +505,16 @@ def test_the_default_caps_are_the_servers() -> None:
 
 
 def test_the_new_settings_resolve_and_take_effect(monkeypatch: pytest.MonkeyPatch) -> None:
-    for n in ("ENDED_GRACE_S", "MAX_BUFFER_BYTES"):
+    for n in ("ENDED_GRACE_SECONDS", "MAX_BUFFER_BYTES"):
         monkeypatch.delenv(f"TESTERKIT_LIVE_FILES_{n}", raising=False)
     d = LiveFilesSettings.resolve()
-    assert (d.ended_grace_s, d.max_buffer_bytes) == (2.0, 32 * 1024**2)
-    monkeypatch.setenv("TESTERKIT_LIVE_FILES_ENDED_GRACE_S", "0.5")
-    assert LiveFilesSettings.resolve().ended_grace_s == 0.5
+    assert (d.ended_grace_seconds, d.max_buffer_bytes) == (2.0, 32 * 1024**2)
+    monkeypatch.setenv("TESTERKIT_LIVE_FILES_ENDED_GRACE_SECONDS", "0.5")
+    assert LiveFilesSettings.resolve().ended_grace_seconds == 0.5
 
     # grace is the one-shot deadline, from settings
     server, clock = FakeServer(), FakeClock()
-    pusher = _pusher(server, clock, ended_grace_s=7.0)
+    pusher = _pusher(server, clock, ended_grace_seconds=7.0)
     pusher.on_event(_started())
     pusher.on_frame(_frame(0, b"abc"))
     pusher.on_event(_ended(size=10))
@@ -542,7 +542,7 @@ def test_a_chunk_over_the_buffer_bound_becomes_a_gap() -> None:
 def test_linger_waits_then_packs() -> None:
     server = FakeServer()
     clock = FakeClock()
-    pusher = _pusher(server, clock, linger_ms=500)
+    pusher = _pusher(server, clock, linger_seconds=0.5)
 
     pusher.on_catalog_row(_row())
     deadline = pusher.tick()
@@ -628,27 +628,27 @@ def test_settings_resolve_flag_then_env_then_default_and_clamp(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for name in (
-        "TESTERKIT_LIVE_FILES_LINGER_MS",
+        "TESTERKIT_LIVE_FILES_LINGER_SECONDS",
         "TESTERKIT_LIVE_FILES_MAX_IN_FLIGHT",
         "TESTERKIT_LIVE_FILES_CHUNK_MAX_BYTES",
         "TESTERKIT_LIVE_FILES_MAX_WRITES",
     ):
         monkeypatch.delenv(name, raising=False)
     default = LiveFilesSettings.resolve()
-    assert (default.linger_ms, default.max_in_flight) == (0.0, 1)
+    assert (default.linger_seconds, default.max_in_flight) == (0.0, 1)
     assert (default.chunk_max_bytes, default.max_writes_per_push) == (512 * 1024, 400)
 
-    monkeypatch.setenv("TESTERKIT_LIVE_FILES_LINGER_MS", "250")
+    monkeypatch.setenv("TESTERKIT_LIVE_FILES_LINGER_SECONDS", "0.25")
     monkeypatch.setenv("TESTERKIT_LIVE_FILES_CHUNK_MAX_BYTES", "1000")
     monkeypatch.setenv("TESTERKIT_LIVE_FILES_MAX_WRITES", "99999")
     env = LiveFilesSettings.resolve()
-    assert (env.linger_ms, env.chunk_max_bytes, env.max_writes_per_push) == (250.0, 1000, 400)
-    assert LiveFilesSettings.resolve(linger_ms=5).linger_ms == 5
-    assert LiveFilesSettings.resolve(linger_ms=0).linger_ms == 0  # explicit 0 beats env
-    monkeypatch.setenv("TESTERKIT_LIVE_FILES_LINGER_MS", "0")
-    assert LiveFilesSettings.resolve().linger_ms == 0
-    monkeypatch.setenv("TESTERKIT_LIVE_FILES_LINGER_MS", "junk")
-    assert LiveFilesSettings.resolve().linger_ms == 0  # junk falls through to the default
+    assert (env.linger_seconds, env.chunk_max_bytes, env.max_writes_per_push) == (0.25, 1000, 400)
+    assert LiveFilesSettings.resolve(linger_seconds=0.005).linger_seconds == 0.005
+    assert LiveFilesSettings.resolve(linger_seconds=0).linger_seconds == 0  # explicit 0 beats env
+    monkeypatch.setenv("TESTERKIT_LIVE_FILES_LINGER_SECONDS", "0")
+    assert LiveFilesSettings.resolve().linger_seconds == 0
+    monkeypatch.setenv("TESTERKIT_LIVE_FILES_LINGER_SECONDS", "junk")
+    assert LiveFilesSettings.resolve().linger_seconds == 0  # junk falls through to the default
 
 
 # --- the durable upload carries the bench creation time -----------------------

@@ -3896,7 +3896,7 @@ def daemon_run(runs_dir: Path) -> None:
         while not stop_event.is_set():
             if _events_daemon_alive(events_dir):
                 if _try_attach():
-                    logger.info("Runs daemon attached to events daemon")
+                    logger.info("Runs service attached to events service")
                     return
             stop_event.wait(timeout=0.5)
 

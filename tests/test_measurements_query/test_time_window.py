@@ -109,7 +109,7 @@ def test_metrics_counts_the_runs_that_runs_lists(
     part = window_part
     assert _listed(part, *window) == expected
     n = len(expected)
-    assert sum(r["total_runs"] for r in _metric(part, "summary", *window)) == n
+    assert sum(r["total_runs"] for r in _metric(part, "yield", *window)) == n
     assert sum(r["total"] for r in _metric(part, "trend", *window)) == n
     assert sum(r["total_serials"] for r in _metric(part, "retest", *window)) == n
     assert bool(_metric(part, "time-loss", *window)) is bool(n)
@@ -136,18 +136,18 @@ def test_an_until_date_includes_that_day_on_this_computer(
     monkeypatch.setenv("TZ", zone)
     time.tzset()
     assert len(_listed(window_part, "--until", day)) == n
-    assert sum(r["total_runs"] for r in _metric(window_part, "summary", "--until", day)) == n
+    assert sum(r["total_runs"] for r in _metric(window_part, "yield", "--until", day)) == n
     for group_by in ("part", "step", "measurement"):
         rows = _metric(window_part, "pareto", "--group-by", group_by, "--until", day)
         assert sum(r["total"] if "total" in r else r["total_count"] for r in rows) == n
     if zone == "Etc/GMT-9" and day == "2026-03-12":
         # Both ends are the same clock's day.
-        rows = _metric(window_part, "summary", "--since", day, "--until", day)
+        rows = _metric(window_part, "yield", "--since", day, "--until", day)
         assert sum(r["total_runs"] for r in rows) == 1
 
 
 @pytest.mark.parametrize("period", ["week", "month"])
-@pytest.mark.parametrize("command", ["summary", "trend", "retest", "time-loss"])
+@pytest.mark.parametrize("command", ["yield", "trend", "retest", "time-loss"])
 def test_a_period_that_starts_before_the_window_shows_the_runs_inside(
     window_part: str, command: str, period: str
 ) -> None:
@@ -157,7 +157,7 @@ def test_a_period_that_starts_before_the_window_shows_the_runs_inside(
         part, command, "--period", period, "--since", "2026-03-12", "--until", "2026-03-12"
     )
     assert [r["period"] for r in rows] == ["2026-03-09" if period == "week" else "2026-03-01"]
-    if command == "summary":
+    if command == "yield":
         assert rows[0]["total_runs"] == 4
 
 

@@ -1,7 +1,7 @@
 """Not-started, skipped and unrun-sweep records are derived from the plan (L3c-3).
 
 Pytester subprocess runs write to the project data dir; each run is found again by a unique
-``--uut-serial`` and read back through ``RunsQuery`` / ``StepsQuery``.
+``--uut-serial-number`` and read back through ``RunsQuery`` / ``StepsQuery``.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ def run_all(
 ) -> tuple[pytest.RunResult, list[StepRow], list[StepRow]]:
     """Run, then read the step rows and the vector rows, not-started ones included."""
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, *args, "-v", f"--uut-serial={serial}")
+    result = run_pytest(pytester, *args, "-v", f"--uut-serial-number={serial}")
     deadline = time.monotonic() + 30.0
     rows: list[StepRow] = []
     while time.monotonic() < deadline:

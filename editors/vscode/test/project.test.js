@@ -148,8 +148,8 @@ test('Rerun Failed uses the failed run\'s unit, profile and station', async () =
   state.answers = ['A'];
   await project.rerunFailed(runs[0]);
   assert.equal(state.shown[0].options.value, 'A');
-  assert.deepEqual(state.tasks[0].execution.args, ['-m', 'pytest', '--mock-instruments', '--uut-serial', 'A', '--test-profile', 'dev',
-    '--station', 'bench_02', 'sequences/rail.yaml::a', 'sequences/rail.yaml::c']);
+  assert.deepEqual(state.tasks[0].execution.args, ['-m', 'pytest', '--mock-instruments', '--uut-serial-number', 'A', '--test-profile', 'dev',
+    '--station-definition', 'bench_02', 'sequences/rail.yaml::a', 'sequences/rail.yaml::c']);
 });
 
 test('without a serial number nothing runs', async () => {
@@ -166,7 +166,7 @@ test('a serial number set for development runs is used without asking, and in no
   await project.start();
   assert.equal(state.shown.length, 0);
   const { args } = state.tasks[0].execution;
-  assert.deepEqual(args.slice(3, 7), ['--uut-serial', 'A', '--uut-part-number', 'PN-1']);
+  assert.deepEqual(args.slice(3, 7), ['--uut-serial-number', 'A', '--uut-part-number', 'PN-1']);
   assert.equal(args[args.indexOf('--test-phase') + 1], 'development', 'also where the environment names another phase');
   project.choose({ profile: 'prod' });
   await project.start();
@@ -208,15 +208,15 @@ test('a fixture with several sites asks for each unit, and a rerun tests one at 
   state.answers = ['A', 'B'];
   await project.start();
   assert.deepEqual(state.shown.map((s) => s.options.prompt), ['Serial number of the unit at site left', 'Serial number of the unit at site 1']);
-  assert.deepEqual(state.tasks[0].execution.args.slice(3, 5), ['--uut-serials', '0=A,1=B']);
+  assert.deepEqual(state.tasks[0].execution.args.slice(3, 5), ['--uut-serial-numbers', '0=A,1=B']);
   assert.ok(state.shown[1].options.validateInput('A'), 'one unit is not at two sites');
   ran('B', 'failed', [step('a', 'failed')], { site_index: 1, profile_id: 'dev', fixture_definition: 'dual' });
   project.defaults.default_fixture = 'single';
   state.answers = ['B'];
   await project.rerunFailed(runs[0]);
   let { args } = state.tasks[1].execution;
-  assert.deepEqual(args.slice(3, 7), ['--uut-serial', 'B', '--site', '1']);
-  assert.equal(args[args.indexOf('--fixture') + 1], 'dual', 'the run\'s fixture, not today\'s default');
+  assert.deepEqual(args.slice(3, 7), ['--uut-serial-number', 'B', '--site', '1']);
+  assert.equal(args[args.indexOf('--fixture-definition') + 1], 'dual', 'the run\'s fixture, not today\'s default');
   project.defaults.default_fixture = 'dual';
   ran('B', 'failed', [step('a', 'failed')], { fixture_definition: 'single' });
   state.answers = ['B'];

@@ -172,7 +172,7 @@ class DaemonQueries:
         return client
 
     def query(self, sql: str) -> pa.Table | None:
-        """The Arrow result of ``sql`` from the daemon that owns its tables, or
+        """The Arrow result of ``sql`` from the service that owns its tables, or
         ``None`` when it names no TesterKit table."""
         routed = route(sql)
         if routed is None:

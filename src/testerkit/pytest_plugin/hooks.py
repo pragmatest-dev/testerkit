@@ -418,6 +418,7 @@ from testerkit.pytest_plugin.unused_limits import (
     watch_step_limits,
 )
 from testerkit.pytest_plugin.vscode import report_final_attempts
+from testerkit.renamed import OPTIONS, check_renamed_variables
 from testerkit.store import (
     check_definition_ids,
     check_fixture_fit,
@@ -807,7 +808,11 @@ def pytest_configure(config):
         raise pytest.UsageError("--part is now --uut-part-number (the run column name)")
     if config.getoption("--auto-confirm"):
         raise pytest.UsageError("--auto-confirm is now --use-auto-answers")
+    for old, new in OPTIONS.items():
+        if config.getoption(old) is not None:
+            raise pytest.UsageError(f"{old} is now {new}")
     with _config_errors_as_usage():
+        check_renamed_variables()
         # A word the variable does not know ends the launch here, before anything connects,
         # also when the option below replaces it.
         auto_answers_mode_of(inherited_auto_answers)
@@ -829,13 +834,13 @@ def pytest_configure(config):
         "multi-key dict = zipped axes (paired argvalues). Stacking "
         "multiple testerkit_sweeps markers on one test is an error; put "
         "every level in the one list.",
-        "testerkit_retry(max_retries=N, delay=S, when='failed'|'errored'): Declare retry "
+        "testerkit_retry(max_retries=N, delay_seconds=S, when='failed'|'errored'): Declare retry "
         "policy — runner-neutral alias for retry markers. Translates to "
         "pytest-rerunfailures' @pytest.mark.flaky in pytest; OpenHTF / "
         "unittest wrappers map to their own retry primitives. "
-        "max_retries is retries beyond the original (0 = no retry); delay "
-        "is seconds between retries; on is an optional list of exception "
-        "class names to retry on (default: any exception).",
+        "max_retries is retries beyond the original (0 = no retry); delay_seconds "
+        "is the time between retries; when limits the retry to failed or errored "
+        "attempts (default: both).",
         "testerkit_limits(**kwargs): Inject limits by measurement name. "
         "Precedence per measurement name: code < sequence < step < profile.",
         "testerkit_characteristics([<characteristic>, ...]): Bind the test to one "
@@ -1171,7 +1176,9 @@ def _open_session_for_pytest(session) -> None:
         options=project.channels,
         serve=True,
         event_log=scope.event_log,
-        checkpoint_cadence=project.stream.resolve_cadence(project.session.idle_lease_seconds),
+        checkpoint_interval_seconds=project.stream.resolve_cadence(
+            project.session.idle_lease_seconds
+        ),
         site=stream_site(session.config),
     )
     scope.attach_channel_store(channel_store)
@@ -1459,7 +1466,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         return ask_identity(
             config,
             "Fixture serial number",
-            given_by="--fixture-serial <serial> or set TESTERKIT_FIXTURE_SERIAL",
+            given_by="--fixture-serial-number <serial> or set TESTERKIT_FIXTURE_SERIAL_NUMBER",
             requirement=required,
         )
 
@@ -1478,7 +1485,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         serialized=serialized,
         prompt=prompt,
     )
-    config.option.fixture_serial = serial
+    config.option.fixture_serial_number = serial
 
 
 def _resolve_unit_serial(
@@ -1491,22 +1498,22 @@ def _resolve_unit_serial(
     """Decide the unit serial (one per site for a multi-site orchestrator) and record where
     it came from."""
     # A serial of only spaces is none, as a typed one is.
-    flag = (config.getoption("--uut-serial") or "").strip() or None
-    config.option.uut_serial = flag
-    # --uut-serials is for the process that starts the sites. A site, and a --site run, have
+    flag = (config.getoption("--uut-serial-number") or "").strip() or None
+    config.option.uut_serial_number = flag
+    # --uut-serial-numbers is for the process that starts the sites. A site, and a --site run, have
     # their own serial, whatever addopts holds.
     one_site = is_worker_mode() or config.getoption("--site")
-    if config.getoption("--uut-serials") and not one_site:
+    if config.getoption("--uut-serial-numbers") and not one_site:
         return
-    given = flag or os.environ.get("TESTERKIT_UUT_SERIAL", "").strip() or None
+    given = flag or os.environ.get("TESTERKIT_UUT_SERIAL_NUMBER", "").strip() or None
 
     if orchestrator:
         sites = _resolved_fixture_sites(config)
         if given and len(sites) > 1:
             raise ConfigError(
-                field="--uut-serial",
+                field="--uut-serial-number",
                 problem=f"one serial {given!r} was given for {len(sites)} sites",
-                fix="each site needs its own serial: pass --uut-serials "
+                fix="each site needs its own serial: pass --uut-serial-numbers "
                 "(0=SN1,1=SN2 or left=SN1,right=SN2), or leave it out to be asked per site",
             )
         if given or required is None:
@@ -1522,20 +1529,20 @@ def _resolve_unit_serial(
                     ask_identity(
                         config,
                         f"Serial number of the unit at site {label}",
-                        given_by="--uut-serials <site=serial,...>",
+                        given_by="--uut-serial-numbers <site=serial,...>",
                         requirement=required,
                     )
                     if identity_prompts_allowed(config)
                     else None
                 ),
-                flag="--uut-serials",
+                flag="--uut-serial-numbers",
                 env_var=None,
             )
             serials.append(f"{site.site_index}={choice.serial}")
         if serials:
-            config.option.uut_serials = ",".join(serials)
+            config.option.uut_serial_numbers = ",".join(serials)
             try:
-                CLIUUTProvider.parse_serials(config.option.uut_serials, sites)
+                CLIUUTProvider.parse_serials(config.option.uut_serial_numbers, sites)
             except UUTProviderError as exc:
                 raise ConfigError(problem=str(exc), fix="give each site its own serial") from exc
         return
@@ -1548,7 +1555,7 @@ def _resolve_unit_serial(
             ask_identity(
                 config,
                 "Serial number of the unit under test",
-                given_by="--uut-serial <serial> or set TESTERKIT_UUT_SERIAL",
+                given_by="--uut-serial-number <serial> or set TESTERKIT_UUT_SERIAL_NUMBER",
                 requirement=required,
             )
             if identity_prompts_allowed(config)
@@ -1556,7 +1563,7 @@ def _resolve_unit_serial(
         ),
     )
     if choice.serial:
-        config.option.uut_serial = choice.serial
+        config.option.uut_serial_number = choice.serial
         if choice.source == "entered":
             identity = config.stash.get(UNIT_IDENTITY_KEY, UnitIdentity())
             config.stash[UNIT_IDENTITY_KEY] = identity.model_copy(update={"serial_entered": True})
@@ -1579,7 +1586,7 @@ def _check_station_wiring(config) -> None:
                     f"{profile.stations}"
                 ),
                 fix=(
-                    "add a station definition, pass --station <id>, or give a listed "
+                    "add a station definition, pass --station-definition <id>, or give a listed "
                     "station a `hostname:` that matches this machine"
                 ),
             )
@@ -1634,7 +1641,7 @@ def _resolve_and_install_site(config) -> None:
             raise pytest.UsageError(
                 "--site is for single-process runs; this process was spawned "
                 "by the multi-site orchestrator (saw _TESTERKIT_SITE_INDEX env var). "
-                "Use --uut-serials at the orchestrator level instead."
+                "Use --uut-serial-numbers at the orchestrator level instead."
             )
         site_index = int(env_site_index_str)
         set_current_site_index(site_index)
@@ -1671,24 +1678,24 @@ def _resolve_and_install_site(config) -> None:
 
 
 def _refuse_site_with_serials(config) -> None:
-    """``--uut-serials`` is never read by a ``--site`` run, so the two together are refused.
+    """``--uut-serial-numbers`` is never read by a ``--site`` run, so the two together are refused.
 
     One arrangement stays: serials that only a project's ``addopts`` states, overridden on
     this run by ``--site`` with the unit's own serial.
     """
-    if not config.getoption("--uut-serials"):
+    if not config.getoption("--uut-serial-numbers"):
         return
     typed = any(
-        str(arg) == "--uut-serials" or str(arg).startswith("--uut-serials=")
+        str(arg) == "--uut-serial-numbers" or str(arg).startswith("--uut-serial-numbers=")
         for arg in config.invocation_params.args
     )
-    one_serial = (config.getoption("--uut-serial") or "").strip() or os.environ.get(
-        "TESTERKIT_UUT_SERIAL", ""
+    one_serial = (config.getoption("--uut-serial-number") or "").strip() or os.environ.get(
+        "TESTERKIT_UUT_SERIAL_NUMBER", ""
     ).strip()
     if typed or not one_serial:
         raise pytest.UsageError(
-            "--site and --uut-serials cannot be used together: a --site run tests one unit, "
-            "so give its serial with --uut-serial."
+            "--site and --uut-serial-numbers cannot be used together: a --site run tests one unit, "
+            "so give its serial with --uut-serial-number."
         )
 
 
@@ -2984,9 +2991,9 @@ def pytest_addoption(parser):
         project = load_project_defaults(find_project_root(Path.cwd()) or Path.cwd())
     _kept_terminals.append(_Terminal())
     group = parser.getgroup("testerkit")
-    group.addoption("--uut-serial", default=None, help="UUT serial number")
+    group.addoption("--uut-serial-number", default=None, help="UUT serial number")
     group.addoption(
-        "--uut-serials",
+        "--uut-serial-numbers",
         default=None,
         help="Per-site UUT serials: 0=SN1,1=SN2 (by index) or left=SN1,right=SN2 (by name)",
     )
@@ -2997,7 +3004,7 @@ def pytest_addoption(parser):
         "(e.g. ``0``, ``1``, or a named site like ``left``). Use this when "
         "running a single UUT against a specific position in a multi-site "
         "fixture so the run records which site was exercised. Multi-site "
-        "orchestration uses ``--uut-serials`` instead — supplying both is an error.",
+        "orchestration uses ``--uut-serial-numbers`` instead — supplying both is an error.",
     )
     group.addoption("--uut-part-number", default=None, help="UUT part number")
     group.addoption("--uut-revision", default=None, help="UUT revision")
@@ -3007,7 +3014,7 @@ def pytest_addoption(parser):
         help="UUT lot/batch number (mirrors TESTERKIT_UUT_LOT_NUMBER env var)",
     )
     group.addoption(
-        "--station",
+        "--station-definition",
         default=None,
         help="Station ID or YAML path. Bare id looks up "
         "``stations/<id>.yaml``; a value with ``/`` or ``.yaml``/"
@@ -3017,11 +3024,11 @@ def pytest_addoption(parser):
         "``ProjectConfig.default_station``.",
     )
     group.addoption(
-        "--station-serial",
+        "--station-serial-number",
         default=None,
         help="Serial number of the station copy to run on. Names the copy's asset record and "
-        "so the station definition it belongs to; with --station, it must be a copy of that "
-        "station. A serial no asset has is an error.",
+        "so the station definition it belongs to; with --station-definition, it must be a copy "
+        "of that station. A serial no asset has is an error.",
     )
     group.addoption(
         "--sequence",
@@ -3048,6 +3055,8 @@ def pytest_addoption(parser):
         "platform data dir)",
     )
     group.addoption("--part", default=None, help=argparse.SUPPRESS)
+    for old in OPTIONS:
+        group.addoption(old, default=None, help=argparse.SUPPRESS)
     group.addoption(
         "--auto-confirm", action="store_true", dest="old_auto_confirm", help=argparse.SUPPRESS
     )
@@ -3079,7 +3088,7 @@ def pytest_addoption(parser):
         "and a profile's or testerkit.yaml's `mock_instruments: true`).",
     )
     group.addoption(
-        "--fixture",
+        "--fixture-definition",
         default=None,
         help="Fixture ID or YAML path. Bare id looks up "
         "``fixtures/<id>.yaml``; a value with ``/`` or ``.yaml``/"
@@ -3089,11 +3098,12 @@ def pytest_addoption(parser):
         "fallback in ``fixtures/``.",
     )
     group.addoption(
-        "--fixture-serial",
+        "--fixture-serial-number",
         default=None,
-        help="Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL). "
-        "Must belong to an asset of the chosen fixture definition or one it builds on; a "
-        "serial no asset has is recorded as given, for a copy with no record yet.",
+        help="Serial number of the fixture copy on the bench "
+        "(env TESTERKIT_FIXTURE_SERIAL_NUMBER). Must belong to an asset of the chosen fixture "
+        "definition or one it builds on; a serial no asset has is recorded as given, for a copy "
+        "with no record yet.",
     )
     group.addoption(
         "--test-phase",

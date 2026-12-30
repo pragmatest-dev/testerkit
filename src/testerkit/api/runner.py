@@ -413,8 +413,8 @@ class TestRunner:
 
         # Each field the request sets becomes the flag it is named after (Y216).
         values = {
-            "--uut-serial": req.uut_serial_number,
-            "--uut-serials": (
+            "--uut-serial-number": req.uut_serial_number,
+            "--uut-serial-numbers": (
                 ",".join(f"{site}={serial}" for site, serial in req.uut_serial_numbers.items())
                 if req.uut_serial_numbers
                 else None
@@ -423,10 +423,10 @@ class TestRunner:
             "--uut-part-number": req.uut_part_number,
             "--uut-revision": req.uut_revision,
             "--uut-lot-number": req.uut_lot_number,
-            "--station": req.station_definition,
-            "--station-serial": req.station_serial_number,
-            "--fixture": req.fixture_definition,
-            "--fixture-serial": req.fixture_serial_number,
+            "--station-definition": req.station_definition,
+            "--station-serial-number": req.station_serial_number,
+            "--fixture-definition": req.fixture_definition,
+            "--fixture-serial-number": req.fixture_serial_number,
             "--sequence": req.sequence,
             "--test-profile": req.test_profile,
             "--test-phase": req.test_phase,
@@ -659,7 +659,7 @@ class TestRunner:
             record = record.model_copy(
                 update={
                     "message": f"the launch ended but the run's record had not ended after "
-                    f"{wait_seconds:.0f} s; the runs daemon's orphan sweep will end it. "
+                    f"{wait_seconds:.0f} s; the runs service's orphan sweep will end it. "
                     "This page follows the run until then; the testerkit runs command lists it"
                 }
             )

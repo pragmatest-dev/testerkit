@@ -773,7 +773,7 @@ class Sequence:
         step, row = self.steps[name], self.rows[name]
         lines = [f"{k}: {flow(step[k])}" for k in _ALSO if k in step]
         retry = as_map(step.get("retry"))
-        lines += [f"retry {k}: {flow(retry[k])}" for k in ("delay", "when") if k in retry]
+        lines += [f"retry {k}: {flow(retry[k])}" for k in ("delay_seconds", "when") if k in retry]
         if row.kind == "prompt":
             prompt = as_map(step.get("prompt"))
             asked = question.question_of(self, name)
@@ -890,7 +890,7 @@ def retry_entry(below: Sequence, step: str | None, value: str) -> dict[str, Any]
     """A ``retry:`` to write where none is stated yet. It replaces the whole of what holds
     beneath, the test code's included, so the delay and the condition of that come along."""
     held = below.retry_of(below.steps[step])[0] if step else as_map(below.all.get("retry"))
-    kept = {k: v for k, v in held.items() if k in ("delay", "when")}
+    kept = {k: v for k, v in held.items() if k in ("delay_seconds", "when")}
     return {"max_retries": int(value), **kept}
 
 

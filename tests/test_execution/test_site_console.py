@@ -37,7 +37,7 @@ class TestSiteProgress:
 
     def test_continuation_lines_and_noise(self):
         site = SiteProgress("1", total=4)
-        site.feed("collected 4 items\nfixture:  dual (--fixture)\ntests/a.py ..\n")
+        site.feed("collected 4 items\nfixture:  dual (--fixture-definition)\ntests/a.py ..\n")
         site.feed("E.   [100%]\n\n====== 1 failed ======\n")
         assert site.marks == "..E."
         assert site.failed == 1

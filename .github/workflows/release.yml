@@ -56,8 +56,8 @@ jobs:
         run: |
           cd /tmp/smoke_project
           uv run --project ${{ github.workspace }} pytest tests/ -q \
-            --station=starter \
-            --mock-instruments --uut-serial=SMOKE001
+            --station-definition=starter \
+            --mock-instruments --uut-serial-number=SMOKE001
       - name: "Smoke: testerkit runs"
         run: |
           cd /tmp/smoke_project

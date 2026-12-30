@@ -81,7 +81,7 @@ def _start_window(dur: int, max_hz: int) -> None:
 
 # Start producing + subscribing once, at import.
 threading.Thread(target=_producer, daemon=True).start()
-time.sleep(0.6)  # let the daemon spawn
+time.sleep(0.6)  # let the service start
 _SUBS["temp"] = channels.latest("chamber.temp", _on_temp)
 _start_window(5, 10)
 

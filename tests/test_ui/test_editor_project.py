@@ -37,7 +37,7 @@ phases:
 required_inputs:
   operator_id: {message: Your badge number, prompt_type: text}
   shift: Which shift?
-stream: {checkpoint_cadence: 5}  # no field for this
+stream: {checkpoint_interval_seconds: 5}  # no field for this
 """
 _FILES = {
     "testerkit.yaml": _PROJECT,
@@ -72,7 +72,7 @@ def test_values_change_only_their_lines(tmp_path: Path) -> None:
     _ed(ws).value(("server", "url"), "https://results.example")
     _ed(ws).value(("session", "idle_lease_seconds"), 1200)
     _ed(ws).value(("default_fixture",), "jig")
-    assert "stream: {checkpoint_cadence: 5}  # no field for this" in _text(ws)
+    assert "stream: {checkpoint_interval_seconds: 5}  # no field for this" in _text(ws)
     assert "default_station: bench  # the usual one" in _text(ws)
     assert _new(ws) == []
     _ed(ws).value(("server", "url"), "")
@@ -150,16 +150,16 @@ def test_prompts(tmp_path: Path) -> None:
 
 def test_names_and_units(tmp_path: Path) -> None:
     ws = _project(tmp_path)
-    dimension = _ed(ws).add_entry("dimensions")
-    assert _ed(ws).rename_entry("dimensions", dimension, "temperature") == "temperature"
-    _ed(ws).entry_value("dimensions", "temperature", "description", "Chamber air")
+    dimension = _ed(ws).add_entry("condition_names")
+    assert _ed(ws).rename_entry("condition_names", dimension, "temperature") == "temperature"
+    _ed(ws).entry_value("condition_names", "temperature", "description", "Chamber air")
     unit = _ed(ws).add_entry("units")
     with pytest.raises(Refused, match="(?i)unit"):
         _ed(ws).rename_entry("units", unit, "V")
     assert _ed(ws).rename_entry("units", unit, "rpm") == "rpm"
     _ed(ws).entry_value("units", "rpm", "quantity", "frequency")
     assert _new(ws) == []
-    _ed(ws).delete_entry("dimensions", "temperature")
+    _ed(ws).delete_entry("condition_names", "temperature")
     _ed(ws).delete_entry("units", "rpm")
     assert _text(ws) == _PROJECT
 
@@ -305,7 +305,7 @@ def test_random_edits_load_or_are_refused(tmp_path: Path) -> None:
                     )()
             else:
                 assert found
-                mapping = pick.choice(["dimensions", "units"])
+                mapping = pick.choice(["condition_names", "units"])
                 names = list(found.entries(mapping)) or [""]
                 name = pick.choice(names)
                 if not name or pick.random() < 0.2:
@@ -313,7 +313,7 @@ def test_random_edits_load_or_are_refused(tmp_path: Path) -> None:
                 else:
                     key, value = (
                         ("description", pick.choice(["", "air", "a: b"]))
-                        if mapping == "dimensions"
+                        if mapping == "condition_names"
                         else ("quantity", pick.choice(["voltage", "time"]))
                     )
                     pick.choice(
@@ -335,7 +335,7 @@ def test_random_edits_load_or_are_refused(tmp_path: Path) -> None:
                 store.load_project_file(tmp_path)
             except ConfigError as exc:
                 assert exc.problem, (turn, said)
-        assert "stream: {checkpoint_cadence: 5}" in said, turn
+        assert "stream: {checkpoint_interval_seconds: 5}" in said, turn
     assert made > 85 and saves, (made, saves)
     assert not [r for r in refusals if not _EXPECTED.search(r)], sorted(refusals)
     while ws.can_undo:
@@ -558,7 +558,7 @@ def test_a_refused_name_is_said_plainly(tmp_path: Path) -> None:
     ws = _project(tmp_path)
     with pytest.raises(Refused) as refused:
         _ed(ws).rename_prompt("shift", "uut_serial")
-    assert "--uut-serial" in str(refused.value)
+    assert "--uut-serial-number" in str(refused.value)
     assert "validation error" not in str(refused.value)
 
 
@@ -697,7 +697,7 @@ _NAMES_WITH_PASSWORDS = """\
 name: example
 phases: {'x://me:qqa@ph': {}}
 required_inputs: {'x://me:qqb@pr': {message: Lot, prompt_type: number}}
-dimensions: {'x://me:qqc@co': {description: 'x://me:qqd@de'}}
+condition_names: {'x://me:qqc@co': {description: 'x://me:qqd@de'}}
 units: {'x://me:qqe@un': {quantity: time}}
 """
 

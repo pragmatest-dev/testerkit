@@ -42,7 +42,7 @@ Remove [mocks](../stations/mocks.md), which take the place of instruments and re
 Decide where each unit's serial number comes from:
 
 - **The operator types or scans it** when the run asks.
-- **The command gives it,** with `--uut-serial PB-0001` or the `TESTERKIT_UUT_SERIAL` environment variable.
+- **The command gives it,** with `--uut-serial-number PB-0001` or the `TESTERKIT_UUT_SERIAL_NUMBER` environment variable.
 - **The unit reports it,** through [a driver of its own](../parts/uut-drivers.md). Then nobody is asked, and a different number given as well stops the run.
 
 TesterKit doesn't check the format, so a scan of the wrong label is accepted. See [Unit identity](../runs/unit-identity.md).
@@ -144,7 +144,7 @@ testerkit: Rehearsal of production
 If nobody is at the bench, give every answer in the command. Otherwise the run waits or, with the `CI` environment variable set, doesn't start. Each required input has an option of its own, such as `--work-order` for `work_order`:
 
 ```bash
-pytest -v --test-profile line --uut-serial PB-0001 --fixture-serial FX-01 --operator-id op-7 --work-order WO-1042 --rehearse
+pytest -v --test-profile line --uut-serial-number PB-0001 --fixture-serial-number FX-01 --operator-id op-7 --work-order WO-1042 --rehearse
 ```
 
 Most of what can be missing stops the rehearsal before the first step. A `verify` without a limit shows up later, as an errored step. With a calibration date in the past, for example, no step runs:

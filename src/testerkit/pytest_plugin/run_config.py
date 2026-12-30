@@ -43,13 +43,13 @@ from testerkit.store import (
 # Command-line flags that choose or change config; a value a run was launched with is an
 # override of what the project files would have picked.
 _OVERRIDE_FLAGS = (
-    "--station",
-    "--station-serial",
+    "--station-definition",
+    "--station-serial-number",
     "--part",
     "--uut-part-number",
     "--uut-revision",
-    "--fixture",
-    "--fixture-serial",
+    "--fixture-definition",
+    "--fixture-serial-number",
     "--sequence",
     "--no-sequence",
     "--test-profile",

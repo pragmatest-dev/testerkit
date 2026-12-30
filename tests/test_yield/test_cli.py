@@ -131,7 +131,7 @@ class TestMetricsCLI:
     def test_summary(self, fixture_data):
         runner = CliRunner()
         result = runner.invoke(
-            main, ["metrics", "summary", "--uut-part-number", fixture_data["part"]]
+            main, ["metrics", "yield", "--uut-part-number", fixture_data["part"]]
         )
         assert result.exit_code == 0
         assert "Pass" in result.output or "Runs" in result.output
@@ -140,7 +140,7 @@ class TestMetricsCLI:
         runner = CliRunner()
         result = runner.invoke(
             main,
-            ["metrics", "summary", "--uut-part-number", fixture_data["part"], "--json"],
+            ["metrics", "yield", "--uut-part-number", fixture_data["part"], "--json"],
         )
         assert result.exit_code == 0
         assert "total_runs" in result.output

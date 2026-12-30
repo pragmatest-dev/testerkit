@@ -40,7 +40,7 @@ from testerkit.data.read_models import (
 )
 from testerkit.models.asset import AssetKind, AssetRole, FixtureAssetSite
 from testerkit.models.catalog import InstrumentDefinition
-from testerkit.models.config_problem import ConfigProblem
+from testerkit.models.config_problem import ConfigProblem, FileWarning
 from testerkit.models.definition_files import DefinitionFiles
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry
@@ -294,14 +294,14 @@ class ProfilesListResponse(BaseModel):
     problems: list[ConfigProblem]
 
 
-LimitLayer = Literal["profile", "step", "sequence default", "removed by profile", "removed by step"]
+LimitLayer = Literal["profile", "step", "sequence_default", "removed_by_profile", "removed_by_step"]
 SettingLayer = Literal[
     "profile",
     "step",
-    "sequence default",
-    "profile default",
-    "removed by profile",
-    "removed by step",
+    "sequence_default",
+    "profile_default",
+    "removed_by_profile",
+    "removed_by_step",
 ]
 
 
@@ -429,7 +429,7 @@ class AssetsResponse(BaseModel):
 class MetricsResponse(BaseModel):
     """Shared shape for ``GET /metrics/*`` endpoints.
 
-    Each metric (``summary``, ``pareto``, ``ppk``, ``trend``,
+    Each metric (``yield``, ``pareto``, ``ppk``, ``trend``,
     ``retest``, ``time-loss``) wraps its DuckDB-aggregated rows under
     ``data``. The row shape is metric-specific; this stays loosely
     typed until 1.0 when the analytics surface freezes.
@@ -689,8 +689,9 @@ class ValidatedFile(BaseModel):
     """One validated file."""
 
     file: str
-    status: Literal["OK", "FAIL"]
+    status: Literal["passed", "failed"]
     errors: list[str]
+    warnings: list[FileWarning]
 
 
 class ValidateResponse(BaseModel):

@@ -44,7 +44,7 @@ connections:
     route:
       switch_role: matrix
       channels: ["r0c0"]
-      settling_ms: 10
+      settling_seconds: 0.01
 """
 
 

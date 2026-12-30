@@ -53,7 +53,7 @@ shape: `reference/data-models` and `reference/run-file`.
 ## 3. CLI (tabular data)
 
 ```bash
-testerkit runs --station bench_01 --since 7d --json   # list / filter runs
+testerkit runs --station-definition bench_01 --since 7d --json   # list / filter runs
 testerkit show <run_id>                               # one run: outcome, steps, measurements
 testerkit show <run_id> -f json                       # machine-readable (also html|pdf|csv)
 testerkit show <run_id> --env                          # captured environment snapshot

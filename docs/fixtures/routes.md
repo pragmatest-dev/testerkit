@@ -18,19 +18,19 @@ connections:
     route:
       switch_role: scanner
       channels: ["101"]
-      settling_ms: 20
+      settling_seconds: 0.02
   vin:
     uut_pin: VIN
     instrument_role: dmm
     route:
       switch_role: scanner
       channels: ["102"]
-      settling_ms: 20
+      settling_seconds: 0.02
 ```
 
 - `switch_role` is the name of the switch in the station file. In a run that uses this fixture, TesterKit treats that instrument as a switch, also when its `type` there says something else. With `type: switch`, it does so in every run, also one whose tests need no fixture.
 - `channels` are the channels to close, written as the switch's driver expects them. A route can close several.
-- `settling_ms` is the [settling time](#settling-time).
+- `settling_seconds` is the [settling time](#settling-time).
 
 The switch needs a [driver](../stations/drivers.md) of yours with the methods `close_channels(channels)`, `open_channels(channels)` and `open_all()`.
 
@@ -97,7 +97,7 @@ A route is opened when its `with` block ends or, for a route that a connection's
 
 ## Settling time
 
-`settling_ms` is how long TesterKit waits after closing the channels, before the test goes on. It is 0 unless you set it. It covers the relays. A run stopped during this wait opens them again. If the signal itself needs longer, for example because the supply is switched on in the test, wait in the test.
+`settling_seconds` is how long TesterKit waits after closing the channels, before the test goes on. It is 0 unless you set it. It covers the relays. A run stopped during this wait opens them again. If the signal itself needs longer, for example because the supply is switched on in the test, wait in the test.
 
 ## Recorded routes
 

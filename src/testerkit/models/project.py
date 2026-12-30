@@ -522,13 +522,14 @@ class ServerConfig(BaseModel):
 # with RUNS_COLUMNS and the plugin's options.
 REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     # Built-in flags in key form, with their environment variables where they have one.
-    "uut_serial": ("--uut-serial", "TESTERKIT_UUT_SERIAL"),
-    "uut_serials": ("--uut-serials", None),
+    "uut_serial": ("--uut-serial-number", "TESTERKIT_UUT_SERIAL_NUMBER"),
+    "uut_serials": ("--uut-serial-numbers", None),
+    "uut_serial_numbers": ("--uut-serial-numbers", None),
     "site": ("--site", None),
     "uut_part_number": ("--uut-part-number", "TESTERKIT_UUT_PART_NUMBER"),
     "uut_revision": ("--uut-revision", "TESTERKIT_UUT_REVISION"),
-    "station": ("--station", None),
-    "station_serial": ("--station-serial", None),
+    "station": ("--station-definition", None),
+    "station_serial": ("--station-serial-number", None),
     "sequence": ("--sequence", None),
     "no_sequence": ("--no-sequence", None),
     "operator": ("--operator", None),
@@ -541,17 +542,17 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     "auto_confirm": ("--use-auto-answers", "TESTERKIT_USE_AUTO_ANSWERS"),
     "rehearse": ("--rehearse", None),
     "run_rehearsal": ("--rehearse", None),
-    "fixture": ("--fixture", None),
-    "fixture_serial": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
+    "fixture": ("--fixture-definition", None),
+    "fixture_serial": ("--fixture-serial-number", "TESTERKIT_FIXTURE_SERIAL_NUMBER"),
     "test_phase": ("--test-phase", "TESTERKIT_TEST_PHASE"),
     "test_profile": ("--test-profile", "TESTERKIT_TEST_PROFILE"),
     "no_test_profile": ("--no-test-profile", None),
     # Run columns a built-in flag fills under a different name (the Y216 field -> flag table).
-    "uut_serial_number": ("--uut-serial", "TESTERKIT_UUT_SERIAL"),
-    "station_definition": ("--station", None),
-    "station_serial_number": ("--station-serial", None),
-    "fixture_definition": ("--fixture", None),
-    "fixture_serial_number": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
+    "uut_serial_number": ("--uut-serial-number", "TESTERKIT_UUT_SERIAL_NUMBER"),
+    "station_definition": ("--station-definition", None),
+    "station_serial_number": ("--station-serial-number", None),
+    "fixture_definition": ("--fixture-definition", None),
+    "fixture_serial_number": ("--fixture-serial-number", "TESTERKIT_FIXTURE_SERIAL_NUMBER"),
     # Every other run column: no flag fills it.
     **{
         column: (None, None)
@@ -684,11 +685,11 @@ class ProjectConfig(BaseModel):
         default_factory=MultiSiteConfig,
         description="Settings for testing several units at the same time.",
     )
-    dimensions: dict[str, ConditionName] = Field(
+    condition_names: dict[str, ConditionName] = Field(
         default_factory=dict,
         description=(
-            "Names of the conditions that the project uses; TesterKit warns about a name "
-            "that isn't listed."
+            "Names of the conditions that the project uses; TesterKit warns about a `when:` "
+            "name that is close to a listed one but not the same."
         ),
     )
     units: dict[str, Unit] = Field(
@@ -704,6 +705,12 @@ class ProjectConfig(BaseModel):
     @classmethod
     def _check_retired_keys(cls, data: Any) -> Any:
         if isinstance(data, dict):
+            if "dimensions" in data:
+                raise ConfigError(
+                    field="dimensions",
+                    problem="`dimensions:` is no longer a key",
+                    fix="rename it to `condition_names:`",
+                )
             phases = data.get("phases")
             if isinstance(phases, dict):
                 for phase, policy in phases.items():

@@ -655,7 +655,7 @@ def find_definition_file(kind_dir: Path, entity_id: str) -> Path | None:
     """Return the file ``<kind_dir>/**/<entity_id>.yaml``, or ``None``.
 
     The file name is the id. The same id in two files raises ``ConfigError``
-    naming both. Runs use it to resolve ``--station`` / ``--fixture``.
+    naming both. Runs use it to resolve ``--station-definition`` / ``--fixture-definition``.
     """
     return _unique_hit([kind_dir], entity_id, _KIND_FOLDERS.get(kind_dir.name, "definition"))
 
