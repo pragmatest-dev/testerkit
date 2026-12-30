@@ -83,9 +83,16 @@ A step seldom lists connections. It lists [characteristics](../parts/characteris
 characteristic rail_3v3  →  pin TP_VOUT  →  connection vout_measure  →  dmm, channel 1
 ```
 
-If both the characteristic and the connection have a `function`, they have to agree. A characteristic with several pins gives one connection for each wired pin. A test can name the characteristic itself, with `for_characteristic`, without the step listing it. A [limit](../limits/spec-limits.md) only judges: it adds no connection, also when it names a characteristic.
+If both the characteristic and the connection have a `function`, they have to agree, also for a connection the step lists. A connection without `function` fits any characteristic at its pin: leave it off to measure a current with a voltmeter across a resistor. A characteristic with several pins gives one connection for each wired pin. A test can name the characteristic itself, with `for_characteristic`, without the step listing it. A [limit](../limits/spec-limits.md) only judges: it adds no connection, also when it names a characteristic.
 
-A step can also name connections itself, with `connections: [vout_measure]`. That works without a part file. If the step lists characteristics too, a connection at another pin is an error.
+A step can also name connections itself, with `connections: [vout_measure]`. That works without a part file. If the step lists characteristics too, a connection at another pin is an error. So is one that measures none of them, and a characteristic that none of the listed connections at its pins measures:
+
+```text
+connections: vin_volt measures dc_voltage, idle_current is dc_current
+  Fix: list the connection that measures idle_current, or leave `function` off `vin_volt` if it measures idle_current another way
+```
+
+A lookup by name, such as `connections["vin_volt"]`, gives any connection, for a value you calculate from several readings.
 
 **A loop with no connection to visit stops the test with an error,** because its checks would be missing from the results without a sign.
 

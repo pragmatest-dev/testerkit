@@ -26,6 +26,7 @@ from testerkit.models.names_and_units import (
     reset_project_root,
     set_project_root,
 )
+from testerkit.models.test_config import FixtureConnection
 from testerkit.schema_export import FileType
 from testerkit.utils import pending
 from testerkit.utils.ranges import names_like_a_range
@@ -930,20 +931,20 @@ def _check_default_profile(root, project_errors):
         project_errors.setdefault((root / "testerkit.yaml").resolve(), []).append(error)
 
 
-def _fixture_connections(root: Path) -> set[str] | None:
-    """The names the fixtures give a connection; ``None`` when one of them does not load."""
+def _fixture_connections(root: Path) -> list[dict[str, FixtureConnection]] | None:
+    """The connections of each fixture, one set per site; ``None`` when a fixture does not
+    load."""
     from testerkit.store import scan_fixtures
 
     scan = scan_fixtures(project_root=root)
     if scan.problems:
         return None
     try:
-        return {
-            name
+        return [
+            fixture.site_connections(site)
             for fixture in scan.items
             for site in range(len(fixture.sites) or 1)
-            for name in fixture.site_connections(site)
-        }
+        ]
     except ConfigError:
         return None
 

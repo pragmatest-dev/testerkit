@@ -1049,8 +1049,8 @@ def test_every_way_to_take_all_connections_is_an_error_where_a_loop_is(
 def test_for_characteristic_skips_a_listed_instrument_of_another_function(
     listed: list[str], visited: list[str]
 ) -> None:
-    """A current is not read with the voltmeter that is at the same pin; none left is the
-    error of an empty loop."""
+    """A current is not read with the voltmeter that is at the same pin; none left is an
+    error that names both (Y404)."""
     current = SimpleNamespace(resolved_pins=["TP_VIN"], function=MeasurementFunction.DC_CURRENT)
     part = SimpleNamespace(characteristics={"idle_current": current})
     functions = {
@@ -1066,13 +1066,12 @@ def test_for_characteristic_skips_a_listed_instrument_of_another_function(
     before = get_active_part_context()
     set_active_part_context(cast(Any, SimpleNamespace(part=part)))
     try:
-        found = ConnectionIterator(connections, listed_connections=True).for_characteristic(
-            "idle_current"
-        )
+        iterator = ConnectionIterator(connections, listed_connections=True)
         if visited:
-            assert [c.name for c in found] == visited
+            assert [c.name for c in iterator.for_characteristic("idle_current")] == visited
         else:
-            with pytest.raises(ConfigError, match="no connection of the step's"):
-                list(found)
+            said = "vin_volt measures dc_voltage, idle_current is dc_current"
+            with pytest.raises(ConfigError, match=said):
+                iterator.for_characteristic("idle_current")
     finally:
         set_active_part_context(before)

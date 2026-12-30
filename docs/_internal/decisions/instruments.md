@@ -96,11 +96,21 @@ connects, before it starts, only the instruments of what its step lists (`charac
 `connections:`, from the step, a marker, a class or a profile), as a test that takes `context` does.
 With nothing listed, or a listed name that can't be read before the test, it takes all of the site's
 connections: never less than the step may need. A lookup of an unlisted connection takes its instrument
-at first use and doesn't wait; the error says to list it. `pins`, `routes` and `fixture_manager` still
+at first use and doesn't wait; the error says to take the instrument as an argument. `pins`, `routes` and `fixture_manager` still
 take all. *Amends* the rule of #101 that `connections` always takes all of the site's connections.
 *Why:* tests use `connections` (Y394), and taking all would reserve and connect unused instruments
 (Y393). *Considered:* keep taking everything; docs with `context.connections`. *Owner:* yes,
 2026-12-30.
+
+**Y404 – A loop over a characteristic gives only connections of its function,** in a plain loop and in
+`for_characteristic`, also when the test or step lists the connections itself. A connection without
+`function` fits any (a current measured with a voltmeter across a resistor: leave `function` off). A
+listed connection that fits none of the listed characteristics at its pin, and a listed characteristic
+that none of the listed connections at its pins fits, are errors that name both, before the first step
+where the run can tell, and in `validate`; a connection at a wrong pin is an error too. A connection
+taken by name stays as it is, for values calculated from several readings. *Why:* 3.3 V was saved as
+3.3 mA and passed, where the same test without the list stopped. No known test relies on it, so there is
+no transition. *Owner:* yes, 2026-12-30.
 
 **Y295 – A reading names its connection with `connection=`,** in `verify` and `measure`:
 `verify("v_out", reading, connection=vout)`. It is then saved with the pin, instrument and channel, as in a

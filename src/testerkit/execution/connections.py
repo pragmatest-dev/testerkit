@@ -375,10 +375,9 @@ class ConnectionIterator:
         if self._listed_connections:
             pins = {char_id: list(spec.part.characteristics[char_id].resolved_pins)}
             at = _connections_to_chars_map(self._connections, pins, spec)
-            # An instrument of another function doesn't measure it, listed or not.
-            function = spec.part.characteristics[char_id].function
-            fit = [c for c in self._connections if c.function in (None, function) or not function]
-            return [c for c in fit if c.name in at], []
+            if not at and (misfit := function_misfit(self._connections, [char_id], spec)):
+                raise misfit
+            return [c for c in self._connections if c.name in at], []
         fixture = self._fixture() if self._fixture is not None else None
         if fixture is None:
             return [], [char_id]
@@ -691,6 +690,8 @@ def resolve_test_connections(
             )
         connections = _channel_selectors(instrument_channels, fixture_cfg, union_pins)
 
+    if per_char_pins and (misfit := function_misfit(connections, characteristics, spec_ctx)):
+        raise ConnectionResolutionError(str(misfit))
     return connections, _connections_to_chars_map(connections, per_char_pins, spec_ctx)
 
 
@@ -704,10 +705,31 @@ def marked_connections(
     fixture does not have.
     """
     names, instrument_channels = _resolve_connections_payload(conn_marker)
-    if names is not None:
-        return _named_connections(names, fixture_cfg, None)
-    assert instrument_channels is not None
-    return _channel_selectors(instrument_channels, fixture_cfg, None)
+    listed = names if names is not None else instrument_channels
+    assert listed is not None
+    return declared_connections(listed, fixture_cfg)
+
+
+def declared_connections(
+    listed: list[str] | dict[str, Any], fixture_cfg: FixtureDefinition | None
+) -> list[FixtureConnection]:
+    """:func:`marked_connections` for a ``connections:`` value as a file writes it."""
+    if isinstance(listed, list):
+        return _named_connections(listed, fixture_cfg, None)
+    return _channel_selectors(listed, fixture_cfg, None)
+
+
+def _pin_of(conn: FixtureConnection, spec_ctx: Any) -> str | None:
+    if conn.uut_pin is None and spec_ctx is not None and conn.net is not None:
+        net_pins = spec_ctx.part.get_pins_by_net(conn.net)
+        return net_pins[0] if net_pins else None
+    return conn.uut_pin
+
+
+def _measures(conn: FixtureConnection, char: Any) -> bool:
+    """Whether *conn* can measure *char*: a connection or characteristic without ``function``
+    says nothing against it."""
+    return None in (conn.function, char.function) or conn.function == char.function
 
 
 def _connections_to_chars_map(
@@ -718,28 +740,58 @@ def _connections_to_chars_map(
     """Build the ``conn.name → [char_id, ...]`` lookup for explicit ``testerkit_connections`` paths.
 
     For each connection, the chars (in user-declared order) whose pin set
-    covers the connection's ``uut_pin``, without those of another
-    ``function`` unless no other is left. Connections
-    outside any char's pin set (only possible for fixtureless
-    ``instrument_channels`` stubs without a spec) get no entry.
+    covers the connection's ``uut_pin`` and whose ``function`` fits its own
+    (Y404). A connection with none gets no entry.
     """
     if not per_char_pins:
         return {}
     out: dict[str, list[str]] = {}
     for conn in connections:
-        pin_id = conn.uut_pin
-        if pin_id is None and spec_ctx is not None and conn.net is not None:
-            net_pins = spec_ctx.part.get_pins_by_net(conn.net)
-            pin_id = net_pins[0] if net_pins else None
+        pin_id = _pin_of(conn, spec_ctx)
         if pin_id is None:
             continue
-        here = [char_id for char_id, pins in per_char_pins.items() if pin_id in pins]
-        functions = {i: spec_ctx.part.characteristics[i].function for i in here}
-        same = [
-            i
-            for i in here
-            if None in (conn.function, functions[i]) or functions[i] == conn.function
+        fit = [
+            char_id
+            for char_id, pins in per_char_pins.items()
+            if pin_id in pins and _measures(conn, spec_ctx.part.characteristics[char_id])
         ]
-        if here:
-            out[conn.name] = same or here
+        if fit:
+            out[conn.name] = fit
     return out
+
+
+def function_misfit(
+    connections: Sequence[FixtureConnection], characteristics: Sequence[str], spec_ctx: Any
+) -> ConfigError | None:
+    """What is wrong with listing *connections* beside *characteristics* of the part, by their
+    functions (Y404): a connection that measures none of those at its pin, or a characteristic
+    that none of the connections at its pins measures."""
+    chars = {char_id: spec_ctx.part.characteristics[char_id] for char_id in characteristics}
+    at: list[tuple[FixtureConnection, list[str]]] = []
+    for conn in connections:
+        pin_id = _pin_of(conn, spec_ctx)
+        at.append((conn, [i for i, char in chars.items() if pin_id in char.resolved_pins]))
+    wrong: dict[tuple[str, str], FixtureConnection] = {}
+    for conn, here in at:
+        if here and not any(_measures(conn, chars[i]) for i in here):
+            wrong |= {(conn.name, i): conn for i in here}
+    for char_id, char in chars.items():
+        listed = [conn for conn, here in at if char_id in here]
+        if listed and not any(_measures(conn, char) for conn in listed):
+            wrong |= {(conn.name, char_id): conn for conn in listed}
+    if not wrong:
+        return None
+    said = "; ".join(
+        f"{name} measures {conn.function.value}, {i} is {chars[i].function.value}"
+        for (name, i), conn in wrong.items()
+        # Both have one: without, the connection fits.
+        if conn.function is not None and chars[i].function is not None
+    )
+    names = ", ".join(dict.fromkeys(f"`{name}`" for name, _ in wrong))
+    missed = ", ".join(dict.fromkeys(i for _, i in wrong))
+    return ConfigError(
+        field="connections",
+        problem=said,
+        fix=f"list the connection that measures {missed}, or leave `function` off {names} "
+        f"if it measures {missed} another way",
+    )

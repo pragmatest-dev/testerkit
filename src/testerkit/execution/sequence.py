@@ -29,6 +29,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar
 from unittest import mock
 
@@ -36,6 +37,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
+from testerkit.execution.connections import (
+    ConnectionResolutionError,
+    declared_connections,
+    function_misfit,
+)
 from testerkit.execution.limits import band_gap_error
 from testerkit.execution.sidecar import (
     bare_tolerance,
@@ -70,6 +76,8 @@ from testerkit.models.sequence import (
     check_auto_answer,
 )
 from testerkit.models.test_config import (
+    FixtureConnection,
+    FixtureDefinition,
     GeneratorCall,
     MeasurementLimitConfig,
     ParamRef,
@@ -241,6 +249,10 @@ class InCode(NamedTuple):
 
 UNREAD_MARK = "testerkit:unread"
 """Stands for the arguments of a marker that is computed in code."""
+
+
+# The connections of each site of each of the project's fixtures, one set per site.
+ConnectionSets = Sequence[Mapping[str, FixtureConnection]]
 
 
 class StepWarning(BaseModel):
@@ -1496,24 +1508,69 @@ def _named_nowhere(role: str) -> bool:
 
 
 def _check_connections(
-    step: CodeStep, effective: EffectiveStep, known: Collection[str] | None, file: Path
+    step: CodeStep,
+    effective: EffectiveStep,
+    code: CodeLayers,
+    fixtures: ConnectionSets | None,
+    parts: Sequence[PartDefinition],
+    file: Path,
 ) -> None:
-    """A connection that no fixture of the project has stops the run."""
-    named = effective.entry.connections
-    if known is None or getattr(step, "skip", None) or not isinstance(named, list):
+    """A connection that no fixture of the project has stops the run, and so does a list whose
+    functions don't measure the step's characteristics (Y404)."""
+    if fixtures is None or getattr(step, "skip", None):
         return
-    for name in named:
-        if name not in known:
-            raise ConfigError(
-                file=file,
-                field=f"{step.where}.connections",
-                problem=f"Fixture connection {name!r} not found in fixture config.",
-                fix=(
-                    f"use one of the fixtures' connections: {', '.join(sorted(known))}"
-                    if known
-                    else "add it to a file in fixtures/"
-                ),
-            )
+    named = effective.entry.connections
+    if isinstance(named, list):
+        known = {name for connections in fixtures for name in connections}
+        for name in named:
+            if name not in known:
+                raise ConfigError(
+                    file=file,
+                    field=f"{step.where}.connections",
+                    problem=f"Fixture connection {name!r} not found in fixture config.",
+                    fix=(
+                        f"use one of the fixtures' connections: {', '.join(sorted(known))}"
+                        if known
+                        else "add it to a file in fixtures/"
+                    ),
+                )
+    misfit = _certain_misfit(
+        named or code.stated.get("connections"),
+        effective.entry.characteristics or code.characteristics,
+        fixtures,
+        parts,
+    )
+    if misfit is not None:
+        raise ConfigError(
+            file=file,
+            field=f"{step.where}.connections",
+            problem=misfit.problem,
+            fix=misfit.fix,
+        )
+
+
+def _certain_misfit(
+    listed: Any,
+    characteristics: Sequence[str],
+    fixtures: ConnectionSets,
+    parts: Sequence[PartDefinition],
+) -> ConfigError | None:
+    """The misfit a run gets whichever fixture and part it takes; ``None`` when one of them
+    has none, or the project's files don't say."""
+    if not listed or not characteristics:
+        return None
+    found: list[ConfigError | None] = []
+    for part in parts:
+        if not set(characteristics) <= part.characteristics.keys():
+            continue
+        for connections in fixtures:
+            fixture = FixtureDefinition(id="checked", connections=dict(connections))
+            try:
+                taken = declared_connections(listed, fixture)
+            except ConnectionResolutionError:
+                continue
+            found.append(function_misfit(taken, characteristics, SimpleNamespace(part=part)))
+    return found[0] if found and all(found) else None
 
 
 def takes_verify(func: Callable[..., Any]) -> bool:
@@ -1634,7 +1691,7 @@ def check_sequence(
     warned: list[StepWarning] | None = None,
     profiled_limits: Mapping[str, Collection[str]] | None = None,
     layer: Layer | None = None,
-    connections: Collection[str] | None = None,
+    connections: ConnectionSets | None = None,
     check_callable: CallableCheck | None = None,
 ) -> list[str]:
     """Resolve and check a sequence; the preview lines of each swept step.
@@ -1800,7 +1857,7 @@ def check_sequence(
                 found = _roles_not_taken(step, func)
                 unfilled.extend(found)
                 notes.extend(w.line() for w in found)
-                _check_connections(step, effective, connections, file)
+                _check_connections(step, effective, code, connections, parts, file)
                 for name in sorted(code.shared_limits - set(step.limits) - set(sequence.limits)):
                     if (limit := effective.entry.limits.get(name)) is not None and parts:
                         found = list(_unknown_warnings(name, limit, parts, step.name))
@@ -1929,7 +1986,7 @@ def _call_previews(
     replaced: dict[str, set[str]],
     role_maps: Sequence[Mapping[str, str]] | None,
     station_roles: Collection[str] | None,
-    connections: Collection[str] | None,
+    connections: ConnectionSets | None,
     skips: Mapping[str, SkipChoice],
     check_callable: CallableCheck | None,
 ) -> list[str]:
@@ -2063,7 +2120,7 @@ def _call_previews(
                             p.sequence, step, effective_child.roles, station_roles, run_file
                         )
                     unfilled += _roles_not_taken(step, func)
-                    _check_connections(step, effective_child, connections, run_file)
+                    _check_connections(step, effective_child, code, connections, parts, run_file)
                     own_written = effective_child.written_sweep_layers
                     vectors.append(_Vectors(p.above, effective_child.entry.sweeps))
                 previews.extend(dict.fromkeys(w.line() for w in unfilled))
