@@ -22,7 +22,6 @@ read-time-adapt seam, so its version lives here rather than in
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
@@ -57,7 +56,7 @@ from testerkit.models.names_and_units import (
     project_names_and_units,
     resolve_unit,
 )
-from testerkit.utils.ranges import expand_range
+from testerkit.utils.ranges import Names, names_in, written_list
 
 CATALOG_SCHEMA_VERSION = "1.0"
 
@@ -903,35 +902,35 @@ def names_written_out(field: str, value: Any) -> Any:
             fix=f'write a list of names, such as {field}: ["1", "2"] '
             "(YAML reads 1:4 without quotes as 64)",
         )
-    names: list[str] = []
+    names: list[Names] = []
     found = False
     for item in items:
         if not isinstance(item, str):
             return value
         written = _names_in(item)
-        found = found or written != [item]
+        found = found or written != [Names(item)]
         names.extend(written)
     if found:
         raise ConfigError(
             field=field,
             problem=f"`{field}:` holds a range or several names in one text",
-            fix=f"write the list: {field}: {json.dumps(names)}",
+            fix=f"write the list: {field}: {written_list(names)}",
         )
     return value
 
 
-def _names_in(text: str) -> list[str]:
+def _names_in(text: str) -> list[Names]:
     """The names a text stands for: itself, unless it is a range or holds several."""
-    names: list[str] = []
+    names: list[Names] = []
     # A comma inside brackets or parentheses, such as in "(@101,102)", does not separate names.
     for part in re.split(r",(?![^\[\]]*\])(?![^()]*\))", text):
         part = part.strip()
         if not part:
             continue
         try:
-            names.extend(expand_range(part) or [part])
+            names.extend(names_in(part) or [Names(part)])
         except ValueError:  # brackets that hold no numbers belong to the name
-            names.append(part)
+            names.append(Names(part))
     return names
 
 

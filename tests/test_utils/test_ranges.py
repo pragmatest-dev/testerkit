@@ -1,5 +1,6 @@
 """Tests for range expansion utilities."""
 
+import json
 import re
 
 import pytest
@@ -8,11 +9,16 @@ from pydantic import ValidationError
 from testerkit.models.capability import InstrumentCapability
 from testerkit.models.enums import Direction, MeasurementFunction
 from testerkit.models.part import PartCharacteristic
-from testerkit.utils.ranges import expand_range
+from testerkit.utils.ranges import names_in, written_list
 
 
-class TestExpandRange:
-    """Tests for expand_range() function."""
+def expand_range(spec: str) -> list[str]:
+    """The list a message shows for *spec*, of at most eight names."""
+    return json.loads(written_list(names_in(spec)))
+
+
+class TestNamesIn:
+    """Tests for the names a range written as text stands for."""
 
     # === Named ranges (prefix[range]) ===
 
@@ -123,6 +129,11 @@ def test_one_name_or_a_list_is_accepted(written):
         ("Dev1/ai[0:3]", '["Dev1/ai0", "Dev1/ai1", "Dev1/ai2", "Dev1/ai3"]'),
         ("J1[1], J1[2]", '["J1[1]", "J1[2]"]'),
         (["TP1", "G[0:1]"], '["TP1", "G0", "G1"]'),
+        ("CH[1:100000]", '["CH1", "CH2", ..., "CH100000"]'),
+        ("1:100000", '["1", "2", ..., "100000"]'),
+        ("1:1000000000000000000000", '["1", "2", ..., "1000000000000000000000"]'),
+        ("CH[1,5:100000,7]", '["CH1", "CH5", ..., "CH7"]'),
+        (["TP1", "G[0:100000]"], '["TP1", "G0", ..., "G100000"]'),
     ],
 )
 @pytest.mark.parametrize(("key", "build"), [("pins", _characteristic), ("channels", _capability)])
