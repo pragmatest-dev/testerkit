@@ -11,6 +11,7 @@ from testerkit.cli._time import resolve_since_until, resolve_until, utc_or_varia
 from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data._sql_helpers import NO_SEQUENCE
+from testerkit.data.measurement_text import statistic_text
 
 
 def _renamed(old: str, new: str):
@@ -401,8 +402,8 @@ def metrics_ppk(
             unit = r.measurement_unit or "-"
             click.echo(
                 f"{name:<24} {char:<16} {pin:<10} {unit:<6} {r.n or 0:>5} "
-                f"{r.readings_left_out:>8} {r.mean or 0:>10.4f} "
-                f"{r.sigma or 0:>10.4f} {ppk_val:>7} {pp_val:>7}  "
+                f"{r.readings_left_out:>8} {statistic_text(r.mean, 4):>10} "
+                f"{statistic_text(r.sigma, 4):>10} {ppk_val:>7} {pp_val:>7}  "
                 f"{r.step_path or '-'}, {r.conditions}"
             )
         click.echo(f"Readings of each unit: {readings}.")

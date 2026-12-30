@@ -64,7 +64,7 @@ Readings of each unit: first.
 
 This is the **Ppk** tab, lowest first. A measurement that has no failures but a low [Ppk](process-capability.md) is the next one likely to fail. Here the two lowest are the two that failed.
 
-A row with fewer than 10 readings isn't listed, and each unit counts once in it. Early in the day, choose more days.
+A row with fewer than 10 readings isn't listed, and one reading of each unit counts in it. Early in the day, choose more days.
 
 ## Runs that are not attempts
 

@@ -61,7 +61,7 @@ Concept page: [Process capability](../analysis/process-capability.md)
 | Pp | (high limit − low limit) / 6σ | the same |
 
 - **σ:** the sample standard deviation of the readings in the row, divided by n − 1.
-- **Counts:** of each unit that was measured more than once, its first reading ever for that row, phase and sequence; with `--readings last` its last, with `all` every one. `NaN` and infinity are left out, and so are runs that haven't ended.
+- **Counts:** of each unit that was measured more than once, its first reading ever for that row, phase and sequence; with `--readings last` its last, with `all` every one. Empty, `NaN` and infinite readings are left out before the first or last one is picked, and so are runs that haven't ended.
 - **One limit:** Ppk uses that limit, and Pp is empty.
 - **Empty:** without limits, or if σ is 0.
 - **One row for:** each part, station, step, set of conditions, measurement name, characteristic, pin, unit and pair of limits, with at least 10 readings, or `--min-samples`.

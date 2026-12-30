@@ -15,9 +15,13 @@ Cpk is a different number: it uses the variation inside small groups of readings
 
 ## Counted runs
 
-Ppk uses every reading that is a number, also from failed runs, from the runs that have ended.
+Ppk uses every reading that is a number, also from failed runs, from the runs that have ended. An empty, NaN or infinite reading is not used, and it doesn't take the place of the unit's next reading.
 
-**Each unit counts once.** When a unit was measured again, by a [retry](../tests/retries.md) or by another run, only its first reading counts. Capability numbers assume readings that don't depend on each other, and keeping the last reading of a unit mostly keeps the passes. A unit's first reading is its first ever for that part, phase and [sequence](../sequences/sequences.md), so a date or station filter never makes a later reading the first one.
+**One reading of each unit counts in a row.** When a unit was measured again, by a [retry](../tests/retries.md) or by another run, only its first reading counts. Capability numbers assume readings that don't depend on each other, and keeping the last reading of a unit mostly keeps the passes. A unit's first reading is its first ever for that part, phase and [sequence](../sequences/sequences.md), so a date or station filter never makes a later reading the first one.
+
+The first reading is taken for each phase and sequence. When you select several, a unit that ran in two of them counts once for each, also in the same row.
+
+Limits are part of a row, so a unit that is measured again under changed limits also counts in the row of the new limits, with its first reading under them. Such a row can hold mostly retests, for example the failed units that were run again after a limit was widened. Its Ppk then describes those units and not your production.
 
 Choose other readings with `--readings`, or **Readings of each unit** on the screen:
 

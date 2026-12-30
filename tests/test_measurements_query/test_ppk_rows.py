@@ -6,6 +6,7 @@ Runs go through the canonical runs daemon, isolated by a unique ``uut_part_numbe
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -56,7 +57,7 @@ def _ppk(part: str, **kwargs) -> dict[tuple[str, str | None], PpkRow]:
 
 
 def _numbers(row: PpkRow) -> tuple[int, int, float | None, float | None]:
-    return row.n, row.readings_left_out, row.mean, row.ppk
+    return row.n, row.readings_left_out, round(row.mean or 0, 6), row.ppk
 
 
 @pytest.fixture(scope="module")
@@ -125,6 +126,79 @@ def test_a_retry_and_a_filter_never_make_a_later_reading_the_first() -> None:
     assert {key: (row.n, row.mean) for key, row in last.items()} == {
         ("bench-b", "load=0"): (1, 3.35)
     }
+
+
+@pytest.mark.parametrize("no_number", [None, float("nan"), float("inf")])
+def test_a_reading_that_is_no_number_does_not_take_the_unit_s_place(
+    no_number: float | None,
+) -> None:
+    part = f"PN-PPK-{uuid4().hex[:8]}"
+
+    def run(unit: int, day: int, value: float | None) -> None:
+        _ingest(part, f"SN{unit:02d}", day, [_rail(value, load=0.0, index=0)])  # type: ignore[arg-type]
+
+    run(1, 0, no_number)
+    run(1, 1, 3.25)
+    run(2, 0, 3.31)
+    run(3, 0, no_number)
+    run(3, 1, 3.35)
+    run(4, 0, 3.30)
+    run(4, 1, 3.39)
+
+    row = _ppk(part, min_samples=1)["bench-a", "load=0"]
+
+    assert (row.n, row.mean, row.readings_left_out) == (4, 3.3025, 1)
+
+    run(2, 1, no_number)
+    last = _ppk(part, min_samples=1, readings="last")["bench-a", "load=0"]
+    assert (last.n, last.mean) == (4, 3.325)  # 3.25, 3.31, 3.35, 3.39
+
+
+def test_the_last_reading_is_the_latest_one_not_the_one_retried_most() -> None:
+    part = f"PN-PPK-{uuid4().hex[:8]}"
+    # Two vectors at the same conditions; only the first one was retried.
+    measured = [(3.31, 0, 0), (3.33, 0, 1), (3.35, 1, 0)]
+    _ingest(
+        part,
+        "SN01",
+        0,
+        [
+            replace(
+                _rail(value, load=0.0, index=index, retry=retry),
+                at=_T0 + timedelta(seconds=second),
+            )
+            for second, (value, index, retry) in enumerate(measured)
+        ],
+    )
+
+    assert _ppk(part, min_samples=1, readings="last")["bench-a", "load=0"].mean == 3.35
+    assert _ppk(part, min_samples=1)["bench-a", "load=0"].mean == 3.31
+
+
+def test_conditions_that_read_the_same_show_the_digits_that_differ() -> None:
+    part = f"PN-PPK-{uuid4().hex[:8]}"
+    _ingest(
+        part,
+        "SN01",
+        0,
+        [_rail(3.31, load=0.3, index=0), _rail(3.29, load=0.1 + 0.2, index=1)],
+    )
+
+    assert set(_ppk(part, min_samples=1)) == {
+        ("bench-a", "load=0.3"),
+        ("bench-a", "load=0.30000000000000004"),
+    }
+
+
+def test_a_small_mean_and_sigma_are_not_rounded_to_zero() -> None:
+    part = f"PN-PPK-{uuid4().hex[:8]}"
+    for unit, amps in enumerate((2e-7, 2.2e-7), start=1):
+        _ingest(part, f"SN{unit:02d}", 0, [_Meas(value=amps, unit="A", high=1e-6)])
+
+    (row,) = _ppk(part, min_samples=1).values()
+
+    assert row.mean == pytest.approx(2.1e-7)
+    assert row.sigma == pytest.approx(1.4142e-8, rel=1e-3)
 
 
 def test_another_value_of_readings_is_refused() -> None:

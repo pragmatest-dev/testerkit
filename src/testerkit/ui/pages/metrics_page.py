@@ -16,6 +16,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.measurement_text import statistic_text
 from testerkit.data.models import ensure_utc
 from testerkit.models.project import DEVELOPMENT
 from testerkit.ui.shared.components import (
@@ -303,6 +304,7 @@ async def metrics_page(
             data["rty"],
             data["dpmo"],
             data["units_without_attempt"],
+            len(data["by_sequence"]),
         )
         _render_sequence_table(sequence_table_container, data["by_sequence"])
         _render_trend_chart(trend_chart_container, data["trend_data"], await _day_label())
@@ -1210,6 +1212,7 @@ def _render_summary_cards(
     rty: float | None,
     dpmo: float | None,
     units_without_attempt: int,
+    sequences: int,
 ) -> None:
     """Render summary metric cards."""
     container.clear()
@@ -1231,15 +1234,31 @@ def _render_summary_cards(
                 "Units without an attempt", str(units_without_attempt), "device_unknown", "warn"
             )
     with container:
-        ui.label(_YIELD_COUNTS_NOTE).classes("w-full text-sm text-slate-600")
+        ui.label(_yield_note(sequences)).classes("w-full text-sm text-slate-600")
 
 
 _READINGS_LABELS = {"first": "First per unit", "last": "Last per unit", "all": "All"}
 
 _YIELD_COUNTS_NOTE = (
     "First pass and final yield count the units whose first test is in this view (dates, "
-    "station, lot, profile). Total yield and runs per unit count the runs in it."
+    "station, lot, profile). "
 )
+_PPK_SHOWN = 15
+
+
+def _yield_note(sequences: int) -> str:
+    """What the yields count; runs per unit is only in the table for two or more sequences."""
+    runs = "Total yield and runs per unit count" if sequences >= 2 else "Total yield counts"
+    return f"{_YIELD_COUNTS_NOTE}{runs} the runs in it."
+
+
+def _ppk_caption(rows: list[Any], readings: str) -> str:
+    """Which readings the Ppk table counts, and how many its rows leave out."""
+    left_out = sum(row.readings_left_out for row in rows[:_PPK_SHOWN])
+    return (
+        f"Readings of each unit: {_READINGS_LABELS[readings].lower()}. "
+        f"{left_out} left out of the rows shown."
+    )
 
 
 def _percent(fraction: float | None) -> str:
@@ -1403,11 +1422,7 @@ def _render_ppk_table(container: Any, ppk_data: list[Any], readings: str) -> Non
     with container:
         with ui.card().classes("w-full h-fit"):
             ui.label("Process Performance (Ppk)").classes("text-lg font-semibold")
-            left_out = sum(item.readings_left_out for item in ppk_data)
-            ui.label(
-                f"Readings of each unit: {_READINGS_LABELS[readings].lower()}. "
-                f"{left_out} left out of these rows."
-            ).classes("text-sm text-muted mb-4")
+            ui.label(_ppk_caption(ppk_data, readings)).classes("text-sm text-muted mb-4")
 
             columns = [
                 {
@@ -1439,7 +1454,7 @@ def _render_ppk_table(container: Any, ppk_data: list[Any], readings: str) -> Non
             ]
 
             rows = []
-            for item in ppk_data[:15]:
+            for item in ppk_data[:_PPK_SHOWN]:
                 ppk_val = item.ppk
                 # Composite key: rows can share a measurement name across
                 # characteristics / pins (the Ppk grain), so name alone is not unique.
@@ -1467,8 +1482,8 @@ def _render_ppk_table(container: Any, ppk_data: list[Any], readings: str) -> Non
                     "pin": item.uut_pin or "—",
                     "unit": item.measurement_unit or "—",
                     "ppk": f"{ppk_val:.2f}" if ppk_val is not None else "N/A",
-                    "mean": f"{(item.mean or 0):.3f}",
-                    "sigma": f"{(item.sigma or 0):.3f}",
+                    "mean": statistic_text(item.mean, 3),
+                    "sigma": statistic_text(item.sigma, 3),
                     "n": str(item.n),
                     "left_out": str(item.readings_left_out),
                 }

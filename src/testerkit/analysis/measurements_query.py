@@ -66,7 +66,6 @@ from testerkit.data.read_models import (
     StationDayLabel,
     StationTimeRow,
     input_set_cells_select,
-    input_set_code_expr,
     input_set_days_select,
     input_sets_for_identity_select,
     local_input_set_include_types_select,
@@ -753,6 +752,11 @@ ranged AS (
 _DURATION = "EPOCH(run_ended_at::TIMESTAMP - run_started_at::TIMESTAMP)"
 
 
+def _significant(number: str) -> str:
+    """``number`` to 12 significant digits, so that a small one is not rounded to zero."""
+    return f"CAST(printf('%.12g', {number}) AS DOUBLE)"
+
+
 def _yield_sql(keys: tuple[str, ...], period_placeholder: str) -> str:
     """The yield query, one row per ``keys`` (none: one pooled row).
 
@@ -925,8 +929,8 @@ SELECT
     uut_pin,
     measurement_unit,{columns}
     COUNT(*) AS n,
-    ROUND(AVG(measurement_value), 6) AS mean,
-    ROUND(STDDEV_SAMP(measurement_value), 6) AS sigma,
+    {mean} AS mean,
+    {sigma} AS sigma,
     MIN(limit_low) AS lsl,
     MAX(limit_high) AS usl,
     CASE WHEN STDDEV_SAMP(measurement_value) > 0
@@ -956,14 +960,19 @@ _PPK_SQL = _PPK_ROWS_SQL.format(
     source=f"({_PPK_READINGS_SQL}) AS readings",
     columns="",
     groups="",
+    mean="ROUND(AVG(measurement_value), 6)",
+    sigma="ROUND(STDDEV_SAMP(measurement_value), 6)",
     min_samples="{min_samples}",
 )
 
 # What one Ppk row holds, apart from part, station and unit of measure.
-_PPK_MEASURED = "step_path, measurement_name, characteristic, uut_pin, input_set"
+_PPK_MEASURED = "step_path, measurement_name, characteristic, uut_pin, input_set_code"
 
-# The readings of ``MeasurementsQuery.ppk``. A reading of a run that has not ended has no
-# input set yet, so it is not among them.
+_PPK_UNIT = "COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR))"
+
+# The readings of ``MeasurementsQuery.ppk`` that are finite numbers, so an empty, NaN or infinite
+# one never takes a unit's place. A reading of a run that has not ended has no input set yet, so
+# it is not among them.
 _PPK_UNIT_READINGS_SQL = f"""
 SELECT
     COALESCE(uut_part_number, 'unknown') AS part,
@@ -974,7 +983,7 @@ SELECT
     limit_low,
     limit_high,
     COALESCE(measurement_timestamp, run_started_at) AS taken_at,
-    COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit,
+    {_PPK_UNIT} AS unit,
     {_PHASE_EXPR} AS phase,
     {sequence_expr()} AS sequence,
     run_id,
@@ -983,7 +992,8 @@ SELECT
     vector_retry,
     {{in_view}} AS in_view
 FROM measurement_facts
-WHERE input_set IS NOT NULL
+WHERE input_set_code IS NOT NULL
+    AND isfinite(measurement_value)
     {{and_clauses}}
 """
 
@@ -995,8 +1005,8 @@ ranked AS (
     SELECT *, ROW_NUMBER() OVER (
         PARTITION BY part, unit, phase, sequence, {measured}, measurement_unit,
             limit_low, limit_high
-        ORDER BY run_started_at {order}, run_id {order}, step_retry {order},
-            vector_retry {order}, taken_at {order}
+        ORDER BY run_started_at {order}, run_id {order}, taken_at {order},
+            step_retry {order}, vector_retry {order}
     ) AS pick
     FROM in_one_unit
 ),
@@ -1005,7 +1015,7 @@ viewed AS (
         PARTITION BY part, station, {measured}, measurement_unit, limit_low, limit_high
     ) AS left_out
     FROM ranked
-    WHERE in_view AND isfinite(measurement_value)
+    WHERE in_view
 ),
 kept AS (SELECT * FROM viewed WHERE {kept})
 """
@@ -1578,6 +1588,13 @@ class MeasurementsQuery:
                     date_expr=_STATION_DAY,
                 )
             )
+            if any(value is not None for value in picks.values()):
+                # Only a unit with a run in view can count, so only its history is ranked.
+                and_clauses += (
+                    f"\n    AND {_PPK_UNIT} IN (SELECT {_PPK_UNIT}"
+                    " FROM (SELECT *, started_at AS run_started_at FROM runs)"
+                    f" WHERE {in_view})"
+                )
         source = _PPK_UNIT_READINGS_SQL.format(
             in_view=in_view or "TRUE", and_clauses=and_clauses + name_clause
         )
@@ -1595,21 +1612,49 @@ class MeasurementsQuery:
             + _PPK_ROWS_SQL.format(
                 source="kept",
                 columns=(
-                    f"\n    step_path,\n    input_set,"
-                    f"\n    {input_set_code_expr('input_set')} AS input_set_code,"
+                    "\n    step_path,\n    input_set_code,"
                     f"\n    '{readings}' AS readings,"
                     "\n    ANY_VALUE(left_out) AS readings_left_out,"
                 ),
-                groups=", step_path, input_set",
+                groups=", step_path, input_set_code",
+                mean=_significant("AVG(measurement_value)"),
+                sigma=_significant("STDDEV_SAMP(measurement_value)"),
                 min_samples=int(min_samples),
             )
         )
+        return self._with_conditions(self._query_dicts(sql))
+
+    def _with_conditions(self, rows: list[dict[str, Any]]) -> list[PpkRow]:
+        """Ppk rows with their conditions written out, from the codes of their input sets."""
+        codes = sorted({row["input_set_code"] for row in rows})
+        if not codes:
+            return []
+        listed = ", ".join(f"'{sql_escape(code)}'" for code in codes)
+        texts = self._query_dicts(
+            "SELECT input_set_code, ANY_VALUE(input_set) AS input_set FROM measurement_facts "
+            f"WHERE input_set_code IN ({listed}) GROUP BY input_set_code"
+        )
+        sets = {
+            found["input_set_code"]: parse_input_set(InputSetsCatalogRow(**found))
+            for found in texts
+        }
+        labels = {code: set_label(info) for code, info in sets.items()}
+
+        def shown(row: dict[str, Any]) -> tuple[Any, ...]:
+            keys = ("step_path", "measurement_name", "characteristic", "uut_pin")
+            return (*(row[key] for key in keys), labels[row["input_set_code"]])
+
+        # Sets that differ only in digits the short form drops would read the same.
+        codes_shown: dict[tuple[Any, ...], set[str]] = {}
+        for row in rows:
+            codes_shown.setdefault(shown(row), set()).add(row["input_set_code"])
         out: list[PpkRow] = []
-        for row in self._query_dicts(sql):
-            text = row.pop("input_set")
+        for row in rows:
             code = row["input_set_code"]
-            info = parse_input_set(InputSetsCatalogRow(input_set_code=code, input_set=text))
-            out.append(PpkRow(**row, conditions=set_label(info)))
+            if len(codes_shown[shown(row)]) > 1:
+                out.append(PpkRow(**row, conditions=set_label(sets[code], exact=True)))
+            else:
+                out.append(PpkRow(**row, conditions=labels[code]))
         return out
 
     def trend(

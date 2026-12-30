@@ -3428,7 +3428,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
             m.instrument_role, m.instrument_channel,
             -- The vector's conditions; NULL until the run has ended.
-            m.input_set
+            m.input_set, m.input_set_code
         FROM measurements_materialized m
         LEFT JOIN runs_materialized r ON r.run_id = m.run_id
         UNION ALL BY NAME

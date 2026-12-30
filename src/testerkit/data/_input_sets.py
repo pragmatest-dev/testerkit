@@ -56,8 +56,8 @@ def parse_input_set(row: InputSetsCatalogRow) -> InputSetInfo:
     return InputSetInfo(code=row.input_set_code, values=values, units=units)
 
 
-def format_value(value: Any, unit: str | None = None) -> str:
-    """An input value as text: numbers in short form, then the unit."""
+def format_value(value: Any, unit: str | None = None, *, exact: bool = False) -> str:
+    """An input value as text: numbers in short form (``exact``: every digit), then the unit."""
     if value is None:
         return NO_VALUE
     if isinstance(value, bool):
@@ -65,15 +65,14 @@ def format_value(value: Any, unit: str | None = None) -> str:
     elif isinstance(value, int) and abs(value) > 2**53:
         text = str(value)  # in full: the short form would make two of them read the same
     elif isinstance(value, int | float):
-        text = f"{value:g}"
+        text = repr(value) if exact else f"{value:g}"
     else:
         text = str(value)
     return f"{text} {unit}" if unit else text
 
 
-def set_label(info: InputSetInfo, only: Iterable[str] | None = None) -> str:
+def set_label(info: InputSetInfo, only: Iterable[str] | None = None, *, exact: bool = False) -> str:
     """``vin=5 V, load=1 A`` for the inputs named in ``only`` (all of them by default)."""
     names = [n for n in sorted(info.values) if only is None or n in set(only)]
-    return ", ".join(f"{n}={format_value(info.values[n], info.units.get(n))}" for n in names) or (
-        "(no inputs)"
-    )
+    parts = (f"{n}={format_value(info.values[n], info.units.get(n), exact=exact)}" for n in names)
+    return ", ".join(parts) or "(no inputs)"

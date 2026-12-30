@@ -145,6 +145,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Ppk no longer shows a small mean or sigma, such as 0.2 uA saved in amperes, as 0.
 - Failures by measurement and the step times of `timing_stats` identify a step by its path, as the failures by step do. Two calls of one sequence were one row, and one step's time was left out. A row of the failures by measurement is now named like `cold/rail_5v: v_rail` and has a `step_path`.
 - A run stopped during the settling time of a switch route opens the relays. They stayed closed, because the route was noted only after the wait.
 - A committed station, part or other definition file in a git submodule is saved with the run as committed ([#390](https://github.com/pragmatest-dev/testerkit/issues/390)). It was saved as modified.

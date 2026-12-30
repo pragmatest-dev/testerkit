@@ -129,3 +129,12 @@ def observed_lines(step: Any, steps: list[Any], vectors: list[Any]) -> list[str]
             at = conditions_text(vector.inputs or {})
             lines.append(values + (f" at {at}" if at else ""))
     return lines
+
+
+def statistic_text(value: float | None, decimals: int) -> str:
+    """A mean or sigma with ``decimals`` decimals, or in significant digits when those
+    would show it as zero."""
+    value = value or 0.0
+    if value == 0 or abs(value) >= 10.0 ** (1 - decimals):
+        return f"{value:.{decimals}f}"
+    return f"{value:.3g}"
