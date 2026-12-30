@@ -74,7 +74,7 @@ The finished run is a file in the [data folder](../data/data-directory.md). The 
 ```text
 Run ID         Started                    UUT Serial      Project              Station              Outcome    Phase
 -------------------------------------------------------------------------------------------------------------------------------
-a0e8210c-0382  2026-12-25T17:58:22-0700   SN001           profiles-example     bench_01             passed     development
+a0e8210c-0382  2026-12-25T17:58:22-0700   SN001           profiles-example     Bench 01             passed     development
 ```
 
 `profiles-example` is the project's name. The run also names the profile, part, sequence and fixture.

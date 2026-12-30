@@ -13,7 +13,7 @@ The Dashboard is the first screen of the operator UI. It shows the stations you 
 - **UUT** is the serial number of the unit. It is empty for a run without one.
 - **Outcome** is how the run [ended](../runs/outcomes.md).
 - **Phase** is the [phase](../profiles/phases.md) of the run. A [rehearsal](../profiles/rehearsals.md) says so, such as `Rehearsal of production`.
-- **Station** is the name of the computer that ran the test, not of the station file. [Results](results.md) calls it **Hostname**.
+- **Station** is the name of the [station](../stations/stations.md) with its serial number, such as `Bench 01 · BENCH-1`. Without a name it is the name of the station file, and without a station file the hostname, the network name of the computer that ran the test.
 - **Started** is in the time zone of your browser.
 
 A run that is still going on is on [Results](results.md). **ACTIVE TESTS** in the sidebar has it too, also when it was started from a terminal or over MCP. The table doesn't add new runs by itself: reload the page to see them.

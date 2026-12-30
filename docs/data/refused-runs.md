@@ -24,7 +24,7 @@ When runs are refused, `testerkit runs` prints a line for each cause under the l
 1 run in data could not be saved. `testerkit runs --refused` shows why; `testerkit runs add-again` tries it again.
 ```
 
-`data` is the project's [data directory](data-directory.md). The Results screen shows the same lines above its table. **Show runs** opens a list of the refused runs with serial number, project, hostname, start time and reason.
+`data` is the project's [data directory](data-directory.md). The Results screen shows the same lines above its table. **Show runs** opens a list of the refused runs with serial number, project, station, start time and reason.
 
 `testerkit runs --refused` prints this list with the details of each cause.
 

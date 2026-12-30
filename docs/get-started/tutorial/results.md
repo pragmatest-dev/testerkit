@@ -19,11 +19,11 @@ testerkit runs --test-phase production
 ```text
 Run ID         Started                    UUT Serial      Project              Station              Outcome    Phase
 -------------------------------------------------------------------------------------------------------------------------------
-96f20edd-be6a  2026-12-26T01:02:07-0700   PB-0004         first_board          bench_01             passed     production
-4f6f5172-fe4a  2026-12-26T01:02:03-0700   PB-0003         first_board          bench_01             passed     production
-f30f482a-619d  2026-12-26T01:01:59-0700   PB-0002         first_board          bench_01             passed     production
-101303f7-de8d  2026-12-26T01:01:55-0700   PB-0002         first_board          bench_01             failed     production
-55fd9f41-9c5a  2026-12-26T01:01:49-0700   PB-0001         first_board          bench_01             passed     production
+96f20edd-be6a  2026-12-26T01:02:07-0700   PB-0004         first_board          Bench 01             passed     production
+4f6f5172-fe4a  2026-12-26T01:02:03-0700   PB-0003         first_board          Bench 01             passed     production
+f30f482a-619d  2026-12-26T01:01:59-0700   PB-0002         first_board          Bench 01             passed     production
+101303f7-de8d  2026-12-26T01:01:55-0700   PB-0002         first_board          Bench 01             failed     production
+55fd9f41-9c5a  2026-12-26T01:01:49-0700   PB-0001         first_board          Bench 01             passed     production
 ```
 
 UUT is the unit under test, here the board. Show the failed run with the start of its ID:

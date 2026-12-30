@@ -8,7 +8,7 @@ The two examples are of a power board tested without real instruments. In the fi
 
 For a short test, start the operator UI with `testerkit serve` and open both runs from **Results**, each in its own browser tab. Compare:
 
-- the part number and the hostname of the test computer, at the top
+- the part number, the station and the hostname of the test computer, at the top
 - the **Steps** tab: the first step with another outcome, and its **Message**
 - the **Measurements** tab: readings and limits, without the conditions; for a sweep, use `testerkit show`, which prints them
 
