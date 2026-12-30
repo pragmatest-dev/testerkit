@@ -82,7 +82,7 @@ class TestExpandRange:
 
     def test_expand_single_item_brackets(self):
         """GPIO[5] → GPIO5."""
-        assert expand_range("GPIO[5]") == ["GPIO5"]
+        assert expand_range("GPIO[5]") == ["GPIO[5]"]
 
     def test_expand_reverse_range(self):
         """7:4 → 7, 6, 5, 4 (reverse)."""
@@ -120,6 +120,8 @@ def test_one_name_or_a_list_is_accepted(written):
         ("1:4", '["1", "2", "3", "4"]'),
         ("GPIO[0,2,4:6]", '["GPIO0", "GPIO2", "GPIO4", "GPIO5", "GPIO6"]'),
         ("CH1, CH2", '["CH1", "CH2"]'),
+        ("Dev1/ai[0:3]", '["Dev1/ai0", "Dev1/ai1", "Dev1/ai2", "Dev1/ai3"]'),
+        ("J1[1], J1[2]", '["J1[1]", "J1[2]"]'),
         (["TP1", "G[0:1]"], '["TP1", "G0", "G1"]'),
     ],
 )
@@ -127,6 +129,33 @@ def test_one_name_or_a_list_is_accepted(written):
 def test_a_range_is_refused_with_the_list_to_write(key, build, written, listed):
     with pytest.raises(ValidationError, match=re.escape(f"{key}: {listed}")):
         build(written)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "D[0]",
+        "DATA[12]",
+        "J1[1]",
+        "GPIO[5]",
+        "Dev1/ai0",
+        "Dev1/ai[0]",
+        "PXI1Slot2/port0/line0",
+        "PXI1Slot2:ai0",
+        "(@101,102)",
+        "(@101:104)",
+    ],
+)
+@pytest.mark.parametrize(
+    ("build", "names"),
+    [
+        (_characteristic, "resolved_pins"),
+        (_capability, "resolved_channels"),
+    ],
+)
+def test_a_real_name_is_accepted_unchanged(build, names, name):
+    assert getattr(build(name), names) == [name]
+    assert getattr(build([name]), names) == [name]
 
 
 @pytest.mark.parametrize("written", [64, [64]])

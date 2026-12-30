@@ -34,6 +34,7 @@ from pydantic import (
     AfterValidator,
     BaseModel,
     Field,
+    WithJsonSchema,
     computed_field,
     field_validator,
     model_validator,
@@ -281,6 +282,17 @@ class ResolutionSpec(BaseModel):
         return self
 
 
+# Between the pins in a text such as "9, 10", "9 10" or "9;10".
+_PIN_SEPARATORS = re.compile(r"[,;\s]+")
+
+# The pins of one terminal: a list in Python; a file may also write one pin on its own.
+_PIN = {"anyOf": [{"type": "integer"}, {"type": "string"}]}
+_Pins = Annotated[
+    list[int | str],
+    WithJsonSchema({"anyOf": [*_PIN["anyOf"], {"type": "array", "items": _PIN}]}),
+]
+
+
 class ChannelTopology(BaseModel):
     """Physical topology of a single instrument channel.
 
@@ -307,7 +319,7 @@ class ChannelTopology(BaseModel):
     connector: ConnectorType | None = Field(
         default=None, description="Kind of connector, as a note."
     )
-    connector_pins: dict[str, list[int | str]] | None = Field(
+    connector_pins: dict[str, _Pins] | None = Field(
         default=None,
         description=(
             "Pins or contacts of each terminal in the connector: one, or a list of them, as a note."
@@ -346,13 +358,25 @@ class ChannelTopology(BaseModel):
             name: found if isinstance(found, list) else [found] for name, found in value.items()
         }
         for name, found in pins.items():
-            if not any(isinstance(pin, str) and "," in pin for pin in found):
+            if any(isinstance(pin, bool) for pin in found):
+                raise ConfigError(
+                    field=f"connector_pins.{name}",
+                    problem="a pin is a number or a label, not true or false",
+                    fix=f"write the pin, such as {name}: 3 (YAML reads yes, no, on and off "
+                    "without quotes as true or false)",
+                )
+            listed = [
+                part
+                for pin in found
+                for part in (_PIN_SEPARATORS.split(pin) if isinstance(pin, str) else [pin])
+                if part != ""
+            ]
+            if listed == found:
                 continue
-            listed = [part.strip() for pin in found for part in str(pin).split(",")]
             raise ConfigError(
                 field=f"connector_pins.{name}",
                 problem="several pins are written in one text",
-                fix=f"write a list: {name}: [{', '.join(p for p in listed if p)}]",
+                fix=f"write a list: {name}: [{', '.join(str(p) for p in listed)}]",
             )
         return pins
 
@@ -895,8 +919,8 @@ def names_written_out(field: str, value: Any) -> Any:
 def _names_in(text: str) -> list[str]:
     """The names a text stands for: itself, unless it is a range or holds several."""
     names: list[str] = []
-    # A comma inside the brackets of a range does not separate two names.
-    for part in re.split(r",(?![^\[\]]*\])", text):
+    # A comma inside brackets or parentheses, such as in "(@101,102)", does not separate names.
+    for part in re.split(r",(?![^\[\]]*\])(?![^()]*\))", text):
         part = part.strip()
         if not part:
             continue

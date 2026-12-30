@@ -42,7 +42,7 @@ from inspect import cleandoc
 from pathlib import Path
 from typing import Any, Literal, Union, get_args, get_origin
 
-from pydantic import BaseModel
+from pydantic import BaseModel, WithJsonSchema
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
@@ -761,6 +761,9 @@ class _Keys:
             return " or ".join(kinds), ", ".join(allowed)
         if origin is list:
             inner, allowed = self.type_of(get_args(ann)[0])
+            # A list that a file may also write as one value on its own says so in its schema.
+            if any(isinstance(m, WithJsonSchema) for m in metadata):
+                return f"{inner} or list of {inner}", allowed
             return f"list of {inner}", allowed
         if origin is dict:
             inner, allowed = self.type_of(get_args(ann)[1])

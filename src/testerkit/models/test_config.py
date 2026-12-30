@@ -658,6 +658,11 @@ class SwitchRoute(BaseModel):
     @field_validator("settling_seconds")
     @classmethod
     def _wait_is_not_negative(cls, settling_seconds: float) -> float:
+        if not math.isfinite(settling_seconds):
+            raise ImpossibleValue(
+                problem=f"`settling_seconds: {settling_seconds:g}` is not a length of time",
+                fix="write 0 or more seconds",
+            )
         if settling_seconds < 0:
             raise ImpossibleValue(
                 problem=f"`settling_seconds: {settling_seconds:g}` is a wait below zero",
@@ -1253,6 +1258,7 @@ class PromptConfig(BaseModel):
     )
     timeout_seconds: float | None = Field(
         default=None,
+        allow_inf_nan=False,
         description=(
             "Seconds to wait for the answer before the run stops; left out, the run waits "
             "without a limit."

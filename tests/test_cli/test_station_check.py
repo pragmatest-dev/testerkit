@@ -281,3 +281,4 @@ def test_the_old_station_option_gives_the_new_one():
 
     assert result.exit_code == 2
     assert "--station is now --station-definition" in result.output
+    assert "column name" not in result.output

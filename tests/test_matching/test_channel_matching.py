@@ -481,6 +481,29 @@ class TestChannelTopology:
         with pytest.raises(ValidationError, match=r"lo: \[9, 10\]"):
             ChannelTopology.model_validate({"connector_pins": {"lo": written}})
 
+    @pytest.mark.parametrize("written", ["9 10", "9;10", [" 9 10 "]])
+    def test_pins_apart_by_spaces_or_semicolons_are_an_error_too(self, written):
+        from testerkit.models.capability import ChannelTopology
+
+        with pytest.raises(ValidationError, match=r"lo: \[9, 10\]"):
+            ChannelTopology.model_validate({"connector_pins": {"lo": written}})
+
+    @pytest.mark.parametrize("written", [True, [3, False]])
+    def test_true_and_false_are_no_pins(self, written):
+        from testerkit.models.capability import ChannelTopology
+
+        with pytest.raises(ValidationError, match="not true or false"):
+            ChannelTopology.model_validate({"connector_pins": {"lo": written}})
+
+    @pytest.mark.parametrize("written", [3, "shell", "9-11", [9, "shell"]])
+    def test_the_exported_schema_allows_one_pin_and_a_list(self, written):
+        from jsonschema import Draft202012Validator
+
+        from testerkit.models.capability import ChannelTopology
+
+        schema = ChannelTopology.model_json_schema()
+        Draft202012Validator(schema).validate({"connector_pins": {"lo": written}})
+
     def test_the_old_key_gives_the_new_one(self):
         from testerkit.models.capability import ChannelTopology
 

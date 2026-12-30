@@ -829,9 +829,9 @@ def pytest_configure(config):
         "policy — runner-neutral alias for retry markers. Translates to "
         "pytest-rerunfailures' @pytest.mark.flaky in pytest; OpenHTF / "
         "unittest wrappers map to their own retry primitives. "
-        "max_retries is retries beyond the original (0 = no retry); delay "
-        "is seconds between retries; on is an optional list of exception "
-        "class names to retry on (default: any exception).",
+        "max_retries is retries beyond the original (0 = no retry); delay_seconds "
+        "is the time between retries; when limits the retry to failed or errored "
+        "attempts (default: both).",
         "testerkit_limits(**kwargs): Inject limits by measurement name. "
         "Precedence per measurement name: code < sequence < step < profile.",
         "testerkit_characteristics([<characteristic>, ...]): Bind the test to one "

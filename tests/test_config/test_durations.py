@@ -33,5 +33,13 @@ def test_an_old_key_gives_the_line_to_write(
         model.model_validate(written)
 
 
+@pytest.mark.parametrize("seconds", [float("inf"), float("-inf"), float("nan")])
+def test_a_wait_that_is_no_length_of_time_is_refused(seconds: float) -> None:
+    with pytest.raises(ValidationError, match="settling_seconds"):
+        SwitchRoute.model_validate(_ROUTE | {"settling_seconds": seconds})
+    with pytest.raises(ValidationError, match="timeout_seconds"):
+        PromptConfig(message="Ready?", timeout_seconds=seconds)
+
+
 def test_the_timeout_of_a_prompt_takes_decimals() -> None:
     assert PromptConfig(message="Ready?", timeout_seconds=2.5).timeout_seconds == 2.5

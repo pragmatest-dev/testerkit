@@ -12,12 +12,12 @@ from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
 
 
-def _renamed(old: str, new: str):
+def _renamed(old: str, new: str, note: str = ""):
     """A hidden option that fails naming the flag that replaced it."""
 
     def reject(ctx: click.Context, param: click.Parameter, value: str | None) -> None:
         if value is not None:
-            raise click.UsageError(f"{old} is now {new} (the run column name)")
+            raise click.UsageError(f"{old} is now {new}{note}")
 
     return click.option(
         old, "_" + old.lstrip("-"), hidden=True, expose_value=False, callback=reject
@@ -28,10 +28,11 @@ def _base_filters(func):
     """Shared filter options for yield and gold commands."""
     func = click.option("--data-dir", default=None, help="Results directory")(func)
     func = click.option("--test-phase", "phase", default=None, help="Test phase (or 'all')")(func)
-    func = _renamed("--phase", "--test-phase")(func)
-    func = _renamed("--part", "--uut-part-number")(func)
-    func = _renamed("--station", "--station-hostname")(func)
-    func = _renamed("--lot", "--uut-lot-number")(func)
+    column = " (the run column name)"
+    func = _renamed("--phase", "--test-phase", column)(func)
+    func = _renamed("--part", "--uut-part-number", column)(func)
+    func = _renamed("--station", "--station-hostname", column)(func)
+    func = _renamed("--lot", "--uut-lot-number", column)(func)
     func = click.option(
         "--since",
         default=None,

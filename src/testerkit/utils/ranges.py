@@ -28,11 +28,12 @@ def expand_range(spec: str) -> list[str]:
         ['1', '2', '3', '4']
         >>> expand_range("GPIO[0,2,4:6]")
         ['GPIO0', 'GPIO2', 'GPIO4', 'GPIO5', 'GPIO6']
-        >>> expand_range("TP_VOUT")  # A name stands for itself
-        ['TP_VOUT']
+        >>> expand_range("D[0]")  # A name stands for itself
+        ['D[0]']
     """
-    # prefix[range]: GPIO[0:7], CH[1:4], ai[0:15]
-    prefix_match = re.match(r"^([A-Za-z_][A-Za-z0-9_.]*)\[(.+)\]$", spec)
+    # prefix[range]: GPIO[0:7], CH[1:4], Dev1/ai[0:3]. One number in brackets is part of a
+    # name, such as D[0] or DATA[12]: only ':' or ',' make a range.
+    prefix_match = re.match(r"^([A-Za-z_][A-Za-z0-9_./]*)\[([^\[\]]*[:,][^\[\]]*)\]$", spec)
     if prefix_match:
         prefix = prefix_match.group(1)
         return [f"{prefix}{n}" for n in _expand_int_range(prefix_match.group(2))]
