@@ -562,4 +562,4 @@ def test_a_setting_for_a_sequence_without_one_is_a_warning(
     root = _project(tmp_path, {"testerkit.yaml": project, "profiles/p.yaml": profile})
     result = _results(root, "profiles/p.yaml")["profiles/p.yaml"]
     said = "warning: `on_fail` needs a sequence: a run of this profile without one is refused"
-    assert (result.errors, said in result.previews) == ([], warned)
+    assert (result.errors, any(line.startswith(said) for line in result.previews)) == ([], warned)

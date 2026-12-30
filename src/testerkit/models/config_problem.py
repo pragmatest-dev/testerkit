@@ -87,6 +87,23 @@ def _located(loc: str | None, field: str | None, given: object) -> str | None:
     return f"{loc}.{field}"
 
 
+class FileWarning(BaseModel):
+    """What ``validate`` warns of in a file that it does not refuse."""
+
+    file: str = Field(description="Path of the file.")
+    field: str | None = Field(
+        default=None, description="Key the warning is about, such as `steps.rail`."
+    )
+    problem: str = Field(description="What is worth a look.")
+    fix: str = Field(description="What to do about it.")
+
+    def line(self, *, with_field: bool = False) -> str:
+        """The line ``validate`` prints; *with_field* for a text that does not name its place."""
+        place = f"{self.field}: " if with_field and self.field else ""
+        joint = ". " if self.fix[:1].isupper() else "; "
+        return f"warning: {place}{self.problem}{joint}{self.fix}"
+
+
 class ConfigProblem(BaseModel):
     """One definition file that did not load.
 

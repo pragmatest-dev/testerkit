@@ -504,7 +504,8 @@ def create_mcp_server() -> FastMCP:
                  template="generic_dmm", project="/path/to/project")
 
         - validate: Validate a file or folder, as `testerkit validate --json` does; leave path
-          out to check the whole project as `testerkit validate --json` with no path does
+          out to check the whole project as `testerkit validate --json` with no path does.
+          Each file has its status, errors and warnings; a warning does not fail it
           testerkit_project(action="validate", path="instruments/bench_dmm.yaml",
                  project="/path/to/project")
           testerkit_project(action="validate", project="/path/to/project")

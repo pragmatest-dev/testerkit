@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import nullcontext
 from functools import cache, partial
 from pathlib import Path
@@ -16,10 +16,12 @@ from pydantic import BaseModel, Field
 
 from testerkit.cli._common import argument
 from testerkit.cli.root import main
-from testerkit.config_errors import ConfigError, with_file
+from testerkit.config_errors import ConfigError, file_warnings_reported, with_file
 from testerkit.execution.sequence import StepVectors, StepWarning, swept_names
-from testerkit.models.config_problem import ConfigProblem
+from testerkit.models.config_problem import ConfigProblem, FileWarning
+from testerkit.models.enums import instrument_type_synonym
 from testerkit.models.names_and_units import (
+    near_condition_name,
     project_folder,
     reset_project_root,
     set_project_root,
@@ -109,6 +111,8 @@ def validate(paths, file_type, as_json):
                 click.echo(click.style(f"{result.file} failed", fg="red"))
                 for err in result.errors:
                     click.echo(err)
+                for warning in result.warnings:
+                    click.echo(f"  {warning.line(with_field=True)}")
         if report.not_checked:
             click.echo(report.not_checked)
         click.echo(f"\n{report.passed} passed, {report.failed} failed")
@@ -119,7 +123,7 @@ def validate(paths, file_type, as_json):
 class FileResult(BaseModel):
     """One validated file: ``status`` is ``passed`` or ``failed``.
 
-    ``previews`` are the run-time notes.
+    ``previews`` are the run-time notes; ``warnings`` are its ``warning:`` lines as data.
     """
 
     file: str
@@ -128,13 +132,20 @@ class FileResult(BaseModel):
     previews: list[str] = Field(default_factory=list)
     # The counts behind the sweep lines of ``previews``, for the editors.
     vectors: list[StepVectors] = Field(default_factory=list, exclude=True)
-    # The ``warning:`` lines of ``previews`` as data, for the editors.
-    warnings: list[StepWarning] = Field(default_factory=list, exclude=True)
+    warnings: list[FileWarning] = Field(default_factory=list)
+    # The warnings about steps, for the editors.
+    step_warnings: list[StepWarning] = Field(default_factory=list, exclude=True)
     # The errors with their file, field and fix apart, for the editors.
     problems: list[ConfigProblem] = Field(default_factory=list, exclude=True)
 
     @classmethod
-    def failure(cls, file: Path, path: Path, errors: Sequence[Exception]) -> FileResult:
+    def failure(
+        cls,
+        file: Path,
+        path: Path,
+        errors: Sequence[Exception],
+        warnings: Sequence[FileWarning] = (),
+    ) -> FileResult:
         """The result for a *path* that failed, shown as *file*."""
         from testerkit.validation import error_lines
 
@@ -143,6 +154,7 @@ class FileResult(BaseModel):
             status="failed",
             errors=[line for error in errors for line in error_lines(error)],
             problems=[ConfigProblem.from_error(error, path) for error in errors],
+            warnings=list(warnings),
         )
 
 
@@ -172,7 +184,8 @@ def validate_project(
     """
     token = set_project_root(root)
     try:
-        return _validate_project(root, paths, file_type, load_test, find_driver, kept)
+        with file_warnings_reported():
+            return _validate_project(root, paths, file_type, load_test, find_driver, kept)
     finally:
         reset_project_root(token)
 
@@ -303,6 +316,7 @@ def _validate_project(
         previews: list[str] = []
         vectors: list[StepVectors] = []
         warnings: list[StepWarning] = []
+        others: list[FileWarning] = []
         if not errors and kind == "sequence":
             try:
                 profile_name, profile = run_profile(root)
@@ -339,7 +353,8 @@ def _validate_project(
                     previews = [*previews, *added] if previews else lines
                     vectors = vectors or counted
                 previews = [*previews, *skip_lines("", None, sequence, f)]
-                previews += _unused_param_lines(sequence, f, profile, profile_name)
+                others = _unused_param_warnings(str(rel), sequence, f, profile, profile_name)
+                previews += [w.line() for w in others]
             except ValueError as exc:
                 errors = [exc]
         if not errors and kind == "profile":
@@ -365,6 +380,7 @@ def _validate_project(
                 errors = of_profile.errors
                 vectors, warnings = of_profile.vectors, of_profile.warnings
                 previews = of_profile.previews
+                others = [w.model_copy(update={"file": str(rel)}) for w in of_profile.file_warnings]
             except ConfigError as exc:
                 errors = [with_file(exc, f)]
             except ValueError as exc:
@@ -375,7 +391,8 @@ def _validate_project(
             except ConfigError as exc:
                 errors = [exc]
         if not errors and kind in ("part", "instrument"):
-            previews = _range_name_lines(kind, f)
+            others = _range_name_warnings(str(rel), kind, f)
+            previews = [w.line(with_field=True) for w in others]
         if not errors and kind == "fixture":
             try:
                 _check_fixture_fits(root, f, stations)
@@ -397,16 +414,28 @@ def _validate_project(
             errors = _station_address_errors(root, f)
         if kind == "sequence":
             sequences_failed[f.resolve()] = bool(errors)
+        # What the file writes is said of a file that failed too: it may be the reason.
+        written = _written_name_warnings(str(rel), kind, f)
         if errors:
-            results[index] = FileResult.failure(rel, f, errors)
+            results[index] = FileResult.failure(rel, f, errors, written)
             report.failed += 1
         else:
+            of_steps = [
+                FileWarning(
+                    file=str(rel),
+                    field=w.field or f"steps.{w.step}",
+                    problem=w.problem,
+                    fix=w.fix,
+                )
+                for w in warnings
+            ]
             results[index] = FileResult(
                 file=str(rel),
                 status="passed",
-                previews=previews,
+                previews=[*previews, *(w.line(with_field=True) for w in written)],
                 vectors=vectors,
-                warnings=warnings,
+                warnings=[*of_steps, *others, *written],
+                step_warnings=warnings,
             )
             report.passed += 1
     report.files = [results[index] for index in range(len(files))]
@@ -707,9 +736,13 @@ def _parts_of(root: Path) -> list[PartDefinition]:
     return [] if scan.problems else scan.items
 
 
-def _unused_param_lines(
-    sequence: SequenceConfig, file: Path, profile: ProfileConfig | None, profile_name: str
-) -> list[str]:
+def _unused_param_warnings(
+    shown: str,
+    sequence: SequenceConfig,
+    file: Path,
+    profile: ProfileConfig | None,
+    profile_name: str,
+) -> list[FileWarning]:
     """The warnings a run of the sequence gives for params that nothing uses."""
     from testerkit.execution.profile_steps import Layer
     from testerkit.execution.sequence import unused_param_text, unused_params
@@ -719,7 +752,15 @@ def _unused_param_lines(
             sequence, _ = Layer(profile, profile_name).top(sequence)
         except ValueError:
             pass  # reported on the profile
-    return [f"warning: {unused_param_text(name)}" for name in unused_params(sequence)]
+    return [
+        FileWarning(
+            file=shown,
+            field=f"params.{name}",
+            problem=unused_param_text(name),
+            fix="remove it from `params:`, or use it in a step",
+        )
+        for name in unused_params(sequence)
+    ]
 
 
 def _check_part(root: Path, file: Path) -> None:
@@ -745,7 +786,9 @@ def _check_fixture_fits(root: Path, file: Path, selectable) -> None:
     check_fixture_against(load_fixture(file), stations, project_root=root)
 
 
-def _range_names(definition: PartDefinition | InstrumentDefinition) -> list[str]:
+def _range_names(
+    shown: str, definition: PartDefinition | InstrumentDefinition
+) -> list[FileWarning]:
     """A warning for each channel or pin name of *definition* that looks like a range."""
     from testerkit.models.part import PartDefinition
 
@@ -759,28 +802,76 @@ def _range_names(definition: PartDefinition | InstrumentDefinition) -> list[str]
             (f"capabilities.{c.function}.{c.direction}.channels", "channels", c.channels)
             for c in definition.capabilities
         ]
-    lines: list[str] = []
+    found: list[FileWarning] = []
     for where, key, value in written:
         for name in [value] if isinstance(value, str) else value or []:
             if several := names_like_a_range(name):
-                lines.append(
-                    f"warning: {where}: {name!r} is read as one name; if you mean several, "
-                    f"write the list: {key}: {several}"
+                found.append(
+                    FileWarning(
+                        file=shown,
+                        field=where,
+                        problem=f"{name!r} is read as one name",
+                        fix=f"if you mean several, write the list: {key}: {several}",
+                    )
                 )
-    return lines
+    return found
 
 
-def _range_name_lines(kind: Literal["part", "instrument"], file: Path) -> list[str]:
+def _range_name_warnings(
+    shown: str, kind: Literal["part", "instrument"], file: Path
+) -> list[FileWarning]:
     """:func:`_range_names` of the file, without those its base has: they are the base's."""
     from testerkit.store import load_base_definition, load_catalog_entry, load_part
 
     definition = load_part(file) if kind == "part" else load_catalog_entry(file)
-    lines = _range_names(definition)
-    if lines and definition.base:
+    found = _range_names(shown, definition)
+    if found and definition.base:
         base = load_base_definition(kind, file, definition.base)
-        of_base = set(_range_names(base)) if base else set()
-        lines = [line for line in lines if line not in of_base]
-    return list(dict.fromkeys(lines))
+        of_base = _range_names(shown, base) if base else []
+        found = [warning for warning in found if warning not in of_base]
+    return [warning for i, warning in enumerate(found) if warning not in found[:i]]
+
+
+def _written_name_warnings(shown: str, kind: str | None, file: Path) -> list[FileWarning]:
+    """The names *file* writes that are read as another, or are close to a declared one: a
+    condition name of a band's ``when:``, and an instrument type. What a ``base:`` writes is
+    the base's."""
+    from testerkit.store import read_yaml
+
+    try:
+        content = read_yaml(file)
+    except (OSError, ValueError):
+        return []  # its error says so
+    types: list[tuple[str, object]] = []
+    if kind == "instrument":
+        types = [("type", content.get("type"))]
+    elif kind == "station" and isinstance(roles := content.get("instruments"), dict):
+        types = [
+            (f"instruments.{role}.type", entry.get("type"))
+            for role, entry in roles.items()
+            if isinstance(entry, dict)
+        ]
+    said = [(where, instrument_type_synonym(raw)) for where, raw in types if isinstance(raw, str)]
+    said += [(where, near_condition_name(name)) for where, name in _band_condition_names(content)]
+    return [
+        FileWarning(file=shown, field=where, problem=text[0], fix=text[1])
+        for where, text in said
+        if text
+    ]
+
+
+def _band_condition_names(content: object, path: tuple[str, ...] = ()) -> Iterator[tuple[str, str]]:
+    """Each name under the ``when:`` of a band in *content*, with the key that holds it."""
+    if isinstance(content, dict):
+        for key, value in content.items():
+            if key == "when" and "bands" in path and isinstance(value, dict):
+                for name in value:
+                    yield ".".join([*path, key]), str(name)
+            else:
+                yield from _band_condition_names(value, (*path, str(key)))
+    elif isinstance(content, list):
+        for index, item in enumerate(content):
+            yield from _band_condition_names(item, (*path, str(index)))
 
 
 def _test_loader(root, import_step_test, code_layers):

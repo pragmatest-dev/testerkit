@@ -249,6 +249,8 @@ class StepWarning(BaseModel):
     problem: str
     fix: str
     argument: str = ""
+    # The key in the file, when it is not ``steps.<step>``.
+    field: str = ""
 
     def line(self) -> str:
         """The line ``validate`` prints."""

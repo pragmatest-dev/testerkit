@@ -607,7 +607,9 @@ class Workspace:
                 )
                 for problem in _found(report)
             ],
-            warnings={result.file: result.warnings for result in report.files if result.warnings},
+            warnings={
+                result.file: result.step_warnings for result in report.files if result.step_warnings
+            },
             vectors={result.file: result.vectors for result in report.files if result.vectors},
         )
 

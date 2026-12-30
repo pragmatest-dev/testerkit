@@ -166,7 +166,13 @@ def _check_test(
     found.previews += [line.replace(_STEP, shown) for line in lines]
     found.vectors += [v.model_copy(update={"step": shown}) for v in counted]
     found.warnings += [
-        w.model_copy(update={"step": shown, "problem": w.problem.replace(_STEP, shown)})
+        w.model_copy(
+            update={
+                "step": shown,
+                "problem": w.problem.replace(_STEP, shown),
+                "field": f"steps.{keys[-1]}",
+            }
+        )
         for w in warned
     ]
 

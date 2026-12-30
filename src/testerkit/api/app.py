@@ -1805,7 +1805,8 @@ def create_api_router() -> APIRouter:
         project: ServedProject = None,
     ):
         """Validate a project file or folder, or the whole project when `path` is left out,
-        as ``testerkit validate --json`` does.
+        as ``testerkit validate --json`` does: each file with its status, errors and warnings.
+        A warning does not fail a file.
 
         HTTP equivalent of testerkit_project(action='validate', ...) MCP tool action.
         """

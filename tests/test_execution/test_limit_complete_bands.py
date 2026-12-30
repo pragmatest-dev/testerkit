@@ -271,7 +271,9 @@ def _warned(root: Path, above: str, row: str) -> str:
     path.write_text(path.read_text().replace("low: 3.2, high: 3.4", above))
     report = validate_project(root)
     assert report.failed == 0
-    return "\n".join(line for file in report.files for line in (w.line() for w in file.warnings))
+    return "\n".join(
+        line for file in report.files for line in (w.line() for w in file.step_warnings)
+    )
 
 
 @pytest.mark.parametrize(

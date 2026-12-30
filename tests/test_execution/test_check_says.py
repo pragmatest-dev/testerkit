@@ -184,7 +184,8 @@ def test_the_counts_are_models_and_the_printed_lines_are_the_same(tmp_path: Path
         f"a: load(3) = {ramp} = [0, 1, 2] (top=2)",
         f"a: load(5) = {ramp} = [0, 1, 2, 3, 4] (top=4)",
         "a: 8 vectors = 3 (top=2) + 5 (top=4)",
-        "warning: param `a` is declared but no step uses it",
+        "warning: param `a` is declared but no step uses it; remove it from `params:`, or use "
+        "it in a step",
     ]
     (passes,) = found["passes"].vectors
     assert (passes.step, passes.total) == ("a", 8)

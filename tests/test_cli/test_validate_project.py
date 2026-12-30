@@ -737,3 +737,48 @@ def test_a_name_from_a_base_is_warned_of_once(tmp_path, monkeypatch):
 
     assert code == 0, output
     assert output.count("warning:") == 2, output
+
+
+# -- warnings as data -------------------------------------------------------------------------
+
+
+def test_json_has_each_warning_and_the_terminal_prints_the_same(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: w\ncondition_names:\n  temperature: {}\n")
+    _write(
+        tmp_path,
+        "parts/p.yaml",
+        "name: P\ncharacteristics:\n  rail:\n    function: dc_voltage\n    direction: output\n"
+        "    unit: V\n    pins: CH1-CH2\n    bands:\n"
+        "      - when: {temperatur: 25}\n        nominal: 3.3\n",
+    )
+    _write(tmp_path, "sequences/s.yaml", "params:\n  unused: 1\nsteps: []\n")
+    _write(tmp_path, "profiles/lab.yaml", "on_fail: stop\n")
+    _write(tmp_path, "parts/child.yaml", "base: p\nname: C\n")
+    monkeypatch.chdir(tmp_path)
+
+    printed = CliRunner().invoke(validate, [])
+    result = CliRunner().invoke(validate, ["--json"])
+
+    assert result.exit_code == printed.exit_code == 0, printed.output
+    files = {f["file"]: f for f in json.loads(result.stdout)["files"]}
+    assert {f["status"] for f in files.values()} == {"passed"}
+    assert {name: [w["field"] for w in f["warnings"]] for name, f in files.items()} == {
+        "parts/p.yaml": ["characteristics.rail.pins", "characteristics.rail.bands.0.when"],
+        "parts/child.yaml": [],
+        "sequences/s.yaml": ["params.unused"],
+        "profiles/lab.yaml": ["on_fail"],
+        "testerkit.yaml": [],
+    }
+    for name, entry in files.items():
+        for warning in entry["warnings"]:
+            assert warning["file"] == name
+            assert f"{warning['problem']}; {warning['fix']}" in printed.output
+
+
+def test_a_failed_file_says_what_it_writes_too(tmp_path, monkeypatch):
+    _write(tmp_path, "instruments/i.yaml", "manufacturer: A\ntype: eload\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1, output
+    assert "warning: type: instrument type 'eload' is a synonym" in output

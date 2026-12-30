@@ -365,7 +365,7 @@ def _validate_path(path: str | None, project: str) -> dict[str, Any]:
 
     Leaving *path* out checks the whole project, the same files as ``testerkit validate --json``
     with no paths: the definition folders and ``testerkit.yaml``.
-    ``{"files": [{"file", "status", "errors"}], "passed": n, "failed": n}``.
+    ``{"files": [{"file", "status", "errors", "warnings"}], "passed": n, "failed": n}``.
     """
     root = get_project_root(project)
     if path is None or not path.strip():

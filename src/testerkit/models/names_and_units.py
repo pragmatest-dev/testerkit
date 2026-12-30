@@ -19,7 +19,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, model_validator
 
-from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean, warn
+from testerkit.config_errors import ConfigError, did_you_mean, warn_of_file
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.utils import pending
 
@@ -372,16 +372,22 @@ def check_when_name(name: str) -> None:
     A project that declares no names is never warned: condition names are free, matched
     exactly, and the list is opt-in.
     """
+    if near := near_condition_name(name):
+        warn_of_file(near[0])
+
+
+def near_condition_name(name: str) -> tuple[str, str] | None:
+    """What is said of *name*, and what to do, when it is close to a name the project declares."""
     declared = project_condition_names()
     if not declared or name in declared:
-        return
+        return None
     close = did_you_mean(name, declared, cutoff=0.8)
-    if close is not None:
-        warn(
-            f"`when:` name {name!r} is close to the project name {close!r}",
-            ConfigWarning,
-            stacklevel=2,
-        )
+    if close is None:
+        return None
+    return (
+        f"`when:` name {name!r} is close to the project name {close!r}",
+        f"if they are the same, write `{close}`",
+    )
 
 
 def check_when_keys(when: Mapping[str, Any]) -> None:
