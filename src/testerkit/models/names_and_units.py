@@ -309,6 +309,21 @@ def project_root_for(path: Path) -> Iterator[None]:
         reset_project_root(token)
 
 
+_looked_up: ContextVar[tuple[NamesAndUnits, dict[str, ConditionName]] | None] = ContextVar(
+    "_looked_up", default=None
+)
+
+
+@contextmanager
+def names_looked_up_once() -> Iterator[None]:
+    """Within the block, the project is looked for once and its names and units are kept."""
+    token = _looked_up.set(_project_file())
+    try:
+        yield
+    finally:
+        _looked_up.reset(token)
+
+
 def _project_file() -> tuple[NamesAndUnits, dict[str, ConditionName]]:
     """The shipped units merged with the current project's, and its declared names.
 
@@ -318,6 +333,9 @@ def _project_file() -> tuple[NamesAndUnits, dict[str, ConditionName]]:
     """
     from testerkit.store import read_yaml
 
+    kept = _looked_up.get()
+    if kept is not None:
+        return kept
     shipped = get_names_and_units()
     root = get_project_root() or project_folder()
     if root is None:

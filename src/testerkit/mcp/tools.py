@@ -1221,7 +1221,7 @@ ELECTRONIC LOAD (direction: input):
 READBACK (readback: true):
   dc_voltage/input with readback: true  - Built-in voltage readback (PSU, eload)
   dc_current/input with readback: true  - Built-in current readback (PSU, eload)
-  Readback capabilities are excluded from auto-matching to prevent competition with DMMs.
+  Matching uses a readback only when no other instrument can measure, and says so.
 
 TERMINAL TOPOLOGY:
   terminals: [hi, lo]                 - Standard 2-wire (binding posts)

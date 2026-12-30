@@ -1210,7 +1210,7 @@ def _render_summary_cards(
                 "Units without an attempt", str(units_without_attempt), "device_unknown", "warn"
             )
     with container:
-        ui.label(_YIELD_COUNTS_NOTE).classes("w-full text-sm text-slate-600")
+        ui.label(_YIELD_COUNTS_NOTE).classes("w-full text-sm text-muted")
 
 
 _YIELD_COUNTS_NOTE = (

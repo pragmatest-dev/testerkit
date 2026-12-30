@@ -69,15 +69,15 @@ of that name. `low` and `high` are the limit; one alone is a limit with one end.
 only with an `accuracy` or a limit's tolerance. `typical` never judges. A band states `low` /
 `high` or `accuracy`, not both.
 
-**Limits come from `bands:`, stations are compared by `signals:`.**
-`testerkit_match` reads no value from `bands:`: without `signals:` only
-`function` and `direction` count, so a 50 V rail matches a 10 V meter. To
-compare stations, state the value there too:
+**`testerkit_match` compares the bands too.** It reads `low` and `high`, else `nominal`, never
+`typical`, with the band's `when:`. A band names no signal, so the instrument's signal in the
+same unit's quantity is taken. State `signals:` only for a range the equipment needs that no
+band states:
 
 ```yaml
 # parts/buck_3v3.yaml (under characteristics.rail_3v3:)
 signals:
-  voltage: {value: 3.3, unit: V}   # or range: {low: 0, high: 5, unit: V}
+  voltage: {range: {low: 0, high: 5, unit: V}}
 ```
 
 ## 3. Selecting the active part

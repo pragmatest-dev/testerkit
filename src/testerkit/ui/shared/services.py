@@ -257,7 +257,14 @@ def get_compatible_stations_for_part(
 
     matches = matching_service.find_compatible_stations(part, stations)
     return [
-        {"id": m.station_id, "name": m.station_name, "location": m.station_name}
+        {
+            "id": m.station_id,
+            "name": m.station_name,
+            "location": m.station_name,
+            "notes": m.match_result.notes,
+            "problems": m.match_result.problems,
+            "unchecked": m.match_result.unchecked,
+        }
         for m in matches
         if m.compatible
     ]

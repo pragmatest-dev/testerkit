@@ -7,6 +7,7 @@ from testerkit.matching.service import MatchStationRow
 from testerkit.ui.shared.components import (
     page_layout,
     render_definition_error,
+    render_match_findings,
 )
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
@@ -126,7 +127,7 @@ def _render_station_compatibility(part_id: str, part: dict):
                         ui.label(station.name or station.id).classes("text-muted")
                         if station.location:
                             ui.label(f"({station.location})").classes("text-xs text-muted")
-                        _render_band_findings(station)
+                        render_match_findings(station.notes, station.problems, station.unchecked)
 
     # No stations at all
     if not compatible and not partial and not incompatible:
@@ -165,7 +166,7 @@ def _render_compatible_station(part_id: str, station: MatchStationRow):
             ui.label(station.name or station.id).classes("font-semibold")
             if station.location:
                 ui.label(station.location).classes("text-sm text-muted")
-            _render_band_findings(station)
+            render_match_findings(station.notes, station.problems, station.unchecked)
         with ui.row().classes("items-center gap-3"):
             ui.badge("100%", color="positive").props("dense")
             ui.button(
@@ -193,7 +194,7 @@ def _render_partial_station(part_id: str, station: MatchStationRow):
                     ui.badge(f"+{len(station.missing) - 5} more", color=None).props(
                         "outline dense"
                     ).classes("text-muted")
-            _render_band_findings(station)
+            render_match_findings(station.notes, station.problems, station.unchecked)
         with ui.row().classes("items-center gap-3"):
             ui.badge(f"{station.coverage}%", color="warning").props("dense")
             ui.button(
@@ -203,18 +204,6 @@ def _render_partial_station(part_id: str, station: MatchStationRow):
                     f"/launch?part={part_id}&station={s.id}&mock=1"
                 ),
             ).classes("testerkit-button").props("flat dense outline")
-
-
-def _render_band_findings(station: MatchStationRow) -> None:
-    """The station's gaps and unchecked points, under its missing capabilities (Y218 (31))."""
-    for label, texts, color in (
-        ("Gaps", station.problems, "text-fail"),
-        ("Can't check", station.unchecked, "text-warn"),
-    ):
-        if texts:
-            ui.label(f"{label}:").classes("text-xs text-muted mt-1")
-            for text in texts:
-                ui.label(text).classes(f"text-xs {color}")
 
 
 def _render_not_found():
