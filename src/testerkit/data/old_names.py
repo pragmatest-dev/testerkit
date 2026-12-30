@@ -10,11 +10,14 @@ is refused with the current one, and one for a type that does not exist is refus
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Callable
 from typing import Any
 
 import pyarrow as pa
 
 from testerkit.config_errors import ConfigError, did_you_mean
+from testerkit.data._json_numbers import loads_numbers
 from testerkit.data.events import ALL_EVENTS, EVENT_CATALOG_VERSION, EVENT_CATALOG_VERSION_KEY
 from testerkit.data.schema_dispatch import register_adapter
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
@@ -110,6 +113,287 @@ def upgrade_event_table(table: pa.Table) -> pa.Table:
             EVENT_CATALOG_VERSION_KEY: EVENT_CATALOG_VERSION.encode(),
         }
     )
+
+
+# The names that the next format of saved data uses (Y277, Y357, Y358, Y367-Y369, Y375, Y376).
+# No reader of TesterKit calls what follows yet. Each function takes data in the layout of 0.7.x,
+# gives data that already has these names back unchanged, and leaves the version stamp alone.
+
+# Event type to the one of the next format. ``instrument.set`` is not here: whether it needs another
+# word is open.
+_RENAMED_TYPES = {
+    "test.steps_discovered": "steps.discovered",
+    "test.step_started": "step.started",
+    "test.step_ended": "step.ended",
+    "test.vector_started": "vector.started",
+    "test.vector_ended": "vector.ended",
+    "test.measurement": "measurement.recorded",
+    "test.observation": "output.recorded",
+    "site.completed": "site.ended",
+    "sync.release": "sync.released",
+    "fixture.instrument_connected": "instrument.connected",
+    "fixture.instrument_disconnected": "instrument.disconnected",
+    "fixture.identity_verified": "instrument.identity_verified",
+    "instrument.configure": "instrument.configured",
+    "channel.checkpoint": "channel.checkpointed",
+    "file.checkpoint": "file.checkpointed",
+}
+# Types that keep their name and have a renamed field.
+_RENAMED_FIELDS_ONLY = frozenset({"instrument.reserved", "channel.started", "channel.ended"})
+
+# What ``source_method`` of a channel said when the test's own code recorded the sample (Y367).
+_OWN_CODE = frozenset({"observe", "stream", "remote"})
+
+_IO_FIELDS = {
+    "value_double": "value_float",
+    "value_text": "value_str",
+    "value_timestamp": "value_datetime",
+}
+_MEASUREMENT_FIELDS = {"timestamp": "measured_at"}
+# What a channel file, its metadata and a channel record call these. ``site`` is ``_rename_site``.
+_CHANNEL_NAMES = {
+    "source_method": "driver_method",
+    "sample_interval": "sample_interval_seconds",
+    "first_seen": "first_seen_at",
+}
+
+_LEAVES = ("bool", "int", "float", "str")
+_CHANNEL_DESCRIPTOR = b"testerkit.channel_descriptor"
+
+
+def _move(data: dict[str, Any], old: str, new: str) -> None:
+    if old in data:
+        data[new] = data.pop(old)
+
+
+def _as_site_index(site: str | None) -> tuple[bool, int | None]:
+    """Whether a saved ``site`` says which index it is, and that index.
+
+    Digits are the index and empty is no site. A name (never only digits) does not say it.
+    """
+    if not site:
+        return True, None
+    if re.fullmatch("[0-9]+", site):
+        return True, int(site)
+    return False, None
+
+
+def _rename_site(data: dict[str, Any]) -> None:
+    """``site`` as ``site_index``. A site's name is left as it is (Y375)."""
+    if "site" in data:
+        known, index = _as_site_index(data["site"])
+        if known:
+            del data["site"]
+            data["site_index"] = index
+
+
+def _driver_method(source_method: str | None) -> str | None:
+    """``source_method`` of a channel as ``driver_method``: empty for the test's own code (Y367)."""
+    return "" if source_method in _OWN_CODE else source_method
+
+
+def _rename_event(data: dict[str, Any]) -> dict[str, Any]:
+    """*data*, one saved event, with the next names. Changed in place and returned."""
+    event_type = data.get("event_type")
+    if event_type in _RENAMED_TYPES:
+        event_type = data["event_type"] = _RENAMED_TYPES[event_type]
+    if event_type == "site.ended":
+        _move(data, "error_message", "message")
+    elif event_type == "measurement.recorded":
+        _move(data, "measurement_timestamp", "measured_at")
+    elif event_type == "instrument.reserved" and "waited_ms" in data:
+        waited = data.pop("waited_ms")
+        data["waited_seconds"] = None if waited is None else waited / 1000
+    elif event_type == "channel.started":
+        if "source_method" in data:
+            method = data.pop("source_method")
+            data["driver_method"] = _driver_method(method) or None
+        _rename_site(data)
+    elif event_type == "channel.ended":
+        _rename_site(data)
+    return data
+
+
+def _rename_event_table(table: pa.Table) -> pa.Table:
+    """The rows of one event file with the next names, in ``event_type`` and in the JSON."""
+    types = table.column("event_type").to_pylist()
+    payloads = table.column("json").to_pylist()
+    changed = False
+    for row, event_type in enumerate(types):
+        if event_type not in _RENAMED_TYPES and event_type not in _RENAMED_FIELDS_ONLY:
+            continue
+        saved = json.loads(payloads[row])
+        data = _rename_event(dict(saved))
+        if data == saved:
+            continue
+        types[row] = data["event_type"]
+        payloads[row] = json.dumps(data, separators=(",", ":"))
+        changed = True
+    if not changed:
+        return table
+    for name, values in (("event_type", types), ("json", payloads)):
+        index = table.column_names.index(name)
+        table = table.set_column(index, name, pa.array(values, table.schema.field(name).type))
+    return table
+
+
+def _list_type(values: list[Any]) -> str:
+    """``list[float]`` and the like for a list of one type, else ``list``."""
+    kinds = {type(v) for v in values}
+    if len(kinds) == 1:
+        kind = kinds.pop()
+        if kind.__name__ in _LEAVES:
+            return f"list[{kind.__name__}]"
+        if kind is list:
+            inner = {_list_type(v) for v in values}
+            if len(inner) == 1 and (one := inner.pop()) in {f"list[{n}]" for n in _LEAVES}:
+                return f"list[{one}]"
+    return "list"
+
+
+def _upgrade_io_entry(entry: dict[str, Any]) -> None:
+    value_type = entry.get("value_type")
+    if value_type and value_type.startswith("scalar:"):
+        entry["value_type"] = value_type.removeprefix("scalar:")
+    elif value_type == "list" and entry.get("value_json") is not None:
+        entry["value_type"] = _list_type(loads_numbers(entry["value_json"]))
+    if entry.get("source_method") == _OLD_SOURCE:
+        entry["source_method"] = _NEW_SOURCE
+
+
+def _rename_in_entries(
+    table: pa.Table,
+    column: str,
+    renames: dict[str, str],
+    convert: Callable[[dict[str, Any]], None] | None = None,
+) -> pa.Table:
+    """A list-of-struct column with its fields renamed, if it has any of the old ones."""
+    if column not in table.column_names:
+        return table
+    index = table.column_names.index(column)
+    field = table.schema.field(index)
+    if not pa.types.is_list(field.type) or not pa.types.is_struct(field.type.value_type):
+        return table
+    fields = list(field.type.value_type)
+    if not any(f.name in renames for f in fields):
+        return table
+    new_type = pa.list_(pa.struct([f.with_name(renames.get(f.name, f.name)) for f in fields]))
+    rows = table.column(index).to_pylist()
+    for row, entries in enumerate(rows):
+        if entries is None:
+            continue
+        rows[row] = [
+            None if e is None else {renames.get(k, k): v for k, v in e.items()} for e in entries
+        ]
+        if convert is not None:
+            for entry in rows[row]:
+                if entry is not None:
+                    convert(entry)
+    return table.set_column(index, field.with_type(new_type), pa.array(rows, new_type))
+
+
+def upgrade_run_table(table: pa.Table) -> pa.Table:
+    """The rows of one run file with the next names.
+
+    In ``inputs`` and ``outputs`` the value fields and ``value_type`` are renamed (Y368, Y369),
+    and in ``measurements`` ``timestamp`` is ``measured_at`` (Y358). A list whose saved values
+    are not all of one type stays ``list``.
+    """
+    for column in ("inputs", "outputs"):
+        table = _rename_in_entries(table, column, _IO_FIELDS, _upgrade_io_entry)
+    return _rename_in_entries(table, "measurements", _MEASUREMENT_FIELDS)
+
+
+def _channel_value_type(value_type: str, column_type: pa.DataType | None) -> str:
+    """``value_type`` of a channel as Python writes the type (Y368)."""
+    if value_type == "struct":
+        return "dict"
+    shape, _, leaf = value_type.partition(":")
+    if leaf in _LEAVES:
+        if shape == "scalar":
+            return leaf
+        if shape == "array":
+            return f"list[{leaf}]"
+    # Lists of lists were all ``array:any``; the column says what is in them.
+    if value_type == "array:any" and column_type is not None and pa.types.is_list(column_type):
+        inner = column_type.value_type
+        if pa.types.is_list(inner):
+            for name, is_type in (
+                ("bool", pa.types.is_boolean),
+                ("int", pa.types.is_integer),
+                ("float", pa.types.is_floating),
+                ("str", pa.types.is_string),
+            ):
+                if is_type(inner.value_type):
+                    return f"list[list[{name}]]"
+    return value_type
+
+
+def upgrade_channel_table(table: pa.Table) -> pa.Table:
+    """A channel file, or a batch of its rows, with the next names, in columns and metadata.
+
+    For a schema alone, pass ``schema.empty_table()``. A ``site`` that is a site's name, in the
+    metadata or the column, is left as it is: the name does not say which index the site has.
+    """
+    names = table.column_names
+    metadata = dict(table.schema.metadata or {})
+    saved_metadata = dict(metadata)
+    column_type = table.schema.field("value").type if "value" in names else None
+
+    if _CHANNEL_DESCRIPTOR in metadata:
+        descriptor = json.loads(metadata[_CHANNEL_DESCRIPTOR])
+        saved = dict(descriptor)
+        if descriptor.get("value_type"):
+            descriptor["value_type"] = _channel_value_type(descriptor["value_type"], column_type)
+        _move(descriptor, "first_seen", _CHANNEL_NAMES["first_seen"])
+        _rename_site(descriptor)
+        if descriptor != saved:
+            text = json.dumps(descriptor, separators=(",", ":"), ensure_ascii=False)
+            metadata[_CHANNEL_DESCRIPTOR] = text.encode()
+
+    renamed: dict[str, tuple[str, pa.Array | pa.ChunkedArray]] = {}
+    if "source_method" in names:
+        methods = [_driver_method(m) for m in table.column("source_method").to_pylist()]
+        renamed["source_method"] = (_CHANNEL_NAMES["source_method"], pa.array(methods, pa.utf8()))
+    # A record's own key can have this name; the spacing of an array is beside ``value``.
+    if "sample_interval" in names and "value" in names:
+        name = _CHANNEL_NAMES["sample_interval"]
+        renamed["sample_interval"] = (name, table.column("sample_interval"))
+    if "site" in names:
+        sites = [_as_site_index(s) for s in table.column("site").to_pylist()]
+        if all(known for known, _ in sites):
+            renamed["site"] = ("site_index", pa.array([i for _, i in sites], pa.int64()))
+
+    if not renamed and metadata == saved_metadata:
+        return table
+    for old, (new, values) in renamed.items():
+        index = table.column_names.index(old)
+        table = table.set_column(index, pa.field(new, values.type), values)
+    return table.replace_schema_metadata(metadata or None)
+
+
+def upgrade_channel_record(data: dict[str, Any]) -> dict[str, Any]:
+    """*data*, one channel record as it is sent, with the next names. Changed in place and returned.
+
+    A record is a channel's descriptor, or a chunk of its samples with one list per column.
+    A ``site`` that is a site's name is left as it is, as in :func:`upgrade_channel_table`.
+    Without the column's type, ``array:any`` stays.
+    """
+    if data.get("value_type"):
+        data["value_type"] = _channel_value_type(data["value_type"], None)
+    if "source_method" in data:
+        methods = data.pop("source_method")
+        data[_CHANNEL_NAMES["source_method"]] = (
+            [_driver_method(m) for m in methods]
+            if isinstance(methods, list)
+            else _driver_method(methods)
+        )
+    # As in a file: a record's own key can have this name, an array's spacing is beside ``value``.
+    if "value" in data:
+        _move(data, "sample_interval", _CHANNEL_NAMES["sample_interval"])
+    _move(data, "first_seen", _CHANNEL_NAMES["first_seen"])
+    _rename_site(data)
+    return data
 
 
 def _as_saved(table: pa.Table) -> pa.Table:
