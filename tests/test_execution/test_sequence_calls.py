@@ -471,13 +471,15 @@ class TestOnFailOfACall:
         )
 
     def test_propagate_is_a_load_error_naming_continue_and_stop(self) -> None:
-        from testerkit.models.sequence import CallStep, PromptStep, SequenceStep
+        from testerkit.models.sequence import PromptStep, SequenceStepConfig, TestStepConfig
 
-        assert CallStep.model_validate({"name": "c", "sequence": "x"}).on_fail is None
+        assert SequenceStepConfig.model_validate({"name": "c", "sequence": "x"}).on_fail is None
         with pytest.raises(ValueError, match="continue.*stop"):
-            CallStep.model_validate({"name": "c", "sequence": "x", "on_fail": "propagate"})
+            SequenceStepConfig.model_validate(
+                {"name": "c", "sequence": "x", "on_fail": "propagate"}
+            )
         with pytest.raises(ValueError):
-            SequenceStep.model_validate({"name": "s", "test": "t.py::t", "on_fail": "propagate"})
+            TestStepConfig.model_validate({"name": "s", "test": "t.py::t", "on_fail": "propagate"})
         with pytest.raises(ValueError):
             PromptStep.model_validate({"name": "p", "prompt": "ok", "on_fail": "propagate"})
 

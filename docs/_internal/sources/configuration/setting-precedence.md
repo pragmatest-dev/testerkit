@@ -25,7 +25,7 @@ Code:
 - src/testerkit/ui/pages/profiles/detail.py
 Decisions: Y79, Y218 (76), Y218 (94), Y218 (96), Y218 (193), Y209, Y111, Y74, Y94, Y118, Y120, Y34, S1, S2
 Claims:
-- "a sequence or a profile can change a setting without an edit to the test": S1, S2; src/testerkit/models/sequence.py, SequenceStep; src/testerkit/models/project.py, ProfileConfig
+- "a sequence or a profile can change a setting without an edit to the test": S1, S2; src/testerkit/models/sequence.py, TestStepConfig; src/testerkit/models/project.py, ProfileConfig
 - the order marker, top of the sequence, step, profile's entry: src/testerkit/execution/sequence.py, effective_step; src/testerkit/execution/profile_steps.py, override_step
 - the top of the profile as a default, only for on_fail, on_error and timeout_seconds, before the step: src/testerkit/execution/sequence.py, cascade; src/testerkit/models/project.py, ProfileConfig (no limits, mocks or retry at the top)
 - "A profile without a sequence names tests instead of steps, and replaces their markers' settings": src/testerkit/execution/profile_steps.py, discovered_entry, discovered_replaced; src/testerkit/pytest_plugin/markers.py, replace_code_markers

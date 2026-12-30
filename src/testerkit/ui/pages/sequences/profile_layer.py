@@ -23,7 +23,7 @@ from testerkit.execution.profile_steps import Layer, override_step, skip_choices
 from testerkit.execution.sequence import CodeLayers, in_force, load_called
 from testerkit.execution.test_source import source_loader
 from testerkit.models.project import ProfileConfig, ProfileStep
-from testerkit.models.sequence import SequenceConfig, SequenceStep, Step
+from testerkit.models.sequence import SequenceConfig, Step, TestStepConfig
 from testerkit.models.test_config import MeasurementLimitConfig
 from testerkit.ui.editor.project import folder_contents
 from testerkit.ui.editor.values import as_list, as_map
@@ -130,7 +130,7 @@ def code_of(load: Callable[..., Any], step: dict[str, Any]) -> CodeLayers:
     if not target:
         return CodeLayers()
     try:
-        _, code = load(SequenceStep.model_validate({"name": "step", "test": target}))
+        _, code = load(TestStepConfig.model_validate({"name": "step", "test": target}))
     except (ConfigError, LookupError, ValueError):
         return CodeLayers()  # the check says what is wrong
     return code

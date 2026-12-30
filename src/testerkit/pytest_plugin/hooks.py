@@ -213,7 +213,13 @@ from testerkit.models.names_and_units import (
     set_project_root,
 )
 from testerkit.models.part import PartDefinition
-from testerkit.models.sequence import CODE_STEPS, ActionStep, CallStep, CodeStep, PromptStep
+from testerkit.models.sequence import (
+    CODE_STEPS,
+    ActionStep,
+    CodeStep,
+    PromptStep,
+    SequenceStepConfig,
+)
 from testerkit.models.test_config import (
     FixtureConnection,
     RetryConfig,
@@ -5595,7 +5601,7 @@ def _sequence_test_refs(sequence_path: Path) -> list[str]:
         seen.add(path)
         sequence = load_strict(load_sequence, path)
         for step in sequence.all_steps:
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 walk(load_called(step, path)[1])
             elif not isinstance(step, PromptStep):
                 refs.append(step.test)
@@ -6167,7 +6173,7 @@ class SequenceFile(pytest.File):
             tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
             callees: dict[str, _Callee] = {}
             for step in sequence.all_steps:
-                if isinstance(step, CallStep):
+                if isinstance(step, SequenceStepConfig):
                     callees[step.name] = self._load_callee(step, self.path, "")
                     tests.append((step, _prompt_step_body, self.path, self))
                 elif isinstance(step, PromptStep):
@@ -6201,7 +6207,7 @@ class SequenceFile(pytest.File):
                             step.name,
                         ),
                     )
-                    if isinstance(step, CallStep):
+                    if isinstance(step, SequenceStepConfig):
                         plan.extend(
                             self._plan_call(
                                 sequence,
@@ -6484,7 +6490,7 @@ class SequenceFile(pytest.File):
 
     def _load_callee(
         self,
-        call: CallStep,
+        call: SequenceStepConfig,
         file: Path,
         where: str,
     ) -> _Callee:
@@ -6503,7 +6509,7 @@ class SequenceFile(pytest.File):
             check_declared_params(callee, callee_path)
         steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]] = []
         for child in callee.all_steps:
-            if isinstance(child, CallStep):
+            if isinstance(child, SequenceStepConfig):
                 nested = self._load_callee(child, callee_path, inner)
                 steps.append((child, _prompt_step_body, callee_path, self, nested))
             elif isinstance(child, PromptStep):
@@ -6515,7 +6521,7 @@ class SequenceFile(pytest.File):
     def _plan_call(
         self,
         sequence: Any,
-        call: CallStep,
+        call: SequenceStepConfig,
         info: _Callee,
         values: dict[str, Any],
         parent_groups: list[_GroupRef],

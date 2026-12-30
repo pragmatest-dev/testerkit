@@ -603,7 +603,7 @@ def _create_starter_files(path: Path) -> list[str]:
     Returns:
         List of created file paths (relative to project root).
     """
-    from testerkit.models.sequence import SequenceConfig, SequenceStep
+    from testerkit.models.sequence import SequenceConfig, TestStepConfig
     from testerkit.store import copy_instrument_template, dump_yaml, save_sequence
 
     created_files: list[str] = []
@@ -724,7 +724,7 @@ def _create_starter_files(path: Path) -> list[str]:
                 {
                     "id": "example",
                     "steps": [
-                        SequenceStep(
+                        TestStepConfig(
                             name="output_voltage",
                             test="tests/test_example.py::test_output_voltage",
                         )

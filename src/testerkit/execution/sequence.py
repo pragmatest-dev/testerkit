@@ -58,13 +58,13 @@ from testerkit.models.sequence import (
     CLEANUP_REQUIRES_FIX,
     CODE_STEPS,
     ActionStep,
-    CallStep,
     CodeStep,
     PromptStep,
     SequenceConfig,
     SequenceLimit,
-    SequenceStep,
+    SequenceStepConfig,
     Step,
+    TestStepConfig,
     check_auto_answer,
 )
 from testerkit.models.test_config import (
@@ -763,7 +763,7 @@ def param_refs(value: Any) -> Iterator[str]:
 def _step_refs(step: Step) -> Iterator[str]:
     yield from param_refs(step.params)
     yield from param_refs(step.sweeps)
-    if not isinstance(step, (CallStep, PromptStep)):
+    if not isinstance(step, (SequenceStepConfig, PromptStep)):
         yield from param_refs(step.limits)
 
 
@@ -1524,7 +1524,7 @@ def _check_bare_tolerance(
     Not certain (the name may be in a branch that does not run, or another profile may give the
     whole limit), so the file is not refused."""
     limits = effective.entry.limits
-    if not isinstance(step, SequenceStep) or step.skip:
+    if not isinstance(step, TestStepConfig) or step.skip:
         return
     if effective.entry.characteristics or code.characteristics:
         return
@@ -1594,7 +1594,7 @@ def missing_test_warnings(
     """For each step whose test does not exist, what ``validate`` says of it."""
     found: list[str] = []
     for step in sequence.all_steps:
-        if isinstance(step, (CallStep, PromptStep)):
+        if isinstance(step, (SequenceStepConfig, PromptStep)):
             continue
         try:
             load_step_test(load_test, step, file)
@@ -1705,7 +1705,7 @@ def check_sequence(
                 counted.append(_preview(step.name, vectors, written))
                 previews.extend(counted[-1].lines())
                 continue
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 previews.extend(
                     _call_previews(
                         step,
@@ -1849,7 +1849,7 @@ def _passes(
 
 
 def _call_previews(
-    call: CallStep,
+    call: SequenceStepConfig,
     passes: Sequence[_Pass],
     caller_file: Path,
     run_file: Path,
@@ -1902,7 +1902,7 @@ def _call_previews(
     for step in callee.all_steps:
         with _blaming(layer, f"{path}/"):
             name = f"{path}/{step.name}"
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 previews.extend(
                     _call_previews(
                         step,
@@ -2287,7 +2287,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
 # --- calls: a step that runs another sequence ---
 
 
-def load_called(call: CallStep, file: Path) -> tuple[SequenceConfig, Path]:
+def load_called(call: SequenceStepConfig, file: Path) -> tuple[SequenceConfig, Path]:
     """The sequence a call step runs: ``<id>.yaml`` in the calling sequence's folder."""
     path = file.parent / f"{call.sequence}.yaml"
     if not pending.is_file(path):
@@ -2310,7 +2310,7 @@ def sequences_run(sequence: SequenceConfig, file: Path) -> list[SequenceConfig]:
     seen = {file}
     for caller, caller_file in found:  # grows while it is walked
         for step in caller.all_steps:
-            if not isinstance(step, CallStep):
+            if not isinstance(step, SequenceStepConfig):
                 continue
             try:
                 callee, path = load_called(step, caller_file)
@@ -2332,7 +2332,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
     """
     chain = (*chain, sequence.id)
     for step in sequence.all_steps:
-        if not isinstance(step, CallStep):
+        if not isinstance(step, SequenceStepConfig):
             continue
         if step.sequence in chain:
             cycle = " -> ".join([*chain[chain.index(step.sequence) :], step.sequence])
@@ -2400,7 +2400,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
 
 def called_sequence(
     caller: SequenceConfig,
-    call: CallStep,
+    call: SequenceStepConfig,
     callee: SequenceConfig,
     values: Mapping[str, Any],
     file: Path,

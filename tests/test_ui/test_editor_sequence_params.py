@@ -14,7 +14,7 @@ from nicegui.testing.user_simulation import user_simulation
 from testerkit.editing import Workspace
 from testerkit.execution.sequence import plan_step, resolve_step_params
 from testerkit.execution.test_source import TestSource, source_loader
-from testerkit.models.sequence import ActionStep, SequenceStep
+from testerkit.models.sequence import ActionStep, TestStepConfig
 from testerkit.store import load_sequence
 from testerkit.ui.editor import session
 from testerkit.ui.editor.values import Refused, as_typed, typed
@@ -110,7 +110,7 @@ def test_a_list_is_one_value_and_reaches_the_test(tmp_path: Path) -> None:
     path = tmp_path / "sequences/seq.yaml"
     sequence = load_sequence(path)
     step = sequence.all_steps[2]
-    assert isinstance(step, SequenceStep | ActionStep)
+    assert isinstance(step, TestStepConfig | ActionStep)
     func, code = source_loader(tmp_path)(step)
     effective, rows, _ = plan_step(sequence, step, code, {}, path)
     assert func is not None and rows == [{}]  # one vector: a list is not a sweep

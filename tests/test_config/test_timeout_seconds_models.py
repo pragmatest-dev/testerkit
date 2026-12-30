@@ -16,10 +16,10 @@ from testerkit.models.config_problem import config_error_from_validation
 from testerkit.models.project import ProfileConfig, ProfileStep
 from testerkit.models.sequence import (
     ActionStep,
-    CallStep,
     PromptStep,
     SequenceConfig,
-    SequenceStep,
+    SequenceStepConfig,
+    TestStepConfig,
 )
 from testerkit.schema_export import SCHEMA_MAP
 
@@ -41,15 +41,17 @@ def _refused(model: type, data: dict[str, Any]) -> ConfigError:
 
 
 class TestTimeoutSeconds:
-    @pytest.mark.parametrize(("model", "base"), [(SequenceStep, TEST), (ActionStep, ACTION)])
+    @pytest.mark.parametrize(("model", "base"), [(TestStepConfig, TEST), (ActionStep, ACTION)])
     def test_a_test_and_an_action_step_take_it(self, model: type, base: dict[str, Any]) -> None:
         assert model.model_validate(base).timeout_seconds is None
         assert model.model_validate(base | {"timeout_seconds": 30}).timeout_seconds == 30
         assert model.model_validate(base | {"timeout_seconds": 0.5}).timeout_seconds == 0.5
 
     def test_a_call_step_takes_it_and_null_removes_it(self) -> None:
-        assert CallStep.model_validate(CALL | {"timeout_seconds": 30}).timeout_seconds == 30
-        removed = CallStep.model_validate(CALL | {"timeout_seconds": None})
+        assert (
+            SequenceStepConfig.model_validate(CALL | {"timeout_seconds": 30}).timeout_seconds == 30
+        )
+        removed = SequenceStepConfig.model_validate(CALL | {"timeout_seconds": None})
         assert "timeout_seconds" in removed.model_fields_set and removed.timeout_seconds is None
 
     def test_the_sequence_the_profile_and_a_profile_step_take_it(self) -> None:
@@ -59,12 +61,12 @@ class TestTimeoutSeconds:
 
     @pytest.mark.parametrize("bad", [0, -1, True, "30", None.__class__, float("nan"), float("inf")])
     def test_it_is_a_positive_number(self, bad: Any) -> None:
-        error = _refused(SequenceStep, TEST | {"timeout_seconds": bad})
+        error = _refused(TestStepConfig, TEST | {"timeout_seconds": bad})
         assert "timeout_seconds" in (error.field or "")
         assert "positive number" in error.problem
 
     @pytest.mark.parametrize(
-        ("model", "base"), [(SequenceStep, TEST), (CallStep, CALL), (ProfileStep, {})]
+        ("model", "base"), [(TestStepConfig, TEST), (SequenceStepConfig, CALL), (ProfileStep, {})]
     )
     def test_more_than_a_timer_can_hold_is_refused(self, model: type, base: dict[str, Any]) -> None:
         error = _refused(model, base | {"timeout_seconds": 1e12})
@@ -75,16 +77,16 @@ class TestTimeoutSeconds:
     @pytest.mark.parametrize(
         ("model", "data", "field"),
         [
-            (SequenceStep, TEST | {"timeout_seconds": -3}, "timeout_seconds"),
+            (TestStepConfig, TEST | {"timeout_seconds": -3}, "timeout_seconds"),
             (
                 ProfileConfig,
                 {"steps": {"rail": {"timeout_seconds": -3}}},
                 "steps.rail.timeout_seconds",
             ),
             (ProfileConfig, {"steps": {"rail": {"skip": " "}}}, "steps.rail.skip"),
-            (SequenceStep, TEST | {"marks": [{"testerkit_retry": 1}]}, "marks"),
+            (TestStepConfig, TEST | {"marks": [{"testerkit_retry": 1}]}, "marks"),
             # a check of the whole model names a field under it, which is added
-            (SequenceStep, TEST | {"timeout": 3}, "timeout"),
+            (TestStepConfig, TEST | {"timeout": 3}, "timeout"),
             (ProfileConfig, {"steps": {"timeout": {"timeout": 3}}}, "steps.timeout.timeout"),
         ],
     )
@@ -111,7 +113,7 @@ class TestTimeoutSeconds:
     )
     def test_timeout_as_a_key_names_timeout_seconds(self, where: str) -> None:
         model, data = {
-            "step": (SequenceStep, TEST | {"timeout": 5}),
+            "step": (TestStepConfig, TEST | {"timeout": 5}),
             "sequence": (SequenceConfig, {"id": "s", "timeout": 5}),
             "profile": (ProfileConfig, {"timeout": 5}),
             "profile_step": (ProfileStep, {"timeout": 5}),
@@ -124,7 +126,7 @@ class TestTimeoutSeconds:
     def test_a_timeout_mark_is_refused_and_names_timeout_seconds(self, where: str) -> None:
         marks = {"marks": [{"timeout": 600}]}
         model, data = {
-            "step": (SequenceStep, TEST | marks),
+            "step": (TestStepConfig, TEST | marks),
             "sequence": (SequenceConfig, {"id": "s"} | marks),
             "profile_step": (ProfileStep, marks),
         }[where]
@@ -138,9 +140,9 @@ class TestTimeoutSeconds:
     def test_the_json_schema_lists_it_on_every_step_but_a_prompt(self) -> None:
         schema = SCHEMA_MAP["sequence"].model_json_schema()
         assert "timeout_seconds" in schema["properties"]
-        assert "timeout_seconds" in schema["$defs"]["SequenceStep"]["properties"]
+        assert "timeout_seconds" in schema["$defs"]["TestStepConfig"]["properties"]
         assert "timeout_seconds" in schema["$defs"]["ActionStep"]["properties"]
-        assert "timeout_seconds" in schema["$defs"]["CallStep"]["properties"]
+        assert "timeout_seconds" in schema["$defs"]["SequenceStepConfig"]["properties"]
         assert "timeout_seconds" not in schema["$defs"]["PromptStep"]["properties"]
         assert "timeout_seconds" in SCHEMA_MAP["profile"].model_json_schema()["properties"]
 
@@ -161,7 +163,7 @@ class TestTimeoutSeconds:
 
 class TestCascade:
     def test_the_first_place_that_says_wins(self) -> None:
-        step = SequenceStep.model_validate(TEST)
+        step = TestStepConfig.model_validate(TEST)
         profile = ProfileConfig.model_validate({"timeout_seconds": 9})
         assert cascade("timeout_seconds", step, profile, _seq(timeout_seconds=3)) == 9
         assert cascade("timeout_seconds", step, None, _seq(timeout_seconds=3)) == 3

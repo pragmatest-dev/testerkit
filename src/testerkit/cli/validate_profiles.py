@@ -32,7 +32,7 @@ from testerkit.execution.sequence import (
     sequences_run,
 )
 from testerkit.models.config_problem import FileWarning
-from testerkit.models.sequence import CallStep
+from testerkit.models.sequence import SequenceStepConfig
 from testerkit.store import (
     definition_files,
     find_sequence_file,
@@ -312,7 +312,7 @@ def _tell_called(
     callers = [(sequence, file)]
     for caller, caller_file in callers:  # grows while it is walked
         for step in caller.all_steps:
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 callee, callee_file = load_called(step, caller_file)
                 if callee_file not in found:
                     found.add(callee_file)

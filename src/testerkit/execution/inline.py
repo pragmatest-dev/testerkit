@@ -16,7 +16,7 @@ from pathlib import Path
 from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.models.project import ProfileConfig
-from testerkit.models.sequence import CODE_STEPS, CallStep, SequenceConfig, SequenceLimit
+from testerkit.models.sequence import CODE_STEPS, SequenceConfig, SequenceLimit, SequenceStepConfig
 from testerkit.store import dump_yaml, load_profile, load_sequence, sparse_dump
 
 #: The name an inline sequence and an inline profile run under (their file's stem).
@@ -40,7 +40,7 @@ def check_inline_sequence(sequence: SequenceConfig) -> None:
         ConfigError: the sequence has a call step.
     """
     for section, index, step in sequence.listed_steps():
-        if isinstance(step, CallStep):
+        if isinstance(step, SequenceStepConfig):
             raise ConfigError(
                 field=f"inline_sequence.{sequence.keyed_word(section)}.{index}.sequence",
                 problem=(

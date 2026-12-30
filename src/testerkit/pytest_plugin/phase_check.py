@@ -25,7 +25,7 @@ from testerkit.execution.sites import resolve_fixture_sites, site_label
 from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
 from testerkit.matching.service import band_findings
 from testerkit.models.project import PolicyName
-from testerkit.models.sequence import CallStep
+from testerkit.models.sequence import SequenceStepConfig
 from testerkit.prompts.core import auto_answers_active
 from testerkit.pytest_plugin.helpers import (
     PROJECT_FILE_KEY,
@@ -334,7 +334,7 @@ def _sequence_files(path: Path) -> set[Path]:
         caller = pending.pop()
         try:
             for step in load_strict(load_sequence, caller).all_steps:
-                if isinstance(step, CallStep):
+                if isinstance(step, SequenceStepConfig):
                     callee = load_called(step, caller)[1]
                     if callee not in files:
                         files.add(callee)

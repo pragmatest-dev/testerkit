@@ -331,7 +331,7 @@ class ProfileStepView(BaseModel):
     """One step of a profile's sequence as the profile leaves it."""
 
     path: str
-    kind: Literal["test", "action", "call", "prompt"]
+    kind: Literal["test", "action", "sequence", "prompt"]
     target: str
     # The step's applied ``description:``: the profile's override when set, else the file's.
     description: str | None = None

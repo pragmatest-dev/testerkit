@@ -12,7 +12,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.execution.profile_steps import override_step
 from testerkit.execution.sequence import CodeLayers, effective_step
 from testerkit.models.project import ProfileStep
-from testerkit.models.sequence import SequenceConfig, SequenceStep
+from testerkit.models.sequence import SequenceConfig, TestStepConfig
 from testerkit.models.test_config import MeasurementLimitConfig
 from tests.test_execution.test_limit_states import _run
 from tests.test_execution.test_sequence_run import write_project
@@ -25,9 +25,9 @@ def _sequence(step: dict[str, object] | None = None, **top: object) -> SequenceC
     return SequenceConfig.model_validate({"id": "s", "steps": [entry], **top})
 
 
-def _first(sequence: SequenceConfig) -> SequenceStep:
+def _first(sequence: SequenceConfig) -> TestStepConfig:
     step = sequence.main[0]
-    assert isinstance(step, SequenceStep)
+    assert isinstance(step, TestStepConfig)
     return step
 
 
@@ -64,7 +64,7 @@ def test_a_later_layer_limit_wins_over_a_code_null() -> None:
 def test_a_profile_null_removes_a_limit_only_the_step_sets() -> None:
     sequence = _sequence(step={"limits": {"v": {"high": 3}}})
     step = override_step(_first(sequence), ProfileStep.model_validate({"limits": {"v": None}}))
-    assert isinstance(step, SequenceStep)
+    assert isinstance(step, TestStepConfig)
     assert effective_step(sequence, step).removed_limits == ["v"]
 
 

@@ -55,11 +55,11 @@ from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import (
     CODE_STEPS,
     ActionStep,
-    CallStep,
     CodeStep,
     SequenceConfig,
-    SequenceStep,
+    SequenceStepConfig,
     Step,
+    TestStepConfig,
 )
 from testerkit.models.test_config import MeasurementLimitConfig, PromptConfig
 from testerkit.store import (
@@ -369,7 +369,7 @@ def _step_view(
             )
     in_cleanup = original.name in {cleanup.name for cleanup in owner.cleanup}
     for setting in ("on_fail", "on_error", "timeout_seconds"):
-        if setting == "timeout_seconds" and not isinstance(step, (*CODE_STEPS, CallStep)):
+        if setting == "timeout_seconds" and not isinstance(step, (*CODE_STEPS, SequenceStepConfig)):
             continue  # a prompt step has no clock
         if in_cleanup and setting != "timeout_seconds":
             continue  # a cleanup step never stops anything, whatever is inherited
@@ -394,16 +394,16 @@ def _step_view(
         "action"
         if isinstance(step, ActionStep)
         else "test"
-        if isinstance(step, SequenceStep)
-        else "call"
-        if isinstance(step, CallStep)
+        if isinstance(step, TestStepConfig)
+        else "sequence"
+        if isinstance(step, SequenceStepConfig)
         else "prompt"
     )
     target = (
         step.test
         if isinstance(step, CODE_STEPS)
         else f"sequence {step.sequence}"
-        if isinstance(step, CallStep)
+        if isinstance(step, SequenceStepConfig)
         else "prompt"
     )
     return ProfileStepView(
@@ -445,7 +445,7 @@ def _views(
                 effects,
             )
         )
-        if isinstance(step, CallStep):
+        if isinstance(step, SequenceStepConfig):
             callee, callee_file = load_called(step, file)
             views.extend(_views(callee, callee_file, f"{path}/", name, profile, skips, effects))
     return views
