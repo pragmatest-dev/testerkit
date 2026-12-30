@@ -560,8 +560,8 @@ class StepsQuery:
         ``(step_path, step_retry, vector_outer_index)`` so a method run under
         each outer sweep iteration keeps its own node and gets its own vectors.
 
-        ``include_incomplete`` also returns the steps and vectors that are running, waiting
-        or never ran.
+        ``include_incomplete`` also returns the steps and vectors that are running or have
+        not started.
         """
         run_id = resolve_run_id(run_id, self._query_dicts) or run_id
         parent_anchor: dict[str, StepNode] = {}

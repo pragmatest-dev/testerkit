@@ -113,10 +113,10 @@ test('a step says its outcome in its line unless it passed, and always when poin
   };
   assert.deepEqual(await lines(true), [
     ['', 'ok: passed', 'pass'], ['errored · attempt 2 · DMM timeout', 'dmm: errored\nDMM timeout', 'warning'],
-    ['aborted', 'cut_off: aborted', 'debug-disconnect'], ['failed', 'failing: failed', 'error'], ['never ran', 'later: never ran', 'circle-outline'],
+    ['aborted', 'cut_off: aborted', 'debug-disconnect'], ['failed', 'failing: failed', 'error'], ['not started', 'later: not started', 'circle-outline'],
   ]);
   assert.deepEqual((await lines(false)).slice(2), [
-    ['running', 'cut_off: running', 'sync~spin'], ['running', 'failing: running', 'sync~spin'], ['waiting', 'later: waiting', 'circle-outline'],
+    ['running', 'cut_off: running', 'sync~spin'], ['running', 'failing: running', 'sync~spin'], ['', 'later: not started', 'circle-outline'],
   ]);
   details[runs[0].run_id].ended_at = 't';  // it ended after the list was read
   assert.equal((await project.runSteps(runs[0]))[2].description, 'aborted');

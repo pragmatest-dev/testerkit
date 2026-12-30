@@ -94,6 +94,28 @@ def test_a_summary_row_expands_into_its_points() -> None:
     assert [r["vector_index"] for r in rows[1:]] == [1, 2, 3, 4, 5]
 
 
+def _never_came() -> StepRow:
+    return StepRow(
+        step_path="load", step_name="load", step_index=2, message="not started: stopped with Ctrl-C"
+    )
+
+
+def test_a_step_still_to_come_has_no_status_while_the_run_is_going() -> None:
+    (row,) = _build_step_rows([_never_came()], parent_ended_at=None)
+
+    assert (row["outcome"], row["outcome_class"]) == ("", "")
+
+
+def test_a_step_that_never_came_reads_not_started_when_the_run_has_ended() -> None:
+    skipped = _not_started("rail", 0, 3.3, "not started: its call ended")
+    rows = _build_step_rows([_never_came(), skipped], parent_ended_at=_T1, show="not_run")
+
+    assert [(r["outcome"], r["message"]) for r in rows] == [
+        ("Not Started", "stopped with Ctrl-C"),  # the status says it, so the reason does not
+        ("Skipped", "not started: its call ended"),
+    ]
+
+
 def test_the_record_message_is_a_column() -> None:
     assert "message" in [c["name"] for c in _STEP_COLUMNS]
     rows = _build_step_rows([_not_started("rail", 0, 3.3, "why")], parent_ended_at=_T1)

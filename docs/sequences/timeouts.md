@@ -63,7 +63,7 @@ When the time is up:
   sequence 'power_board' ran past its limit of 600 s (`timeout_seconds`)
   ```
 
-- The steps after it don't start: they are `never_ran`, with that message. `on_error: continue` on a step doesn't go on inside the sequence.
+- The steps after it don't start: they are `not_started`, with that message. `on_error: continue` on a step doesn't go on inside the sequence.
 - For the sequence you run, the run is `errored`. For a called sequence, the calling step is `errored`, and its [`on_error`](failures-and-errors.md) decides whether the caller goes on.
 
 The limit also ends a delay between two attempts: no further attempt starts, the step is `errored`, and its fixtures are torn down as usual. With a `flaky` marker in your code, the delay you give the marker runs to its end first.
@@ -98,12 +98,12 @@ Step Results:
    0. power_on [setup]: done
    1. rail [main]: errored
       step 'rail' ran past its limit of 10 s (`timeout_seconds`)
-   2. input_current [main]: never_ran
-      not started: run stopped after `rail` errored (on_error: stop)
-   3. burn_in [main]: never_ran
-      not started: run stopped after `rail` errored (on_error: stop)
-   4. rail_warm [main]: never_ran
-      not started: run stopped after `rail` errored (on_error: stop)
+   2. input_current [main]: not_started
+      run stopped after `rail` errored (on_error: stop)
+   3. burn_in [main]: not_started
+      run stopped after `rail` errored (on_error: stop)
+   4. rail_warm [main]: not_started
+      run stopped after `rail` errored (on_error: stop)
    5. power_off [cleanup]: done
 ```
 

@@ -22,16 +22,16 @@ Step Results:
    0. power_on [setup]: done
    1. rail [main]: errored
       OSError: no reply from the meter
-   2. input_current [main]: never_ran
-      not started: run stopped after `rail` errored (on_error: stop)
-   3. burn_in [main]: never_ran
-      not started: run stopped after `rail` errored (on_error: stop)
-   4. rail_warm [main]: never_ran
-      not started: run stopped after `rail` errored (on_error: stop)
+   2. input_current [main]: not_started
+      run stopped after `rail` errored (on_error: stop)
+   3. burn_in [main]: not_started
+      run stopped after `rail` errored (on_error: stop)
+   4. rail_warm [main]: not_started
+      run stopped after `rail` errored (on_error: stop)
    5. power_off [cleanup]: done
 ```
 
-`never_ran` means that the run ended before the step's turn. The cleanup steps still switch the supply off.
+`not_started` means that the run ended before the step's turn. The cleanup steps still switch the supply off.
 
 Steps in `setup` and `cleanup` have [rules of their own](setup-and-cleanup.md#failure-by-list).
 
@@ -56,8 +56,8 @@ This is what each setting on `rail` does:
 | `rail` | Setting | `input_current` | `burn_in` | `power_off` | Run |
 |---|---|---|---|---|---|
 | failed | none | runs | skipped | runs | `failed` |
-| failed | `on_fail: stop` | never ran | never ran | runs | `failed` |
-| errored | none | never ran | never ran | runs | `errored` |
+| failed | `on_fail: stop` | not started | not started | runs | `failed` |
+| errored | none | not started | not started | runs | `errored` |
 | errored | `on_error: continue` | runs | skipped | runs | `errored` |
 
 The settings decide what runs next. They don't change the outcome of the step or of the run.

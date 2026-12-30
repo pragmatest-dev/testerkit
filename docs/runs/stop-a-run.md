@@ -118,8 +118,8 @@ $ testerkit show ef75dc24-38d5
    0. power_on [setup]: done
    1. soak [main]: terminated
       KeyboardInterrupt
-   2. final_check [main]: never_ran
-      not started: stopped with Ctrl-C
+   2. final_check [main]: not_started
+      stopped with Ctrl-C
    3. power_off [cleanup]: done
 ```
 

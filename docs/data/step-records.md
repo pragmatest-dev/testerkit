@@ -30,7 +30,7 @@ Without a sequence, the plan holds the tests that pytest [found in your test fil
 
 ## Unrun steps
 
-A step that did not run is saved in one of two ways: with the outcome `skipped`, or with no outcome, which the screens show as Never Ran.
+A step that did not run is saved in one of two ways: with the outcome `skipped`, or with no outcome, which the screens show as Not Started. While the run is going, the run page shows no status for a step still to come.
 
 A step is `skipped` when you [run only part of a sequence](../sequences/step-selection.md), when it has a [`skip`](../sequences/skips.md) setting, or when a step it [requires](../sequences/dependencies.md) failed, errored or did not run. A test can also skip itself after it has started.
 
@@ -44,8 +44,8 @@ This is part of the Steps tab on the [run page](../operator-ui/run-page.md), the
 | rail_checks/rail_within_spec | Passed | |
 | rail_checks/rail_holds_across_input | Passed | |
 | rail_checks/intermittent_glitch | Errored | `OSError: simulated VISA timeout` |
-| rail_checks/idle_current | Never Ran | `` not started: call stopped after `rail_checks/intermittent_glitch` errored (on_error: stop) `` |
-| rail_checks/no_load_voltage | Never Ran | `` not started: call stopped after `rail_checks/intermittent_glitch` errored (on_error: stop) `` |
+| rail_checks/idle_current | Not Started | `` call stopped after `rail_checks/intermittent_glitch` errored (on_error: stop) `` |
+| rail_checks/no_load_voltage | Not Started | `` call stopped after `rail_checks/intermittent_glitch` errored (on_error: stop) `` |
 
 A step with a [sweep](../tests/sweeps.md) repeats its test for a list of values, and each set of values is a [vector](data-model.md#vector). If the run ends after `rail_holds_across_input` has tested 3.3 V, the vectors for 5.0 V and 5.5 V are saved too, with no outcome and with the reason. If the run ends before the step starts, all its vectors are saved that way.
 
@@ -61,7 +61,7 @@ A step with a [sweep](../tests/sweeps.md) repeats its test for a list of values,
 | the run was limited to other steps of the sequence | the choice you made, such as `not selected (narrowed by -k no_load)` |
 | the step has a `skip` setting | where it is set, and the reason written there |
 | a required step failed, errored or did not run | the name of that step and its outcome |
-| the run or the call ended first | `not started:` and why it ended |
+| the run or the call ended first | `not started:` and why it ended. Under a step that is Not Started, `testerkit show` and the run page leave out `not started:` |
 
 When a call is skipped because the run was limited to other steps, or because a step it requires failed, errored or did not run, the message is on the steps inside the call.
 

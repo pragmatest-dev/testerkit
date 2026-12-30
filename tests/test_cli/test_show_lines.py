@@ -54,7 +54,7 @@ def test_the_limit_reads_as_its_comparator_judges(limit: dict[str, Any], text: s
         (True, False, "failed", "running", "failed"),  # a reading failed, and the step goes on
         (True, False, "aborted", "aborted", "aborted"),
         (True, True, "passed", "passed", "passed"),
-        (False, False, None, "never_ran", "never_ran"),
+        (False, False, None, "not_started", "not_started"),
         (False, False, "skipped", "skipped", "skipped"),
     ],
 )

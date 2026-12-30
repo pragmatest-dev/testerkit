@@ -460,8 +460,7 @@ def create_mcp_server() -> FastMCP:
             bool,
             Field(
                 description=(
-                    "For `get` of `run`: also gives the steps that are running, waiting or "
-                    "never ran."
+                    "For `get` of `run`: also gives the steps that are running or have not started."
                 )
             ),
         ] = False,

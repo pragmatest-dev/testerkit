@@ -487,7 +487,7 @@ Query the steps table for one run.
 | `RUN_ID` | `text` | The run's id, or a start of it that only one run has. |
 | `--action` | `text` | list for the steps in order, tree for the steps below the ones they belong to.  *(default: `list`)* |
 | `--data-dir` | `text` | Results directory |
-| `--include-incomplete` | `flag` | Also gives the steps that are running, waiting or never ran. |
+| `--include-incomplete` | `flag` | Also gives the steps that are running or have not started. |
 | `--json` | `flag` | Output as JSON |
 
 See [Step records](../data/step-records.md).

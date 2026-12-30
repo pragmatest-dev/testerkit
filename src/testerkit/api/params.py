@@ -131,10 +131,9 @@ IncludeIncomplete = Annotated[
     bool,
     Field(
         description=(
-            "Also gives the steps that are running, waiting or never ran. A step "
-            "with no `started_at` and no outcome is waiting, or never ran once the run "
-            "has ended. One that has started and not ended is running, until the run has "
-            "ended."
+            "Also gives the steps that are running or have not started. A step "
+            "with no `started_at` and no outcome has not started. One that has started "
+            "and not ended is running, until the run has ended."
         )
     ),
 ]

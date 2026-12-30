@@ -84,10 +84,10 @@ class Outcome(StrEnum):
       Producer: ``the materializer`` fallback;
       ``RunBuilder.abort()`` on the catch-all client.
 
-    Note on the "never ran" case: there is no ``Planned`` value.
+    Note on the "not started" case: there is no ``Planned`` value.
     A step that pytest collected but never executed is signaled by
     ``outcome is None`` at finalize time — the field-missingness IS
-    the receipt. The display layer derives "Never Ran" from
+    the receipt. The display layer derives "Not Started" from
     ``outcome is None`` plus the run's finalized state.
     """
 
