@@ -1058,22 +1058,27 @@ GROUP BY part, station, phase, period_day
 ORDER BY period_day
 """
 
+# Reads ``runs``, not the measurements: a run that errored before its first reading took time too.
 _TIME_LOSS_SQL = """
-WITH runs AS (
-    SELECT DISTINCT ON (run_id)
-        run_id,
+WITH ended AS (
+    SELECT
         run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
         uut_lot_number AS lot,
         profile_id AS profile,
-        run_outcome,
-        EPOCH(run_ended_at::TIMESTAMP - run_started_at::TIMESTAMP) AS duration_s,
-        {period_expr} AS period_day
-    FROM measurement_facts
-    WHERE run_started_at IS NOT NULL AND run_ended_at IS NOT NULL
-    ORDER BY run_id
+        CAST(outcome AS VARCHAR) AS run_outcome,
+        started_at AS run_started_at,
+        station_utc_offset_minutes,
+        EPOCH(ended_at::TIMESTAMP - started_at::TIMESTAMP) AS duration_s
+    FROM runs
+    WHERE started_at IS NOT NULL AND ended_at IS NOT NULL
+),
+timed AS (
+    SELECT *, {period_expr} AS period_day
+    FROM ended
+    {window}
 )
 SELECT
     part,
@@ -1084,7 +1089,7 @@ SELECT
     ROUND(SUM(duration_s) FILTER (WHERE run_outcome = 'passed'), 2) AS pass_time_s,
     ROUND(SUM(duration_s) FILTER (WHERE run_outcome = 'failed'), 2) AS fail_time_s,
     ROUND(SUM(duration_s) FILTER (WHERE run_outcome = 'errored'), 2) AS error_time_s
-FROM runs
+FROM timed
 {where}
 GROUP BY part, station, phase, period_day
 ORDER BY period_day
@@ -1527,7 +1532,8 @@ class MeasurementsQuery:
     ) -> list[TimeLossRow]:
         """Time lost to failures and errors.
 
-        Returns one row per (part, station, phase, period).
+        Returns one row per (part, station, phase, period), over every run that has ended,
+        also one without a reading.
         """
         where = _build_where(
             part=part,
@@ -1536,13 +1542,11 @@ class MeasurementsQuery:
             lot=lot,
             profile=profile,
         )
-        sql = _filter_runs_scan(
-            _TIME_LOSS_SQL.format(
-                period_expr=_period_col(period),
-                where=where,
-            ),
-            since,
-            until,
+        window = window_clauses(since, until, day_expr=_STATION_DAY)
+        sql = _TIME_LOSS_SQL.format(
+            period_expr=_period_col(period),
+            window=f"WHERE {' AND '.join(window)}" if window else "",
+            where=where,
         )
         return [TimeLossRow(**r) for r in self._query_dicts(sql)]
 

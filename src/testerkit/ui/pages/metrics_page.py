@@ -1455,7 +1455,7 @@ def _render_time_loss_body(container: Any, rows: list[Any], day_label: str) -> N
         render_empty_card(
             container,
             "Time loss",
-            "No timing data yet — once tests run with measurements, this populates.",
+            "No timing data yet — once a run has ended, this populates.",
         )
         return
 
