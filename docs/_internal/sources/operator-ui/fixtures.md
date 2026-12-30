@@ -6,6 +6,7 @@ Code:
 - src/testerkit/ui/shared/services.py
 Decisions: none
 Claims:
+- Versions tab, observed rows open: fixtures/detail.py, fixtures/list.py
 - "any": fixtures/detail.py, info_field Parts and Stations
 - the columns: src/testerkit/ui/pages/fixtures/detail.py
 - New and Edit open the editor: fixtures/list.py, fixtures/detail.py

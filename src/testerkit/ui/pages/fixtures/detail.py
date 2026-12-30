@@ -6,6 +6,7 @@ from nicegui import ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.store import scan_parts, scan_stations
+from testerkit.ui.pages.versions import observed_or, versions_tab, versions_view
 from testerkit.ui.shared.components import (
     config_error_card_for,
     data_table,
@@ -44,10 +45,11 @@ def fixture_detail_page(fixture_id: str):
     with page_layout():
         if error:
             config_error_card_for(error, fixture_id)
+            versions_view("fixture", fixture_id)
         elif config:
             _render_fixture_detail(fixture_id, config, parts)
         else:
-            _render_not_found()
+            observed_or("fixture", fixture_id, "/fixtures", _render_not_found)
 
 
 def _render_fixture_detail(fixture_id: str, config, parts: dict):
@@ -102,8 +104,9 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
         mappings_tab = ui.tab("Pin Mappings", icon="cable")
         stations_tab = ui.tab("Compatible Stations", icon="dns")
         diagram_tab = ui.tab("Diagram", icon="account_tree")
+        ui.tab("Versions", icon="difference")
 
-    setup_hash_sync_for_tabs(tabs, ["Pin Mappings", "Compatible Stations", "Diagram"])
+    setup_hash_sync_for_tabs(tabs, ["Pin Mappings", "Compatible Stations", "Diagram", "Versions"])
 
     with ui.tab_panels(tabs, value=mappings_tab).classes("w-full"):
         with ui.tab_panel(mappings_tab):
@@ -114,6 +117,9 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
 
         with ui.tab_panel(diagram_tab):
             _render_diagram_tab(config, connections)
+
+        with ui.tab_panel("Versions"):
+            versions_tab(tabs, "fixture", fixture_id)
 
     # Actions
     with ui.row().classes("mt-6 gap-2"):

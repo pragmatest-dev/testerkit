@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import subprocess
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from testerkit.models.names_and_units import project_folder
 from testerkit.store import load_project_config
@@ -158,6 +160,22 @@ def get_git_remote(cwd: Path | str | None = None) -> str | None:
     except (subprocess.TimeoutExpired, FileNotFoundError):
         pass
     return None
+
+
+def repository_address(url: str) -> str:
+    """A remote's host and path, the same for its SSH and HTTPS form: no user name or
+    password, no ``.git``, no trailing slash."""
+    text = url.strip()
+    if "://" in text:
+        try:
+            parts = urlsplit(text)
+        except ValueError:  # not an address: it equals only itself
+            return text
+        host, path = parts.hostname or "", parts.path
+    else:
+        match = re.match(r"^(?:[^/@]+@)?([^/:]{2,}):/*(.*)$", text)  # ``user@host:path``
+        host, path = (match[1].lower(), "/" + match[2]) if match else ("", text)
+    return host + path.rstrip("/").removesuffix(".git")
 
 
 def _git_repo_root(cwd: Path | str | None = None) -> Path | None:

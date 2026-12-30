@@ -13,6 +13,8 @@ A project without `testerkit.yaml` offers **New**. The new file holds the folder
 | Prompts | The [required inputs](../runs/required-inputs.md) of every run: a name, the text shown and the kind of answer. |
 | Names | The names of your test conditions, and units of your own. |
 
+**Versions**, beside the tabs, lists every [version](versions.md) of the file.
+
 A station file or asset that names this computer wins over the default station here, and a profile wins over the default fixture and sequence. After a change of **Attachments go to**, links to earlier files stop working: see [Storage settings](../data/storage-settings.md#file-settings).
 
 An empty field leaves the setting out of the file, and an empty number field shows in grey the value that then holds. A station or other default that the project doesn't have is marked **not in the project**.

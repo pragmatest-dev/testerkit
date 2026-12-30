@@ -110,18 +110,23 @@ def committed(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _write_project(folder)
     _write_project(folder / "benches")
     _write_the_rest(folder)
+    for args in (
+        ("init", "-q", "-b", "main"),
+        ("add", "-A"),
+        ("commit", "-q", "--no-verify", "-m", "First bench"),
+    ):
+        git_in(folder, *args)
+    return folder
+
+
+def git_in(folder: Path, *args: str, date: str = "") -> None:
+    """One git command in a test's repository, as Kim."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env |= {"GIT_AUTHOR_NAME": "Kim", "GIT_AUTHOR_EMAIL": "kim@example.com"}
     env |= {"GIT_COMMITTER_NAME": "Kim", "GIT_COMMITTER_EMAIL": "kim@example.com"}
-    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=folder, env=env, check=True)
-    subprocess.run(["git", "add", "-A"], cwd=folder, env=env, check=True)
-    subprocess.run(
-        ["git", "commit", "-q", "--no-verify", "-m", "First bench"],
-        cwd=folder,
-        env=env,
-        check=True,
-    )
-    return folder
+    if date:
+        env |= {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
+    subprocess.run(["git", *args], cwd=folder, env=env, check=True)
 
 
 def _edit(project: Path, name: str, old: str, new: str) -> None:

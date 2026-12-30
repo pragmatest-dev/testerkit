@@ -8,6 +8,7 @@ Code:
 - src/testerkit/ui/pages/parts/editor.py
 Decisions: none
 Claims:
+- Versions tab: parts/detail.py
 - "shows the part's direction": services.py, get_required_capabilities (char.direction)
 - "isn't on that tab": services.py, get_compatible_stations_for_part
 - no link to /parts/<part>/stations from the part page: grep of ui/ for the address; only requirements.py links to it
