@@ -7,9 +7,9 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
 
 - **Run**: the profile, sequence, station, instruments, part and UUT the next run uses. Click one to change it.
   Development runs use the UUT you set there without asking, so you can repeat a test on it. Runs in any
-  other phase ask each time.
+  other phase ask each time. A fixture with several sites asks for each site's unit.
 - **Needs Attention**: files that do not load, and units that failed a sequence and have not passed the whole of it since,
-  with the reading and its limit.
+  with the reading and its limit. Rehearsals don't count.
 - **Project**: sequences, profiles, parts, stations, fixtures and instruments.
 - **Runs**: runs by unit, with their steps and readings, updated while a run is in progress.
 - **Run sequence**, **Run step** and **Debug** above the lines of a sequence file. Debug stops at breakpoints in
@@ -18,7 +18,7 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
   skips the cleanup.
 - **Each step's last result** beside it in the sequence file: passed or failed, the reading, the unit and the time.
 - **Rerun failed**, above a sequence whose last run failed and on a failed run: only the failed steps, on the same unit,
-  profile and station. Setup and cleanup run too.
+  site, profile, phase, fixture and station. A rehearsal is rerun as a rehearsal. Setup and cleanup run too.
 - **A run that does not start** (a phase that requires every step, or a file that does not load) tells you so. When only the
   steps you picked were refused, it offers the whole sequence.
 - **Step**, in the Run and Debug panel while a run is paused: the step's inputs, limits, observations, station and part,

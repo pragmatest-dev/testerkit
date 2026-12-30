@@ -19,6 +19,13 @@ const TIERS = [
 const inside = (env, name) => path.join(env, windows ? 'Scripts' : 'bin', windows ? name + '.exe' : name);
 const setting = () => vscode.workspace.getConfiguration('testerkit').get('python');
 
+/** The `testerkit` command beside a Python. On Windows conda keeps `python.exe` one folder above `Scripts`. */
+function program(python) {
+  const folder = path.dirname(python);
+  if (!windows) return path.join(folder, 'testerkit');
+  return path.join(path.basename(folder).toLowerCase() === 'scripts' ? folder : path.join(folder, 'Scripts'), 'testerkit.exe');
+}
+
 /** The Python a project uses: the setting, its `.venv`, the Python extension's choice, the PATH. */
 async function pythonOf(root) {
   if (setting()) return setting();
@@ -84,7 +91,12 @@ function installSteps(root, found, uv) {
   const inOwn = !setting() && (!found?.own || path.dirname(found.python) === path.dirname(own));
   // uv keeps a version that is new enough, unless it is told.
   const newest = found?.version ? ['--upgrade-package', 'testerkit'] : [];
-  if (uv && usesUv && inOwn) return [[uv, 'add', ...newest, PACKAGE]];
+  // `uv add` would replace the project's own limit on the version; `--inexact` keeps drivers installed by hand.
+  // uv does not know of a TesterKit that was installed by hand: that one is updated the same way, below.
+  if (uv && usesUv && inOwn) {
+    if (stateOf(found) !== 'ready') return [[uv, 'add', PACKAGE]];
+    if (/^name = "testerkit"\r?$/m.test(read(path.join(root, 'uv.lock')))) return [[uv, 'sync', '--inexact', ...newest]];
+  }
   const steps = [];
   let python = found?.python;
   if (!found?.own && !setting()) {  // Never into the system's Python.
@@ -100,12 +112,14 @@ function installSteps(root, found, uv) {
 const shown = (step) => step.map((word) => (/[\s>]/.test(word) ? `"${word}"` : word)).join(' ');
 
 /** Shows the commands, and runs them in a terminal one after the other once the user agrees.
- * `more` is a second button, `{button, about, steps}`, which runs its own steps after the others. */
-async function runSteps(root, title, button, steps, about, more) {
+ * `more` is a second button, `{button, about, steps}`, which runs its own steps after the others.
+ * `before` is called once they agreed. */
+async function runSteps(root, title, button, steps, about, more, before) {
   const lines = (list) => list.map(shown).join('\n');
   const detail = `${about ? about + '\n\n' : ''}In ${root}:\n\n${lines(steps)}${more ? `\n\n${more.button} also runs:\n\n${lines(more.steps)}\n\n${more.about}` : ''}`;
   const got = await vscode.window.showInformationMessage(title, { modal: true, detail }, button, ...(more ? [more.button] : []));
   if (!got) return false;
+  before?.();
   for (const [command, ...args] of more && got === more.button ? [...steps, ...more.steps] : steps) {
     const name = path.basename(command).replace(/\.exe$/, '') + ' ' + args.slice(0, 3).filter((a) => !path.isAbsolute(a)).join(' ');
     const task = new vscode.Task({ type: 'testerkit', step: shown([command, ...args]) }, vscode.TaskScope.Workspace, name, 'TesterKit',
@@ -133,13 +147,16 @@ async function noPython() {
   if (got) vscode.env.openExternal(vscode.Uri.parse('https://docs.astral.sh/uv/getting-started/installation/'));
 }
 
-const program = (python) => path.join(path.dirname(python), windows ? 'testerkit.exe' : 'testerkit');
-
-/** Installs or updates TesterKit. `skills` are Copilot's, `{there, args, about}`: renewed where they are, else offered. */
-async function install(root, skills) {
+/** Installs or updates TesterKit. `skills` are Copilot's, `{there, args, about}`: renewed where they are, else offered.
+ * `release` stops the TesterKit that this window runs: Windows does not replace a program in use. */
+async function install(root, skills, release) {
   const found = await look(root);
   if (found?.source) {
     vscode.window.showInformationMessage('This project uses TesterKit from a source folder. Update that folder instead.');
+    return false;
+  }
+  if (found?.version && !found.own && !setting()) {  // A new `.venv` would lack the drivers installed beside it.
+    vscode.window.showInformationMessage(`TesterKit ${found.version} is installed in ${found.python}, which this project shares with others. Update it there, or choose another Python.`);
     return false;
   }
   const steps = installSteps(root, found, findUv());
@@ -148,13 +165,10 @@ async function install(root, skills) {
   const more = withSkills(skills, program(python));
   if (skills?.there) steps.push(...more.steps);
   if (!found?.version) return runSteps(root, 'Install TesterKit in this project?', 'Install', steps, '', offered(skills, 'Install', more));
-  const done = await runSteps(root, `Update TesterKit ${found.version} in this project?`, 'Update', steps, '', offered(skills, 'Update', more));
+  const done = await runSteps(root, `Update TesterKit ${found.version} in this project?`, 'Update', steps, '', offered(skills, 'Update', more), release);
   const now = done && await look(root);
-  if (now && now.version !== found.version) {  // What runs in this window is still the old one.
-    const reload = 'Reload Window';
-    if (await vscode.window.showInformationMessage(`TesterKit is now ${now.version}. Reload the window to use it.`, reload) === reload) {
-      vscode.commands.executeCommand('workbench.action.reloadWindow');
-    }
+  if (now?.version === found.version) {
+    vscode.window.showInformationMessage(`TesterKit stays at ${now.version}: there is no newer version that this project accepts.`);
   }
   return done;
 }
@@ -202,7 +216,7 @@ async function showTests(folder) {
   if (chosen('pytestEnabled') || chosen('unittestEnabled')) return;
   if (!chosen('pytestArgs')) await testing.update('pytestArgs', ['tests'], vscode.ConfigurationTarget.WorkspaceFolder);
   await testing.update('pytestEnabled', true, vscode.ConfigurationTarget.WorkspaceFolder);  // Last: this starts the search.
-  vscode.window.showInformationMessage('The Testing view now lists this project\'s tests. TesterKit turned on pytest in .vscode/settings.json.');
+  vscode.window.showInformationMessage('The Testing view now lists this project\'s tests. TesterKit turned on pytest in .vscode/settings.json. A test started there follows the project\'s settings, not the Run section.');
 }
 
-module.exports = { NEEDS, choosePython, create, inside, install, installSteps, look, older, pythonOf, runSteps, showTests, stateOf };
+module.exports = { NEEDS, choosePython, create, inside, install, installSteps, look, older, program, pythonOf, runSteps, showTests, stateOf };

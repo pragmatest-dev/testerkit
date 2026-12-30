@@ -19,11 +19,17 @@ function claudeHas(root) {
 }
 
 const there = (id) => () => Boolean(vscode.extensions.getExtension(id));
+/** From VS Code 1.101 on, the extension gives Copilot the tools itself. */
+const givesTools = () => Boolean(vscode.lm?.registerMcpServerDefinitionProvider);
+
 /** Copilot reads the skills of the other assistants too. */
 const copilotHas = (root) => ['.github', '.claude', '.agents'].some((at) => fs.existsSync(path.join(root, at, 'skills', 'testerkit-data', 'SKILL.md')));
 const ASSISTANTS = [
-  { label: 'GitHub Copilot', name: 'copilot', args: ['--no-mcp'], used: there('github.copilot-chat'), has: copilotHas,
-    detail: 'Adds skills to .github/skills and a TesterKit section to .github/copilot-instructions.md and AGENTS.md, which you can commit. The extension already gives Copilot the tools.' },
+  { label: 'GitHub Copilot', name: 'copilot', get args() { return givesTools() ? ['--no-mcp'] : []; }, used: there('github.copilot-chat'), has: copilotHas,
+    get detail() {
+      const adds = 'Adds skills to .github/skills and a TesterKit section to .github/copilot-instructions.md and AGENTS.md, which you can commit. ';
+      return adds + (givesTools() ? 'The extension already gives Copilot the tools.' : 'Adds the tools to .vscode/mcp.json.');
+    } },
   { label: 'Claude Code', name: 'claude-code', used: there('anthropic.claude-code'), has: claudeHas,
     detail: 'Adds the tools to Claude Code, skills to .claude/skills and a TesterKit section to CLAUDE.md.' },
   { label: 'Cursor', name: 'cursor', used: () => /cursor/i.test(vscode.env.appName),

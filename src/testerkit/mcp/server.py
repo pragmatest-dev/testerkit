@@ -208,7 +208,7 @@ def _marked(result: _R) -> _R | ToolResult:
     return spell_non_finite(result)
 
 
-# An assistant need not ask before a call of a tool that changes nothing.
+# Tells an assistant that the tool changes nothing. Whether it asks before a call is its own choice.
 _READS = ToolAnnotations(readOnlyHint=True)
 
 
@@ -1018,7 +1018,7 @@ def create_mcp_server() -> FastMCP:
     # Tool: testerkit_runs
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_runs", annotations=_READS)
+    @mcp.tool(name="testerkit_runs")  # `try_adding_again` writes
     def query_runs(
         action: Annotated[
             str,

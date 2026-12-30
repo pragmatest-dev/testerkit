@@ -273,8 +273,8 @@ def test_the_run_and_status_tools_carry_their_hints() -> None:
 
 
 def test_every_tool_that_only_reads_says_so() -> None:
-    """An assistant asks the user before a call it can't tell is harmless. These four can start
-    a run, answer for a person, change files or talk to instruments."""
+    """An assistant asks the user before a call it can't tell is harmless. These five can start
+    a run, answer for a person, change files, talk to instruments or add refused runs again."""
     asks = {
         name
         for name, tool in _listed_tools().items()
@@ -285,6 +285,7 @@ def test_every_tool_that_only_reads_says_so() -> None:
         "testerkit_prompts",
         "testerkit_project",
         "testerkit_discover",
+        "testerkit_runs",
     }
 
 
