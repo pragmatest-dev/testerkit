@@ -50,7 +50,7 @@ A run without a sequence has no `sequence` section, and so on.
 
 `source` compares the file with git:
 
-- `committed`: it is the same as in the last commit.
+- `committed`: it is the same as in the last commit of the repository that contains the file, which can be a git submodule.
 - `modified`: it is different, or git doesn't track it.
 - `unknown`: the project is not in git, or git did not answer.
 - `inline`: the launch passed the content itself, without a file.
