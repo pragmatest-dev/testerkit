@@ -64,7 +64,7 @@ from testerkit.prompts import (
     UnansweredInCIError,
     ask,
 )
-from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS
+from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS, answered_by
 from testerkit.pytest_plugin.markers import field_markers
 from testerkit.pytest_plugin.pytest_internals import testerkit_fixtures
 from testerkit.store import (
@@ -101,6 +101,11 @@ STEP_VECTOR: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # The values that replace a swept name in every vector of a step that walks `vectors`.
 STEP_PINNED: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+# The names a sequence step's YAML gives values to: its ``params:`` and ``sweeps:``.
+YAML_NAMES: pytest.StashKey[set[str]] = pytest.StashKey()
+# The names a profile's ``sweeps:`` give a plain test, by function name, on the node it hangs
+# under.
+PROFILE_SWEPT: pytest.StashKey[dict[str, set[str]]] = pytest.StashKey()
 # The markers a sequence step's test inherits from its module and class (outermost first).
 # They sit after the function's own on the item.
 STEP_INHERITED_MARKS: pytest.StashKey[list[pytest.Mark]] = pytest.StashKey()
@@ -127,12 +132,12 @@ class AnswerRef:
     instance: tuple[int, ...]
 
 
-_answers_var: ContextVar[dict[tuple[str, tuple[int, ...]], Any] | None] = ContextVar(
+_answers_var: ContextVar[dict[tuple[str, tuple[int, ...]], tuple[Any, str]] | None] = ContextVar(
     "_answers_var", default=None
 )
 
 
-def get_answers() -> dict[tuple[str, tuple[int, ...]], Any]:
+def get_answers() -> dict[tuple[str, tuple[int, ...]], tuple[Any, str]]:
     """The answers prompt steps gave so far in this run."""
     answers = _answers_var.get()
     if answers is None:
@@ -142,8 +147,9 @@ def get_answers() -> dict[tuple[str, tuple[int, ...]], Any]:
 
 
 def store_answer(key: str, instance: tuple[int, ...], value: Any) -> None:
-    """Keep a prompt step's answer for the steps that take ``{output: <step>}``."""
-    get_answers()[(key, instance)] = value
+    """Keep a prompt step's answer for the steps that take ``{output: <step>}``, with who
+    gave it."""
+    get_answers()[(key, instance)] = (value, answered_by())
 
 
 def clear_answers() -> None:
@@ -165,7 +171,7 @@ def resolve_answers(params: Mapping[str, Any], *, missing_ok: bool = False) -> d
                 if missing_ok:
                     continue
                 raise RuntimeError(f"no answer from prompt step {value.key!r} to hand on")
-            value = answers[(value.key, value.instance)]
+            value, _source = answers[(value.key, value.instance)]
         resolved[name] = value
     return resolved
 
@@ -190,6 +196,32 @@ def item_conditions(item: pytest.Item) -> dict[str, Any]:
         **resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True),
         **item.stash.get(STEP_VECTOR, {}),
     }
+
+
+def item_value_sources(item: pytest.Item) -> dict[str, str]:
+    """By name, who gave each of :func:`item_conditions` that the test's Python did not (Y280):
+    ``config`` for a ``params:`` or ``sweeps:`` of a sequence or profile, and for an
+    ``{output:}`` whoever answered the prompt."""
+    names = yaml_names(item) | item.stash.get(STEP_OUTER, {}).keys()
+    conditions = item_conditions(item)
+    sources = {name: "config" for name in conditions if name in names}
+    answers = get_answers()
+    swept = item.stash.get(STEP_VECTOR, {})
+    for name, value in item.stash.get(STEP_PARAMS, {}).items():
+        if isinstance(value, AnswerRef) and name in conditions and name not in swept:
+            sources[name] = answers[(value.key, value.instance)][1]
+    return sources
+
+
+def yaml_names(item: pytest.Item) -> set[str]:
+    """The names a YAML file gives values to for this test: a sequence step's ``params:`` and
+    ``sweeps:``, or the ``sweeps:`` of a profile for a plain test."""
+    own = item.stash.get(YAML_NAMES, None)
+    if own is not None:
+        return own
+    parent = item.parent
+    swept = parent.stash.get(PROFILE_SWEPT, {}) if parent is not None else {}
+    return swept.get(getattr(item, "originalname", item.name), set())
 
 
 def config_search_roots(config) -> list[Path]:
