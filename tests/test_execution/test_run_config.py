@@ -81,6 +81,41 @@ class TestSourceKinds:
         with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(tmp_path.parent)}):
             assert file_source_kinds([f], tmp_path) == {f: "unknown"}
 
+    def test_config_files_in_git_submodule_use_their_own_commit(self, tmp_path: Path) -> None:
+        source = tmp_path / "source"
+        source.mkdir()
+        _git(source, "init", "-q")
+        (source / "unchanged.yaml").write_text("id: a\n")
+        (source / "changed.yaml").write_text("id: b\n")
+        _git(source, "add", ".")
+        _git(source, "commit", "-qm", "definitions")
+
+        project = tmp_path / "project"
+        project.mkdir()
+        _git(project, "init", "-q")
+        _git(
+            project, "-c", "protocol.file.allow=always", "submodule", "add", str(source), "stations"
+        )
+        part = project / "part.yaml"
+        part.write_text("id: part\n")
+        _git(project, "add", ".")
+        _git(project, "commit", "-qm", "project")
+        assert _git(project, "status", "--porcelain") == ""
+        submodule = project / "stations"
+        assert _git(submodule, "status", "--porcelain") == ""
+
+        unchanged = submodule / "unchanged.yaml"
+        changed = submodule / "changed.yaml"
+        untracked = submodule / "untracked.yaml"
+        changed.write_text("id: edited\n")
+        untracked.write_text("id: untracked\n")
+        assert file_source_kinds([part, unchanged, changed, untracked], project) == {
+            part: "committed",
+            unchanged: "committed",
+            changed: "modified",
+            untracked: "modified",
+        }
+
 
 class TestSectionStore:
     def test_content_lands_under_its_hash_and_is_written_once(self, tmp_path: Path) -> None:
@@ -134,14 +169,27 @@ class TestRunWritesItsManifest:
         from tests.test_execution.test_sequence_run import INI
 
         project = pytester.path
-        (project / "stations").mkdir()
+        station_repo = project.parent / f"{project.name}-station-source"
+        station_repo.mkdir()
+        _git(station_repo, "init", "-q")
+        (station_repo / "bench_a.yaml").write_text("name: Bench A\n")
+        _git(station_repo, "add", ".")
+        _git(station_repo, "commit", "-qm", "station")
+        _git(project, "init", "-q")
+        _git(
+            project,
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            str(station_repo),
+            "stations",
+        )
         (project / "pytest.ini").write_text(INI)
         (project / "testerkit.yaml").write_text("name: demo\nphases:\n  production:\n")
-        (project / "stations" / "bench_a.yaml").write_text("name: Bench A\n")
-        (project / "conftest.py").write_text(
-            "import testerkit.execution._git as git\ngit.commit_problems = lambda *a, **k: []\n"
-        )
         (project / "test_x.py").write_text("def test_ok(context):\n    pass\n")
+        _git(project, "add", ".gitmodules", "stations", "pytest.ini", "testerkit.yaml", "test_x.py")
+        _git(project, "commit", "-qm", "project")
         run_id = str(uuid.uuid4())
         monkeypatch.setenv("_TESTERKIT_RUN_ID", run_id)
         monkeypatch.setenv("_TESTERKIT_SESSION_ID", run_id)
@@ -161,7 +209,9 @@ class TestRunWritesItsManifest:
         manifest = RunConfigManifest.model_validate(json.loads(manifest_files[0].read_text()))
         assert manifest.phase is not None
         assert (manifest.phase.requested, manifest.phase.phase) == ("production", "production")
-        assert any(s.kind == "station" and s.name == "bench_a" for s in manifest.sections)
+        station = next(s for s in manifest.sections if s.kind == "station" and s.name == "bench_a")
+        assert station.path == "stations/bench_a.yaml"
+        assert station.source == "committed"
         assert any(o.name == "--test-phase" and o.value == "production" for o in manifest.overrides)
 
         for section in manifest.sections:

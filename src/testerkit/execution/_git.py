@@ -249,8 +249,9 @@ def file_source_kinds(files: Sequence[Path], project_dir: Path) -> dict[Path, st
 
     ``committed``: the file's git blob hash equals the blob at ``HEAD``. ``modified``: it
     differs, or the file is not in git (untracked, or no commit yet). ``unknown``: git is
-    unavailable or the file is not inside a repository. Read through *project_dir* (a file
-    outside it through its own folder), never the process working directory.
+    unavailable or the file is not inside a repository. Read from the file's containing
+    directory, relative to *project_dir* when inside it, so git resolves submodules too.
+    Never use the process working directory.
     """
     result: dict[Path, str] = {}
     for file in files:
@@ -262,7 +263,8 @@ def _file_source_kind(file: Path, project_dir: Path) -> str:
     resolved = file.resolve()
     project = project_dir.resolve()
     if resolved.is_relative_to(project):
-        cwd, spec = project, resolved.relative_to(project).as_posix()
+        relative = resolved.relative_to(project)
+        cwd, spec = project / relative.parent, relative.name
     else:
         cwd, spec = resolved.parent, resolved.name
     try:
