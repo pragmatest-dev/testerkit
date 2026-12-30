@@ -5857,10 +5857,14 @@ def _named_steps(
     return named, items if one_vector else None
 
 
-def _marker_params(func: Callable[..., Any]) -> dict[str, Any]:
-    """The values a bare test's own ``testerkit_params`` marker gives its arguments."""
+def _marker_params(
+    collector: pytest.Module | pytest.Class, func: Callable[..., Any]
+) -> dict[str, Any]:
+    """The values the ``testerkit_params`` markers give a bare test's arguments: its module's,
+    then its classes', then its own, which wins per name."""
     params: dict[str, Any] = {}
-    for mark in marks_of(func):
+    inherited = [m for node in collector.listchain() for m in node.own_markers]
+    for mark in [*inherited, *marks_of(func)]:
         if mark.name == "testerkit_params":
             params.update(mark.kwargs)
     return params
@@ -5933,9 +5937,7 @@ def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Ca
         # An ``{output:}`` param is the answer of a prompt step that has run by now.
         return func(*args, **kwargs, **resolve_answers(params))
 
-    return _with_signature(
-        wrapper, signature.replace(parameters=remaining), testerkit_params_applied=True
-    )
+    return _with_signature(wrapper, signature.replace(parameters=remaining))
 
 
 def _role_filler(target: str) -> Callable[..., Any]:
@@ -6116,11 +6118,16 @@ def pytest_pycollect_makeitem(
                 return None  # pytest's own ``unittest`` support makes the class node
             return pytest.Class.from_parent(collector, name=name)
         return []
-    if not callable(obj) or getattr(obj, "testerkit_params_applied", False):
+    # What this node's own pass applied is collected as it is.
+    if not callable(obj) or getattr(obj, "testerkit_params_applied_at", None) == collector.nodeid:
         return None
-    params = _marker_params(obj)
-    if params and collector.istestfunction(obj, name):
-        arguments = inspect.signature(obj).parameters
+    # A test inherited from a class that was collected first comes here wrapped with that
+    # class's values: this class's start from the function itself.
+    original = getattr(obj, "testerkit_params_original", obj)
+    params = _marker_params(collector, original)
+    kept: dict[str, Any] = {}
+    if params and collector.istestfunction(original, name):
+        arguments = inspect.signature(original).parameters
         unknown = [n for n in params if n not in arguments]
         if unknown:
             raise pytest.UsageError(
@@ -6132,16 +6139,20 @@ def pytest_pycollect_makeitem(
                     )
                 )
             )
-        kept = _params_not_swept(collector, name, obj, params)
-        if not kept:
-            return None
-        applied = _with_params_applied(obj, kept)
-        setattr(collector.obj, name, applied)
-        # pytest reads the arguments to look up as fixtures from the callable it is handed.
-        return collector.ihook.pytest_pycollect_makeitem(
-            collector=collector, name=name, obj=applied
-        )
-    return None
+        kept = _params_not_swept(collector, name, original, params)
+    if kept:
+        applied = _with_params_applied(original, kept)
+        applied.testerkit_params_applied_at = collector.nodeid  # type: ignore[attr-defined]
+        applied.testerkit_params_original = original  # type: ignore[attr-defined]
+        # Recorded as the test's inputs (:func:`item_conditions`).
+        applied.testerkit_marker_params = kept  # type: ignore[attr-defined]
+    elif original is not obj:
+        applied = original
+    else:
+        return None
+    setattr(collector.obj, name, applied)
+    # pytest reads the arguments to look up as fixtures from the callable it is handed.
+    return collector.ihook.pytest_pycollect_makeitem(collector=collector, name=name, obj=applied)
 
 
 class SequenceFile(pytest.File):
