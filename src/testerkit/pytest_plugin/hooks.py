@@ -266,6 +266,7 @@ from testerkit.pytest_plugin.autouse import (
     note_break,
     warn_of_shared_loops,
 )
+from testerkit.pytest_plugin.helper_asserts import register_helper_asserts
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PHASE_RULES_ENV,
@@ -574,18 +575,23 @@ def pytest_assertion_pass(item: pytest.Item, lineno: int, orig: str, expl: str) 
     accurate by construction (per assert hit, per step), no static
     analysis, no module/function scoping puzzles. Cross-module
     helpers come along for free as long as their module is
-    registered with ``pytest.register_assert_rewrite()``.
+    registered with ``pytest.register_assert_rewrite()``, which TesterKit does for the
+    helper files of the tests folder (:mod:`~testerkit.pytest_plugin.helper_asserts`).
 
-    Only an assert in the project's own code is a verdict. pytest also rewrites
+    Only an assert in the project's own code is a verdict, and one in its ``drivers/`` folder
+    is not: it says something about the driver, not the unit. pytest also rewrites
     TesterKit and every other installed pytest plugin, whose asserts check their
     own workings and say nothing about the unit (Y124: a step that only records
     is ``DONE``).
     """
-    _ = item, lineno, orig, expl
+    _ = lineno, orig, expl
     from testerkit.execution._state import get_current_step
 
     step = get_current_step()
-    if step is not None and _is_project_code(_asserting_file()):
+    if step is None:
+        return
+    file = _asserting_file()
+    if _is_project_code(file) and not _is_driver_code(file, item):
         _STEP_JUDGMENT_INTENT.add(str(step.id))
 
 
@@ -614,6 +620,13 @@ def _is_project_code(filename: str) -> bool:
         (*Path(filename).parts, *path.parts)
     )
     return not installed and not path.is_relative_to(_TESTERKIT_DIR)
+
+
+def _is_driver_code(filename: str, item: pytest.Item) -> bool:
+    """Whether *filename* is under the project's ``drivers/``, and not *item*'s own test file."""
+    path = Path(filename).resolve()
+    drivers = (run_folder(item.config) / "drivers").resolve()
+    return path.is_relative_to(drivers) and path != item.path.resolve()
 
 
 @contextmanager
@@ -2936,6 +2949,7 @@ def pytest_load_initial_conftests(early_config, parser, args):
         )
     _enable_hook_in_rewriter_cache_key()
     if isinstance(early_config, pytest.Config):
+        register_helper_asserts(early_config)
         saved_warnings.start_early(early_config)
 
 

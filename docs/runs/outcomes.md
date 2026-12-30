@@ -50,6 +50,8 @@ These outcomes come from a limit, a Python `assert` or `pytest.fail()`.
 
 **A [`unittest.TestCase`](https://docs.python.org/3/library/unittest.html) test is saved like this, in a sequence step too.** A false `self.assertEqual` is `failed`, another error is `errored`, `skipTest` is `skipped`, and a failure marked `@unittest.expectedFailure` is `passed`. A true `self.assertEqual` is not counted as judging: the test is `done`, not `passed`, unless something else in it judged.
 
+**An `assert` also counts in a helper file of your tests folder,** such as a function that checks a status LED for several tests: the test is `passed`, as with the `assert` in the test itself. The tests folder is what pytest's [`testpaths`](https://docs.pytest.org/en/stable/reference/reference.html#confval-testpaths) names, or without it the folder you gave `pytest`. An `assert` in your `drivers/` folder doesn't count: it checks the driver, not the unit.
+
 ## Unjudged outcomes
 
 | Outcome | Meaning | Example | Effect on the run |
