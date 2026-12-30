@@ -8,7 +8,7 @@ stamped phase decision.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -34,13 +34,17 @@ from testerkit.pytest_plugin.helpers import (
     PROJECT_FILE_KEY,
     PROJECT_KEY,
     phase_rules,
+    select_fixture,
     select_sequence,
+    select_station,
 )
 from testerkit.store import (
+    fixture_base_chain,
     kind_yaml_files,
     load_sequence,
     merged_definition_files,
     resolve_catalog_ref,
+    station_base_chain,
 )
 
 # Command-line flags that choose or change config; a value a run was launched with is an
@@ -71,16 +75,29 @@ def chain_files(kind: str, entity_id: str, project_dir: Path) -> list[Path]:
     return [root / file.path for file in found.chain]
 
 
+def _used_files(
+    choice: tuple[Path, str] | None, content: Any, base_chain: Callable[..., list[str]]
+) -> list[Path]:
+    """The chosen definition file, which may be given by path from anywhere, then each base.
+    Empty when *content* is not that file's, such as from a project's own fixture."""
+    if choice is None or content is None or choice[0].stem != content.id:
+        return []
+    files: list[Path] = []
+    base_chain(choice[0], files=files)
+    return files
+
+
 def _definition_section(
     kind: SectionKind,
     entity_id: str | None,
     content: Any,
     project_dir: Path,
     data_dir: Path | None,
+    used: list[Path] | None = None,
 ) -> ConfigSection | None:
     if entity_id is None or content is None:
         return None
-    files = chain_files(kind, entity_id, project_dir)
+    files = used or chain_files(kind, entity_id, project_dir)
     if not files:
         return None
     return build_section(kind, entity_id, content, files, project_dir, data_dir)
@@ -147,7 +164,12 @@ def build_run_config(
 
     sections.append(
         _definition_section(
-            "station", getattr(station_config, "id", None), station_config, project_dir, data_dir
+            "station",
+            getattr(station_config, "id", None),
+            station_config,
+            project_dir,
+            data_dir,
+            _used_files(select_station(config), station_config, station_base_chain),
         )
     )
     sections.append(
@@ -155,7 +177,12 @@ def build_run_config(
     )
     sections.append(
         _definition_section(
-            "fixture", getattr(fixture_config, "id", None), fixture_config, project_dir, data_dir
+            "fixture",
+            getattr(fixture_config, "id", None),
+            fixture_config,
+            project_dir,
+            data_dir,
+            _used_files(select_fixture(config), fixture_config, fixture_base_chain),
         )
     )
     for definition in sorted(set(instrument_definitions)):

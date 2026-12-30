@@ -1035,13 +1035,13 @@ def _blame_base_file(path: Path, exc: _E, folder_name: str, keyed_maps: tuple[st
     return exc.relocated(file=current)
 
 
-def station_base_chain(path: Path) -> list[str]:
+def station_base_chain(path: Path, *, files: list[Path] | None = None) -> list[str]:
     """The station's id followed by each definition it builds on with ``base:``.
 
     Bases are found in the station file's own ``stations/`` folder, wherever that is.
     """
     chain: list[str] = []
-    _read_station_data(path, chain=chain)
+    _read_station_data(path, chain=chain, files=files)
     return chain
 
 
@@ -2951,10 +2951,10 @@ def station_address_error(
     )
 
 
-def fixture_base_chain(path: Path) -> list[str]:
+def fixture_base_chain(path: Path, *, files: list[Path] | None = None) -> list[str]:
     """The fixture's id followed by each definition it builds on with ``base:``."""
     chain: list[str] = []
-    _read_fixture_data(path, chain=chain)
+    _read_fixture_data(path, chain=chain, files=files)
     return chain
 
 
