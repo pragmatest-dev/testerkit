@@ -33,6 +33,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -126,7 +127,12 @@ PAGE_SHOTS: list[Shot] = [
         "measurements.png",
         1000,
     ),
-    Shot("/events?event_type=test.measurement", "[data-testid='events-table']", "events.png", 1000),
+    Shot(
+        "/events?event_type=measurement.recorded",
+        "[data-testid='events-table']",
+        "events.png",
+        1000,
+    ),
     Shot("/channels?name=voltage", "[data-testid='channels-table']", "channels.png", 1180),
     Shot(
         "/stations/bench_01#recent-runs",
@@ -172,6 +178,8 @@ PAGE_RUNS = [
     ("PB-0110", 3.47, "development"),
 ]
 PAGE_LIVE_UNITS = {"left": "PB-0111", "right": "PB-0112"}
+# The computer's name in the pictures.
+HOSTNAME = "bench-01"
 TESTERKIT = str(Path(sys.executable).with_name("testerkit"))
 
 
@@ -402,7 +410,13 @@ def main() -> int:
     parser.add_argument(
         "--pages", action="store_true", help="the pictures of docs/operator-ui/, from seeded runs"
     )
-    if parser.parse_args().pages:
+    pages = parser.parse_args().pages
+    if socket.gethostname() != HOSTNAME:
+        parser.error(
+            f"the pictures are public and show the computer's name: run it as {HOSTNAME!r}, "
+            "with the command in scripts/SCREENSHOTS.md"
+        )
+    if pages:
         return _main_pages()
     total = 0
     # One server per project, in turn (same port — sequential, never

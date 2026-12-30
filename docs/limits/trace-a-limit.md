@@ -56,7 +56,7 @@ A limit that only a marker or a `verify` call states isn't listed. For a run wit
 
 ## Old results
 
-The view shows the files as they are now. For an older run, look at its [run configuration](../data/run-configuration.md), `run_config.json`. The [Files screen](../operator-ui/files.md) lists it. It names each file the run used:
+The view shows the files as they are now. For an older run, open its [Configuration tab](../operator-ui/run-page.md#configuration-tab), or look at its [run configuration](../data/run-configuration.md), `run_config.json`. The [Files screen](../operator-ui/files.md) lists it. It names each file the run used:
 
 ```json
 {

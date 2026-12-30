@@ -56,6 +56,7 @@ from testerkit.models.test_config import (
 )
 from testerkit.pytest_plugin.helpers import (
     item_conditions,
+    item_value_sources,
     safe_get_session_fixture,
     select_part,
     state_node,
@@ -245,7 +246,7 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
     conditions = item_conditions(request.node)
     extras = {k: v for k, v in conditions.items() if not k.startswith("_")}
     if extras:
-        ctx.set_params(extras)
+        ctx._set_given_params(extras, item_value_sources(request.node))
 
     # Publish to the session-scoped ContextVar so logger.measure can
     # stamp TestVector.params without going through the harness.

@@ -48,7 +48,11 @@ from testerkit.execution.harness import Context, _ScopedContext, attempt_broke
 from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.profiles import record_required_inputs
-from testerkit.execution.run_config import write_package_list, write_run_config
+from testerkit.execution.run_config import (
+    fixture_at_site,
+    write_package_list,
+    write_run_config,
+)
 from testerkit.execution.run_scope import RunScope
 from testerkit.execution.step_timeout import restart_step_timeout
 from testerkit.execution.verify import (
@@ -100,6 +104,7 @@ from testerkit.pytest_plugin.helpers import (
     resolve_answers,
     select_part,
     state_node,
+    yaml_names,
 )
 from testerkit.pytest_plugin.helpers import (
     load_chosen_fixture as _load_chosen_fixture,
@@ -448,7 +453,7 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
     session.config.stash[RAN_KEY] = True
     # The selected sequence's params are the run's own inputs.
     for name, value in session.config.stash.get(SEQUENCE_PARAMS_KEY, {}).items():
-        run_scope.record_run_input(name, value)
+        run_scope.record_run_input(name, value, source_method="config")
     record_required_inputs(run_scope, session.config.stash[PROJECT_KEY])
     # Store this session's run so pytest_sessionfinish finalizes THIS run on a
     # KeyboardInterrupt — not get_current_run_scope() (a nested pytester run
@@ -711,16 +716,7 @@ def _fixture_config_for(config: pytest.Config) -> FixtureDefinition | None:
     if fc.sites:
         from testerkit.execution._state import get_current_site_index
 
-        site_index = get_current_site_index()
-        if site_index < len(fc.sites):
-            # Return a flat fixture config with just this site's connections
-            fc = fc.model_copy(
-                update={
-                    "connections": fc.site_connections(site_index),
-                    "sites": [],
-                    "uut_resource_name": fc.site_uut_resource_name(site_index),
-                }
-            )
+        fc = fixture_at_site(fc, get_current_site_index())
 
     return fc
 
@@ -1192,8 +1188,11 @@ class _VectorIterator:
         limit_failures: list[Any] | None = None,
         *,
         left_out: int = 0,
+        yaml: Collection[str] = (),
     ) -> None:
         self._matrix = matrix
+        # The names whose values a YAML file gives (:func:`yaml_names`).
+        self._yaml = yaml
         # The vectors of the whole sweep, the left-out ones included.
         self._whole = len(matrix) + left_out
         self._ctx = ctx
@@ -1231,7 +1230,7 @@ class _VectorIterator:
             # A per-iteration child keeps step-scope configure() on the base
             # unpolluted and stops params bleeding across iterations.
             child_ctx = self._ctx.child()
-            child_ctx._params.update(params)
+            child_ctx._set_given_params(params, {n: "config" for n in params if n in self._yaml})
             if prev_snapshot is not None:
                 child_ctx._prev = prev_snapshot
 
@@ -1248,7 +1247,11 @@ class _VectorIterator:
             # measure).
             step = get_current_step()
             if step is not None:
-                new_vector = TestVector(index=i, params={**dict(step.inputs), **dict(params)})
+                new_vector = TestVector(
+                    index=i,
+                    params={**dict(step.inputs), **dict(params)},
+                    param_source_methods=child_ctx.param_source_methods,
+                )
                 step.vectors.append(new_vector)
                 token = push_current_vector(new_vector)
                 self._consumed += 1
@@ -1343,6 +1346,7 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
         ctx=base,
         limit_failures=loop_limit_failures(request.node),
         left_out=len(skipped),
+        yaml=yaml_names(request.node),
     )
     try:
         yield it

@@ -8,6 +8,7 @@ Code:
 - src/testerkit/ui/pages/sequences/editor.py
 Decisions: none
 Claims:
+- Overview and Versions tabs: profiles/detail.py
 - the layer names: responses.py, LimitLayer; config_lists.py
 - State: profiles/detail.py, the skipped state (read, not run)
 - no sweeps column: profiles/detail.py

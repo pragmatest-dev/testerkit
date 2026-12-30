@@ -16,10 +16,13 @@ import pytest
 
 from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path
-from testerkit.execution.phase_policy import policy_for
 from testerkit.execution.redaction import redact_value
-from testerkit.execution.run_config import build_section, inline_section, launch_env
-from testerkit.models.project import DEVELOPMENT
+from testerkit.execution.run_config import (
+    build_section,
+    inline_section,
+    launch_env,
+    project_section_content,
+)
 from testerkit.models.run_config import (
     ConfigSection,
     LaunchValue,
@@ -120,17 +123,7 @@ def build_run_config(
             build_section(
                 "project",
                 project.name,
-                # Every phase with its defaults filled in: a rule turned on later can then
-                # find the earlier runs that broke it.
-                project.model_copy(
-                    update={
-                        "profiles": {},
-                        "phases": {
-                            phase: policy_for(phase, project).complete(phase)
-                            for phase in dict.fromkeys((DEVELOPMENT, *project.phases, rules.phase))
-                        },
-                    }
-                ),
+                project_section_content(project, rules.phase),
                 [project_file],
                 project_dir,
                 data_dir,

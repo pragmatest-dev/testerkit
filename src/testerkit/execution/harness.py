@@ -399,6 +399,8 @@ class Context:
             self._param_units[key] = unit
         if source_method is not None:
             self._param_source_methods[key] = source_method
+        else:
+            self._param_source_methods.pop(key, None)
 
     def observe(
         self,
@@ -930,7 +932,7 @@ class Context:
         if ctx is not None:
             input_units.update(ctx.configured_units)
             output_units.update(ctx.observed_units)
-            input_sources.update(ctx.configured_source_methods)
+            input_sources = ctx.param_source_methods
             output_sources.update(ctx.observed_source_methods)
         event_log.emit(
             VectorEnded(
@@ -1166,7 +1168,15 @@ class Context:
         Args:
             values: Dict of parameter values.
         """
+        self._set_given_params(values, {})
+
+    def _set_given_params(self, values: dict[str, Any], sources: Mapping[str, str]) -> None:
+        """:meth:`set_params`, with who gave each value that the test's Python did not (Y280).
+        TesterKit's own: a test never states a source."""
         self._params.update(values)
+        for key in values:
+            self._param_source_methods.pop(key, None)
+        self._param_source_methods.update({k: v for k, v in sources.items() if k in values})
 
     def set_observations(self, values: dict[str, Any]) -> None:
         """Set multiple observation values at once.
@@ -1271,6 +1281,15 @@ class Context:
         if self._parent is not None:
             result.update(self._parent.observed_units)
         result.update(self._observation_units)
+        return result
+
+    @property
+    def param_source_methods(self) -> dict[str, str]:
+        """Who gave each of :attr:`params`, when not the test's code; parent-merged."""
+        result = self._parent.param_source_methods if self._parent is not None else {}
+        for key in self._params:
+            result.pop(key, None)
+        result.update({k: v for k, v in self._param_source_methods.items() if k in self._params})
         return result
 
     @property
@@ -2155,7 +2174,7 @@ class TestHarness:
             # event path did before this fix.
             test_vector.params = self._vector_context.params
             test_vector.param_units = self._vector_context.configured_units
-            test_vector.param_source_methods = self._vector_context.configured_source_methods
+            test_vector.param_source_methods = self._vector_context.param_source_methods
             test_vector.observations = self._vector_context.observations
             test_vector.ended_at = _utcnow()
             self._vector_context._emit_vector_ended()
@@ -2282,6 +2301,15 @@ class TestHarness:
         try:
             with self._own_run_scope():
                 yield step
+        except GeneratorExit:
+            raise
+        except BaseException as exc:
+            # A step may fail before or after a vector: keep its own verdict.
+            outcome = Outcome.TERMINATED if isinstance(exc, SystemExit) else exception_outcome(exc)
+            step.outcome = escalate_outcome(step.outcome, outcome)
+            if step.message is None:
+                step.message = stated_reason(exc)
+            raise
         finally:
             step.ended_at = _utcnow()
 

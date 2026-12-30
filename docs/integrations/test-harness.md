@@ -102,7 +102,7 @@ Measurements:
   v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5.5
 ```
 
-- **Keep the `except` block.** It saves the run as `aborted` after Ctrl-C. Without it, a run stopped after a good reading is saved as `passed`.
+- **Keep the `except` block.** It marks the run `aborted` if an exception leaves the outer block, including before the harness starts. A harness step that raises records its own outcome before the exception propagates.
 - **A killed process saves nothing and leaves the output on.**
 - **`test_phase` is only a label.** No policy is checked.
 

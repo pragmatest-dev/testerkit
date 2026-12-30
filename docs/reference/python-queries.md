@@ -21,6 +21,12 @@ Read-only client over the runs service's `runs` table.
 
 Release service ref and close Flight client.
 
+#### `RunsQuery.configuration_runs`
+
+`RunsQuery.configuration_runs(*, project: str, kind: str | None = None, definitions: tuple[str, ...] = ()) → list[ConfigurationRuns]`
+
+The ended runs of one project, grouped by what they used and by unit.
+
 #### `RunsQuery.count`
 
 `RunsQuery.count(*, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, outcome: str | list[str] | None = None, since: str | None = None, until: str | None = None) → int`

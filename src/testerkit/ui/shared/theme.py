@@ -146,7 +146,7 @@ def class_names() -> dict[str, str]:
     return {
         name.removeprefix("surface-").replace("text-muted", "muted"): name
         for name in theme_values()
-        if not name.startswith(("font-", "shadow"))
+        if not name.startswith(("font-", "shadow", "radius"))
     }
 
 
