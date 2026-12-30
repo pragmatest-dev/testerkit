@@ -114,7 +114,7 @@ def build_section(
     *files* is the definition's own file first, then each base it was merged from. The
     section's path is the first file, shown relative to *project_dir* when it lies inside.
     """
-    kinds = file_source_kinds(files, project_dir)
+    kinds = file_source_kinds(files)
     first = files[0].resolve()
     root = project_dir.resolve()
     path = first.relative_to(root).as_posix() if first.is_relative_to(root) else first.as_posix()

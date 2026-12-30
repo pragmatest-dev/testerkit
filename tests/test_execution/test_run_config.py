@@ -79,7 +79,7 @@ class TestSourceKinds:
         f = tmp_path / "p.yaml"
         f.write_text("id: p\n")
         with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(tmp_path.parent)}):
-            assert file_source_kinds([f], tmp_path) == {f: "unknown"}
+            assert file_source_kinds([f]) == {f: "unknown"}
 
 
 class TestSectionStore:

@@ -97,7 +97,7 @@ A route is opened when its `with` block ends or, for a route that a connection's
 
 ## Settling time
 
-`settling_seconds` is how long TesterKit waits after closing the channels, before the test goes on. It is 0 unless you set it. It covers the relays. If the signal itself needs longer, for example because the supply is switched on in the test, wait in the test.
+`settling_seconds` is how long TesterKit waits after closing the channels, before the test goes on. It is 0 unless you set it. It covers the relays. A run stopped during this wait opens them again. If the signal itself needs longer, for example because the supply is switched on in the test, wait in the test.
 
 ## Recorded routes
 
