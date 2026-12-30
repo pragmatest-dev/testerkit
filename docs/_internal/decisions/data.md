@@ -233,3 +233,7 @@ what identifies it and the run describes it: of the station, too, a channel has 
 *Considered:* `site_index` and `site_name`; the name can still be added later. *Built with the one change of the
 saved format (Y357). Before that, check that names of older files and links to them keep working, because the
 site's name is part of the code in them, and settle what a filter accepts.*
+
+**Y376 – The event of a site that ended says `message`, not `error_message` (2026-12-30).** The events of runs,
+steps and vectors have the reason in `message` already. *Why:* one word for one thing, and a reason isn't
+always an error. Older events stay readable. *Built with the one change of the saved format (Y357).*
