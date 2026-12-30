@@ -294,14 +294,14 @@ class ProfilesListResponse(BaseModel):
     problems: list[ConfigProblem]
 
 
-LimitLayer = Literal["profile", "step", "sequence default", "removed by profile", "removed by step"]
+LimitLayer = Literal["profile", "step", "sequence_default", "removed_by_profile", "removed_by_step"]
 SettingLayer = Literal[
     "profile",
     "step",
-    "sequence default",
-    "profile default",
-    "removed by profile",
-    "removed by step",
+    "sequence_default",
+    "profile_default",
+    "removed_by_profile",
+    "removed_by_step",
 ]
 
 

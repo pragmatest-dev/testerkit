@@ -228,7 +228,7 @@ def _layer(field: str, entry: ProfileStep | None, step: Step) -> SettingLayer:
         return "profile"
     if field in step.model_fields_set:
         return "step"
-    return "sequence default"
+    return "sequence_default"
 
 
 def _policy_view(
@@ -249,12 +249,12 @@ def _policy_view(
     if setting in step.model_fields_set:
         in_entry = entry is not None and setting in entry.model_fields_set
         origin: SettingLayer = _layer(setting, entry, original)
-        removed: SettingLayer = "removed by profile" if in_entry else "removed by step"
+        removed: SettingLayer = "removed_by_profile" if in_entry else "removed_by_step"
         below = (original if in_entry else None, *(() if own else (profile, owner)))
     elif setting in profile.model_fields_set:
-        origin, removed, below = "profile default", "removed by profile", (owner,)
+        origin, removed, below = "profile_default", "removed_by_profile", (owner,)
     else:
-        origin, removed, below = "sequence default", "removed by step", ()
+        origin, removed, below = "sequence_default", "removed_by_step", ()
     if value is not None:
         text = f"{value:g}" if setting == "timeout_seconds" else value
         return SettingView(name=setting, value=text, origin=origin)
@@ -323,13 +323,13 @@ def _step_view(
             limit_origin: LimitLayer
             in_entry = entry is not None and name in entry.limits
             if limit is None:
-                limit_origin = "removed by profile" if in_entry else "removed by step"
+                limit_origin = "removed_by_profile" if in_entry else "removed_by_step"
             elif in_entry:
                 limit_origin = "profile"
             elif original.limits.get(name) is not None:
                 limit_origin = "step"
             else:
-                limit_origin = "sequence default"
+                limit_origin = "sequence_default"
             limits.append(
                 LimitOrigin(
                     name=name,
