@@ -37,7 +37,7 @@ const MARKS = { passed: 'passed', done: 'done', failed: 'failed', aborted: 'fail
 const BAD = new Set(['failed', 'errored', 'terminated', 'aborted']);
 
 let output;
-const log = (text) => output.appendLine(text);
+const log = (text) => output?.appendLine(text);
 
 function item(label, options = {}) {
   const { children, icon, color, open, ...rest } = options;
@@ -99,12 +99,21 @@ const reason = (step) => ((step.message || '').startsWith('KeyboardInterrupt') ?
 const topStep = (step) => (step.step_path || step.step_name).split('/')[0];
 const sequenceId = (file) => path.basename(file).replace(/\.ya?ml$/, '');
 
-/** Whether a later attempt took this one's place: only the last one counts. */
-const retried = (step, steps) => steps.some((s) => s.step_path === step.step_path && s.vector_outer_index === step.vector_outer_index && s.step_retry > step.step_retry);
+/** The bad readings of an attempt that still count. A sweep's vectors share one attempt, and only the one
+ * that went wrong is tried again: its new readings take the place of the old ones, the others stay. */
+function badReadings(step, later) {
+  const again = new Set(later.flatMap((s) => s.measurements.map((m) => m.vector_index)));
+  return step.measurements.filter((m) => BAD.has(m.measurement_outcome) && !again.has(m.vector_index));
+}
+const laterTries = (step, steps) => steps.filter((s) => s.step_path === step.step_path && s.vector_outer_index === step.vector_outer_index && s.step_retry > step.step_retry);
+const stayedBad = (step, steps) => {
+  const later = laterTries(step, steps);
+  return BAD.has(step.outcome) && (!later.length || badReadings(step, later).length > 0);
+};
 
 /** The steps whose last attempt failed. Setup and cleanup run with any step, so they are not picked. */
 function failedSteps(steps) {
-  const failed = [...new Set(steps.filter((s) => s.step_section === 'main' && BAD.has(s.outcome) && !retried(s, steps)).map((s) => s.step_path || s.step_name))];
+  const failed = [...new Set(steps.filter((s) => s.step_section === 'main' && stayedBad(s, steps)).map((s) => s.step_path || s.step_name))];
   return failed.filter((name) => !failed.some((other) => other.startsWith(name + '/')));  // A call step: its own failed steps.
 }
 
@@ -317,7 +326,9 @@ class Project {
         if (!run.ended_at || settled.has(run.sequence_id)) continue;
         const bad = BAD.has(run.outcome);
         const failedBefore = () => runs.slice(i + 1).some((r) => r.sequence_id === run.sequence_id && BAD.has(r.outcome));
-        if (!bad && failedBefore() && partial(await this.detail(run))) continue;
+        // Of a run that cannot be read, nobody knows whether it was whole: the failure stays listed.
+        const some = () => this.detail(run).then(partial, (e) => { log(e.message); return true; });
+        if (!bad && failedBefore() && await some()) continue;
         settled.add(run.sequence_id);
         if (bad) failing.push(run);
       }
@@ -327,10 +338,11 @@ class Project {
 
   /** The first reading outside its limit, else why a step ended badly. */
   failure(view) {
-    for (const step of (view?.steps || []).filter((s, _, all) => !retried(s, all))) {
-      const bad = step.measurements.find((m) => BAD.has(m.measurement_outcome));
+    const steps = view?.steps || [];
+    for (const step of steps) {
+      const [bad] = badReadings(step, laterTries(step, steps));
       if (bad) return `${bad.measurement_name} ${number(bad.measurement_value)} ${bad.measurement_unit || ''}, ${limitText(bad)}`;
-      if (BAD.has(step.outcome) && reason(step)) return reason(step);
+      if (stayedBad(step, steps) && reason(step)) return reason(step);
     }
     return undefined;
   }
@@ -428,7 +440,7 @@ class Project {
 
   runRows() {
     if (!this.runs.length) return [];
-    return [...this.runs.slice(0, LISTED_RUNS).map((run) => this.runItem(run)), item('All Runs', {
+    return [...this.runs.filter((run, i) => i < LISTED_RUNS || !run.ended_at).map((run) => this.runItem(run)), item('All Runs', {
       icon: 'list-unordered', tooltip: 'Open the Results page', command: { command: 'testerkit.openResults', title: 'All Runs' },
     })];
   }

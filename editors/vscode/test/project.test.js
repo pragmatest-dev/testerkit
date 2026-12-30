@@ -145,6 +145,22 @@ test('the reason is that of a step that stayed bad, not of an attempt that a ret
   ] }), 'no supply');
 });
 
+test('a retry of one condition does not hide another that failed', () => {
+  const read = (vector_index, measurement_outcome) => ({ measurement_name: 'v', measurement_value: vector_index, vector_index, measurement_outcome });
+  const steps = [step('sweep', 'errored', { measurements: [read(0, 'failed'), read(1, 'failed')] }), step('sweep', 'passed', { step_retry: 1, measurements: [read(1, 'passed')] })];
+  assert.deepEqual(failedSteps(steps), ['sweep']);
+  assert.match(project.failure({ steps }), /^v 0 /);
+});
+
+test('a run that cannot be read does not clear its unit', async () => {
+  ran('A', 'failed', [step('a', 'failed')]);
+  ran('A', 'passed', [step('a', 'passed')]);
+  const { detail } = project;
+  project.detail = (run) => (run === runs[0] ? Promise.reject(new Error('not readable')) : detail(run));
+  await project.poll();
+  assert.deepEqual(await attention(), ['A']);
+});
+
 test('failed steps: a call gives way to its own failed steps', () => {
   assert.deepEqual(failedSteps([step('call/one', 'failed'), step('call/two', 'passed'), step('call', 'failed')]), ['call/one']);
 });
@@ -166,6 +182,9 @@ test('the newest ten runs are listed, one line each, then a way to all of them',
   assert.deepEqual([rows.length, rows[0].label, rows[9].label, rows[10].label], [11, 'SN-12', 'SN-3', 'All Runs']);
   assert.match(rows[0].description, /^failed · rail · /);
   assert.match(rows[1].description, /^rail · /);
+  runs[11].ended_at = null;
+  await project.poll();
+  assert.equal(project.runRows()[10].label, 'SN-1', 'a run still going is always listed');
 });
 
 test('without a serial number nothing runs', async () => {

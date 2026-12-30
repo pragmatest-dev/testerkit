@@ -2,7 +2,7 @@
   "name": "testerkit",
   "displayName": "TesterKit",
   "description": "Hardware test runs, units and project files beside your code.",
-  "version": "0.0.6",
+  "version": "0.0.7",
   "publisher": "pragmatest",
   "icon": "media/icon.png",
   "private": true,
