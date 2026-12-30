@@ -147,3 +147,9 @@ that a pin is enough. *Built with the policies (#285). Part of #240.*
 `removed_by_step` (2026-12-30)** in the API and MCP, with underscores in place of spaces, beside `profile` and
 `step`. A screen writes them with spaces. *Why:* every other fixed value is written that way. `env-launch`
 goes from the allowed values of `run_config.json`: nothing ever wrote it. *Part of #249.*
+
+**Y385 – `validate` warns of a channel or pin name that looks like a range (2026-12-30),** in `channels:` of a
+capability and `pins:` of a characteristic: a colon between two numbers (`CH1:4`, `Dev1/ai0:3`) or the same
+letters twice with numbers (`CH1-CH4`). The warning says that it is read as one name and gives the list to
+write. `J1-4` is no such case. *Why:* these were taken as one channel without a message, but each can be a real
+name, such as NI's `Dev1/port0/line0:7`, so they are not refused like `CH[1:4]` (Y356). *Part of #316.*
