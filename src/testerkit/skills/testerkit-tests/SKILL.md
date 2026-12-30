@@ -83,7 +83,7 @@ Climb only as far as the request needs — stop at the lowest rung that works:
 |---|---|---|
 | 0 | `verify("v", x, limit={...})` or `@pytest.mark.testerkit_limits(v={...})` | nothing |
 | 1 | `test(psu, dmm)` + `--mock-instruments` | mock fixtures (`testerkit init --tier bringup`) or a station → `testerkit-stations`, `testerkit-mocks` |
-| 2 | `verify("v", x)` (limit from spec) | a part spec + `@pytest.mark.testerkit_limits(v={"characteristic": "v"})` → `testerkit-parts` |
+| 2 | `verify("rail_3v3", x)` (limit from spec) | a part spec with a characteristic of that name; `testerkit_limits(rail_3v3={"tolerance_pct": 2})` for a tolerance → `testerkit-parts` |
 | 3 | `--test-profile` / `--test-phase` | profiles → `testerkit-profiles` |
 | 4 | `pytest --sequence <id>` | a sequence `sequences/<id>.yaml`: when an operator or a second product needs to change limits/sweeps without code |
 

@@ -10,7 +10,7 @@ This is one measurement of a production run that checks a 3.3 V supply rail:
 
 | Field | Value | What it says |
 |---|---|---|
-| `measurement_name` | `v_rail` | the name given in the test |
+| `measurement_name` | `rail_3v3` | the name given in the test |
 | `value`, `unit` | 3.31 V | the reading |
 | `limit_low`, `limit_high` | 3.267, 3.333 | the limit it was checked against |
 | `characteristic` | `rail_3v3` | the [characteristic](../parts/characteristics.md), a named property in the part file, that the limit is for |

@@ -182,7 +182,8 @@ def item_take(item: pytest.Item) -> Take:
     * a role argument: that instrument, and a switch role is the whole switch;
     * ``testerkit_connections``: the instruments and switch channels of the connections it names;
     * ``pins``, ``routes``, ``fixture_manager``: those of all the site's connections, and
-      never the rest of the switch.
+      never the rest of the switch;
+    * ``connections`` or ``context``: those of what the step lists (:func:`item_connections`).
     """
     wiring = _wiring(item.config)
     roles = set(item_roles(item))

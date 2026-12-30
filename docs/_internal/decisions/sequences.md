@@ -33,7 +33,7 @@ wins. A fixed value set in a stronger place replaces a sweep from a weaker one, 
 any other test runs once per vector.
 
 **Y111, Y161 – Defaults at the top of a sequence apply to its own steps,** never to a sequence it
-calls.
+calls. A limit there judges the steps that measure its name and gives no step a pin (Y393).
 
 ## Going on or stopping
 

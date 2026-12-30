@@ -40,7 +40,7 @@ site and connection.
 `site_name` is the optional label. Both are frozen on `TestRun` at run
 start and denormalized onto every run row — queries never join back to
 the fixture YAML. Test bodies never mention a site: the same test runs
-unmodified on every site because each worker's `context.connections`
+unmodified on every site because each worker's `connections`
 dict is flattened from `sites[site_index]` before the test sees it. Read each
 connection's instrument at its channel, so the site's channel is used:
 
@@ -124,7 +124,7 @@ testerkit validate                  # fixtures/*.yaml against FixtureDefinition
 - Reach for `--site <n>` only to debug one position; production runs use
   the bare orchestrator, not N manual invocations.
 - Never hardcode a site index or name inside a test body — it comes from
-  the fixture's flattened `context.connections`, not from test code.
+  the fixture's flattened `connections`, not from test code.
 - 0-based `site_index` everywhere, including STDF export; the frozen
   `site_name` is the human label.
 

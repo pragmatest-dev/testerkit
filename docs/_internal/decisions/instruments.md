@@ -82,7 +82,7 @@ connections.
 **Y293 – A test can start from an instrument, a UUT pin, a wire or a spec, and the last three give the
 same object.** `dmm` gives the instrument itself, from the user's own pytest fixture or the station.
 `pins["VOUT"]`, `connections["vout_measure"]` and a loop over `connections` give a connection, with its
-`instrument` and `instrument_channel`. A name works without listing it in a step. A pin with two
+`instrument` and `instrument_channel`. A name works without listing it in a step, and so does `for_characteristic("rail_3v3")` (Y393). A pin with two
 connections is an error that lists them. `pins.channel()` goes away. The test passes the channel to the
 driver; TesterKit never fills it in, and warns where it can see that the driver used another channel than
 the wired one. *Why (owner):* "They're all different ways of thinking about the test and require different
@@ -90,6 +90,28 @@ levels of setup and station/sequence/test coupling". With one object, going from
 changes how the wire is found, not the line that measures. An exception to Y49, which leaves changes to
 test code for later: it breaks tests, so it comes before 0.8.0. The five forms, for teaching:
 [ways to reach an instrument](../teaching/ways-to-reach-an-instrument.md).
+
+**Y400 – `connections` takes what its step lists.** A test that takes `connections` reserves and
+connects, before it starts, only the instruments of what its step lists (`characteristics:` or
+`connections:`, from the step, a marker, a class or a profile), as a test that takes `context` does.
+With nothing listed, or a listed name that can't be read before the test, it takes all of the site's
+connections: never less than the step may need. A lookup of an unlisted connection takes its instrument
+at first use and doesn't wait; the error says to take the instrument as an argument. `pins`, `routes` and `fixture_manager` still
+take all. *Amends* the rule of #101 that `connections` always takes all of the site's connections.
+*Why:* tests use `connections` (Y394), and taking all would reserve and connect unused instruments
+(Y393). *Considered:* keep taking everything; docs with `context.connections`. *Owner:* yes,
+2026-12-30.
+
+**Y404 – A loop over a characteristic gives only connections of its function,** in a plain loop and in
+`for_characteristic`, also when the test or step lists the connections itself. A connection without
+`function` fits any (a current measured with a voltmeter across a resistor: leave `function` off). A
+listed connection of another function is left out of the loop, without an error. Where none of the listed
+ones fits, the loop is an error that names both, at that call and before anything is measured (also `len`,
+`values`, `keys` and `bool`); not before the first step, since whether a test loops can't be known.
+`validate` warns there and is never an error for it. A connection taken by name stays as it is: a supply
+listed to be switched on, or meters read for a calculated value. *Why:* 3.3 V was saved as 3.3 mA and
+passed, where the same test without the list stopped. No known test relies on it, so there is no
+transition. *Owner:* yes, 2026-12-30.
 
 **Y295 – A reading names its connection with `connection=`,** in `verify` and `measure`:
 `verify("v_out", reading, connection=vout)`. It is then saved with the pin, instrument and channel, as in a
@@ -99,7 +121,7 @@ connection looked up last would save the wrong pin as soon as a test looks up tw
 
 **Y296 – A listed connection that the test never uses gives a warning; the outcome is unchanged.** It
 counts for `connections:` and `characteristics:` on a step or a marker. A loop, a lookup by pin or name,
-and `connection=` count as using it. A limit linked to the part asks for no connection (Y139). *Why:* the
+and `connection=` count as using it. A limit linked to the part asks for no connection (Y139) and lists none (Y393). *Why:* the
 error came after the readings were taken and judged, adding a fixture file broke working tests, and
 people wrote empty loops to avoid it. Same rule as an unused limit (Y288). Accepted: a test that reads
 one of a characteristic's eight pins with the instrument itself gets no message.

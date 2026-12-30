@@ -27,12 +27,13 @@ steps:
   - name: rail_within_spec
     test: tests/test_rail.py::test_rail_within_spec
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+      rail_3v3: {tolerance_pct: 2}
 ```
 
-- `v_rail` is the name under which the test measures the rail.
-- `characteristic` names the entry in the part.
+- `rail_3v3` is the name under which the test measures the rail. It is also the name of the entry in the part, so the limit is about that characteristic.
 - `tolerance_pct` is the [tolerance](tolerances.md) around the part's value.
+
+**Name a measurement after its characteristic.** Where one characteristic is measured more than once, such as with and without a load, give each measurement its own name and name the characteristic in its limit: `v_no_load: {characteristic: rail_3v3, tolerance_pct: 2}`.
 
 You can write the link in a sequence, a [profile](../profiles/profiles.md) or the marker `testerkit_limits` on the test. **In a `verify` call, `characteristic` is only a label.** `limit={"characteristic": "rail_3v3"}` there has nothing to compare with, which is [an error](limits.md#limit-forms).
 
@@ -42,7 +43,7 @@ TesterKit works out the limit when the reading is judged:
 
 ```text
 Measurements:
-  v_rail: 3.31 V [passed]  limit 3.234 to 3.366
+  rail_3v3: 3.31 V [passed]  limit 3.234 to 3.366
 ```
 
 With `nominal: 3.35` in the part, the same step has the limit 3.283 to 3.417 V. The unit also comes from the part. A `unit` in the limit says what its `tolerance_abs` or `guardband_abs` is in, and must differ from the part's only in the prefix. Beside `characteristic` alone, or with only `tolerance_pct`, it is refused.
@@ -73,7 +74,7 @@ The measurement is saved with the calculated ends and with `characteristic`, so 
 It also has `spec_ref`, a text that says where the limit comes from. A failure prints it, here with `tolerance_pct: 0.1`:
 
 ```text
-v_rail = 3.31 V fails limit 3.2967 ≤ v_rail ≤ 3.3033 V
+rail_3v3 = 3.31 V fails limit 3.2967 ≤ rail_3v3 ≤ 3.3033 V
   spec: rail_3v3
 ```
 

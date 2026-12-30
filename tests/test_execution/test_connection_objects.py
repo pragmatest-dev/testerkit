@@ -17,16 +17,19 @@ import pytest
 
 from testerkit.execution._state import (
     get_active_connection,
+    push_active_characteristic,
     push_active_connection,
     reset_active_connection,
 )
 from testerkit.execution.connections import Connection
+from testerkit.instruments.locks import ResourceInUse
 from testerkit.instruments.proxy import InstrumentProxy, wired
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.instruments.server import RouteRefusal
 from testerkit.instruments.switch import RouteConflictError
 from testerkit.models.enums import MeasurementFunction
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
+from testerkit.pytest_plugin import hooks
 from tests.test_execution.inner_run import run_inner
 
 DRIVER = """
@@ -58,6 +61,9 @@ TESTS = """
 
     def test_names(pins, connections, context, verify, measure):
         vout = pins["VOUT"]
+        for found in (connections, context.connections):
+            assert "vin" in found and "vout" in found  # as ``[name]`` finds them
+            assert "nope" not in found
         other = connections["vin"]  # not listed by the step
         assert context.connections["vin"] == other
         reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
@@ -85,6 +91,13 @@ TESTS = """
         assert not held(request)  # nothing listed, nothing taken as an argument
         vin = context.connections["vin"]
         assert vin.instrument.measure_dc_voltage(vin.instrument_channel) == 3.3
+        assert held(request)
+
+
+    def test_reserved_for_a_characteristic_nothing_lists(context, request):
+        assert not held(request)
+        for connection in context.connections.for_characteristic("rail"):
+            connection.instrument.measure_dc_voltage(connection.instrument_channel)
         assert held(request)
 
 
@@ -220,7 +233,7 @@ def test_connection_objects(pytester: pytest.Pytester) -> None:
         pytester, textwrap.dedent(TESTS), "--station-definition=bench", "--fixture-definition=board"
     )
 
-    result.assert_outcomes(passed=15)
+    result.assert_outcomes(passed=16)
     out = result.stdout.str()
     wrong = "VOUT is wired to channel 2 of dmm, but measure_dc_voltage used channel 1."
     assert out.count(wrong) == 3  # the looked-up instrument, and the role in two loops
@@ -390,6 +403,8 @@ def test_connection_lookup(pytester: pytest.Pytester) -> None:
 NO_FIXTURE = """
     import pytest
 
+    from testerkit.config_errors import ConfigError
+
 
     @pytest.mark.testerkit_connections(dmm=["1"])
     def test_channels(connections):
@@ -399,6 +414,11 @@ NO_FIXTURE = """
     @pytest.mark.testerkit_limits(v_rail={"characteristic": "rail", "tolerance_pct": 90})
     def test_linked_limit(dmm, verify):
         verify("v_rail", dmm.measure_dc_voltage())
+
+
+    def test_in_asks_the_fixture_too(context):
+        with pytest.raises(ConfigError, match="needs a fixture and none is selected"):
+            "vout" in context.connections
 """
 
 
@@ -429,7 +449,7 @@ def test_no_fixture_file(pytester: pytest.Pytester) -> None:
         },
     )
     result, _ = run_inner(pytester, textwrap.dedent(NO_FIXTURE), "--station-definition=bench")
-    result.assert_outcomes(passed=2)
+    result.assert_outcomes(passed=3)
     assert "but the test used none of" not in result.stdout.str()
 
 
@@ -528,3 +548,39 @@ def test_a_connection_can_be_copied_and_refuses_pickle() -> None:
         assert copied == connection
     with pytest.raises(TypeError, match="cannot be pickled"):
         pickle.dumps(connection)
+
+
+@pytest.mark.parametrize("in_loop", [False, True])
+def test_a_busy_instrument_taken_at_first_use_says_how_to_wait_for_it(
+    monkeypatch: pytest.MonkeyPatch, in_loop: bool
+) -> None:
+    """It is not waited for; taken as an argument of the test it is reserved before the test,
+    which waits. Listing it on the step would not do in every case."""
+
+    def busy(role: str, **_kwargs: object) -> None:
+        raise ResourceInUse("SIM::dmm")
+
+    pool = SimpleNamespace(
+        note_record=lambda role, record: None,
+        holds_reservation=lambda role: False,
+        reserve=busy,
+    )
+    monkeypatch.setattr(hooks, "_run_pool", lambda config: pool)
+    hold = SimpleNamespace(step_index=1, step_retry=0)
+    item = SimpleNamespace(
+        config=SimpleNamespace(
+            stash={hooks.RUN_RECORDS_KEY: {"dmm": SimpleNamespace(mocked=False)}}
+        ),
+        session=SimpleNamespace(stash={hooks._STEP_HOLD: hold}),
+    )
+    connection = FixtureConnection(name="vin", instrument_role="dmm", uut_pin="VIN")
+    if in_loop:
+        push_active_connection(connection)
+        push_active_characteristic("rail")
+    try:
+        with pytest.raises(ResourceInUse) as raised:
+            hooks.reserve_looked_up(cast(pytest.Item, item), connection, None)
+    finally:
+        push_active_connection(None)
+        push_active_characteristic(None)
+    assert "take the instrument as an argument of the test (`dmm`)" in str(raised.value)

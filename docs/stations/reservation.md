@@ -48,9 +48,11 @@ def test_output_voltage(pins, verify):
 
 A test reserves every instrument it takes, before its own setup starts, and gives them back after its teardown. It keeps them for all values of a [sweep](../tests/sweeps.md) and all [retries](../tests/retries.md).
 
-"Takes" means an argument such as `dmm`, directly or through another fixture. `pins` and `connections` take the instruments of all the site's connections. A test that takes `context` takes those of its step's connections. A skipped test reserves nothing.
+"Takes" means an argument such as `dmm`, directly or through another fixture. `pins`, `routes` and `fixture_manager` take the instruments of all the site's connections.
 
-A test that takes `context` and looks up another connection, with `context.connections["load"]`, reserves that one instrument when it uses it. It doesn't wait: if another run or site has it, the test is errored. In a sequence, [`on_error`](../sequences/failures-and-errors.md) then decides whether the next steps run. An instrument that can't be connected at all stops the run, also when a connection looked it up.
+`connections` and `context` take the instruments of what the step lists: the connections under `connections:`, or those of its [characteristics](../parts/characteristics.md) under `characteristics:`, from the step, a marker, a class or a profile. When nothing is listed, `connections` takes all the site's connections, and `context` none. `connections` also takes all of them when a listed name can't be read before the test, such as a `{param:}`. A skipped test reserves nothing.
+
+A test that looks up a connection it didn't take before it started, with `connections["load"]` or `connections.for_characteristic("rail_3v3")`, reserves that one instrument when it uses it. It doesn't wait: if another run or site has it, the test is errored. To have it reserved before the test starts, which waits, take the instrument as an argument of the test, such as `eload`; the message names it. In a sequence, [`on_error`](../sequences/failures-and-errors.md) then decides whether the next steps run. An instrument that can't be connected at all stops the run, also when a connection looked it up.
 
 **An instrument that a test gets with `instrument("dmm")` isn't reserved,** so another run can use it at the same time. Take it as an argument. `instrument` is a TesterKit fixture that connects a role by its name.
 

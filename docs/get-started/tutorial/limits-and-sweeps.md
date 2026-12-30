@@ -25,21 +25,21 @@ def test_input_current(supply, verify):
     verify("i_in", supply.measure_current())
 
 
-@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
+@pytest.mark.testerkit_limits(rail_3v3={"low": 3.2, "high": 3.4, "unit": "V"})
 @pytest.mark.testerkit_sweeps([{"vin": [4.5, 5.0, 5.5]}])
 def test_rail(supply, dmm, verify, vin):
     supply.set_voltage(vin)
     supply.enable_output()
     time.sleep(0.5)  # until the rail has settled
-    verify("v_rail", dmm.measure_dc_voltage())
+    verify("rail_3v3", dmm.measure_dc_voltage())
 ```
 
-`verify("v_rail", ...)` has no limit of its own now. It looks for one named `v_rail`, and finds it in the marker. Run `pytest -v`: the tests pass, and the saved readings have the same limits as before.
+`verify("rail_3v3", ...)` has no limit of its own now. It looks for one named `rail_3v3`, and finds it in the marker. Run `pytest -v`: the tests pass, and the saved readings have the same limits as before.
 
 **The two names have to match.** With `v_rial` in the marker, the reading isn't judged. In development, the test passes, with a warning:
 
 ```text
-ConfigWarning: verify('v_rail', ...) has no limit, so it was recorded without judging. Did you mean 'v_rial', which has a limit under limits:? ...
+ConfigWarning: verify('rail_3v3', ...) has no limit, so it was recorded without judging. Did you mean 'v_rial', which has a limit under limits:? ...
 ```
 
 `testerkit show` then says `done` for the reading, which means saved and not judged. In other phases, a missing limit stops the test, unless you turn [that policy](../../profiles/policies.md) off.
@@ -55,13 +55,13 @@ For evenly spaced values, TesterKit has a function:
 from testerkit import linear
 
 
-@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
+@pytest.mark.testerkit_limits(rail_3v3={"low": 3.2, "high": 3.4, "unit": "V"})
 @pytest.mark.testerkit_sweeps([{"vin": linear(start=4.5, stop=5.5, count=3)}])
 def test_rail(supply, dmm, verify, vin):
     supply.set_voltage(vin)
     supply.enable_output()
     time.sleep(0.5)  # until the rail has settled
-    verify("v_rail", dmm.measure_dc_voltage())
+    verify("rail_3v3", dmm.measure_dc_voltage())
 ```
 
 ## Vectors
@@ -80,9 +80,9 @@ tests/test_board.py::test_rail[5.5] PASSED                               [100%]
 ```text
 Measurements:
   i_in: 0.05 A [passed]  limit <= 0.1
-  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=4.5
-  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5
-  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5.5
+  rail_3v3: 3.31 V [passed]  limit 3.2 to 3.4  at vin=4.5
+  rail_3v3: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5
+  rail_3v3: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5.5
 ```
 
 A sweep can have more than one input, such as voltage and load. [Sweeps](../../tests/sweeps.md) shows how they combine.

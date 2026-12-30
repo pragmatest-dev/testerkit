@@ -121,7 +121,7 @@ PAGE_SHOTS: list[Shot] = [
         1000,
     ),
     Shot(
-        "/explore?measurement=v_rail&step=holds_across_input&characteristic=rail_3v3"
+        "/explore?measurement=rail_3v3&step=holds_across_input&characteristic=rail_3v3"
         "&pin=TP_VOUT&preset=conditions",
         "[data-testid='explore-chart']",
         "measurements.png",

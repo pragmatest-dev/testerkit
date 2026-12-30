@@ -24,7 +24,7 @@ sequence: rail   # sequences/rail.yaml
 steps:
   rail_within_spec:
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 0.2}
+      rail_3v3: {tolerance_pct: 0.2}
 ```
 
 ## Check
@@ -35,14 +35,14 @@ Board SN001, before the change:
 
 ```text
 Measurements:
-  v_rail: 3.31 V [passed]  limit 3.267 to 3.333
+  rail_3v3: 3.31 V [passed]  limit 3.267 to 3.333
 ```
 
 Board SN002, after the change:
 
 ```text
 Measurements:
-  v_rail: 3.31 V [failed]  limit 3.2934 to 3.3066
+  rail_3v3: 3.31 V [failed]  limit 3.2934 to 3.3066
 ```
 
 If the limit is still the old one, a place that comes first in the [order](trace-a-limit.md#order-of-places) states it, or the name is misspelled.

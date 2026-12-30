@@ -43,7 +43,6 @@ from testerkit.execution._state import (
     get_current_run_scope,
     get_current_step,
     get_current_vector,
-    get_named_characteristic,
     no_active_resource_error,
     push_current_context,
     push_current_step,
@@ -133,7 +132,8 @@ class LimitsView(Mapping[str, MeasurementLimitConfig]):
 
         * Entries with an explicit ``characteristic: <id>`` field are
           always included when ``id == char_id``.
-        * Entries with **no** ``characteristic:`` field are included
+        * An entry with no ``characteristic:`` field under the name of a part
+          characteristic belongs to that one. Any other is included
           only when the active-char ContextVar matches ``char_id``.
           That ContextVar is pushed by ``ConnectionIterator`` during
           ``for connection in ctx.connections.for_characteristic(...)``
@@ -151,10 +151,12 @@ class LimitsView(Mapping[str, MeasurementLimitConfig]):
         ``{k: v for k, v in ctx.limits.items() if v.characteristic == "rail_3v3"}``.
         """
         active = get_active_characteristic()
+        spec = get_active_part_context()
+        on_part = spec.part.characteristics if spec is not None else {}
         return {
             label: cfg
             for label, cfg in self._data.items()
-            if cfg.characteristic == char_id or (cfg.characteristic is None and active == char_id)
+            if (cfg.characteristic or (label if label in on_part else active)) == char_id
         }
 
 
@@ -1318,8 +1320,7 @@ class Context:
     def characteristics(self) -> tuple[str, ...]:
         """Characteristic IDs in scope for the active test, in declaration order.
 
-        Sourced from the ``testerkit_characteristics`` marker (or the union of
-        per-limit ``characteristic:`` values when the marker is absent).
+        Sourced from the ``testerkit_characteristics`` marker.
         Read-only view; mirrors how :attr:`params` exposes the active
         vector params.
         """
@@ -1820,7 +1821,7 @@ class TestHarness:
                     part=self._part_context.part if self._part_context else None,
                     params=self._current_vector.params() if self._current_vector else {},
                     test_char=get_active_characteristic(),
-                    named_char=get_named_characteristic(),
+                    named_char=get_active_characteristic(),
                 )
                 resolved_limit = limit_in_unit(resolved_limit, unit)
         except ValidationError as exc:  # a vector's `_limits` entry is read here

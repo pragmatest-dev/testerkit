@@ -154,27 +154,34 @@ def site_connection_sets(
 def item_connections(
     item: pytest.Item, fixture: FixtureDefinition | None, connections: dict[str, FixtureConnection]
 ) -> list[FixtureConnection]:
-    """The connections *item* takes among a site's *connections*: all of them when it takes
-    ``pins``, ``connections``, ``routes`` or ``fixture_manager``, plus the ones its
-    ``testerkit_connections`` marker names (a name the fixture does not have is reported by
-    the resolver at the step), or, for a test that takes ``context``, the ones its step's
-    characteristics lead to."""
-    taken: dict[str, FixtureConnection] = {}
-    if testerkit_fixtures(item, WIRING_FIXTURES):
-        taken.update(connections)
-    marker = next(iter(field_markers(item, "testerkit_connections")), None)
-    if marker is not None and fixture is not None:
-        flat = fixture.model_copy(update={"connections": connections, "sites": []})
-        try:
-            named = marked_connections(marker, flat)
-        except ConnectionResolutionError:
-            named = []
-        taken.update({connection.name: connection for connection in named})
-    elif fixture is not None and user_asks_for(item, "context"):
-        from testerkit.pytest_plugin.autouse import characteristic_connections  # cycle
+    """The connections *item* takes among a site's *connections*.
 
+    All of them when it takes ``pins``, ``routes`` or ``fixture_manager``. A test that takes
+    ``connections`` or ``context`` takes those of what its step lists: the ones a
+    ``testerkit_connections`` marker names (a name the fixture does not have is reported by the
+    resolver at the step), else the ones its characteristics lead to. ``connections`` with
+    nothing listed, or a list that can't be read before the test, takes all of them (Y400);
+    ``context`` then takes none. A connection looked up later is taken at first use.
+    """
+    wiring = testerkit_fixtures(item, WIRING_FIXTURES)
+    marker = next(iter(field_markers(item, "testerkit_connections")), None)
+    listed: list[FixtureConnection] = []
+    if fixture is not None and (
+        marker is not None or "connections" in wiring or user_asks_for(item, "context")
+    ):
         flat = fixture.model_copy(update={"connections": connections, "sites": []})
-        taken.update({c.name: c for c in characteristic_connections(item, flat)})
+        if marker is not None:
+            try:
+                listed = marked_connections(marker, flat)
+            except ConnectionResolutionError:
+                listed = []
+        else:
+            from testerkit.pytest_plugin.autouse import characteristic_connections  # cycle
+
+            listed = characteristic_connections(item, flat)
+    taken = {connection.name: connection for connection in listed}
+    if wiring - {"connections"} or (wiring and not listed):
+        taken = {**connections, **taken}
     return list(taken.values())
 
 
@@ -296,7 +303,9 @@ def connect_role(config: pytest.Config, role: str) -> Any:
         records = config.stash[RUN_RECORDS_KEY]
         try:
             _refuse_mocked_role(config, role, records[role])
-            return _connect_judged(config, pool, role)
+            driver = _connect_judged(config, pool, role)
+            _recover_late_switch(config, pool, role)
+            return driver
         except (IdentityMismatch, ConfigError) as exc:
             text = str(exc)
             session = config.stash.get(RUN_SESSION_KEY, None)
@@ -310,6 +319,26 @@ def connect_role(config: pytest.Config, role: str) -> Any:
             raise ConnectFailure(
                 file=exc.file, line=exc.line, field=exc.field, problem=exc.problem, fix=exc.fix
             ) from exc
+
+
+def _recover_late_switch(config: pytest.Config, pool: InstrumentPool, role: str) -> None:
+    """A switch connected during a test opens what a dead process left closed, as one
+    connected before the first step does: a relay no route here uses could stay joined to one
+    that is closed. A switch it can't open is disconnected and not handed out."""
+    session = config.stash.get(RUN_SESSION_KEY, None)
+    station = load_run_station(config)
+    if role not in pool.switch_roles or session is None or station is None:
+        return
+    try:
+        _recover_orphans(session, pool, station, [role])
+    except Exception as exc:
+        pool.disconnect(role)
+        raise ConfigError(
+            file=role_file(config, role),
+            field=f"instruments.{role}",
+            problem=f"could not open the channels a dead run left closed: {exc}",
+            fix="check the switch and its wiring, then run again",
+        ) from exc
 
 
 def _refuse_mocked_role(config: pytest.Config, role: str, record: InstrumentRecord) -> None:
@@ -429,7 +458,10 @@ def _judge_calibration(
 
 
 def _recover_orphans(
-    session: pytest.Session, pool: InstrumentPool, station: StationDefinition
+    session: pytest.Session,
+    pool: InstrumentPool,
+    station: StationDefinition,
+    roles: Collection[str] | None = None,
 ) -> None:
     """Open a dead process's orphaned channels on each switch this run connected (Y218 (7))."""
     session_id = session.stash.get(SESSION_ID_KEY, None) or UUID(int=0)
@@ -448,6 +480,8 @@ def _recover_orphans(
             )
 
     for role, resource in pool.switch_roles.items():
+        if roles is not None and role not in roles:
+            continue
         recover_switch_orphans(
             role,
             resource,

@@ -1,6 +1,6 @@
 """Bench is config-driven now — instruments come from the station YAML
 and pin↔channel routing comes from the fixture YAML. Tests iterate
-``context.connections`` and read each connection's ``instrument`` at its
+``connections`` and read each connection's ``instrument`` at its
 ``instrument_channel``, instead of naming an instrument per measurement.
 
 Two new step fields also land here (both in ``sequences/rail.yaml``):
@@ -30,33 +30,32 @@ from __future__ import annotations
 import pytest
 
 
-def test_rail_within_spec(verify, psu, context) -> None:
+def test_rail_within_spec(verify, psu, connections) -> None:
     """5 V in → 3.3 V out; iterate the rail_3v3 fixture connection."""
     psu.set_voltage(5.0)
     psu.set_current(0.5)
-    for connection in context.connections:
+    for connection in connections:
         reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
-        verify("v_rail", reading)
+        verify("rail_3v3", reading)
 
 
-def test_rail_holds_across_input(verify, psu, context, vin: float) -> None:
+def test_rail_holds_across_input(verify, psu, connections, vin: float) -> None:
     """Sweep vin; same connection iteration, same spec-driven limit."""
     psu.set_voltage(vin)
-    for connection in context.connections:
+    for connection in connections:
         reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
-        verify("v_rail", reading)
+        verify("rail_3v3", reading)
 
 
 @pytest.mark.testerkit_characteristics("rail_3v3")
 @pytest.mark.testerkit_connections(["vout_measure"])
-@pytest.mark.testerkit_limits(v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2})
+@pytest.mark.testerkit_limits(rail_3v3={"tolerance_pct": 2})
 def test_rail_inline_markers(verify, psu, connections) -> None:
-    """All three markers inline. ``connections`` fixture (sibling to
-    ``context.connections``) drives iteration."""
+    """All three markers inline; ``connections`` drives the iteration, as above."""
     psu.set_voltage(5.0)
     for connection in connections:
         reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
-        verify("v_rail", reading)
+        verify("rail_3v3", reading)
 
 
 def test_ovp_path(verify, psu, dmm) -> None:
@@ -80,16 +79,16 @@ def test_operator_choice(measure, prompt, psu, dmm) -> None:
     chosen = prompt("pick_fixture")
     assert chosen == "bench_01"
     psu.set_voltage(5.0)
-    measure("v_rail", dmm.measure_dc_voltage())
+    measure("rail_3v3", dmm.measure_dc_voltage())
 
 
 class TestIdle:
-    def test_idle_current(self, verify, context) -> None:
-        for connection in context.connections:
+    def test_idle_current(self, verify, connections) -> None:
+        for connection in connections:
             reading = connection.instrument.measure_current(connection.instrument_channel)
-            verify("i_idle", reading)
+            verify("idle_current", reading)
 
-    def test_no_load_voltage(self, verify, context) -> None:
-        for connection in context.connections:
+    def test_no_load_voltage(self, verify, connections) -> None:
+        for connection in connections:
             reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
-            verify("v_rail", reading)
+            verify("rail_3v3", reading)

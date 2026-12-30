@@ -26,7 +26,7 @@ take turns on one instrument.
   `instrument_channel`.
 - **`tests/test_dual_rail.py`** — one test, `test_vout_within_spec`. It
   never mentions a site, a channel number, or an index — it loops over
-  `context.connections` and passes each connection's `instrument_channel`
+  `connections` and passes each connection's `instrument_channel`
   to its `instrument`. The site's channel is written only in the fixture
   YAML.
 - **`testerkit.yaml`** — `default_station: bench_dual`, `default_fixture:

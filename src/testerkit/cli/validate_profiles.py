@@ -24,6 +24,7 @@ from testerkit.execution.profile_steps import (
 from testerkit.execution.profiles import mock_instruments_default
 from testerkit.execution.sequence import (
     CallableCheck,
+    ConnectionSets,
     StepVectors,
     StepWarning,
     check_calls,
@@ -92,7 +93,7 @@ def check_profile_file(
     sequences: Mapping[Path, bool],
     project: ProjectConfig | None,
     on_file: Callable[[Path | None], None] = lambda _: None,
-    connections: set[str] | None = None,
+    connections: ConnectionSets | None = None,
     check_callable: CallableCheck | None = None,
 ) -> ProfileCheck:
     """The profile of *path*: what it names, and the sequence it lays itself over.
@@ -239,7 +240,7 @@ def _against_sequence(
     stations: list[tuple[StationDefinition, list[str]]],
     sequences: Mapping[Path, bool],
     on_file: Callable[[Path | None], None],
-    connections: set[str] | None,
+    connections: ConnectionSets | None,
     check_callable: CallableCheck | None,
 ) -> ProfileCheck:
     """The profile of *path*, held to the sequence it names. *sequences* says of each

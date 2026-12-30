@@ -12,6 +12,38 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Docs, examples, the `testerkit init` test and error messages loop over the `connections` argument (Y394). It is the same object as `context.connections`, which keeps working.
+- **Breaking:** a limit of a test or step that names a characteristic the run's part doesn't have stops the run before its first step, with the name that is close to it. At the top of a sequence, and in a marker on a class or module, it is a warning, and the test that judges by it is errored. `testerkit validate` says the same.
+- **Breaking:** `len(connections)`, `connections.keys()`, `connections.values()` and `if connections:` are errors where a loop over `connections` is one, instead of giving nothing.
+- **Breaking:** a band of `bands:` that states only a tolerance, under a limit with `characteristic:`, is an error when the file is loaded: name the characteristic in the band.
+- A switch first connected during a test opens what a run that died left closed, as one connected before the first step does. A relay that no route used stayed closed.
+- `for_characteristic` doesn't visit an instrument under the step's `connections:` whose `function:` is another than the characteristic's.
+- An instrument that is busy when a test first uses it says to take it as an argument of the test, so that it is waited for.
+- `"name" in connections` is true for every name that `connections["name"]` finds, also a connection the step doesn't list. It was false for one, which skipped the checks under it. With no fixture selected it is an error, as `connections["name"]` is.
+- **Breaking:** a loop over a characteristic gives only connections whose `function` fits it, also when the step or test lists `connections:`. Before, a listed voltmeter was looped over for a `dc_current` characteristic, and 3.3 V was saved as 3.3 mA and judged. A listed connection of another function is left out of the loop. Where none of the listed ones fits, the loop is an error before it measures, and `testerkit validate` warns. List the connection that measures it, or leave `function` off the connection when it measures the characteristic another way. `connections["name"]` gives any connection, as before.
+- **Breaking:** a limit only judges; it no longer decides which pins a loop visits (Y393). A limit that names a characteristic adds no connection to the test and reserves no instrument, and a limit with only a tolerance no longer takes the characteristic of another limit. A step or test whose loop got its pins from a limit now lists the characteristic (`characteristics:` or `testerkit_characteristics`), or loops over `connections.for_characteristic("rail_3v3")`, which needs no list.
+
+  Before:
+
+  ```yaml
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+  ```
+
+  After, with the measurement named after its characteristic:
+
+  ```yaml
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    characteristics: [rail_3v3]
+    limits:
+      rail_3v3: {tolerance_pct: 2}
+  ```
+
+  A limit with only a tolerance under a characteristic's name is about that characteristic, also outside a loop and at the top of a sequence. A step may list fewer characteristics than its limits name; before, that was an error. A band that states only a tolerance takes no characteristic from the fields beside `bands`: name it in the band.
+
 - **Breaking:** without a sequence, tests with one name in different files are now different steps. They were saved as one step, with one outcome. In the results of a run, the failures by step, the history of a reading, rolled yield and the Measurements screen, each file's test counts by itself, and a list that shows both adds the file, as in `test_voltage (tests/test_a.py)`. Grouped answers from the queries, the HTTP API and the AI tools have a new `step_target` field that names the file and function; it is empty for a step of a sequence. In your own queries, group by `step_target` as well as `step_path`. HDF5 and TDMS exports give each such test its own group, named with its file. The step records of a run's answer have `step_target` too. The input-set reads (cells, days, values and sets; HTTP, AI tools, `testerkit` commands and Python) take an optional `step_target` to read one file's test. Runs that were already saved as merged stay merged.
 - **Breaking:** saved runs, events and channels have new names, with one new version of their formats (run file `0.3`, events `0.4`, channel file `0.3`). Data saved by 0.7.x still opens, under the new names. Scripts, filters and tools that read these names must change. Other tools that read a folder with files of both versions (DuckDB and pandas by default) show the renamed fields of one of them as empty, without a warning.
 
@@ -208,7 +240,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   `connections["vout_measure"]` and a loop over `connections` or `context.connections` give the same object, with `instrument` and `instrument_channel`. A name works without listing it in the step. `context.connections` is no longer `None` in a test without connections. TesterKit warns when a driver method with a `channel` argument used another channel than the wired one; before, the reading was saved under the wired channel without a word. An instrument that a test reaches through `pins`, `connections` or a connection its step lists, also one that comes from a characteristic, is now connected and reserved before the test; one that a test looks up with `context.connections["load"]` without listing it is at the lookup. A test that checked `context.connections is not None` before a loop should drop the check: a loop with nothing to visit is an error.
 
 - **Breaking:** taking the `connections` argument now asks for wiring, as taking `pins` does, so a run that started before may not start, or may ask which fixture: where no `--fixture`, profile or `default_fixture` names one, the only fixture that fits is chosen, none that fits is an error, and several are an error or a question ([#101](https://github.com/pragmatest-dev/testerkit/issues/101)). Name the fixture with `--fixture` or `default_fixture`. A test whose `testerkit_connections` gives channels, such as `dmm=["1"]`, needs none.
-- **Breaking:** the `connections` argument takes the instruments of all the site's connections, so one that is offline or can't be connected stops the run, also when the test doesn't use it, and one that another run holds is waited for ([#101](https://github.com/pragmatest-dev/testerkit/issues/101)). Connect it, mock it with `mock: true`, or take `context` and use `context.connections`, which takes only those of the step. The same holds for the instruments of a step's characteristics in a test that takes `context`.
+- **Breaking:** the `connections` argument takes the instruments of what its step lists (`characteristics:` or `connections:`), as a test that takes `context` does, and of all the site's connections when nothing is listed or a listed name can't be read before the test ([#101](https://github.com/pragmatest-dev/testerkit/issues/101), Y400). An instrument it takes that is offline or can't be connected stops the run, also when the test doesn't use it, and one that another run holds is waited for. Connect it, mock it with `mock: true`, or list on the step what the test measures.
 - `verify` and `measure` take `connection=`, also those imported from `testerkit`, so a reading outside a loop is saved with its pin, instrument and channel ([#101](https://github.com/pragmatest-dev/testerkit/issues/101), Y295).
 - A step or marker that lists `connections` or `characteristics`, with a test that uses none of their connections, now gives a warning; before, the step was errored ([#155](https://github.com/pragmatest-dev/testerkit/issues/155), Y296). A limit that names a characteristic asks for nothing.
 - **Breaking:** a fixture in a test file or test class with the name of an instrument of the station is now an error, as in `conftest.py`, also a wrapper such as `def dmm(dmm):`, and `testerkit validate` fails it; before, it replaced the instrument without a word ([#106](https://github.com/pragmatest-dev/testerkit/issues/106), Y302). Give it its own name, such as `def my_dmm(dmm):`.
@@ -267,6 +299,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - Failures by measurement and the step times of `timing_stats` identify a step by its path, as the failures by step do. Two calls of one sequence were one row, and one step's time was left out. A row of the failures by measurement is now named like `cold/rail_5v: v_rail` and has a `step_path`.
 - A run stopped during the settling time of a switch route opens the relays. They stayed closed, because the route was noted only after the wait.
 - A committed station, part or other definition file in a git submodule is saved with the run as committed ([#390](https://github.com/pragmatest-dev/testerkit/issues/390)). It was saved as modified.
+- A step with limits on characteristics at different pins no longer warns in every run about "a loop over `context.connections`" ([#365](https://github.com/pragmatest-dev/testerkit/issues/365)). The warning came also when the test has no such loop. A check in a loop that is at the pin of another characteristic still stops the step, and the error names both pins.
 - A programmatic `TestHarness.step()` that raises outside a vector now records the exception on the step and rolls its outcome up to the run, rather than reporting a completed step ([#406](https://github.com/pragmatest-dev/testerkit/issues/406)).
 - `--no-test-profile` now skips both `TESTERKIT_TEST_PROFILE` and the project's `default_profile`. Giving it with `--test-profile` is an error. The launch form also offers **(none)** when the server sets the variable ([#361](https://github.com/pragmatest-dev/testerkit/issues/361)).
 - The Measurements chart keeps the same legend order and colours when reloaded with the same conditions. Numeric inputs are ordered by value ([#395](https://github.com/pragmatest-dev/testerkit/issues/395)).

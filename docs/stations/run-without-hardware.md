@@ -56,7 +56,7 @@ pytest -v --mock-instruments -k rail_within_spec
 ```text
 sequences/rail.yaml::rail_within_spec FAILED                             [100%]
 ...
-E   testerkit.execution.verify.LimitFailure: v_rail = 4.0 V fails limit 3.234 ≤ v_rail ≤ 3.366 V
+E   testerkit.execution.verify.LimitFailure: rail_3v3 = 4.0 V fails limit 3.234 ≤ rail_3v3 ≤ 3.366 V
 ```
 
 Set the value back to `3.31`.
@@ -83,7 +83,7 @@ testerkit show <run id>
 ```text
 Measurements:
   v_overvoltage: 4.5 V [passed]  limit 4 to 5
-  v_rail: 3.31 V [passed]  limit 3.234 to 3.366
+  rail_3v3: 3.31 V [passed]  limit 3.234 to 3.366
 ```
 
 A sequence with `mocks` [runs only where the phase allows mocks](mocks.md#mocks-and-phases), as `development` does.

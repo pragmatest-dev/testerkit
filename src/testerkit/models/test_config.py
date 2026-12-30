@@ -1367,8 +1367,9 @@ class MeasurementLimitConfig(BaseModel):
       * **Characteristic policy** — ``characteristic: <id>`` plus
         ``tolerance_pct`` / ``tolerance_abs`` (and no ``nominal``) derives a
         window from the characteristic's nominal at the active vector params.
-        An entry stating no ``low`` / ``high`` / ``nominal`` uses the
-        characteristic too when it is the test's only one. A one-sided
+        An entry stating no ``low`` / ``high`` / ``nominal`` and no ``characteristic``
+        is about the characteristic its measurement is named after, else about the
+        test's only one (listed, or the loop's). A one-sided
         ``comparator`` takes its bound from the spec.
       * **Banded** — ``bands: [...]`` is a list of nested
         :class:`MeasurementLimitConfig` entries, each with its own
@@ -1723,6 +1724,11 @@ def band_limit(
     return row.model_copy(update={"unit": entry.unit})
 
 
+def _as_in_the_file(value: Any) -> str:
+    """A value of a limit as a file writes it, a ``{param: name}`` too."""
+    return f"{{param: {value.param}}}" if isinstance(value, ParamRef) else str(value)
+
+
 def _check_band(entry: MeasurementLimitConfig, row: MeasurementLimitConfig, field: str) -> None:
     """A band is a complete limit, which can judge without the fields beside `bands:`."""
     if row.bands:
@@ -1730,6 +1736,16 @@ def _check_band(entry: MeasurementLimitConfig, row: MeasurementLimitConfig, fiel
             field=f"{field}.bands",
             problem="a band can't have bands of its own",
             fix="write each as a band of the limit, with all its conditions under `when`",
+        )
+    of_nothing = (row.low, row.high, row.nominal, row.callable, row.characteristic)
+    tolerance = row.tolerance_pct is not None or row.tolerance_abs is not None
+    if entry.characteristic and tolerance and all(value is None for value in of_nothing):
+        raise ConfigError(
+            field=field,
+            problem="the band states a tolerance of no characteristic; a band takes nothing "
+            "from the fields beside `bands`, `characteristic` neither",
+            fix="name the characteristic in the band: "
+            f"`characteristic: {_as_in_the_file(entry.characteristic)}`",
         )
     try:
         check_units_meet(entry.unit, row.unit, project_names_and_units())

@@ -176,7 +176,11 @@ from testerkit.execution.sequence import (
     unused_param_text,
     unused_params,
 )
-from testerkit.execution.sidecar import check_limit_names
+from testerkit.execution.sidecar import (
+    check_limit_names,
+    unknown_characteristic_error,
+    unknown_characteristics,
+)
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.step_timeout import (
@@ -264,7 +268,6 @@ from testerkit.pytest_plugin.autouse import (
     end_item_vector,
     limits_of,
     note_break,
-    warn_of_shared_loops,
 )
 from testerkit.pytest_plugin.helper_asserts import assert_counts, register_helper_asserts
 from testerkit.pytest_plugin.helpers import (
@@ -334,6 +337,7 @@ from testerkit.pytest_plugin.helpers import (
     yaml_names,
 )
 from testerkit.pytest_plugin.markers import (
+    DEFAULT_LIMITS,
     FILE_LAYERS,
     FILE_LIMITS,
     REPLACED_MARKS,
@@ -1741,9 +1745,9 @@ def _start_after_collection(session: pytest.Session) -> None:
         station_model = load_run_station(config)
         if station_model is not None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
-        warn_of_shared_loops(session)
     # What can be known now is checked before anything connects or anyone is asked for a serial.
     _check_limit_names(session)
+    _check_limit_characteristics(session)
     _check_launch(session)
     _ask_run_inputs(config)
     _resolve_serials(config)
@@ -1841,6 +1845,53 @@ def _check_limit_names(session: pytest.Session) -> None:
                     check_limit_names(name, limits[name], parts[0] if parts else None, supplied)
                 except ConfigError as exc:
                     raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
+
+
+def _check_limit_characteristics(session: pytest.Session) -> None:
+    """Refuse, before anything runs, a limit of a test or step that names a characteristic the
+    run's part doesn't have. One that several tests get, from the top of a sequence or a marker
+    of a class or module, warns: not every one of them may measure it, and the one that does
+    errors."""
+    config = session.config
+    goes_on = config.option.continue_on_collection_errors
+    if config.option.collectonly or is_worker_mode() or (session.testsfailed and not goes_on):
+        return
+    with _config_errors_as_usage():
+        choice = select_part(config)
+        part = load_part(choice[0]) if choice else None
+    if part is None:
+        return
+    warned: set[str] = set()
+    for item in session.items:
+        if (
+            not isinstance(item, pytest.Function)
+            or _CONFIG_SKIP in item.stash
+            or _certainly_skipped(item)
+        ):
+            continue
+        with _config_errors_as_usage():
+            limits = limits_of(item)[0]
+        own = _own_limit_names(item)
+        for name, limit in limits.items():
+            for char_id in unknown_characteristics(limit, [part]):
+                error = unknown_characteristic_error(part, char_id, field=f"limits.{name}")
+                if name in own:
+                    raise pytest.UsageError(f"{item.nodeid}: {error}")
+                if str(error) not in warned:
+                    warned.add(str(error))
+                    show_config_warning(str(error))
+
+
+def _own_limit_names(item: pytest.Function) -> set[str]:
+    """The limits of *item* that are its own test's or step's, and no other's."""
+    # A sequence step's markers hold every layer merged: its test's own are on the function,
+    # and the file says which names it and the step state.
+    step = isinstance(item, SequenceStepItem)
+    marks = marks_of(item.obj) if step else item.own_markers
+    names = {n for m in marks if m.name == "testerkit_limits" for n in m.kwargs}
+    if step:
+        names |= item.stash.get(FILE_LIMITS, frozenset())
+    return names - item.stash.get(DEFAULT_LIMITS, frozenset())
 
 
 def _check_launch(session: pytest.Session) -> None:
@@ -3476,12 +3527,26 @@ def reserve_looked_up(item: pytest.Item, connection: FixtureConnection, route_ma
         elif pool.holds_reservation(role):
             continue
         hold = _lookup_hold(item)
-        if channels:
-            pool.reserve_channels(role, channels, timeout=0)
-            route_manager.refuse_when_busy(connection.name)  # also a route closed by a script
-        else:
-            pool.reserve(role, step_index=hold.step_index, step_retry=hold.step_retry)
+        try:
+            if channels:
+                pool.reserve_channels(role, channels, timeout=0)
+                route_manager.refuse_when_busy(connection.name)  # also a route closed by a script
+            else:
+                pool.reserve(role, step_index=hold.step_index, step_retry=hold.step_retry)
+        except ResourceInUse as exc:
+            exc.args = (f"{exc}. {_how_to_wait_for(role)}",)
+            raise
         hold.held.taken.append((role, channels))
+
+
+def _how_to_wait_for(role: str) -> str:
+    """How a test gets the instrument of *role*, one it took at first use, waited for. What
+    a step lists can select other connections too, or contradict its characteristics."""
+    return (
+        "A connection the step doesn't list is reserved when the test first uses it, and is not "
+        "waited for. To reserve it before the test starts, and wait for it, take the instrument "
+        f"as an argument of the test (`{role}`)"
+    )
 
 
 def _lookup_hold(item: pytest.Item) -> _StepHold:
@@ -7028,6 +7093,7 @@ def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str])
     apply_entry_markers(item, entry)
     item.stash[FILE_LIMITS] = frozenset(effective.file_limits)
     item.stash[FILE_LAYERS] = effective.limit_layers
+    item.stash[DEFAULT_LIMITS] = frozenset(effective.default_limits)
     if effective.removed_limits:
         removed = dict.fromkeys(effective.removed_limits)
         item.add_marker(pytest.mark.testerkit_limits(**removed))

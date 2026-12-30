@@ -201,7 +201,7 @@ Emit: <gate-result phase="2-run" action="stop|continue" />
 Goal: operators edit limits and sweeps without touching code.
 
 <step id="3.1">
-Read testerkit_project(action="read", path="docs:sequences/write-a-sequence"). Move the inline limits and sweeps into `sequences/<part>.yaml`. Each step names a test (`path.py::function` or `path.py::TestClass::method`) and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or `{characteristic: <id>, tolerance_pct: <n>}` to bind to a part characteristic (needs rung 3).
+Read testerkit_project(action="read", path="docs:sequences/write-a-sequence"). Move the inline limits and sweeps into `sequences/<part>.yaml`. Each step names a test (`path.py::function` or `path.py::TestClass::method`) and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or, to bind to a part characteristic (needs rung 3), `<id>: {tolerance_pct: <n>}` for a measurement named after it (give a measurement its own name, with `characteristic: <id>` in the limit, only where one characteristic is measured more than once). A limit adds no pins to a loop: a step that loops over connections lists `characteristics:`, or the test uses `for_characteristic`.
 
 ```yaml
 # sequences/<part>.yaml
@@ -253,7 +253,7 @@ End with specific observations about the spec — missing guardbands, additional
 - "I notice the efficiency spec varies with load. Should we test at all three load points?"
 - "The thermal limits assume natural convection. Are you adding a heatsink?"
 
-If a sequence exists (rung 2), offer to bind its limits to the characteristics with `{characteristic: <id>, tolerance_pct: <n>}`.
+If a sequence exists (rung 2), offer to bind its limits to the characteristics: rename each measurement to its characteristic and state `<id>: {tolerance_pct: <n>}`.
 </step>
 
 <gate id="4">
