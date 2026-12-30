@@ -10,6 +10,7 @@ import pyarrow as pa
 import pytest
 
 from testerkit.data.old_names import (
+    _rename_channel_event,
     _rename_event,
     _rename_event_table,
     upgrade_channel_record,
@@ -167,10 +168,13 @@ def test_run_table_without_these_columns_is_unchanged():
     ],
 )
 def test_event(saved: dict[str, Any], expected: dict[str, Any]):
-    once = _rename_event(dict(saved))
+    def rename(data: dict[str, Any]) -> dict[str, Any]:
+        return _rename_channel_event(_rename_event(dict(data)))
+
+    once = rename(saved)
 
     assert once == expected
-    assert _rename_event(dict(once)) == expected
+    assert rename(once) == expected
 
 
 def test_event_table_renames_the_column_and_the_json():

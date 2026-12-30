@@ -36,7 +36,7 @@ from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import InstrumentConfigure
+from testerkit.data.events import InstrumentConfigured
 from testerkit.data.models import Waveform
 from testerkit.env_vars import check_yes_no_variables
 from testerkit.execution._state import get_current_run_scope, get_current_step
@@ -437,7 +437,7 @@ class StationConnection:
             self._pool.disconnect(role)
 
     def configure(self, role: str, method: str, **parameters: Any) -> None:
-        """Emit an InstrumentConfigure event for a UI-initiated operation.
+        """Emit an InstrumentConfigured event for a UI-initiated operation.
 
         Use this for actions the UI performs that aren't driver method calls
         (e.g., starting continuous acquisition, changing display mode).
@@ -450,7 +450,7 @@ class StationConnection:
         if self._event_log is None:
             return
         self._event_log.emit(
-            InstrumentConfigure(
+            InstrumentConfigured(
                 session_id=self._session_id,
                 instrument_role=role,
                 method=method,

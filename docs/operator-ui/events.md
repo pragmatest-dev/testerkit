@@ -9,7 +9,7 @@ The Events screen lists what happened during runs, in the order it was recorded.
 The title on the screen is **Event Log**. Each row is an [event](../data/events.md):
 
 - **Timestamp**, to the millisecond, in the time zone of your browser.
-- **Type**, such as `run.started`, or `test.measurement` for one saved value.
+- **Type**, such as `run.started`, or `measurement.recorded` for one saved value.
 - **Role**, the instrument's name in the station file, such as `dmm`.
 - **Summary**, for example the value of a measurement or the unit's serial number. Many types have none.
 

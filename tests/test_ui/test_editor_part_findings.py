@@ -139,7 +139,7 @@ class _Query:
         temperature = DynamicFieldDescriptor(
             role=FieldRole.INPUT,
             name="temperature",
-            value_types=["scalar:int", "scalar:float"],
+            value_types=["int", "float"],
         )
         return ColumnSchema(fixed=[], fields=[temperature])
 
@@ -147,7 +147,7 @@ class _Query:
         found = []
         for minute, temperature, value in self.taken:
             when = datetime(2030, 1, 1, 0, minute, tzinfo=UTC)
-            if x == "measurement_timestamp":
+            if x == "measured_at":
                 found.append(ParametricRow(x=when, y=value, group="a"))
             elif x == "step_path":
                 found.append(ParametricRow(x="a", y=value, group="V"))

@@ -2117,10 +2117,10 @@ class InstrumentToggle:
         if evt.get("role") != self.role:
             return
 
-        if et == "fixture.instrument_connected":
+        if et == "instrument.connected":
             self._other_sessions.add(sid)
             self._sync()
-        elif et == "fixture.instrument_disconnected":
+        elif et == "instrument.disconnected":
             self._other_sessions.discard(sid)
             self._sync()
 

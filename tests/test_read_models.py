@@ -42,7 +42,7 @@ from testerkit.data.backends.parquet import materialize_run_to_parquet
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.events import (
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     RunStarted,
     StepEnded,
     StepStarted,
@@ -280,8 +280,8 @@ def _query_io_table(table: str, run_id: str) -> list[dict]:
         f"""
         SELECT file_path, run_id, step_index, step_path, step_retry,
                vector_index, vector_outer_index, vector_retry, ordinal, index,
-               name, value_type, value_int, value_double, value_bool,
-               value_text, value_timestamp, value_json, unit, uut_pin
+               name, value_type, value_int, value_float, value_bool,
+               value_str, value_datetime, value_json, unit, uut_pin
         FROM {table}
         WHERE run_id = '{run_id}'
         ORDER BY step_index, COALESCE(vector_index, -1), ordinal
@@ -398,7 +398,7 @@ def test_run_detail_run_matches_runs_query(scenario: _Scenario) -> None:
     _assert_shared_fields_equal(
         local_run.model_dump(),
         detail.run.model_dump(),
-        ignore=frozenset({"file_path", "duration_s"}),
+        ignore=frozenset({"file_path", "duration_seconds"}),
     )
 
 
@@ -745,19 +745,19 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 # BigQuery tables by the slim models', so none of these may move when at-rest
 # models are added (a change forks the collection / orphans the tables).
 _PINNED_FINGERPRINTS: dict[str, str] = {
-    "runs": "49a372592d52d741277ed51c8d6c73db442351604975ee9072e632ba72e3f58f",
-    "steps": "f43ac50cfd04366e3d1c3e0bd5d1e984851b90a2da9a502b5692fedfd505882c",
-    "vectors": "78bb885c00291d37ea225a321bdb5feb7a031a399bf23b9a54055de38b3aa452",
-    "measurements": "f9e76f0b3dea81246069058671e7c82057067f484c23eff2010d1ae89aea3d56",
-    "inputs": "66e2168b86b1a00e6e4b29f0156e3cd85d84e08c8c78eccca19eb166ccf64302",
-    "outputs": "a677aa05be7201a557665500a678ccebb1fb0559ba78fba06e299a46f6f8dc80",
-    "measurements_slim": "565ea1cd696706661fdc78016cc7357a754c941d1accadb484b1df6ab6699e3d",
-    "runs_slim": "a9856f6194f142e10a241be2826b3880e17457f6c524a85652b88ccdb2475ca6",
-    "steps_slim": "b4a6c59055c0454c2a4b677daeeab2497e0682ed2ed07a76d75c7a949c50e9d7",
-    "steps_catalog": "4a583013e4cac78a4cd7c056fcd7ff76b991923903dfde5e1d1dad4c29ffb7ff",
-    "inputs_catalog": "e39ae65fda0784f3f63263d817d2affe42fbf8881347ff1177bc6ce783d5c2d8",
-    "outputs_catalog": "9c5d54ae3b336236a663001c00a087db26ffc0a42775dca1064b4fe4c84ac8e0",
-    "runs_catalog": "90c51e8cf642126320027bb82ab7146ecf6c4d5410b68622ee62ef0e1406ae59",
+    "runs": "0ed70cd84b680547145eacff3fdcffbed9d2563e4e4ada66030216b36d50c43f",
+    "steps": "0cdb0e0f4358eb74e3543e4fddb409259284910f5d8c734baa2d43d9749151d4",
+    "vectors": "5c460fe3b5e999ec56db4ee6d0be68b809f68f9560e928556231b3a07c5565d4",
+    "measurements": "aec06eac4ea867366d680b6231e4b6244a48d7c4d2c11c2ba06babcc2254e049",
+    "inputs": "d190b2de3eb044d100e75fd222e3b5d635edd88e61cb72522e7c138830035587",
+    "outputs": "b0faf17c8bee42643122bc78401c9e00c12b8caf4197dd23f901ba43693a536d",
+    "measurements_slim": "e3c950c96dcafd9e5421eb77f2ed3d6dc8b892d2c789b1d5321f6a061a429daa",
+    "runs_slim": "95d78595b932f35f40354db15bee5384c183cf3a4f68c7a32c87966663206e05",
+    "steps_slim": "fadc976c619d481ee0999cf13f86d59e4f03e1702d56dfe25724d140945bf88e",
+    "steps_catalog": "1cd4d5c6f985c9c733bb978c385c0d038426dbede8ceb64015436580e8b2b11d",
+    "inputs_catalog": "8ad9efc7fcf2e08184c71e7951b3ffd3c97d5dda446d7bb602e8099164b6bef8",
+    "outputs_catalog": "2d343720ae2bde904877dc54adc7611a876ce5b63f0f95f5a3f0d0d8f7c20e48",
+    "runs_catalog": "5c59b6e9f4d74401ebe4ae7d0d510c42139d80c873d88cdeb969cceb655010fe",
 }
 # D28 P1b: the two run fields `station_utc_offset_minutes` and `station_timezone` joined the
 # run projection and the shared run-context columns (owner ruling, docs/48 2026-11-21), so these
@@ -822,6 +822,10 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # measurement_combinations_catalog 10085637..., station_days_catalog 1232c644...).
 # Each forks its server store (`X__{fp8}`).
 
+# The names of saved data (Y357, Y358, Y368, Y369): the measurement time, the duration and value
+# columns and the `value_type` words were renamed and the runs stamp is `0.3`, so every model moved.
+# Each forks its server store (`X__{fp8}`).
+
 # D28 P1: these two catalogs' identity grew `characteristic` and `uut_pin` (the
 # four-field measurement identity: step + name + characteristic ID + pin), so their
 # fingerprints moved on purpose. Before: measurements_catalog
@@ -829,9 +833,9 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # fcd721687d49fc08b379ff5cc4a649854634af5510e2a3782c39569db700e1dc. Each forks its Firestore
 # collection (`X__{fp8}`), so the server backfills and flips a pointer.
 _MOVED_FINGERPRINTS: dict[str, str] = {
-    "measurements_catalog": "0c3c1af85ec0f0a3f3fd6e2998868034c864ee9cbae956fbb1b694edee2e9e40",
+    "measurements_catalog": "461a2117324f6c2e00c6fa5714672b0ad15ef7aafd2c22cffe853e89f6f223f3",
     "inputs_measurements_catalog": (
-        "9a51b6d09606529a881dfa0c241f0f5a9cf59d5f4164bd360d437aefb2c07032"
+        "c7a0dca4bf3c89677a9afa4b8012bdd122ae08fd187496584c72a14964ca0d58"
     ),
 }
 
@@ -846,16 +850,18 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 # `input_sets_catalog` and `measurements_run_summary` moved again with Y243: the input-set text
 # writes NaN and infinity as words, so that it is strict JSON. The text of finite values, and so
 # their `input_set_code`, is unchanged.
+# `input_sets_catalog` and `measurements_run_summary` also carry the input-set code, which is
+# hashed with the field names of 0.7, so codes are the same as before the rename.
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "827b3aa6c006dc016e6d907cbffff77ef519b2a33a3430332fb53f30b9e66b0f",
-    "measurements_day_summary": "4c28f4976928303d884813e7eb17ff11896f07b3c831a4758e368ab6a390597b",
-    "input_sets_catalog": "f198358699d50a863cc02096af2cc092a8b0ea51df5cca2fde0b719245d18188",
+    "measurements_run_summary": "7a51ae404704ffd06a608199ebfc9ee2e3858ce946bb021189be5c44267a4dc4",
+    "measurements_day_summary": "4701ab877b52bd43e31c7b82caa3c43591cea7647cbad60ee9226d95a803dad4",
+    "input_sets_catalog": "92d3edd36ebf6d1d9b3c26d652dbfa39342722b40573f8523de591eb0a22c83e",
     "measurement_combinations_catalog": (
-        "e9ca342cebed0b113d9c11121b9cc23074695b9770fbfb636d784d6e6eb9b829"
+        "b3c227fbddd226c0ba70adb1d5f66915a507219fd6bc2f865c421e617dc8f66d"
     ),
     # D28 P3a reopen (docs/48 2026-12-12): the station-day catalog behind the day-axis label.
-    "station_days_catalog": "301db0211da764c6f84946461bffdc5629085e6fffee34debfc9d526c46c8a09",
+    "station_days_catalog": "b32d0cb0ca530ff8f82ab6db353d05d32d93a799df6f54afb0eacd4d27a32ee4",
 }
 
 _AT_REST_MODELS = (
@@ -982,7 +988,7 @@ def test_at_rest_runs_match_run_detail_and_runs_query(scenario: _Scenario) -> No
     _assert_shared_fields_equal(
         local_run.model_dump(),
         derived.runs_at_rest[0].model_dump(),
-        ignore=frozenset({"duration_s"}),
+        ignore=frozenset({"duration_seconds"}),
     )
 
 
@@ -1158,7 +1164,7 @@ def test_at_rest_measurements_carry_only_their_own_retry_attempts_inputs(
         ]
         assert len(row.inputs) == len(want) == 1
         _assert_shared_fields_equal(want[0], row.inputs[0].model_dump())
-    assert [r.inputs[0].value_double for r in rows] == [3.3, 5.0]
+    assert [r.inputs[0].value_float for r in rows] == [3.3, 5.0]
 
 
 def test_slim_measurements_fan_out_retry_inputs_known_limitation(
@@ -1173,7 +1179,7 @@ def test_slim_measurements_fan_out_retry_inputs_known_limitation(
     rows = sorted(derived.measurements, key=lambda r: r.vector_retry or 0)
     assert [r.vector_retry for r in rows] == [0, 1]
     for row in rows:
-        assert sorted(e.value_double or 0.0 for e in row.inputs) == [3.3, 5.0]
+        assert sorted(e.value_float or 0.0 for e in row.inputs) == [3.3, 5.0]
 
 
 # --------------------------------------------------------------------------- #
@@ -1256,7 +1262,13 @@ def _synthetic_run(
     acc.on_event(started_event)
     for name, value in (observed or {}).items():
         acc.on_event(
-            Observation(session_id=session_id, run_id=run_id, name=name, value=value, level="run")
+            OutputRecorded(
+                session_id=session_id,
+                run_id=run_id,
+                name=name,
+                value=value,
+                level="run",
+            )
         )
     carriers: dict[tuple[str, int, int], list[_Meas]] = {}
     for m in measurements:
@@ -1378,8 +1390,8 @@ def test_run_summary_in_body_retry_keeps_each_attempts_own_set(
     assert rows["retried"].input_set_code != rows["final"].input_set_code
     # The catalog holds the full set behind each code: attempt 0 carried vin 3.3, attempt 1 vin 5.0.
     sets = {s.input_set_code: s.input_set for s in derived.catalog.input_sets}
-    assert '"value_double":3.3' in sets[rows["retried"].input_set_code]
-    assert '"value_double":5.0' in sets[rows["final"].input_set_code]
+    assert '"value_float":3.3' in sets[rows["retried"].input_set_code]
+    assert '"value_float":5.0' in sets[rows["final"].input_set_code]
     assert rows["retried"].measurement_outcome == "failed"
     assert rows["final"].measurement_outcome == "passed"
 
@@ -1662,8 +1674,8 @@ def test_run_summary_input_set_code_is_pinned() -> None:
     try:
         entries = (
             "[{'ordinal': 0, 'index': 0, 'name': 'vin', 'value_type': 'double', 'value_int': NULL,"
-            " 'value_double': 5.0, 'value_bool': NULL, 'value_text': NULL,"
-            " 'value_timestamp': NULL::TIMESTAMPTZ, 'value_json': NULL, 'unit': 'V',"
+            " 'value_float': 5.0, 'value_bool': NULL, 'value_str': NULL,"
+            " 'value_datetime': NULL::TIMESTAMPTZ, 'value_json': NULL, 'unit': 'V',"
             " 'uut_pin': NULL}]"
         )
         con.execute(f"CREATE TABLE s AS SELECT {entries} AS inputs")
@@ -1677,7 +1689,7 @@ def test_run_summary_input_set_code_is_pinned() -> None:
         con.close()
     assert text == (
         '[{"name":"vin","uut_pin":null,"value_type":"double","value_int":null,'
-        '"value_double":5.0,"value_bool":null,"value_text":null,"value_timestamp":null,'
+        '"value_float":5.0,"value_bool":null,"value_str":null,"value_datetime":null,'
         '"value_json":null,"unit":"V"}]'
     )
     assert code == "6c1e4d58287efd8b"

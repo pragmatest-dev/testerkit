@@ -23,9 +23,9 @@ from pydantic import ValidationError
 from testerkit.config_errors import ConfigError
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import (
-    IdentityVerified,
     InstrumentConnected,
     InstrumentDisconnected,
+    InstrumentIdentityVerified,
     InstrumentReleased,
     InstrumentReserved,
 )
@@ -467,10 +467,10 @@ class InstrumentPool:
                     events, self._captured = self._captured, None
                     held.taken.extend(entry for entry in entries if entry in taken.taken)
                     taken.taken.clear()
-                    waited_ms = (time.monotonic() - waited_since) * 1000.0 if blocker else 0.0
+                    waited_seconds = time.monotonic() - waited_since if blocker else 0.0
                     for event in events:
                         if isinstance(event, InstrumentReserved) and event.role == blocker:
-                            event = event.model_copy(update={"waited_ms": waited_ms})
+                            event = event.model_copy(update={"waited_seconds": waited_seconds})
                         self._emit_reservation(event)
                     return
                 self.release_all(taken, step_index=step_index, step_retry=step_retry)
@@ -721,9 +721,9 @@ class InstrumentPool:
                 time.sleep(_RETRY_SECONDS)
         finally:
             self._captured = outer
-        waited_ms = (time.monotonic() - started) * 1000.0
+        waited_seconds = time.monotonic() - started
         for event in events:
-            self._emit_reservation(event.model_copy(update={"waited_ms": waited_ms}))
+            self._emit_reservation(event.model_copy(update={"waited_seconds": waited_seconds}))
 
     def _take_whole_switch(self, role: str, timeout: float) -> None:
         resource = self._switch_roles[role]
@@ -785,7 +785,7 @@ class InstrumentPool:
                         f"instrument server could not reserve role {role!r}: "
                         f"{exc or type(exc).__name__}"
                     ) from exc
-                waited_ms = (time.monotonic() - t0) * 1000.0
+                waited_seconds = time.monotonic() - t0
                 record = self._records.get(role)
                 if self._event_log is not None and record is not None:
                     self._emit_reservation(
@@ -794,7 +794,7 @@ class InstrumentPool:
                             run_id=self._run_id,
                             role=role,
                             resource_name=record.resource_name,
-                            waited_ms=waited_ms,
+                            waited_seconds=waited_seconds,
                             step_index=step_index,
                             step_retry=step_retry,
                         )
@@ -813,7 +813,7 @@ class InstrumentPool:
                         run_id=self._run_id,
                         role=role,
                         resource_name=record.resource_name,
-                        waited_ms=0.0,
+                        waited_seconds=0.0,
                         step_index=step_index,
                         step_retry=step_retry,
                     )
@@ -823,7 +823,7 @@ class InstrumentPool:
         meta = self._holder_meta(role)
         t0 = time.monotonic()
         lock = acquire_resource(record.resource_name, meta, timeout=timeout)
-        waited_ms = (time.monotonic() - t0) * 1000.0
+        waited_seconds = time.monotonic() - t0
         self._locks[role] = lock
         self._lock_counts[role] = self._lock_counts.get(role, 0) + 1
         if self._event_log is not None:
@@ -833,7 +833,7 @@ class InstrumentPool:
                     run_id=self._run_id,
                     role=role,
                     resource_name=record.resource_name,
-                    waited_ms=waited_ms,
+                    waited_seconds=waited_seconds,
                     step_index=step_index,
                     step_retry=step_retry,
                 )
@@ -1111,7 +1111,7 @@ class InstrumentPool:
         if not self._event_log:
             return
         self._event_log.emit(
-            IdentityVerified(
+            InstrumentIdentityVerified(
                 session_id=self._session_id,
                 run_id=self._run_id,
                 role=role,

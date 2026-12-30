@@ -647,14 +647,14 @@ def _run_events(*more: dict[str, Any]) -> list[dict[str, Any]]:
             "occurred_at": "2026-12-07T10:00:00+00:00",
             "session_id": session,
         },
-        {"event_type": "test.steps_discovered", "items": [{}, {}]},
+        {"event_type": "steps.discovered", "items": [{}, {}]},
         *more,
     ]
 
 
 def _step(kind: str, name: str, *, outer: int | None = None, retry: int = 0) -> dict[str, Any]:
     return {
-        "event_type": f"test.step_{kind}",
+        "event_type": f"step.{kind}",
         "step_name": name,
         "step_path": name,
         "vector_outer_index": outer,

@@ -646,7 +646,7 @@ def _export_events(
             click.echo(note)
     if not written:
         why = ""
-        if not any(e.get("event_type") == "test.measurement" for e in events):
+        if not any(e.get("event_type") == "measurement.recorded" for e in events):
             why = f": {subject} has no measurements"
         click.echo(f"No file written{why}.", err=True)
 

@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.test_config import Limit
 
 
@@ -247,8 +248,30 @@ def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     return result
 
 
-class Measurement(BaseModel):
+class RefusesOldNames(BaseModel):
+    """For a class that code of your own can construct: a field's old name is an error that
+    gives the new one, where it would otherwise be ignored without a word."""
+
+    renamed_fields: ClassVar[Mapping[str, str]] = {}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_old_names(cls, data: Any) -> Any:
+        if isinstance(data, Mapping):
+            for old, new in cls.renamed_fields.items():
+                if old in data:
+                    raise ConfigError(
+                        field=old,
+                        problem=f"{cls.__name__} has no {old!r}; it is now {new!r}",
+                        fix=f"pass {new!r}",
+                    )
+        return data
+
+
+class Measurement(RefusesOldNames):
     """A single measurement with optional limit checking."""
+
+    renamed_fields: ClassVar[Mapping[str, str]] = {"timestamp": "measured_at"}
 
     name: str
     step_path: str = ""
@@ -261,7 +284,7 @@ class Measurement(BaseModel):
     characteristic: str | None = None  # Characteristic ID for structured traceability
     spec_ref: str | None = None  # Human-readable spec reference with conditions
     limit_comparator: str | None = None  # ATML comparator: EQ, NE, GE, LE, GELE, etc.
-    timestamp: datetime = Field(default_factory=_utcnow)
+    measured_at: datetime = Field(default_factory=_utcnow)
 
     # Traceability (ATML: signal routing)
     uut_pin: str | None = None  # Which UUT pin was measured

@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from testerkit.data.channels.store import ChannelStore
-from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
+from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
 from testerkit.data.models import Waveform
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 
@@ -96,7 +96,7 @@ class TestInstrumentEventBuilderConfigure:
 
         assert len(log.events) == 1
         event = log.events[0]
-        assert isinstance(event, InstrumentConfigure)
+        assert isinstance(event, InstrumentConfigured)
         assert event.method == "configure_range"
         assert event.parameters == {"auto": True}
 

@@ -47,7 +47,7 @@ def upgrade_event(data: dict[str, Any]) -> dict[str, Any]:
     _upgrade_sources(data)
     old_type = data.get("event_type")
     if old_type not in EVENT_TYPES:
-        return data
+        return _rename_event(data)
     data["event_type"] = EVENT_TYPES[old_type]
     if "dialog_id" in data:
         data["prompt_id"] = data.pop("dialog_id")
@@ -82,6 +82,24 @@ def upgrade_event_table(table: pa.Table) -> pa.Table:
 
     A file written by this release is returned as it is.
     """
+    stamp = (table.schema.metadata or {}).get(b"schema_version")
+    if stamp == CURRENT_SCHEMA_VERSION[SchemaStore.EVENTS_ENVELOPE].encode():
+        return table
+    upgraded = _rename_event_table(_upgrade_prompt_table(table))
+    if upgraded is table:
+        return table
+    # Stamped as what it is now: a server that does not know these names refuses the rows, and
+    # they are sent again once it does.
+    return upgraded.replace_schema_metadata(
+        {
+            b"schema_version": CURRENT_SCHEMA_VERSION[SchemaStore.EVENTS_ENVELOPE].encode(),
+            EVENT_CATALOG_VERSION_KEY: EVENT_CATALOG_VERSION.encode(),
+        }
+    )
+
+
+def _upgrade_prompt_table(table: pa.Table) -> pa.Table:
+    """The prompt and auto-answer names, which only a file with ``dialog_id`` holds."""
     if _OLD_FILE_COLUMN not in table.column_names:
         return table
     types = table.column("event_type").to_pylist()
@@ -105,19 +123,13 @@ def upgrade_event_table(table: pa.Table) -> pa.Table:
             continue
         index = table.column_names.index(name)
         table = table.set_column(index, name, pa.array(values, pa.string()))
-    # Stamped as what it is now: a server that does not know these names refuses the rows, and
-    # they are sent again once it does.
-    return table.replace_schema_metadata(
-        {
-            b"schema_version": CURRENT_SCHEMA_VERSION[SchemaStore.EVENTS_ENVELOPE].encode(),
-            EVENT_CATALOG_VERSION_KEY: EVENT_CATALOG_VERSION.encode(),
-        }
-    )
+    return table
 
 
-# The names that the next format of saved data uses (Y277, Y357, Y358, Y367-Y369, Y375, Y376).
-# No reader of TesterKit calls what follows yet. Each function takes data in the layout of 0.7.x,
-# gives data that already has these names back unchanged, and leaves the version stamp alone.
+# The names that saved data uses since its new format (Y277, Y357, Y358, Y367-Y369, Y375, Y376).
+# Runs and events are read through these; channels not yet (``_rename_channel_event``,
+# :func:`upgrade_channel_table`, :func:`upgrade_channel_record`). Each function gives data that
+# already has the new names back unchanged.
 
 # Event type to the one of the next format. ``instrument.set`` is not here: whether it needs another
 # word is open.
@@ -139,7 +151,7 @@ _RENAMED_TYPES = {
     "file.checkpoint": "file.checkpointed",
 }
 # Types that keep their name and have a renamed field.
-_RENAMED_FIELDS_ONLY = frozenset({"instrument.reserved", "channel.started", "channel.ended"})
+_RENAMED_FIELDS_ONLY = frozenset({"instrument.reserved"})
 
 # What ``source_method`` of a channel said when the test's own code recorded the sample (Y367).
 _OWN_CODE = frozenset({"observe", "stream", "remote"})
@@ -204,7 +216,16 @@ def _rename_event(data: dict[str, Any]) -> dict[str, Any]:
     elif event_type == "instrument.reserved" and "waited_ms" in data:
         waited = data.pop("waited_ms")
         data["waited_seconds"] = None if waited is None else waited / 1000
-    elif event_type == "channel.started":
+    return data
+
+
+def _rename_channel_event(data: dict[str, Any]) -> dict[str, Any]:
+    """The renamed fields of ``channel.started`` and ``channel.ended`` (Y367, Y375).
+
+    No reader calls this yet: it comes with the channel files.
+    """
+    event_type = data.get("event_type")
+    if event_type == "channel.started":
         if "source_method" in data:
             method = data.pop("source_method")
             data["driver_method"] = _driver_method(method) or None
@@ -216,6 +237,8 @@ def _rename_event(data: dict[str, Any]) -> dict[str, Any]:
 
 def _rename_event_table(table: pa.Table) -> pa.Table:
     """The rows of one event file with the next names, in ``event_type`` and in the JSON."""
+    if not {"event_type", "json"} <= set(table.column_names):
+        return table
     types = table.column("event_type").to_pylist()
     payloads = table.column("json").to_pylist()
     changed = False
@@ -400,10 +423,13 @@ def _as_saved(table: pa.Table) -> pa.Table:
     return table
 
 
-# Event files of 0.7.0 on are of epoch 0.2. The rename is one adapter, on the envelope; the
-# payload catalog of the same files needs nothing more.
-register_adapter(SchemaStore.EVENTS_ENVELOPE, "0.2", upgrade_event_table)
-register_adapter(SchemaStore.EVENT_CATALOG, "0.2", _as_saved)
+# Event files of 0.7.x are of epoch 0.2, and 0.3 is what development builds wrote since. The
+# rename is one adapter, on the envelope; the payload catalog of the same files needs nothing
+# more. Run files of 0.7.x are of epoch 0.2.
+for _version in ("0.2", "0.3"):
+    register_adapter(SchemaStore.EVENTS_ENVELOPE, _version, upgrade_event_table)
+    register_adapter(SchemaStore.EVENT_CATALOG, _version, _as_saved)
+register_adapter(SchemaStore.RUNS, "0.2", upgrade_run_table)
 
 
 _NEVER_WRITTEN = "it was removed in 0.8.0 because nothing wrote it"
@@ -422,8 +448,8 @@ def check_event_type(event_type: str | None) -> None:
     Raises:
         ConfigError: *event_type* is an old name, or no event type.
     """
-    if event_type in EVENT_TYPES:
-        new = EVENT_TYPES[event_type]
+    if event_type in EVENT_TYPES or event_type in _RENAMED_TYPES:
+        new = EVENT_TYPES.get(event_type) or _RENAMED_TYPES[event_type]
         raise ConfigError(
             field="event_type",
             problem=f"the event {event_type!r} is now {new!r}",

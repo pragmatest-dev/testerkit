@@ -37,7 +37,7 @@ transport, without polling and without bespoke wiring.
 | Event             | Triggered by                                    | Asserted |
 |-------------------|-------------------------------------------------|----------|
 | ``ChannelStarted``| First channel write per (channel, session)      | ✅       |
-| ``Observation``   | ``Context.observe(name, value)``                | ✅       |
+| ``OutputRecorded`` | ``Context.observe(name, value)``                | ✅       |
 | ``FileStarted``   | ``testerkit.files.stream(...)`` open               | ✅       |
 | ``FileEnded``     | ``testerkit.files.stream(...)`` close              | ✅       |
 | ``ChannelEnded``  | (defined; SessionEnded-tied emission deferred — | ⏸       |
@@ -66,7 +66,7 @@ from testerkit.data.events import (
     ChannelStarted,
     FileEnded,
     FileStarted,
-    Observation,
+    OutputRecorded,
 )
 from testerkit.data.files import FileStore
 from testerkit.data.files import _reset_for_tests as _reset_filestore
@@ -213,7 +213,7 @@ class TestEventSubscriptionPoC:
         session.ctx.observe("uut_temp_c", 23.5)
         session.ctx.observe("operator", "ALICE")
 
-        observations = [e for e in session.events if isinstance(e, Observation)]
+        observations = [e for e in session.events if isinstance(e, OutputRecorded)]
         assert len(observations) == 2
         assert {o.name for o in observations} == {"uut_temp_c", "operator"}
         # scalar value preserved inline
@@ -225,7 +225,7 @@ class TestEventSubscriptionPoC:
         """observe(blob) auto-routes to FileStore; Observation carries the URI."""
         session.ctx.observe("capture", b"\x89PNG\r\n\x1a\n")
 
-        observations = [e for e in session.events if isinstance(e, Observation)]
+        observations = [e for e in session.events if isinstance(e, OutputRecorded)]
         assert len(observations) == 1
         assert observations[0].name == "capture"
         uri = observations[0].value
@@ -283,7 +283,7 @@ class TestEventSubscriptionPoC:
         # Subscriber sees them all — assert by class presence + count
         types = [type(e).__name__ for e in session.events]
         assert types.count("ChannelStarted") == 1
-        assert types.count("Observation") == 2
+        assert types.count("OutputRecorded") == 2
         assert types.count("FileStarted") == 1
         assert types.count("FileEnded") == 1
 

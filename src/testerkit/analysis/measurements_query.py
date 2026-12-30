@@ -48,7 +48,7 @@ from testerkit.data._sql_helpers import (
     partition_exact_and_glob,
     sql_escape,
 )
-from testerkit.data.backends._row_helpers import _coerce_io_map_value
+from testerkit.data.backends._row_helpers import _coerce_io_map_value, is_json_kind
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import ensure_utc
 from testerkit.data.read_models import (
@@ -125,7 +125,7 @@ _FIXED_COLUMNS: frozenset[str] = frozenset(
         "run_ended_at",
         "step_started_at",
         "step_ended_at",
-        "measurement_timestamp",
+        "measured_at",
         "limit_low",
         "limit_high",
         "limit_nominal",
@@ -158,7 +158,7 @@ _PLOTTABLE_FIXED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("run_ended_at", "TIMESTAMPTZ"),
     ("step_started_at", "TIMESTAMPTZ"),
     ("step_ended_at", "TIMESTAMPTZ"),
-    ("measurement_timestamp", "TIMESTAMPTZ"),
+    ("measured_at", "TIMESTAMPTZ"),
     ("vector_index", "BIGINT"),
     ("vector_retry", "BIGINT"),
     ("step_index", "INTEGER"),
@@ -223,22 +223,20 @@ def _eav_typed_expr(ref: FieldRef, alias: str) -> str:
     ``IS NOT NULL`` filters yield empty results rather than a SQL type error.
     """
     vt = ref.value_type or ""
-    if vt == "scalar:bool":
+    if vt == "bool":
         return f"{alias}.value_bool"
-    if vt == "scalar:int":
-        # A number outside 64 bits is digits in value_text; rounded here, as for a plot.
-        return (
-            f"COALESCE(CAST({alias}.value_int AS DOUBLE), TRY_CAST({alias}.value_text AS DOUBLE))"
-        )
-    if vt == "scalar:float":
-        return f"{alias}.value_double"
-    if vt == "scalar:datetime":
-        return f"{alias}.value_timestamp"
-    if vt in ("list", "dict"):
+    if vt == "int":
+        # A number outside 64 bits is digits in value_str; rounded here, as for a plot.
+        return f"COALESCE(CAST({alias}.value_int AS DOUBLE), TRY_CAST({alias}.value_str AS DOUBLE))"
+    if vt == "float":
+        return f"{alias}.value_float"
+    if vt == "datetime":
+        return f"{alias}.value_datetime"
+    if is_json_kind(vt):
         return plain_json_sql(f"{alias}.value_json")
     if not vt:
         return "CAST(NULL AS DOUBLE)"
-    return f"{alias}.value_text"
+    return f"{alias}.value_str"
 
 
 # Which table a role-scoped EAV read hits — the table IS the role
@@ -781,11 +779,14 @@ SELECT
     COUNT(DISTINCT r.unit) FILTER (
         WHERE r.run_id IN (SELECT run_id FROM last_runs WHERE rn = 1 AND run_outcome = 'passed')
     ) AS final_passed,
-    ROUND(AVG(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2) AS avg_duration_s,
+    ROUND(AVG(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
+        AS avg_duration_seconds,
     ROUND(QUANTILE_CONT(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP), 0.95), 2)
-        AS p95_duration_s,
-    ROUND(MIN(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2) AS min_duration_s,
-    ROUND(MAX(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2) AS max_duration_s,
+        AS p95_duration_seconds,
+    ROUND(MIN(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
+        AS min_duration_seconds,
+    ROUND(MAX(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
+        AS max_duration_seconds,
     sr.rty,
     md.dpmo,
     rd.dppm
@@ -900,11 +901,14 @@ SELECT
     COUNT(DISTINCT r.unit) FILTER (
         WHERE r.run_id IN (SELECT run_id FROM last_runs WHERE rn = 1 AND run_outcome = 'passed')
     ) AS final_passed,
-    ROUND(AVG(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2) AS avg_duration_s,
+    ROUND(AVG(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
+        AS avg_duration_seconds,
     ROUND(QUANTILE_CONT(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP), 0.95), 2)
-        AS p95_duration_s,
-    ROUND(MIN(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2) AS min_duration_s,
-    ROUND(MAX(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2) AS max_duration_s,
+        AS p95_duration_seconds,
+    ROUND(MIN(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
+        AS min_duration_seconds,
+    ROUND(MAX(EPOCH(r.run_ended_at::TIMESTAMP - r.run_started_at::TIMESTAMP)), 2)
+        AS max_duration_seconds,
     sr.rty,
     md.dpmo,
     rd.dppm
@@ -945,7 +949,7 @@ SELECT
     measurement_unit,
     limit_low,
     limit_high,
-    COALESCE(measurement_timestamp, run_started_at) AS taken_at
+    COALESCE(measured_at, run_started_at) AS taken_at
 FROM measurement_facts
 WHERE isfinite(measurement_value)
     {and_clauses}
@@ -1069,7 +1073,7 @@ WITH runs AS (
         uut_lot_number AS lot,
         profile_id AS profile,
         run_outcome,
-        EPOCH(run_ended_at::TIMESTAMP - run_started_at::TIMESTAMP) AS duration_s,
+        EPOCH(run_ended_at::TIMESTAMP - run_started_at::TIMESTAMP) AS duration_seconds,
         {period_expr} AS period_day
     FROM measurement_facts
     WHERE run_started_at IS NOT NULL AND run_ended_at IS NOT NULL
@@ -1080,10 +1084,10 @@ SELECT
     station,
     phase,
     period_day AS period,
-    ROUND(SUM(duration_s), 2) AS total_time_s,
-    ROUND(SUM(duration_s) FILTER (WHERE run_outcome = 'passed'), 2) AS pass_time_s,
-    ROUND(SUM(duration_s) FILTER (WHERE run_outcome = 'failed'), 2) AS fail_time_s,
-    ROUND(SUM(duration_s) FILTER (WHERE run_outcome = 'errored'), 2) AS error_time_s
+    ROUND(SUM(duration_seconds), 2) AS total_time_seconds,
+    ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'passed'), 2) AS pass_time_seconds,
+    ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'failed'), 2) AS fail_time_seconds,
+    ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'errored'), 2) AS error_time_seconds
 FROM runs
 {where}
 GROUP BY part, station, phase, period_day
@@ -1758,7 +1762,7 @@ class MeasurementsQuery:
         readings = f"""
             SELECT m.measurement_name, {field_col} AS value, {group_expr} AS "group",
                 {unit_col} AS measurement_unit,
-                COALESCE(m.measurement_timestamp, m.run_started_at) AS taken_at
+                COALESCE(m.measured_at, m.run_started_at) AS taken_at
             FROM {frm}{where}
         """
 
@@ -1954,8 +1958,8 @@ class MeasurementsQuery:
             else:
                 typed = ref.model_copy(update={"value_type": vt})
                 alias = joins.register(typed)
-                if vt == "scalar:int":
-                    expr = f"COALESCE(CAST({alias}.value_int AS VARCHAR), {alias}.value_text)"
+                if vt == "int":
+                    expr = f"COALESCE(CAST({alias}.value_int AS VARCHAR), {alias}.value_str)"
                     whole.add(column)
                 else:
                     expr = _eav_typed_expr(typed, alias)

@@ -126,8 +126,8 @@ class TestStationConnection:
         events = _read_events_from_ipc(log_path)
         event_types = [e["event_type"] for e in events]
         assert "session.started" in event_types
-        assert "fixture.instrument_connected" in event_types
-        assert "fixture.instrument_disconnected" in event_types
+        assert "instrument.connected" in event_types
+        assert "instrument.disconnected" in event_types
         assert "session.ended" in event_types
 
     def test_stop_releases_all_instruments(self):

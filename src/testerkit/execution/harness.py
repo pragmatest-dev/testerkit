@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError, warn
 from testerkit.data.channels.models import waveform_channel_fields
-from testerkit.data.events import Observation, VectorEnded, VectorStarted
+from testerkit.data.events import OutputRecorded, VectorEnded, VectorStarted
 from testerkit.data.models import (
     Measurement,
     Outcome,
@@ -460,7 +460,7 @@ class Context:
         # Item 16: namespace= prefix sugar. Applies uniformly to the
         # observations dict key, the channel_id (when written to
         # ChannelStore), the file artifact name (when written to
-        # FileStore), and the Observation event's ``name``.
+        # FileStore), and the OutputRecorded event's ``name``.
         run_only, _ = self._writes_run_record(level)
         full_key = f"{namespace}.{key}" if namespace else key
         if unit is not None:
@@ -722,12 +722,12 @@ class Context:
         *,
         run_level: bool = False,
     ) -> None:
-        """Emit an ``Observation`` event for the value that landed in ``_observations``.
+        """Emit an ``OutputRecorded`` event for the value that landed in ``_observations``.
 
         Item 4 in the v0.2.0 data-architecture lift. Pre-item-4 the
         observe path was silent on the event timeline; subscribers
         couldn't see captures. After item 4, each observe call
-        produces exactly one ``Observation`` event with the value
+        produces exactly one ``OutputRecorded`` event with the value
         (or claim URI) plus step/vector context pulled from the
         active ContextVars.
 
@@ -767,7 +767,7 @@ class Context:
         run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
 
         event_log.emit(
-            Observation(
+            OutputRecorded(
                 session_id=self._session_id,
                 run_id=run_id,
                 step_name=getattr(step, "name", "") if step else "",

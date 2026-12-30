@@ -18,7 +18,7 @@ from uuid import UUID
 from testerkit.config_errors import show_warning
 from testerkit.data.channels.models import StreamKey, stream_key, waveform_channel_fields
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
+from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
 from testerkit.data.files import get_filestore
 from testerkit.data.models import Waveform
 from testerkit.data.ref import classify_value, make_channel_uri, parse_channel_uri
@@ -248,9 +248,9 @@ class InstrumentEventBuilder:
         )
 
     def configure(self, method: str, parameters: dict[str, Any]) -> None:
-        """Emit an InstrumentConfigure event."""
+        """Emit an InstrumentConfigured event."""
         self._event_log.emit(
-            InstrumentConfigure(
+            InstrumentConfigured(
                 session_id=self._session_id,
                 run_id=self._run_id,
                 instrument_role=self._role,

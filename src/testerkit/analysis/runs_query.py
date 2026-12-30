@@ -348,7 +348,7 @@ class RefusedRun(BaseModel):
     # Why, in the system's words (the real cause); shown to engineers, not in the banner.
     error: str | None = None
     refused_version: str | None = None
-    last_attempt: datetime | None = None
+    last_attempted_at: datetime | None = None
     file: str
     # The run file's full path (``unsaved:<run id>`` when there is none); used to try the run
     # again, never serialized.
@@ -793,10 +793,10 @@ class RunsQuery:
         Reads only what the index recorded at refusal; no run file is opened.
         """
         rows = self._query_dicts(
-            "SELECT path, reason, error, refused_version, last_attempt, run_id, started_at, "
+            "SELECT path, reason, error, refused_version, last_attempted_at, run_id, started_at, "
             "uut_serial_number, project_name, station_name FROM _ingested "
             "WHERE status = 'quarantined' "
-            "ORDER BY started_at DESC NULLS LAST, last_attempt DESC"
+            "ORDER BY started_at DESC NULLS LAST, last_attempted_at DESC"
         )
         out: list[RefusedRun] = []
         for row in rows:
@@ -815,7 +815,7 @@ class RunsQuery:
                     reason=reason,
                     error=row["error"],
                     refused_version=row["refused_version"],
-                    last_attempt=row["last_attempt"],
+                    last_attempted_at=row["last_attempted_at"],
                     file=""
                     if reason is RefusalReason.NOT_SAVED
                     else f"{path.parent.name}/{path.name}",

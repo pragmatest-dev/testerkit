@@ -25,7 +25,7 @@ A file has rows of different kinds. `record_type` tells them apart:
 | `step` | step | the measurements taken outside a vector |
 | `vector` | set of conditions in a step | its conditions, in `inputs`, and its measurements |
 
-Every row repeats the run's own columns, such as the serial number, the phase and the outcome. `measurements` and `inputs` are lists inside a row. An entry in `inputs` has its value in one of several columns, such as `value_double` for a number with decimals.
+Every row repeats the run's own columns, such as the serial number, the phase and the outcome. `measurements` and `inputs` are lists inside a row. An entry in `inputs` has its value in one of several columns, such as `value_float` for a number with decimals.
 
 [Run file](../reference/run-file.md) lists all columns.
 
@@ -47,7 +47,7 @@ RUN_COLUMNS = [
     "run_id", "run_started_at", "run_ended_at", "run_outcome", "test_phase", "run_rehearsal",
     "uut_serial_number", "uut_part_number", "station_definition",
 ]
-VALUE_COLUMNS = ["value_double", "value_int", "value_bool", "value_text", "value_timestamp", "value_json"]
+VALUE_COLUMNS = ["value_float", "value_int", "value_bool", "value_str", "value_datetime", "value_json"]
 
 
 def conditions(inputs):
@@ -114,8 +114,10 @@ python -c "import sys, pyarrow.parquet as pq; print(pq.read_schema(sys.argv[1]).
 ```
 
 ```text
-b'0.2'
+b'0.3'
 ```
+
+Version `0.2` is what TesterKit 0.7 wrote. It has other names for some fields, such as `value_double` for `value_float` and `timestamp` for `measured_at`, so this script reads version `0.3` only. TesterKit itself reads both.
 
 Files of one version can still differ, because a newer TesterKit may add columns. A program that reads several files at once must match the columns by name: `union_by_name=true` in DuckDB, `mergeSchema` in Spark.
 

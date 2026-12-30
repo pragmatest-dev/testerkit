@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from testerkit.data.events import Observation, VectorEnded, VectorStarted
+from testerkit.data.events import OutputRecorded, VectorEnded, VectorStarted
 from testerkit.data.models import TestStep, TestVector
 from testerkit.execution._state import (
     push_current_step,
@@ -156,5 +156,5 @@ def test_emit_observation_uses_run_scope_step_index(
 
     assert len(event_log.events) == 1
     ev = event_log.events[0]
-    assert isinstance(ev, Observation)
+    assert isinstance(ev, OutputRecorded)
     assert ev.step_index == 3

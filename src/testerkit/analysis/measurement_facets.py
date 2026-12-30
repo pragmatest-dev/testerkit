@@ -59,7 +59,7 @@ class FieldRef(BaseModel):
         FieldRef(role="output", name="v_rail")  # FieldRole coerces from str
 
     ``value_type`` is an open string (not an enum) — it reflects the
-    stored tag (e.g. ``"scalar:float"``, ``"scalar:int"``) and is only
+    stored tag (e.g. ``"float"``, ``"int"``) and is only
     required when a (role, name) pair has mixed value_types in scope.
     """
 
@@ -224,10 +224,10 @@ class YieldRow(BaseModel):
     first_pass_total: int
     first_pass_passed: int
     final_passed: int
-    avg_duration_s: float | None = None
-    p95_duration_s: float | None = None
-    min_duration_s: float | None = None
-    max_duration_s: float | None = None
+    avg_duration_seconds: float | None = None
+    p95_duration_seconds: float | None = None
+    min_duration_seconds: float | None = None
+    max_duration_seconds: float | None = None
     # Quality metrics — rty from step records; dpmo from measurement records; dppm from runs.
     # rty is None when no step records exist in the matching scope.
     rty: float | None = None  # Rolled Throughput Yield — product of per-step FPY
@@ -313,10 +313,10 @@ class TimeLossRow(BaseModel):
     station: str
     phase: str
     period: object  # date from DuckDB — typed as object to accept date/str
-    total_time_s: float | None = None
-    pass_time_s: float | None = None
-    fail_time_s: float | None = None
-    error_time_s: float | None = None
+    total_time_seconds: float | None = None
+    pass_time_seconds: float | None = None
+    fail_time_seconds: float | None = None
+    error_time_seconds: float | None = None
 
 
 class LimitBandRow(BaseModel):

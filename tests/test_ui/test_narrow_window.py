@@ -62,7 +62,7 @@ def test_a_phone_keeps_the_step_its_outcome_and_its_duration() -> None:
     assert [n for n, c in hidden.items() if c not in ("gt-xs", "gt-sm")] == [
         "step_name",
         "outcome",
-        "duration_s",
+        "duration_seconds",
     ]
     for column in detail._STEP_COLUMNS:  # a heading goes with its cells
         if column.get("classes") in ("gt-xs", "gt-sm"):

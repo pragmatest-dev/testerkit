@@ -17,7 +17,7 @@ from testerkit.ui.editor.readings import ALL
 logger = logging.getLogger(__name__)
 
 SHOWN = 140  # the newest readings a strip draws
-_SCALARS = ("scalar:int", "scalar:float", "scalar:str", "scalar:bool")
+_SCALARS = ("int", "float", "str", "bool")
 
 
 class Reading(BaseModel):
@@ -61,7 +61,7 @@ def past_readings(
             try:
                 timed = query.parametric(
                     y=value,
-                    x="measurement_timestamp",
+                    x="measured_at",
                     group_by="step_path",
                     filters=filters,
                     limit=ALL,
@@ -120,7 +120,7 @@ def _recorded(
             rows = query.parametric(
                 y=value,
                 x=FieldRef.input(name, value_type),
-                group_by="measurement_timestamp",
+                group_by="measured_at",
                 filters=filters,
                 limit=ALL,
             )
@@ -129,7 +129,7 @@ def _recorded(
             for row in rows:
                 if not isinstance(row.x, (int, float, str)):
                     continue
-                at: float | str | bool = bool(row.x) if value_type == "scalar:bool" else row.x
+                at: float | str | bool = bool(row.x) if value_type == "bool" else row.x
                 key = (row.group, row.y)
                 if found[key].setdefault(name, at) != at:
                     torn.add((key, name))

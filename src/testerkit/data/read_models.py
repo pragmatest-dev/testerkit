@@ -69,6 +69,7 @@ from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data._json_numbers import SPELLED, Number
+from testerkit.data.old_names import upgrade_run_table
 from testerkit.data.run_counts import counts_sql
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
@@ -143,7 +144,7 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("python_version", "STRING"),
     ("testerkit_version", "STRING"),
     ("env_fingerprint", "STRING"),
-    ("duration_s", "FLOAT64"),
+    ("duration_seconds", "FLOAT64"),
 )
 
 
@@ -212,7 +213,7 @@ RUNS_SLIM_COLUMNS: tuple[tuple[str, str], ...] = tuple(
 def runs_slim_select(source_sql: str) -> str:
     """Column subset of `runs_select` — docs/48 D19 (drops every column not
     grouped or filtered by yield/retest/trend; env, station/part naming
-    detail, git/environment traceability, and `duration_s` all stay on the
+    detail, git/environment traceability, and `duration_seconds` all stay on the
     full `runs` header / `run_rows`, recomputed at read time from
     `started_at`/`ended_at` the same way `metrics_service.py` and the bench
     already do)."""
@@ -255,7 +256,7 @@ _MEASUREMENTS_SLIM_NAMES: tuple[str, ...] = (
     "measurement_value",
     "measurement_outcome",
     "measurement_unit",
-    "measurement_timestamp",
+    "measured_at",
     "limit_low",
     "limit_high",
     "limit_nominal",
@@ -290,10 +291,10 @@ MEASUREMENT_INPUT_ENTRY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("name", "STRING"),
     ("value_type", "STRING"),
     ("value_int", "INTEGER"),
-    ("value_double", "FLOAT64"),
+    ("value_float", "FLOAT64"),
     ("value_bool", "BOOL"),
-    ("value_text", "STRING"),
-    ("value_timestamp", "TIMESTAMP"),
+    ("value_str", "STRING"),
+    ("value_datetime", "TIMESTAMP"),
     ("value_json", "STRING"),
     ("unit", "STRING"),
     ("uut_pin", "STRING"),
@@ -426,7 +427,7 @@ def measurements_slim_select(source_sql: str) -> str:
 # filters`'s (part/station/phase) and yield/retest's (serial, run outcome)
 # own filter/group columns, ALL already present on `STEPS_COLUMNS` (denorm-
 # alized run context every step row already carries) — none missing here.
-# `step_name`, `vector_outer_index`, `step_index`, `duration_s`,
+# `step_name`, `vector_outer_index`, `step_index`, `duration_seconds`,
 # `measurement_count`, `markers` are still excluded: no metric groups,
 # filters, or joins on them.
 _STEPS_SLIM_NAMES: tuple[str, ...] = (
@@ -459,7 +460,7 @@ STEPS_SLIM_COLUMNS: tuple[tuple[str, str], ...] = tuple(
 def steps_slim_select(source_sql: str) -> str:
     """Column subset of `measurement_projection.steps_projection_select` —
     docs/48 D19 (coordinator correction). Drops `step_name`,
-    `vector_outer_index`, `step_index`, `duration_s`, `measurement_count`,
+    `vector_outer_index`, `step_index`, `duration_seconds`, `measurement_count`,
     `markers` — none of which time loss or RTY group, filter, or join by.
     KEEPS `step_retry` (RTY needs each step's first attempt, `step_retry ==
     0`) and the run-context columns the step metrics filter/group by
@@ -801,14 +802,14 @@ def input_set_text_expr(inputs: str) -> str:
         f"CAST(to_json(list_sort(list_transform({inputs}, lambda e: {{"
         "'name': e.name, 'uut_pin': e.uut_pin, 'value_type': e.value_type, "
         "'value_int': e.value_int, "
-        "'value_double': CASE "
-        "WHEN e.value_double IS NULL OR isfinite(e.value_double) "
-        "THEN to_json(CAST(e.value_double AS DOUBLE) + 0.0) "
-        "WHEN isnan(e.value_double) THEN to_json('NaN') "
-        "WHEN e.value_double > 0 THEN to_json('Infinity') "
+        "'value_float': CASE "
+        "WHEN e.value_float IS NULL OR isfinite(e.value_float) "
+        "THEN to_json(CAST(e.value_float AS DOUBLE) + 0.0) "
+        "WHEN isnan(e.value_float) THEN to_json('NaN') "
+        "WHEN e.value_float > 0 THEN to_json('Infinity') "
         "ELSE to_json('-Infinity') END, "
-        "'value_bool': e.value_bool, 'value_text': e.value_text, "
-        "'value_timestamp': strftime(timezone('UTC', e.value_timestamp), "
+        "'value_bool': e.value_bool, 'value_str': e.value_str, "
+        "'value_datetime': strftime(timezone('UTC', e.value_datetime), "
         "'%Y-%m-%dT%H:%M:%S.%fZ'), "
         "'value_json': e.value_json, 'unit': e.unit}))) AS VARCHAR)"
     )
@@ -816,8 +817,25 @@ def input_set_text_expr(inputs: str) -> str:
 
 def input_set_code_expr(text_expr: str) -> str:
     """The short code of an input set: the first 16 hex digits of the MD5 of its canonical
-    text. The summary carries the code; the input-sets catalog holds the full set."""
-    return f"substr(md5({text_expr}), 1, 16)"
+    text (:func:`input_set_text_expr`). The summary carries the code; the input-sets catalog
+    holds the full set.
+
+    A code is saved in bookmarks and links, so the same conditions keep the code that 0.7 gave
+    them: the text is hashed with the field names and `value_type` words of 0.7. This is the one
+    place that writes them; change nothing here without changing every saved code."""
+    old = text_expr
+    for name, old_name in (
+        ("value_float", "value_double"),
+        ("value_str", "value_text"),
+        ("value_datetime", "value_timestamp"),
+    ):
+        # Only a key is followed by a bare quote and colon; inside a string the quote is escaped.
+        old = f"""replace({old}, '"{name}":', '"{old_name}":')"""
+    scalar = """'"value_type":"(float|int|bool|str|datetime)"'"""
+    old = f"""regexp_replace({old}, {scalar}, '"value_type":"scalar:\\1"', 'g')"""
+    of_one_type = """'"value_type":"list\\[[^"]*"'"""
+    old = f"""regexp_replace({old}, {of_one_type}, '"value_type":"list"', 'g')"""
+    return f"substr(md5({old}), 1, 16)"
 
 
 def station_local_expr(started_at: str, offset_minutes: str, dialect: Dialect = "duckdb") -> str:
@@ -1612,7 +1630,7 @@ _MEASUREMENT_ROW_COLUMNS = """
             CAST(ve.outcome AS VARCHAR) AS vector_outcome,
             m.ordinal, m."index",
             m.measurement_name, m.measurement_value, m.measurement_outcome,
-            m.measurement_unit, m.measurement_timestamp,
+            m.measurement_unit, m.measured_at,
             m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
             m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
             m.instrument_role, m.instrument_channel"""
@@ -1864,7 +1882,7 @@ class RunRow(BaseModel):
     python_version: str | None = None
     testerkit_version: str | None = None
     env_fingerprint: str | None = None
-    duration_s: float | None = None
+    duration_seconds: float | None = None
 
 
 class RunSlimRow(BaseModel):
@@ -1936,7 +1954,7 @@ class StepRow(BaseModel):
     message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
-    duration_s: float | None = None
+    duration_seconds: float | None = None
     measurement_count: int | None = None
     markers: str | None = None
     step_type: str | None = None
@@ -2017,7 +2035,7 @@ class VectorRow(BaseModel):
     message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
-    duration_s: float | None = None
+    duration_seconds: float | None = None
     measurement_count: int | None = None
 
 
@@ -2179,7 +2197,7 @@ class MeasurementRow(BaseModel):
         description="Result of the measurement; `done` means that no limit was checked.",
     )
     measurement_unit: str | None = Field(default=None, description="Unit of the value.")
-    measurement_timestamp: datetime | None = Field(
+    measured_at: datetime | None = Field(
         default=None, description="When the value was read, in UTC."
     )
     limit_low: Number | None = Field(default=None, description="Lowest value that passes.")
@@ -2258,10 +2276,10 @@ class InputRow(BaseModel):
     name: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: Number | None = None
+    value_float: Number | None = None
     value_bool: bool | None = None
-    value_text: str | None = None
-    value_timestamp: datetime | None = None
+    value_str: str | None = None
+    value_datetime: datetime | None = None
     value_json: str | None = None
     unit: str | None = None
     uut_pin: str | None = None
@@ -2287,10 +2305,10 @@ class OutputRow(BaseModel):
     name: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: Number | None = None
+    value_float: Number | None = None
     value_bool: bool | None = None
-    value_text: str | None = None
-    value_timestamp: datetime | None = None
+    value_str: str | None = None
+    value_datetime: datetime | None = None
     value_json: str | None = None
     unit: str | None = None
     uut_pin: str | None = None
@@ -2312,10 +2330,10 @@ class MeasurementInputEntry(BaseModel):
     name: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: float | None = None
+    value_float: float | None = None
     value_bool: bool | None = None
-    value_text: str | None = None
-    value_timestamp: datetime | None = None
+    value_str: str | None = None
+    value_datetime: datetime | None = None
     value_json: str | None = None
     unit: str | None = None
     uut_pin: str | None = None
@@ -2352,7 +2370,7 @@ class MeasurementSlimRow(BaseModel):
     measurement_value: float | None = None
     measurement_outcome: str | None = None
     measurement_unit: str | None = None
-    measurement_timestamp: datetime | None = None
+    measured_at: datetime | None = None
     limit_low: float | None = None
     limit_high: float | None = None
     limit_nominal: float | None = None
@@ -2413,7 +2431,7 @@ class RunAtRestRow(BaseModel):
     python_version: str | None = None
     testerkit_version: str | None = None
     env_fingerprint: str | None = None
-    duration_s: float | None = None
+    duration_seconds: float | None = None
 
 
 class StepAtRestRow(BaseModel):
@@ -2464,7 +2482,7 @@ class StepAtRestRow(BaseModel):
     message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
-    duration_s: float | None = None
+    duration_seconds: float | None = None
     measurement_count: int | None = None
     markers: str | None = None
     step_type: str | None = None
@@ -2532,7 +2550,7 @@ class MeasurementAtRestRow(BaseModel):
     measurement_value: float | None = None
     measurement_outcome: str | None = None
     measurement_unit: str | None = None
-    measurement_timestamp: datetime | None = None
+    measured_at: datetime | None = None
     limit_low: float | None = None
     limit_high: float | None = None
     limit_nominal: float | None = None
@@ -2999,7 +3017,9 @@ class DerivedRun(BaseModel):
 def pad_additive_columns(table: pa.Table) -> pa.Table:
     """`table` with every additive run column it lacks (`ADDITIVE_RUN_COLUMNS`) added as a typed
     NULL column. A run Parquet written before such a column existed reads as "not recorded"
-    (a run with no offset is on its UTC day) instead of failing the projections."""
+    (a run with no offset is on its UTC day) instead of failing the projections. A file of an
+    earlier format gets the current names (`upgrade_run_table`)."""
+    table = upgrade_run_table(table)
     for name in ADDITIVE_RUN_COLUMNS:
         if name not in table.column_names:
             arrow_type = _SCHEMA_DICT[name]

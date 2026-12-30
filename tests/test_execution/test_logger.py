@@ -326,9 +326,9 @@ class TestEventLogIntegration:
         events = event_log.events()
         types = [e["event_type"] for e in events]
         assert types == [
-            "test.step_started",
-            "test.measurement",
-            "test.step_ended",
+            "step.started",
+            "measurement.recorded",
+            "step.ended",
             "run.ended",
         ]
 
@@ -355,7 +355,7 @@ class TestEventLogIntegration:
         event_log.close()
         events = event_log.events()
         for data in events:
-            if data["event_type"] == "test.measurement":
+            if data["event_type"] == "measurement.recorded":
                 # These fields should NOT be on the normalized event
                 assert "station_definition" not in data
                 assert "uut_serial_number" not in data

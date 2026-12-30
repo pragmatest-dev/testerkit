@@ -338,7 +338,7 @@ def test_the_old_answer_option_gives_the_new_one() -> None:
         ("fixture.calibration_warning", "use 'warning.raised'"),
         ("diagnostic.error", "nothing wrote it"),
         ("fixture.uut_scanned", "nothing wrote it"),
-        ("test.step_start", "test.step_started"),
+        ("step.start", "step.started"),
     ],
 )
 def test_a_filter_with_no_event_type_is_refused(unknown: str, near: str | None) -> None:

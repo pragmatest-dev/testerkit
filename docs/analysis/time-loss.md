@@ -42,7 +42,7 @@ Period           Total(s)    Pass(s)    Fail(s)   Error(s)
 2026-12-25           19.3       15.2        3.1        1.0
 ```
 
-The loss is 3.1 + 1.0 = 4.1 s, or 21% of the total. The average run took 19.3 / 12 = 1.6 s, as in the `Avg(s)` column of `summary`. The average hides that one passed run took 2.94 s; `summary --json` gives it as `max_duration_s`.
+The loss is 3.1 + 1.0 = 4.1 s, or 21% of the total. The average run took 19.3 / 12 = 1.6 s, as in the `Avg(s)` column of `summary`. The average hides that one passed run took 2.94 s; `summary --json` gives it as `max_duration_seconds`.
 
 ## Interpretation
 

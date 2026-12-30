@@ -58,7 +58,7 @@ from testerkit.data.channels.models import (
     stream_key,
 )
 from testerkit.data.channels.window import m4_table
-from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
+from testerkit.data.events import ChannelCheckpointed, ChannelEnded, ChannelStarted
 from testerkit.data.models import Waveform
 from testerkit.data.ref import classify_value, stream_uri
 from testerkit.env_vars import read_yes_or_no
@@ -347,7 +347,7 @@ class ChannelStore:
         # bringup paths with no session event log.
         self._event_log = event_log
         # Stream liveness checkpoint: when set, the write path emits one
-        # ``ChannelCheckpoint`` (carrying sample_offset) per ``checkpoint_interval_seconds``
+        # ``ChannelCheckpointed`` (carrying sample_offset) per ``checkpoint_interval_seconds``
         # of off-spine writing, so a long active channel stream renews the session
         # lease instead of going silent on the spine. ``_last_spine_emit`` tracks
         # the store's most recent event-log emission (ChannelStarted / checkpoint
@@ -616,7 +616,7 @@ class ChannelStore:
         return key
 
     def _maybe_checkpoint(self, key: StreamKey, offset: int, run_id: UUID | None) -> None:
-        """Emit a ``ChannelCheckpoint`` if a cadence of off-spine writing has
+        """Emit a ``ChannelCheckpointed`` if a cadence of off-spine writing has
         elapsed since the store's last spine event — bounded to one per cadence,
         carrying the channel's sample offset so the session lease renews and
         progress is recorded. No-op without a cadence or event log."""
@@ -629,7 +629,7 @@ class ChannelStore:
         ):
             return
         self._event_log.emit(
-            ChannelCheckpoint(
+            ChannelCheckpointed(
                 session_id=self._session_id,
                 run_id=run_id,
                 uri=stream_uri(key, str(self._session_id), offset),

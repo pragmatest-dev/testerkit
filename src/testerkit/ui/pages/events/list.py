@@ -49,13 +49,13 @@ _EVENT_TYPE_OPTIONS: list[str] = [
     "session.ended",
     "run.started",
     "run.ended",
-    "test.step_started",
-    "test.step_ended",
-    "test.measurement",
+    "step.started",
+    "step.ended",
+    "measurement.recorded",
     "channel.started",
     "instrument.set",
-    "fixture.instrument_connected",
-    "fixture.instrument_disconnected",
+    "instrument.connected",
+    "instrument.disconnected",
     "prompt.opened",
     "prompt.answer_offered",
     "prompt.answered",
@@ -386,7 +386,7 @@ def _summarize(event: dict[str, Any]) -> str:
         val = event.get("value")
         unit = event.get("unit") or ""
         return f"{ch} ← {val} {unit}".strip()
-    if et == "test.measurement":
+    if et == "measurement.recorded":
         name = event.get("measurement_name") or ""
         val = event.get("value")
         outcome = event.get("outcome") or ""
@@ -395,7 +395,7 @@ def _summarize(event: dict[str, Any]) -> str:
         return event.get("station_definition") or ""
     if et in ("run.started", "run.ended"):
         return event.get("uut_serial_number") or event.get("station_definition") or ""
-    if et.startswith("test.step"):
+    if et.startswith("step."):
         return event.get("step_name") or ""
     if et == "warning.raised":
         where = event.get("step_path")

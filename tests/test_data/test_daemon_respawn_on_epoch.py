@@ -91,7 +91,7 @@ def test_version_ratchet_managers_replace_a_pre_bump_daemon(
 
 
 def test_a_fresh_run_is_stamped_with_the_current_epoch() -> None:
-    assert _build_parquet_metadata()[b"schema_version"] == b"0.2"
+    assert _build_parquet_metadata()[b"schema_version"] == b"0.3"
 
 
 def test_runs_fingerprint_forks_on_the_schema_stamp(monkeypatch: pytest.MonkeyPatch) -> None:

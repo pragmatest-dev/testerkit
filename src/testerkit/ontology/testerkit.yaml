@@ -843,9 +843,9 @@ concepts:
 
   - id: site_completed
     category: event
-    event_type: site.completed
+    event_type: site.ended
     summary: A UUT site finishes execution.
-    model: testerkit.data.events.SiteCompleted
+    model: testerkit.data.events.SiteEnded
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
@@ -862,9 +862,9 @@ concepts:
 
   - id: sync_release
     category: event
-    event_type: sync.release
+    event_type: sync.released
     summary: Retired; nothing emits it. Kept to read older event logs.
-    model: testerkit.data.events.SyncRelease
+    model: testerkit.data.events.SyncReleased
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
@@ -873,7 +873,7 @@ concepts:
 
   - id: instrument_connected
     category: event
-    event_type: fixture.instrument_connected
+    event_type: instrument.connected
     summary: Instrument connected and identified — role + identity + calibration.
     model: testerkit.data.events.InstrumentConnected
     relationships:
@@ -884,16 +884,16 @@ concepts:
 
   - id: identity_verified
     category: event
-    event_type: fixture.identity_verified
+    event_type: instrument.identity_verified
     summary: Identity check — expected vs actual IDN per role.
-    model: testerkit.data.events.IdentityVerified
+    model: testerkit.data.events.InstrumentIdentityVerified
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
 
   - id: instrument_disconnected
     category: event
-    event_type: fixture.instrument_disconnected
+    event_type: instrument.disconnected
     summary: Instrument disconnected during teardown.
     model: testerkit.data.events.InstrumentDisconnected
     relationships:
@@ -904,7 +904,7 @@ concepts:
 
   - id: step_started
     category: event
-    event_type: test.step_started
+    event_type: step.started
     summary: >
       A step (or step+vector) is about to execute. Carries code identity
       and the commanded sweep inputs.
@@ -917,7 +917,7 @@ concepts:
 
   - id: measurement_recorded
     category: event
-    event_type: test.measurement
+    event_type: measurement.recorded
     summary: >
       One measurement landed — name, value, unit, outcome, limits, full
       signal path, plus dynamic vector columns (inputs/outputs/custom).
@@ -929,19 +929,19 @@ concepts:
 
   - id: observation
     category: event
-    event_type: test.observation
+    event_type: output.recorded
     summary: >
       Emitted by Context.observe(key, value). Carries the observation
       that landed in the vector's output of that name (scalar inline, or
       claim URI when routed to ChannelStore or FileStore).
-    model: testerkit.data.events.Observation
+    model: testerkit.data.events.OutputRecorded
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
 
   - id: step_ended
     category: event
-    event_type: test.step_ended
+    event_type: step.ended
     summary: >
       Step (or step+vector) finished. Carries per-vector outcome and the
       step-level aggregate.
@@ -953,7 +953,7 @@ concepts:
 
   - id: vector_started
     category: event
-    event_type: test.vector_started
+    event_type: vector.started
     summary: >
       An in-body loop vector (Mode 2: the vectors fixture or a run_vector
       loop) is entered. One per iteration, so data-less vectors stay visible
@@ -966,7 +966,7 @@ concepts:
 
   - id: vector_ended
     category: event
-    event_type: test.vector_ended
+    event_type: vector.ended
     summary: >
       An in-body loop vector finished. Carries the vector's outcome and its
       observations.
@@ -977,7 +977,7 @@ concepts:
 
   - id: steps_discovered
     category: event
-    event_type: test.steps_discovered
+    event_type: steps.discovered
     summary: >
       Full pytest-collected item list, emitted after instruments connect
       and before steps execute. One per run.
@@ -1052,12 +1052,12 @@ concepts:
 
   - id: channel_checkpoint
     category: event
-    event_type: channel.checkpoint
+    event_type: channel.checkpointed
     summary: >
       Low-rate liveness + progress marker from an active channel — uri +
       sample_offset-so-far. Renews the session lease and records resumable
       progress; emitted on a cadence (StreamTuning), never per sample.
-    model: testerkit.data.events.ChannelCheckpoint
+    model: testerkit.data.events.ChannelCheckpointed
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
@@ -1074,9 +1074,9 @@ concepts:
 
   - id: instrument_configure
     category: event
-    event_type: instrument.configure
+    event_type: instrument.configured
     summary: A driver configure method was called via proxy.
-    model: testerkit.data.events.InstrumentConfigure
+    model: testerkit.data.events.InstrumentConfigured
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }
@@ -1084,7 +1084,7 @@ concepts:
   - id: instrument_reserved
     category: event
     event_type: instrument.reserved
-    summary: An exclusive instrument lease was acquired; carries waited_ms (contention wait).
+    summary: An exclusive instrument lease was acquired; carries waited_seconds (contention wait).
     model: testerkit.data.events.InstrumentReserved
     relationships:
       - { kind: stored_in,     target: event_store }
@@ -1122,12 +1122,12 @@ concepts:
 
   - id: file_checkpoint
     category: event
-    event_type: file.checkpoint
+    event_type: file.checkpointed
     summary: >
       Low-rate liveness + progress marker from an active file stream — uri +
       byte_offset-so-far. Renews the session lease and records resumable
       progress; emitted on a cadence (StreamTuning), never per write.
-    model: testerkit.data.events.FileCheckpoint
+    model: testerkit.data.events.FileCheckpointed
     relationships:
       - { kind: stored_in,     target: event_store }
       - { kind: inherits_from, target: event_base }

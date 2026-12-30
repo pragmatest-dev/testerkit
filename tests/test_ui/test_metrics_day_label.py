@@ -72,10 +72,10 @@ def test_time_loss_period_is_named_with_the_label(capture: _Capture, label: str)
     rows = [
         SimpleNamespace(
             period="2026-09-26",
-            total_time_s=3.0,
-            pass_time_s=1.0,
-            fail_time_s=1.0,
-            error_time_s=1.0,
+            total_time_seconds=3.0,
+            pass_time_seconds=1.0,
+            fail_time_seconds=1.0,
+            error_time_seconds=1.0,
         )
     ]
     metrics_page._render_time_loss_body(MagicMock(), rows, label)

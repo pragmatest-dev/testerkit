@@ -76,6 +76,7 @@ from testerkit.data.models import (
     escalate_outcome,
     saved_run_outcome,
 )
+from testerkit.data.old_names import upgrade_run_table
 from testerkit.data.ref import (
     LinkNotice,
     is_ref,
@@ -476,7 +477,8 @@ class ParquetBackend:
         if run_file is None:
             return {}, {}
         run_row = [("record_type", "=", "run")]
-        rows = pq.read_table(run_file, columns=["inputs", "outputs"], filters=run_row).to_pylist()
+        table = pq.read_table(run_file, columns=["inputs", "outputs"], filters=run_row)
+        rows = upgrade_run_table(table).to_pylist()
         if not rows:
             return {}, {}
         return decode_io_structs(rows[0]["inputs"]), decode_io_structs(rows[0]["outputs"])
@@ -1113,7 +1115,7 @@ def extract_refs(parquet_path: Path) -> tuple[set[tuple[str, str]], set[str]]:
     """Channel ``(channel_id, session_id)`` pairs + ``file://`` keys a run references.
 
     Scans the run's string columns and every string nested in list/struct columns
-    (``outputs[].value_text`` and others) for ``channel://`` / ``file://`` URIs — the run's
+    (``outputs[].value_str`` and others) for ``channel://`` / ``file://`` URIs — the run's
     full reachable set, both schemes. Used by promote (carry a run's data) and
     retention (reference-aware file pruning).
 
@@ -1149,6 +1151,18 @@ def extract_refs(parquet_path: Path) -> tuple[set[tuple[str, str]], set[str]]:
     return channels, files
 
 
+def read_run_level_values(pq_file: Path) -> list[dict[str, Any]]:
+    """The input and output entries that the run saved on itself, in one run file, under the
+    current names."""
+    run_row = [("record_type", "=", "run")]
+    table = pq.read_table(pq_file, columns=["inputs", "outputs"], filters=run_row)
+    return [
+        entry
+        for row in upgrade_run_table(table).to_pylist()
+        for entry in [*(row["inputs"] or []), *(row["outputs"] or [])]
+    ]
+
+
 def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
     """Reconstruct a TestRun model from a Parquet file.
 
@@ -1169,7 +1183,7 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
         raise FileNotFoundError(f"Parquet file not found: {pq_file}")
 
     pf = pq.ParquetFile(pq_file)
-    table = pf.read()
+    table = upgrade_run_table(pf.read())
     rows = table.to_pylist()
     if not rows:
         raise FileNotFoundError(f"Parquet file is empty: {pq_file}")
@@ -1255,9 +1269,9 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
                     instrument_channel=ms.get("instrument_channel"),
                     fixture_connection=ms.get("fixture_connection"),
                 )
-                ts = ms.get("timestamp")
+                ts = ms.get("measured_at")
                 if ts is not None:
-                    m.timestamp = ts
+                    m.measured_at = ts
                 measurements.append(m)
 
             vec_outcome_str = vr.get("vector_outcome")

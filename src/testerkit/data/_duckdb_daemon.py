@@ -942,7 +942,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             row_count BIGINT NOT NULL DEFAULT 0,
             status VARCHAR NOT NULL DEFAULT 'ok',
             error VARCHAR,
-            last_attempt TIMESTAMPTZ NOT NULL DEFAULT now()
+            last_attempted_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
     # Derived state maintained at write time (``_maintain_derived_state``) so the
@@ -1134,7 +1134,8 @@ def _ingest_group(conn: duckdb.DuckDBPyConnection, group: list[_EventFile]) -> N
     conn.register("_group_ledger", ledger)
     try:
         conn.execute(
-            "INSERT INTO _ingested (path, mtime, size, row_count, status, error, last_attempt) "
+            "INSERT INTO _ingested "
+            "(path, mtime, size, row_count, status, error, last_attempted_at) "
             "SELECT path, mtime, size, row_count, 'ok', NULL, now() FROM _group_ledger "
             f"{_LEDGER_UPSERT}"
         )
@@ -1145,7 +1146,7 @@ def _ingest_group(conn: duckdb.DuckDBPyConnection, group: list[_EventFile]) -> N
 _LEDGER_UPSERT = (
     "ON CONFLICT (path) DO UPDATE SET "
     "mtime=excluded.mtime, size=excluded.size, row_count=excluded.row_count, "
-    "status=excluded.status, error=excluded.error, last_attempt=now()"
+    "status=excluded.status, error=excluded.error, last_attempted_at=now()"
 )
 
 
@@ -1159,7 +1160,8 @@ def _mark_file(
 ) -> None:
     """Record one file's ingest status in ``_ingested``."""
     conn.execute(
-        "INSERT INTO _ingested (path, mtime, size, row_count, status, error, last_attempt) "
+        "INSERT INTO _ingested "
+        "(path, mtime, size, row_count, status, error, last_attempted_at) "
         f"VALUES (?, ?, ?, ?, ?, ?, now()) {_LEDGER_UPSERT}",
         [str(fpath), stat.st_mtime, stat.st_size, row_count, status, error],
     )

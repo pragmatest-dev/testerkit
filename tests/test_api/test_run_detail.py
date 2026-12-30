@@ -35,8 +35,8 @@ from testerkit.data.run_store import RunStore
 
 # Stored columns GET /api/runs/{run_id} leaves out on purpose. A new column belongs in the
 # response or here.
-_RUN_LEFT_OUT = {  # in `GET /api/runs`, except `duration_s` and where the run is stored
-    *("config_hash", "duration_s", "env_fingerprint", "file_path", "fixture_manufacturer"),
+_RUN_LEFT_OUT = {  # in `GET /api/runs`, except `duration_seconds` and where the run is stored
+    *("config_hash", "duration_seconds", "env_fingerprint", "file_path", "fixture_manufacturer"),
     *("fixture_model", "fixture_serial_number", "git_branch", "git_commit", "git_remote"),
     *("machine_id", "num_measurements", "num_steps", "operator_id", "operator_name"),
     *("part_name", "part_revision", "project_name", "python_version", "site_index", "site_name"),
@@ -58,7 +58,7 @@ def test_every_stored_column_is_returned_or_left_out_on_purpose() -> None:
     assert run - set(RunView.model_fields) == _RUN_LEFT_OUT
     # A step row repeats the run's columns, and a reading row both.
     assert step - run - set(StepView.model_fields) == _STEP_LEFT_OUT
-    own = {"started_at", "ended_at", "duration_s", "outcome", "message"}  # named as the run's
+    own = {"started_at", "ended_at", "duration_seconds", "outcome", "message"}  # named as the run's
     assert own <= set(StepView.model_fields)
     assert reading - run - step - set(MeasurementView.model_fields) == _READING_LEFT_OUT
     assert set(INSTRUMENT_STRUCT_FIELDS) == set(InstrumentView.model_fields)

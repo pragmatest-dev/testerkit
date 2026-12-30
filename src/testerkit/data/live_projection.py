@@ -45,7 +45,7 @@ from testerkit.data.backends.parquet import (
 )
 from testerkit.data.events import (
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     RunEnded,
     RunStarted,
     StepEnded,
@@ -140,7 +140,7 @@ class PartitionedAccumulator(EventAccumulator):
             self._index_vector_event(event)
         elif isinstance(event, MeasurementRecorded):
             self._index_measurement(event)
-        elif isinstance(event, Observation):
+        elif isinstance(event, OutputRecorded):
             if event.level == "run":  # the run record's, not its emitting step's
                 self._dirty_run = True
                 return

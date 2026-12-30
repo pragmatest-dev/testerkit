@@ -70,9 +70,9 @@ logger = logging.getLogger(__name__)
 _LIVE_EVENT_TYPES = [
     "run.started",  # another site of the launch
     "run.ended",
-    "test.step_started",
-    "test.step_ended",
-    "test.measurement",
+    "step.started",
+    "step.ended",
+    "measurement.recorded",
     "warning.raised",
 ]
 
@@ -731,7 +731,7 @@ def _build_step_rows(
                         parent_ended_at=parent_ended_at,
                         column="outcome",
                     ),
-                    "duration_s": "—",
+                    "duration_seconds": "—",
                     "measurement_count": 0,
                     "message": _unrun_summary(points),
                     "inputs": "",
@@ -778,7 +778,7 @@ def _step_row(s: Any, ordinal: int, parent_ended_at: Any) -> dict:
             parent_ended_at=parent_ended_at,
             column="outcome",
         ),
-        "duration_s": f"{s.duration_s:.3f}" if s.duration_s is not None else "—",
+        "duration_seconds": f"{s.duration_seconds:.3f}" if s.duration_seconds is not None else "—",
         "measurement_count": s.measurement_count if s.measurement_count is not None else 0,
         "message": getattr(s, "message", None) or "",
         # Per-vector inputs / outputs — surfaced as compact "k=v"
@@ -1045,7 +1045,12 @@ _STEP_COLUMNS = [
     # Message = the stated reason the record ended as it did (skip reason, error
     # text, why a record never started).
     {"name": "message", "label": "Message", "field": "message", "align": "left", **_NOT_PHONE},
-    {"name": "duration_s", "label": "Duration (s)", "field": "duration_s", "align": "right"},
+    {
+        "name": "duration_seconds",
+        "label": "Duration (s)",
+        "field": "duration_seconds",
+        "align": "right",
+    },
     {
         "name": "measurement_count",
         "label": "Measurements",

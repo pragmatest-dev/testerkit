@@ -593,7 +593,7 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
             "python_version",
             "testerkit_version",
             "env_fingerprint",
-            "duration_s",
+            "duration_seconds",
         )
     },
 }

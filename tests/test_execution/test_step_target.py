@@ -83,11 +83,11 @@ def _run_once(
     sess = UUID(session_id)
     events: list[dict[str, Any]] = []
     for event_type in (
-        "test.step_started",
-        "test.step_ended",
-        "test.vector_started",
-        "test.vector_ended",
-        "test.steps_discovered",
+        "step.started",
+        "step.ended",
+        "vector.started",
+        "vector.ended",
+        "steps.discovered",
     ):
         events += store.events(session_id=sess, event_type=event_type)
     return str(test_file), run_id, step_rows, events
@@ -125,16 +125,16 @@ def test_step_rows_and_events_carry_type_and_target(pytester: pytest.Pytester) -
         assert old not in step_rows[0]
 
     # Events: step events carry type + target, none of the removed fields.
-    started = [e for e in events if e["event_type"] == "test.step_started"]
+    started = [e for e in events if e["event_type"] == "step.started"]
     assert {e["step_type"] for e in started if e["step_name"] == "TestSeq"} == {"sequence"}
     assert {e["step_type"] for e in started if e["step_name"] == "test_alpha"} == {"test"}
     for e in events:
-        if e["event_type"] in ("test.step_started", "test.step_ended"):
+        if e["event_type"] in ("step.started", "step.ended"):
             for key in _REMOVED_KEYS:
                 assert e.get(key) is None, (e["event_type"], key)
 
     # Vector events and discovered items use step_target, never node_id.
-    vectors = [e for e in events if e["event_type"].startswith("test.vector_")]
+    vectors = [e for e in events if e["event_type"].startswith("vector.")]
     assert vectors
     assert any(e.get("step_target") for e in vectors)
     for e in vectors:
@@ -142,16 +142,14 @@ def test_step_rows_and_events_carry_type_and_target(pytester: pytest.Pytester) -
 
     # Y210: every vector row repeats its step's variant-less step_target.
     param_vectors = [
-        e
-        for e in events
-        if e["event_type"] == "test.vector_started" and e["step_name"] == "test_param"
+        e for e in events if e["event_type"] == "vector.started" and e["step_name"] == "test_param"
     ]
     assert len(param_vectors) == 2
     step_target = by_path["TestSeq/test_param"][0]["step_target"]
     assert step_target.endswith("::TestSeq::test_param")
     assert {e["step_target"] for e in param_vectors} == {step_target}
 
-    (discovered,) = [e for e in events if e["event_type"] == "test.steps_discovered"]
+    (discovered,) = [e for e in events if e["event_type"] == "steps.discovered"]
     for item in discovered["items"]:
         assert item["step_target"]
         for key in _REMOVED_KEYS:

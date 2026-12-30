@@ -94,7 +94,7 @@ _TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
     "files": ("files", ("created_at", "name", "run_id", "size_bytes", "uri")),
     "steps": (
         "steps",
-        ("step_index", "step_name", "outcome", "duration_s", "measurement_count", "message"),
+        ("step_index", "step_name", "outcome", "duration_seconds", "measurement_count", "message"),
     ),
     "input-sets": ("data", ("input_set_code", "input_set")),
     "input-set-cells": ("data", _CELL_COLUMNS),

@@ -127,6 +127,7 @@ from testerkit.data.read_models import (
     local_vector_attempts_select,
     measurements_day_summary_select,
     measurements_run_summary_over,
+    pad_additive_columns,
 )
 from testerkit.data.retention import request_full_forward_check
 from testerkit.data.run_ids import short_run_id
@@ -567,7 +568,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             outcome outcome_kind,
             started_at TIMESTAMPTZ,
             ended_at TIMESTAMPTZ,
-            duration_s DOUBLE,
+            duration_seconds DOUBLE,
             measurement_count INTEGER,
             markers VARCHAR,
             PRIMARY KEY ({steps_pk})
@@ -602,7 +603,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             outcome outcome_kind,
             started_at TIMESTAMPTZ,
             ended_at TIMESTAMPTZ,
-            duration_s DOUBLE,
+            duration_seconds DOUBLE,
             measurement_count INTEGER,
             PRIMARY KEY ({vectors_pk})
         )
@@ -687,7 +688,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             row_count BIGINT NOT NULL DEFAULT 0,
             status VARCHAR NOT NULL DEFAULT 'ok',
             error VARCHAR,
-            last_attempt TIMESTAMPTZ NOT NULL DEFAULT now()
+            last_attempted_at TIMESTAMPTZ NOT NULL DEFAULT now()
         )
     """)
     # Why a file was refused, as data (never parsed back out of ``error``'s wording):
@@ -740,7 +741,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
             measurement_value     DOUBLE,
             measurement_outcome   VARCHAR,
             measurement_unit     VARCHAR,
-            measurement_timestamp TIMESTAMPTZ,
+            measured_at TIMESTAMPTZ,
             limit_low             DOUBLE,
             limit_high            DOUBLE,
             limit_nominal         DOUBLE,
@@ -912,7 +913,7 @@ _STEPS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("outcome", "outcome_kind"),
     ("started_at", "TIMESTAMPTZ"),
     ("ended_at", "TIMESTAMPTZ"),
-    ("duration_s", "DOUBLE"),
+    ("duration_seconds", "DOUBLE"),
     # 0-based outer (item) retry — pytest-rerunfailures rerun count of this
     # step. Part of the PK so a rerun is a distinct row (the de-fuse), never
     # overwriting the prior attempt.
@@ -940,7 +941,7 @@ _VECTORS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("outcome", "outcome_kind"),
     ("started_at", "TIMESTAMPTZ"),
     ("ended_at", "TIMESTAMPTZ"),
-    ("duration_s", "DOUBLE"),
+    ("duration_seconds", "DOUBLE"),
     ("measurement_count", "INTEGER"),
     ("message", "VARCHAR"),
 )
@@ -960,7 +961,7 @@ _MEASUREMENTS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("measurement_value", "DOUBLE"),
     ("measurement_outcome", "VARCHAR"),
     ("measurement_unit", "VARCHAR"),
-    ("measurement_timestamp", "TIMESTAMPTZ"),
+    ("measured_at", "TIMESTAMPTZ"),
     ("limit_low", "DOUBLE"),
     ("limit_high", "DOUBLE"),
     ("limit_nominal", "DOUBLE"),
@@ -1055,6 +1056,40 @@ def _runs_parquet_source(
     return f"(SELECT *, {nulls} FROM read_parquet({flist}, {options}))"
 
 
+def _stage_run_files(
+    conn: duckdb.DuckDBPyConnection,
+    paths: list[str],
+    *,
+    stamps: dict[str, str | None],
+    footer_names: dict[str, frozenset[str]] | None = None,
+) -> None:
+    """Read the run files of *paths* once into the temp table ``_stage``, with each row's
+    ``filename``. A file of an earlier format (``stamps``) is read and renamed first: SQL
+    cannot rename the fields of its nested lists."""
+    older = [path for path in paths if stamps.get(path) != CURRENT_SCHEMA_VERSION[SchemaStore.RUNS]]
+    current = [path for path in paths if path not in older]
+    sources: list[str] = []
+    if current:
+        sources.append(_runs_parquet_source(current, filename=True, footer_names=footer_names))
+    if older:
+        tables = []
+        for path in older:
+            with pq.ParquetFile(path) as parquet_file:
+                table = parquet_file.read()
+            table = pad_additive_columns(dispatch(SchemaStore.RUNS, stamps.get(path))(table))
+            names = pa.array([path] * table.num_rows, pa.string())
+            tables.append(table.append_column("filename", names))
+        conn.register("_older_runs", pa.concat_tables(tables, promote_options="permissive"))
+        sources.append("_older_runs")
+    conn.execute("DROP TABLE IF EXISTS _stage")
+    conn.execute(
+        "CREATE TEMP TABLE _stage AS "
+        + " UNION ALL BY NAME ".join(f"SELECT * FROM {source}" for source in sources)
+    )
+    if older:
+        conn.unregister("_older_runs")
+
+
 def _identity_of(conn: duckdb.DuckDBPyConnection, path_str: str, stat: _Stamp) -> RunIdentity:
     """Who a file being refused is: its own run row, else what the ledger already knows of
     this same file (same time and size), else its name.
@@ -1117,14 +1152,14 @@ def _mark_ingested(
         ident = identity if identity is not None else _identity_of(conn, path_str, stat)
     conn.execute(
         "INSERT INTO _ingested "
-        "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempt, "
+        "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempted_at, "
         "run_id, started_at, uut_serial_number, project_name, station_name, "
         "attempts, next_retry_at) "
         "VALUES (?, ?, ?, 0, ?, ?, ?, ?, now(), ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (path) DO UPDATE SET "
         "mtime=excluded.mtime, size=excluded.size, row_count=excluded.row_count, "
         "status=excluded.status, error=excluded.error, reason=excluded.reason, "
-        "refused_version=excluded.refused_version, last_attempt=now(), "
+        "refused_version=excluded.refused_version, last_attempted_at=now(), "
         "run_id=excluded.run_id, started_at=excluded.started_at, "
         "uut_serial_number=excluded.uut_serial_number, project_name=excluded.project_name, "
         "station_name=excluded.station_name, attempts=excluded.attempts, "
@@ -1159,7 +1194,7 @@ def _mark_ingested_ok(
         return
     conn.execute(
         "INSERT INTO _ingested "
-        "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempt, "
+        "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempted_at, "
         "run_id, started_at, uut_serial_number, project_name, station_name, "
         "attempts, next_retry_at) "
         "SELECT path, mtime, size, 0, 'ok', NULL, NULL, NULL, now(), "
@@ -1169,7 +1204,7 @@ def _mark_ingested_ok(
         "ON CONFLICT (path) DO UPDATE SET "
         "mtime=excluded.mtime, size=excluded.size, row_count=excluded.row_count, "
         "status=excluded.status, error=excluded.error, reason=excluded.reason, "
-        "refused_version=excluded.refused_version, last_attempt=now(), "
+        "refused_version=excluded.refused_version, last_attempted_at=now(), "
         "run_id=excluded.run_id, started_at=excluded.started_at, "
         "uut_serial_number=excluded.uut_serial_number, project_name=excluded.project_name, "
         "station_name=excluded.station_name, attempts=excluded.attempts, "
@@ -1233,7 +1268,7 @@ def _index_io_and_refs(
         [fkey],
     )
 
-    # refs: channel:// URIs ride in the outputs' value_text (kind='uri').
+    # refs: channel:// URIs ride in the outputs' value_str (kind='uri').
     conn.execute(
         f"""
         INSERT INTO measurement_refs_materialized
@@ -1242,15 +1277,15 @@ def _index_io_and_refs(
         SELECT ? AS file_path, step_index, NULL AS measurement_name,
                u.name AS col_name, 'output' AS role,
                (row_number() OVER ()) - 1 AS row_idx,
-               u.value_text AS uri,
-               regexp_extract(u.value_text, 'channel://([^?]+)', 1) AS channel_id,
-               left(regexp_extract(u.value_text, '[?&]session=([^&]+)', 1), 8)
+               u.value_str AS uri,
+               regexp_extract(u.value_str, 'channel://([^?]+)', 1) AS channel_id,
+               left(regexp_extract(u.value_str, '[?&]session=([^&]+)', 1), 8)
                    AS session_short,
-               regexp_extract(u.value_text, '[?&]session=([^&]+)', 1) AS session_id
+               regexp_extract(u.value_str, '[?&]session=([^&]+)', 1) AS session_id
         FROM {src}, UNNEST(outputs) AS t(u)
-        WHERE u.value_text IS NOT NULL
-          AND u.value_text LIKE 'channel://%'
-          AND regexp_extract(u.value_text, 'channel://([^?]+)', 1) != ''
+        WHERE u.value_str IS NOT NULL
+          AND u.value_str LIKE 'channel://%'
+          AND regexp_extract(u.value_str, 'channel://([^?]+)', 1) != ''
     """,
         [fkey],
     )
@@ -1289,15 +1324,15 @@ def _batch_index_io_and_refs(
         SELECT filename AS file_path, step_index, NULL AS measurement_name,
                u.name AS col_name, 'output' AS role,
                (row_number() OVER (PARTITION BY filename)) - 1 AS row_idx,
-               u.value_text AS uri,
-               regexp_extract(u.value_text, 'channel://([^?]+)', 1) AS channel_id,
-               left(regexp_extract(u.value_text, '[?&]session=([^&]+)', 1), 8)
+               u.value_str AS uri,
+               regexp_extract(u.value_str, 'channel://([^?]+)', 1) AS channel_id,
+               left(regexp_extract(u.value_str, '[?&]session=([^&]+)', 1), 8)
                    AS session_short,
-               regexp_extract(u.value_text, '[?&]session=([^&]+)', 1) AS session_id
+               regexp_extract(u.value_str, '[?&]session=([^&]+)', 1) AS session_id
         FROM {src}, UNNEST(outputs) AS t(u)
-        WHERE u.value_text IS NOT NULL
-          AND u.value_text LIKE 'channel://%'
-          AND regexp_extract(u.value_text, 'channel://([^?]+)', 1) != ''
+        WHERE u.value_str IS NOT NULL
+          AND u.value_str LIKE 'channel://%'
+          AND regexp_extract(u.value_str, 'channel://([^?]+)', 1) != ''
     """)
 
 
@@ -1444,7 +1479,7 @@ _MEAS_STRUCT_TO_FACT: tuple[tuple[str, str], ...] = (
     ("value", "measurement_value"),
     ("outcome", "measurement_outcome"),
     ("unit", "measurement_unit"),
-    ("timestamp", "measurement_timestamp"),
+    ("measured_at", "measured_at"),
     ("limit_low", "limit_low"),
     ("limit_high", "limit_high"),
     ("limit_nominal", "limit_nominal"),
@@ -1724,7 +1759,7 @@ _DURATION_S_EXPR = """ROUND(
                 THEN EPOCH(ended_at) - EPOCH(started_at)
                 ELSE NULL
             END, 6
-        ) AS duration_s"""
+        ) AS duration_seconds"""
 
 # Worst-wins collapse of `step_outcome` across a swept step's grouped variant
 # rows (a swept step can emit multiple `record_type='step'` rows sharing the
@@ -1846,7 +1881,7 @@ def _bulk_insert_steps(
             outcome = excluded.outcome,
             started_at = excluded.started_at,
             ended_at = excluded.ended_at,
-            duration_s = excluded.duration_s,
+            duration_seconds = excluded.duration_seconds,
             measurement_count = excluded.measurement_count,
             markers = excluded.markers,
             step_type = excluded.step_type,
@@ -1888,7 +1923,7 @@ def _bulk_insert_steps(
             message = excluded.message,
             started_at = excluded.started_at,
             ended_at = excluded.ended_at,
-            duration_s = excluded.duration_s,
+            duration_seconds = excluded.duration_seconds,
             measurement_count = excluded.measurement_count
     """)
 
@@ -2443,7 +2478,7 @@ class RunSaver:
         self._waiting.add(run_id)
         with self._write_lock:  # only a run already listed as unsaved has a row
             self._conn.execute(
-                "UPDATE _ingested SET error = ?, last_attempt = now() WHERE path = ?",
+                "UPDATE _ingested SET error = ?, last_attempted_at = now() WHERE path = ?",
                 [_STILL_READING, UNSAVED_PREFIX + run_id],
             )
 
@@ -2886,10 +2921,8 @@ def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
     ledger write; swallowing a failed statement here would leave it aborted).
     """
     # Read the file once into a temp table; every table's INSERT reads that.
-    conn.execute("DROP TABLE IF EXISTS _stage")
-    conn.execute(
-        "CREATE TEMP TABLE _stage AS SELECT * FROM " + _runs_parquet_source([fkey], filename=True)
-    )
+    stamp = stamp_from_arrow_metadata(pq.read_schema(fkey).metadata)
+    _stage_run_files(conn, [fkey], stamps={fkey: stamp})
     _bulk_insert_runs(conn, [fkey], staged="_stage")
     _bulk_insert_steps(conn, [fkey], staged="_stage")
     _bulk_insert_measurements(conn, [fkey], staged="_stage")
@@ -3041,11 +3074,13 @@ def _ingest_file_batch(
     # boundary too.
     kept: list[tuple[str, float, int, os.stat_result]] = []
     footer_names: dict[str, frozenset[str]] = {}
+    stamps: dict[str, str | None] = {}
     for entry in batch:
         try:
             # One footer read per file serves the version check and every table's source.
             schema = pq.ParquetFile(entry[0]).schema_arrow
             footer_names[entry[0]] = frozenset(schema.names)
+            stamps[entry[0]] = stamp_from_arrow_metadata(schema.metadata)
             refusal = _refuse_parquet_version(entry[0], schema.metadata)
         except Exception as exc:  # noqa: BLE001 — classify and record this one file
             _handle_ingest_failure(conn, entry[0], entry[3], exc, retries=retries)
@@ -3087,11 +3122,7 @@ def _ingest_file_batch(
         conn.execute("BEGIN")
         # Read the batch's Parquet once into a temp table; every table's INSERT reads it
         # instead of opening each file again.
-        conn.execute("DROP TABLE IF EXISTS _stage")
-        conn.execute(
-            "CREATE TEMP TABLE _stage AS SELECT * FROM "
-            + _runs_parquet_source(paths, filename=True, footer_names=footer_names)
-        )
+        _stage_run_files(conn, paths, stamps=stamps, footer_names=footer_names)
         _bulk_insert_runs(conn, paths, staged="_stage")
         _bulk_insert_steps(conn, paths, staged="_stage")
         _bulk_insert_measurements(conn, paths, staged="_stage")
@@ -3344,7 +3375,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             CAST(ve.outcome AS VARCHAR) AS vector_outcome,
             m.ordinal, m.index,
             m.measurement_name, m.measurement_value, m.measurement_outcome,
-            m.measurement_unit, m.measurement_timestamp,
+            m.measurement_unit, m.measured_at,
             m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
             m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
             m.instrument_role, m.instrument_channel
@@ -3381,7 +3412,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             CAST(NULL AS BIGINT) AS ordinal,
             CAST({inflight_index} AS BIGINT) AS index,
             measurement_name, measurement_value, measurement_outcome,
-            measurement_unit, measurement_timestamp,
+            measurement_unit, measured_at,
             limit_low, limit_high, limit_nominal, limit_comparator,
             characteristic, spec_ref, uut_pin, fixture_connection,
             instrument_role, instrument_channel
@@ -3423,7 +3454,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             m.step_index, m.step_path, m.step_retry,
             m.vector_index, m.vector_outer_index, m.vector_retry,
             m.measurement_name, m.measurement_value, m.measurement_outcome,
-            m.measurement_unit, m.measurement_timestamp,
+            m.measurement_unit, m.measured_at,
             m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
             m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
             m.instrument_role, m.instrument_channel
@@ -3448,7 +3479,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             step_index, step_path, step_retry,
             vector_index, vector_outer_index, vector_retry,
             measurement_name, measurement_value, measurement_outcome,
-            measurement_unit, measurement_timestamp,
+            measurement_unit, measured_at,
             limit_low, limit_high, limit_nominal, limit_comparator,
             characteristic, spec_ref, uut_pin, fixture_connection,
             instrument_role, instrument_channel
@@ -3515,7 +3546,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             sm.step_index, sm.file_path,
             r.session_id, r.site_index, r.site_name,
             sm.step_name, sm.outcome, sm.message, sm.started_at, sm.ended_at,
-            sm.duration_s, sm.measurement_count, sm.markers,
+            sm.duration_seconds, sm.measurement_count, sm.markers,
             sm.step_type, sm.step_section, sm.step_target,
             r.uut_serial_number, r.station_definition,
             {_EMPTY_MAP} AS inputs_map, {_EMPTY_MAP} AS outputs_map
@@ -3529,7 +3560,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             step_index, file_path, session_id, site_index, site_name,
             step_name,
             TRY_CAST(outcome AS outcome_kind) AS outcome, message,
-            started_at, ended_at, duration_s, measurement_count,
+            started_at, ended_at, duration_seconds, measurement_count,
             markers, step_type, step_section, step_target,
             uut_serial_number, station_definition, inputs_map, outputs_map
         FROM overlay.inflight_steps i
@@ -3544,7 +3575,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             s.step_index, vm.file_path,
             r.session_id, r.site_index, r.site_name,
             s.step_name, vm.outcome, vm.message, vm.started_at, vm.ended_at,
-            vm.duration_s, vm.measurement_count, CAST(NULL AS VARCHAR) AS markers,
+            vm.duration_seconds, vm.measurement_count, CAST(NULL AS VARCHAR) AS markers,
             CAST(NULL AS VARCHAR) AS step_type, s.step_section,
             CAST(NULL AS VARCHAR) AS step_target,
             r.uut_serial_number, r.station_definition,
@@ -3563,7 +3594,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             step_index, file_path, session_id, site_index, site_name,
             step_name,
             TRY_CAST(outcome AS outcome_kind) AS outcome, message,
-            started_at, ended_at, duration_s, measurement_count,
+            started_at, ended_at, duration_seconds, measurement_count,
             markers, step_type, step_section, step_target,
             uut_serial_number, station_definition, inputs_map, outputs_map
         FROM overlay.inflight_steps i

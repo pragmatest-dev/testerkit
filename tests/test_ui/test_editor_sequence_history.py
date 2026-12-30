@@ -60,7 +60,7 @@ class _Store:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         # each reading at a time of its own, in the order written
         self.rows = [
-            {"measurement_timestamp": datetime(2030, 1, 1, 0, at // 60, at % 60, tzinfo=UTC), **r}
+            {"measured_at": datetime(2030, 1, 1, 0, at // 60, at % 60, tzinfo=UTC), **r}
             for at, r in enumerate(rows)
         ]
         self.asked = 0

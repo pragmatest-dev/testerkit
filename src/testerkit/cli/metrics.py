@@ -160,7 +160,7 @@ def metrics_summary(
             rty = f"{r.rty * 100:.1f}%" if r.rty is not None else "N/A"
             dpmo = f"{r.dpmo:.0f}" if r.dpmo is not None else "N/A"
             dppm = f"{r.dppm:.0f}" if r.dppm is not None else "N/A"
-            avg_d = r.avg_duration_s
+            avg_d = r.avg_duration_seconds
             avg = f"{avg_d:.1f}" if avg_d is not None else "N/A"
             click.echo(
                 f"{str(r.period):<12} {str(r.part):<16} "
@@ -487,8 +487,8 @@ def metrics_time_loss(
         for r in rows:
             click.echo(
                 f"{str(r.period):<14} "
-                f"{r.total_time_s or 0:>10.1f} "
-                f"{r.pass_time_s or 0:>10.1f} "
-                f"{r.fail_time_s or 0:>10.1f} "
-                f"{r.error_time_s or 0:>10.1f}"
+                f"{r.total_time_seconds or 0:>10.1f} "
+                f"{r.pass_time_seconds or 0:>10.1f} "
+                f"{r.fail_time_seconds or 0:>10.1f} "
+                f"{r.error_time_seconds or 0:>10.1f}"
             )

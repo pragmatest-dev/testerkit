@@ -35,7 +35,7 @@ def _save(ended: bool) -> tuple[TestRun, Path]:
     vector = TestVector(
         started_at=start,
         ended_at=end,
-        measurements=[Measurement(name="width", value=1.0, timestamp=start)],
+        measurements=[Measurement(name="width", value=1.0, measured_at=start)],
     )
     run = TestRun(
         started_at=start,

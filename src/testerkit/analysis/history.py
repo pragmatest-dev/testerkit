@@ -34,6 +34,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import SPELLED, Number, plain_json
 from testerkit.data._sql_helpers import sql_escape
 from testerkit.data.backends._row_helpers import int_value
+from testerkit.data.backends.parquet import read_run_level_values
 from testerkit.data.measurement_text import conditions_text, limit_text, number_text
 from testerkit.data.read_models import (
     InputSetValuesRequest,
@@ -327,7 +328,7 @@ def _order(row: MeasurementRow) -> tuple[datetime, datetime, str, int, int, int]
     never = datetime.min.replace(tzinfo=UTC)
     return (
         row.run_started_at or never,
-        row.measurement_timestamp or never,
+        row.measured_at or never,
         row.run_id,
         row.step_index or 0,
         row.vector_index or 0,
@@ -618,10 +619,10 @@ class _InputEntry(BaseModel):
     unit: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: float | None = None
+    value_float: float | None = None
     value_bool: bool | None = None
-    value_text: str | None = None
-    value_timestamp: str | None = None
+    value_str: str | None = None
+    value_datetime: str | None = None
     value_json: str | None = None
 
 
@@ -631,17 +632,17 @@ _INPUT_SET = TypeAdapter(list[_InputEntry])
 def _input_set_values(input_set: str) -> dict[str, object]:
     values: dict[str, object] = {}
     for entry in _INPUT_SET.validate_json(input_set):
-        if entry.value_type == "scalar:int":
-            entry.value_int = int_value(entry.value_int, entry.value_text)
+        if entry.value_type == "int":
+            entry.value_int = int_value(entry.value_int, entry.value_str)
         value = next(
             (
                 v
                 for v in (
                     entry.value_int,
-                    entry.value_double,
+                    entry.value_float,
                     entry.value_bool,
-                    entry.value_text,
-                    entry.value_timestamp,
+                    entry.value_str,
+                    entry.value_datetime,
                     None if entry.value_json is None else plain_json(entry.value_json),
                 )
                 if v is not None
@@ -777,7 +778,7 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
         "input_set_code, measurement_value, measurement_unit, measurement_outcome "
         # The table under the ``measurements`` view, which leaves the conditions out.
         f"FROM measurements_materialized WHERE run_id IN ({ids}) AND measurement_value IS NOT NULL "
-        "ORDER BY measurement_timestamp, step_retry, vector_retry, ordinal"
+        "ORDER BY measured_at, step_retry, vector_retry, ordinal"
     ):
         check = _Check(
             measurement=_identity(
@@ -858,9 +859,9 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
 def _entry_value(entry: dict[str, Any]) -> Recorded | None:
     """The plain value of an ``inputs`` / ``outputs`` row; ``None`` for a stored file, a
     waveform or a structure."""
-    if entry["value_type"] == "scalar:int":
-        return int_value(entry["value_int"], entry["value_text"])
-    for name in ("value_int", "value_double", "value_bool", "value_text"):
+    if entry["value_type"] == "int":
+        return int_value(entry["value_int"], entry["value_str"])
+    for name in ("value_int", "value_float", "value_bool", "value_str"):
         value = entry[name]
         if value is not None:
             return None if isinstance(value, str) and "://" in value else value
@@ -877,20 +878,13 @@ def _run_facts(runs: RunsQuery, run_ids: Sequence[str]) -> dict[str, dict[str, R
         if run["config_hash"]:
             by_run.setdefault(run["run_id"], {})["config_hash"] = run["config_hash"][:8]
     # What a run recorded for itself is in its file only; the index holds the steps' values.
-    files = ", ".join(
-        f"'{sql_escape(run['file_path'])}'"
-        for run in runs._query_dicts(f"SELECT file_path FROM runs WHERE run_id IN ({ids})")
-        if run["file_path"] and Path(run["file_path"]).exists()
-    )
-    if files:
-        for run in runs._query_dicts(
-            f"SELECT run_id, inputs, outputs FROM read_parquet([{files}], union_by_name=true) "
-            "WHERE record_type = 'run'"
-        ):
-            for entry in [*(run["inputs"] or []), *(run["outputs"] or [])]:
-                value = _entry_value(entry)
-                if value is not None:
-                    by_run.setdefault(run["run_id"], {})[entry["name"]] = value
+    for run in runs._query_dicts(f"SELECT run_id, file_path FROM runs WHERE run_id IN ({ids})"):
+        if not run["file_path"] or not Path(run["file_path"]).exists():
+            continue
+        for entry in read_run_level_values(Path(run["file_path"])):
+            value = _entry_value(entry)
+            if value is not None:
+                by_run.setdefault(run["run_id"], {})[entry["name"]] = value
     mocked: dict[str, list[str]] = {}
     for used in runs._query_dicts(
         "SELECT DISTINCT run_id, role, serial_number, resource_name, firmware, cal_due, mocked "
@@ -927,7 +921,7 @@ def _add_recorded(
     observed: dict[tuple[Any, ...], dict[str, Recorded]] = {}
     for entry in runs._query_dicts(
         "SELECT run_id, step_path, step_retry, vector_index, vector_outer_index, "
-        "vector_retry, name, value_type, value_int, value_double, value_bool, value_text "
+        "vector_retry, name, value_type, value_int, value_float, value_bool, value_str "
         f"FROM outputs WHERE run_id IN ({ids}) ORDER BY name"
     ):
         value = _entry_value(entry)

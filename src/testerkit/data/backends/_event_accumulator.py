@@ -33,7 +33,7 @@ from testerkit.data.events import (
     InstrumentConnected,
     InstrumentReserved,
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     RunEnded,
     RunStarted,
     StepEnded,
@@ -139,7 +139,7 @@ def _measurement_event_struct(event: Any) -> dict[str, Any]:
         "value": event.value,
         "unit": event.unit,
         "outcome": event.outcome,
-        "timestamp": event.measurement_timestamp,
+        "measured_at": event.measured_at,
         "limit_low": event.limit_low,
         "limit_high": event.limit_high,
         "limit_nominal": event.limit_nominal,
@@ -378,7 +378,7 @@ class EventAccumulator:
             self._vector_ends[_vector_key(event)] = event
         elif isinstance(event, MeasurementRecorded):
             self._measurement_events.append(event)
-        elif isinstance(event, Observation):
+        elif isinstance(event, OutputRecorded):
             # A ``level="run"`` observation belongs to the run record, not the step it was
             # emitted from.
             (self._run_observations if event.level == "run" else self._observation_events).append(
@@ -489,7 +489,7 @@ class EventAccumulator:
             # Round to microseconds — matches the materialized ROUND(..., 6),
             # so the inflight↔materialized equivalence guard doesn't trip on
             # float64 tails (timestamps are us-resolution anyway).
-            duration_s = (
+            duration_seconds = (
                 round((entry_ended_at - started_at).total_seconds(), 6)
                 if started_at and entry_ended_at
                 else None
@@ -516,7 +516,7 @@ class EventAccumulator:
                     "message": entry.get("message"),
                     "started_at": started_at,
                     "ended_at": entry_ended_at,
-                    "duration_s": duration_s,
+                    "duration_seconds": duration_seconds,
                     "step_retry": entry.get("step_retry", 0),
                     "measurement_count": entry.get("measurement_count", 0),
                     "markers": entry.get("markers"),
@@ -563,7 +563,7 @@ class EventAccumulator:
                     "message": entry.get("message"),
                     "started_at": v_started,
                     "ended_at": v_ended,
-                    "duration_s": v_duration,
+                    "duration_seconds": v_duration,
                     "step_retry": entry.get("step_retry", 0),
                     "measurement_count": len(entry.get("measurements") or []),
                     "markers": None,
@@ -650,12 +650,19 @@ class EventAccumulator:
         can change any row of the run. A run-level observation or a reservation changes no
         step's live rows."""
         if isinstance(event, InstrumentReserved) or (
-            isinstance(event, Observation) and event.level == "run"
+            isinstance(event, OutputRecorded) and event.level == "run"
         ):
             return set()
         of_one_step = isinstance(
             event,
-            (StepStarted, StepEnded, VectorStarted, VectorEnded, MeasurementRecorded, Observation),
+            (
+                StepStarted,
+                StepEnded,
+                VectorStarted,
+                VectorEnded,
+                MeasurementRecorded,
+                OutputRecorded,
+            ),
         )
         if not of_one_step or not event.step_path:
             return None
@@ -1034,7 +1041,7 @@ class EventAccumulator:
             vector_retry=event.retry,
             step_retry=getattr(event, "step_retry", 0) or 0,
             measurement_name=event.measurement_name,
-            measurement_timestamp=event.measurement_timestamp,
+            measured_at=event.measured_at,
             measurement_value=event.value,
             measurement_unit=event.unit,
             measurement_outcome=event.outcome,

@@ -171,7 +171,7 @@ def stream(
     ``file://`` URI). Each :meth:`StreamingSink.write` fans out an ephemeral
     frame (carrying ``byte_offset``) to live subscribers — not a durable
     event — so consumers range-read the new window; a cadence-bounded
-    :class:`~testerkit.data.events.FileCheckpoint` keeps the session alive
+    :class:`~testerkit.data.events.FileCheckpointed` keeps the session alive
     during long writes.
 
     Args:
@@ -213,7 +213,7 @@ def stream(
     sid = _resolve_session_id(session_id)
     event_log, run_id = _resolve_event_log_and_run_id()
     # Stream liveness cadence — resolved from the project's stream/session config
-    # (testerkit.yaml). A long file stream emits a FileCheckpoint per cadence so the
+    # (testerkit.yaml). A long file stream emits a FileCheckpointed per cadence so the
     # session lease renews instead of going silent on the spine.
     _proj = load_project_config()
     sink = get_filestore().open_stream(

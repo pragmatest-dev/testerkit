@@ -321,7 +321,8 @@ def timing_stats(
         by: "run" for run-level stats, "step" for per-step breakdown.
 
     Returns:
-        Dict with avg_s, min_s, max_s, p95_s, count, and optionally per_step.
+        Dict with avg_seconds, min_seconds, max_seconds, p95_seconds, count, and optionally
+        per_step.
     """
     if by == "step":
         return _step_time_stats(rows)
@@ -386,7 +387,13 @@ def _step_time_stats(rows: list[dict]) -> dict:
 def _compute_duration_stats(durations: list[float]) -> dict:
     """Compute avg/min/max/p95 from a list of durations in seconds."""
     if not durations:
-        return {"avg_s": None, "min_s": None, "max_s": None, "p95_s": None, "count": 0}
+        return {
+            "avg_seconds": None,
+            "min_seconds": None,
+            "max_seconds": None,
+            "p95_seconds": None,
+            "count": 0,
+        }
 
     durations_sorted = sorted(durations)
     n = len(durations_sorted)
@@ -394,9 +401,9 @@ def _compute_duration_stats(durations: list[float]) -> dict:
     p95_idx = min(int(n * 0.95), n - 1)
 
     return {
-        "avg_s": round(avg, 2),
-        "min_s": round(durations_sorted[0], 2),
-        "max_s": round(durations_sorted[-1], 2),
-        "p95_s": round(durations_sorted[p95_idx], 2),
+        "avg_seconds": round(avg, 2),
+        "min_seconds": round(durations_sorted[0], 2),
+        "max_seconds": round(durations_sorted[-1], 2),
+        "p95_seconds": round(durations_sorted[p95_idx], 2),
         "count": n,
     }

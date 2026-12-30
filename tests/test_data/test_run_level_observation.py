@@ -7,7 +7,7 @@ from __future__ import annotations
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends._row_helpers import decode_io_structs
 from testerkit.data.backends.parquet import _build_unified_rows_from_acc
-from testerkit.data.events import Observation
+from testerkit.data.events import OutputRecorded
 from tests.test_data.live_streams import (
     RUN_ID,
     SESSION_ID,
@@ -17,7 +17,7 @@ from tests.test_data.live_streams import (
 )
 
 
-def _run_level_observation(**overrides: object) -> Observation:
+def _run_level_observation(**overrides: object) -> OutputRecorded:
     fields: dict[str, object] = {
         "session_id": SESSION_ID,
         "run_id": RUN_ID,
@@ -31,7 +31,7 @@ def _run_level_observation(**overrides: object) -> Observation:
         "occurred_at": ts(1.15),
     }
     fields.update(overrides)
-    return Observation(**fields)  # type: ignore[arg-type]
+    return OutputRecorded(**fields)  # type: ignore[arg-type]
 
 
 def test_the_event_keeps_the_emitting_steps_path() -> None:

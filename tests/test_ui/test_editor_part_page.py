@@ -413,7 +413,7 @@ class _Query:
         found = []
         for step, _, unit, minute, value in self.rows[y.name]:
             when = datetime(2030, 1, 1, 0, minute, tzinfo=UTC)
-            at = when if x == "measurement_timestamp" else step
+            at = when if x == "measured_at" else step
             found.append(
                 ParametricRow(x=at, y=value, group=step if group_by == "step_path" else unit)
             )

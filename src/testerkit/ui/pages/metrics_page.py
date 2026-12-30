@@ -771,10 +771,10 @@ def _fetch_yield_data(
         )
 
     time_stats = {
-        "avg_s": overall.avg_duration_s,
-        "min_s": overall.min_duration_s,
-        "max_s": overall.max_duration_s,
-        "p95_s": overall.p95_duration_s,
+        "avg_seconds": overall.avg_duration_seconds,
+        "min_seconds": overall.min_duration_seconds,
+        "max_seconds": overall.max_duration_seconds,
+        "p95_seconds": overall.p95_duration_seconds,
         "count": overall.total_runs,
     }
 
@@ -993,8 +993,8 @@ def _compute_instrument_utilization(
     since_dt = _local_midnight(since) if since else None
     until_end = _local_midnight(until, days_later=1) if until else None
     store = EventStore.get_shared(base)
-    connects = store.events(event_type="fixture.instrument_connected", since=since_dt)
-    disconnects = store.events(event_type="fixture.instrument_disconnected", since=since_dt)
+    connects = store.events(event_type="instrument.connected", since=since_dt)
+    disconnects = store.events(event_type="instrument.disconnected", since=since_dt)
 
     disconnect_idx: dict[tuple[str, str], list[_dt]] = {}
     for ev in disconnects:
@@ -1359,14 +1359,20 @@ def _render_time_stats(container: Any, time_stats: dict[str, Any]) -> None:
         with ui.card().classes("w-full"):
             ui.label("Test Time Statistics").classes("text-lg font-semibold mb-4")
             with ui.row().classes("gap-6 flex-wrap"):
-                avg_s = time_stats.get("avg_s")
-                min_s = time_stats.get("min_s")
-                max_s = time_stats.get("max_s")
-                p95_s = time_stats.get("p95_s")
-                _time_stat_card("Average", f"{avg_s:.1f}s" if avg_s is not None else "N/A")
-                _time_stat_card("Minimum", f"{min_s:.1f}s" if min_s is not None else "N/A")
-                _time_stat_card("Maximum", f"{max_s:.1f}s" if max_s is not None else "N/A")
-                _time_stat_card("P95", f"{p95_s:.1f}s" if p95_s is not None else "N/A")
+                avg_seconds = time_stats.get("avg_seconds")
+                min_seconds = time_stats.get("min_seconds")
+                max_seconds = time_stats.get("max_seconds")
+                p95_seconds = time_stats.get("p95_seconds")
+                _time_stat_card(
+                    "Average", f"{avg_seconds:.1f}s" if avg_seconds is not None else "N/A"
+                )
+                _time_stat_card(
+                    "Minimum", f"{min_seconds:.1f}s" if min_seconds is not None else "N/A"
+                )
+                _time_stat_card(
+                    "Maximum", f"{max_seconds:.1f}s" if max_seconds is not None else "N/A"
+                )
+                _time_stat_card("P95", f"{p95_seconds:.1f}s" if p95_seconds is not None else "N/A")
 
 
 def _time_stat_card(label: str, value: str) -> None:
@@ -1485,21 +1491,21 @@ def _render_time_loss_body(container: Any, rows: list[Any], day_label: str) -> N
                         "type": "bar",
                         "stack": "time",
                         "itemStyle": {"color": colour("pass")},
-                        "data": [r.pass_time_s or 0 for r in rows],
+                        "data": [r.pass_time_seconds or 0 for r in rows],
                     },
                     {
                         "name": "fail",
                         "type": "bar",
                         "stack": "time",
                         "itemStyle": {"color": colour("fail")},
-                        "data": [r.fail_time_s or 0 for r in rows],
+                        "data": [r.fail_time_seconds or 0 for r in rows],
                     },
                     {
                         "name": "error",
                         "type": "bar",
                         "stack": "time",
                         "itemStyle": {"color": colour("warn")},
-                        "data": [r.error_time_s or 0 for r in rows],
+                        "data": [r.error_time_seconds or 0 for r in rows],
                     },
                 ],
             }
@@ -1517,10 +1523,10 @@ def _render_time_loss_body(container: Any, rows: list[Any], day_label: str) -> N
                 {
                     "id": str(idx),
                     "period": str(r.period),
-                    "total": f"{(r.total_time_s or 0):.1f}",
-                    "pass_s": f"{(r.pass_time_s or 0):.1f}",
-                    "fail_s": f"{(r.fail_time_s or 0):.1f}",
-                    "error_s": f"{(r.error_time_s or 0):.1f}",
+                    "total": f"{(r.total_time_seconds or 0):.1f}",
+                    "pass_s": f"{(r.pass_time_seconds or 0):.1f}",
+                    "fail_s": f"{(r.fail_time_seconds or 0):.1f}",
+                    "error_s": f"{(r.error_time_seconds or 0):.1f}",
                 }
                 for idx, r in enumerate(rows)
             ],

@@ -123,7 +123,7 @@ class MeasurementView(BaseModel):
     """
 
     measurement_name: str = Field(description="Name of the measurement.")
-    measurement_timestamp: datetime | None = Field(
+    measured_at: datetime | None = Field(
         default=None, description="When the value was read, in UTC."
     )
     measurement_value: Number | None = Field(default=None, description="Value that was read.")
@@ -206,7 +206,7 @@ class StepView(BaseModel):
     )
     started_at: datetime | None = Field(default=None, description="When the step started, in UTC.")
     ended_at: datetime | None = Field(default=None, description="When the step ended, in UTC.")
-    duration_s: float | None = Field(default=None, description="Duration in seconds.")
+    duration_seconds: float | None = Field(default=None, description="Duration in seconds.")
     outcome: str | None = Field(default=None, description="Result of the step.")
     message: str | None = Field(
         default=None,
@@ -358,7 +358,7 @@ def _measurements_for_step(
 def _measurement_view(row: dict[str, Any]) -> MeasurementView:
     view = MeasurementView(
         measurement_name=row.get("measurement_name") or "",
-        measurement_timestamp=row.get("measurement_timestamp"),
+        measured_at=row.get("measured_at"),
         measurement_value=row.get("measurement_value"),
         measurement_unit=row.get("measurement_unit"),
         measurement_outcome=row.get("measurement_outcome"),
@@ -473,7 +473,7 @@ def build_run_view(
                 vector_outer_index=step.vector_outer_index,
                 started_at=step.started_at,
                 ended_at=step.ended_at,
-                duration_s=step.duration_s,
+                duration_seconds=step.duration_seconds,
                 outcome=step.outcome,
                 message=step.message,
                 instruments=_instruments_from_step_rows([used.get(key, {})]),

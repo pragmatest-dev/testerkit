@@ -53,7 +53,7 @@ from testerkit.data.backends.parquet import materialize_run_to_parquet
 from testerkit.data.events import (
     InstrumentConnected,
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     RunEnded,
     RunStarted,
     StepEnded,
@@ -236,7 +236,7 @@ def _build_accumulator() -> EventAccumulator:
         )
     )
     acc.on_event(
-        Observation(
+        OutputRecorded(
             session_id=_SESSION_ID,
             run_id=_RUN_ID,
             step_name="test_action",

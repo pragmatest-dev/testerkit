@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from testerkit.data.events import ChannelStarted, InstrumentConfigure
+from testerkit.data.events import ChannelStarted, InstrumentConfigured
 from testerkit.instruments.observers.qcodes import QCodesObserver
 
 from .conftest import make_observer
@@ -54,7 +54,7 @@ class TestQCodesCall:
         obs, log = make_observer(QCodesObserver, role="qc")
         obs.on_call("snapshot", (), {"update": True}, {"params": {}})
         assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentConfigure)
+        assert isinstance(log.events[0], InstrumentConfigured)
         assert log.events[0].method == "snapshot"
 
     def test_prefix_fallback(self):

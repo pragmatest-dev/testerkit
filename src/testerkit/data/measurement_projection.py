@@ -55,6 +55,8 @@ implementation detail, not something to promote into that surface. See
 
 from __future__ import annotations
 
+from testerkit.data._sql_helpers import json_kind_sql
+
 # ``steps`` flat-row columns, in order — MUST match `steps_projection_select`'s
 # SELECT list order exactly (drift-guarded). Denormalized run/UUT/station context
 # (constant per run) + the step's own identity, timing, and rollups.
@@ -102,7 +104,7 @@ STEPS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("message", "STRING"),
     ("started_at", "TIMESTAMP"),
     ("ended_at", "TIMESTAMP"),
-    ("duration_s", "FLOAT64"),
+    ("duration_seconds", "FLOAT64"),
     ("measurement_count", "INTEGER"),
     ("markers", "STRING"),
     ("step_type", "STRING"),
@@ -170,7 +172,7 @@ MEASUREMENTS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("measurement_value", "FLOAT64"),
     ("measurement_outcome", "STRING"),
     ("measurement_unit", "STRING"),
-    ("measurement_timestamp", "TIMESTAMP"),
+    ("measured_at", "TIMESTAMP"),
     ("limit_low", "FLOAT64"),
     ("limit_high", "FLOAT64"),
     ("limit_nominal", "FLOAT64"),
@@ -200,7 +202,7 @@ def _duration_s_expr(*, started_at: str, ended_at: str) -> str:
                 THEN EPOCH({ended_at}) - EPOCH({started_at})
                 ELSE NULL
             END, 6
-        ) AS duration_s"""
+        ) AS duration_seconds"""
 
 
 # Worst-wins collapse of `step_outcome` across a swept step's grouped variant
@@ -406,7 +408,7 @@ VECTORS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("message", "STRING"),
     ("started_at", "TIMESTAMP"),
     ("ended_at", "TIMESTAMP"),
-    ("duration_s", "FLOAT64"),
+    ("duration_seconds", "FLOAT64"),
     ("measurement_count", "INTEGER"),
 )
 
@@ -556,19 +558,19 @@ def _io_value_json_expr(alias: str) -> str:
     every entry — scalar or nested — has one JSON-text representation.
     """
     return f"""CASE
-                WHEN {alias}.value_type IN ('list', 'dict') THEN {alias}.value_json
-                WHEN {alias}.value_type = 'scalar:bool' THEN to_json({alias}.value_bool)
-                WHEN {alias}.value_type = 'scalar:int'
-                    THEN COALESCE(to_json({alias}.value_int), CAST({alias}.value_text AS JSON))
-                WHEN {alias}.value_type = 'scalar:float' AND NOT isfinite({alias}.value_double)
+                WHEN {json_kind_sql(alias + ".value_type")} THEN {alias}.value_json
+                WHEN {alias}.value_type = 'bool' THEN to_json({alias}.value_bool)
+                WHEN {alias}.value_type = 'int'
+                    THEN COALESCE(to_json({alias}.value_int), CAST({alias}.value_str AS JSON))
+                WHEN {alias}.value_type = 'float' AND NOT isfinite({alias}.value_float)
                     THEN '{{"$numberDouble":"'
-                        || CASE WHEN isnan({alias}.value_double) THEN 'NaN'
-                                WHEN {alias}.value_double > 0 THEN 'Infinity'
+                        || CASE WHEN isnan({alias}.value_float) THEN 'NaN'
+                                WHEN {alias}.value_float > 0 THEN 'Infinity'
                                 ELSE '-Infinity' END
                         || '"}}'
-                WHEN {alias}.value_type = 'scalar:float' THEN to_json({alias}.value_double)
-                WHEN {alias}.value_type = 'scalar:datetime' THEN to_json({alias}.value_timestamp)
-                ELSE to_json({alias}.value_text)
+                WHEN {alias}.value_type = 'float' THEN to_json({alias}.value_float)
+                WHEN {alias}.value_type = 'datetime' THEN to_json({alias}.value_datetime)
+                ELSE to_json({alias}.value_str)
             END"""
 
 
@@ -600,7 +602,7 @@ def _io_unnest_select(source_sql: str, *, col: str, role: str) -> str:
             '{role}' AS role,
             u.name AS name,
             {_io_value_json_expr("u")} AS value_json,
-            CASE WHEN u.value_type = 'scalar:float' THEN u.value_double END AS number,
+            CASE WHEN u.value_type = 'float' THEN u.value_float END AS number,
             u.unit
         FROM {source_sql} AS v, UNNEST(v.{col}) AS t(u)
         WHERE v.run_id IS NOT NULL AND v.record_type IN ('step', 'vector')"""
@@ -679,10 +681,10 @@ IO_TABLE_COLUMNS: tuple[tuple[str, str], ...] = (
     ("name", "VARCHAR NOT NULL"),
     ("value_type", "VARCHAR"),
     ("value_int", "BIGINT"),
-    ("value_double", "DOUBLE"),
+    ("value_float", "DOUBLE"),
     ("value_bool", "BOOLEAN"),
-    ("value_text", "VARCHAR"),
-    ("value_timestamp", "TIMESTAMPTZ"),
+    ("value_str", "VARCHAR"),
+    ("value_datetime", "TIMESTAMPTZ"),
     ("value_json", "VARCHAR"),
     ("unit", "VARCHAR"),
     ("uut_pin", "VARCHAR"),
@@ -694,8 +696,8 @@ IO_TABLE_COLUMNS: tuple[tuple[str, str], ...] = (
 # newer call an auto answer ``stand_in`` (Y272); it is read as ``auto_answer`` here, for the
 # local index and the cloud alike, and the files stay as they were written.
 _IO_TABLE_SELECT = (
-    "u.name, u.value_type, u.value_int, u.value_double, u.value_bool, "
-    "u.value_text, u.value_timestamp, u.value_json, u.unit, u.uut_pin, "
+    "u.name, u.value_type, u.value_int, u.value_float, u.value_bool, "
+    "u.value_str, u.value_datetime, u.value_json, u.unit, u.uut_pin, "
     "CASE u.source_method WHEN 'stand_in' THEN 'auto_answer' ELSE u.source_method END "
     "AS source_method"
 )
@@ -880,7 +882,7 @@ def measurements_projection_select(source_sql: str) -> str:
             m.value AS measurement_value,
             m.outcome AS measurement_outcome,
             m.unit AS measurement_unit,
-            m.timestamp AS measurement_timestamp,
+            m.measured_at AS measured_at,
             m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
             m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
             m.instrument_role, m.instrument_channel,

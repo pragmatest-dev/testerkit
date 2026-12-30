@@ -80,7 +80,7 @@ def test_event_classes_map_keys_match_their_event_type() -> None:
 
 
 # Written by 0.7.x and read, never written again (Y325).
-_ONLY_READ = {"sync.arrived", "sync.release"}
+_ONLY_READ = {"sync.arrived", "sync.released"}
 
 
 def test_every_event_type_is_written_or_only_read() -> None:

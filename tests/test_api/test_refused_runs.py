@@ -141,7 +141,7 @@ def test_mcp_lists_refused_runs_exactly_as_http_does(client: TestClient, damaged
     # compare this test's own run, without the time it was last tried.
     def mine(report: dict) -> list[dict]:
         return [
-            {k: v for k, v in r.items() if k != "last_attempt"}
+            {k: v for k, v in r.items() if k != "last_attempted_at"}
             for r in report["runs"]
             if r["uut_serial_number"] == damaged.serial
         ]

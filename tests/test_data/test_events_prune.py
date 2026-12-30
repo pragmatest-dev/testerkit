@@ -44,7 +44,7 @@ def _put(conn: duckdb.DuckDBPyConnection, session: str, n: int, *, ended: bool =
     run = str(uuid.uuid4())
     conn.execute(
         "INSERT INTO events (id, event_type, event_number, occurred_at, session_id, run_id, json) "
-        "SELECT ?||i, 'test.measurement', nextval('event_seq'), now(), ?, ?, repeat('x', 400) "
+        "SELECT ?||i, 'measurement.recorded', nextval('event_seq'), now(), ?, ?, repeat('x', 400) "
         "FROM range(?) t(i)",
         [session[:8], session, run, n],
     )

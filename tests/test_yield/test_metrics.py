@@ -262,9 +262,9 @@ class TestTime:
         ]
         stats = timing_stats(runs, by="run")
         assert stats["count"] == 2
-        assert stats["min_s"] == 60.0
-        assert stats["max_s"] == 120.0
-        assert stats["avg_s"] == 90.0
+        assert stats["min_seconds"] == 60.0
+        assert stats["max_seconds"] == 120.0
+        assert stats["avg_seconds"] == 90.0
 
     def test_step_stats(self):
         rows = [
@@ -291,7 +291,7 @@ class TestTime:
         assert stats["count"] == 2  # 2 unique steps
         assert "per_step" in stats
         assert "s1" in stats["per_step"]
-        assert stats["per_step"]["s1"]["avg_s"] == 30.0
+        assert stats["per_step"]["s1"]["avg_seconds"] == 30.0
 
     def test_no_timing(self):
         stats = timing_stats([{"run_started_at": None, "run_ended_at": None}], by="run")

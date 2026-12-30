@@ -419,8 +419,8 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
     # datetime carried in measurement records); copy so ReportData is untouched.
     measurements = [
         (
-            {**m, "measurement_timestamp": _to_report_ts(m["measurement_timestamp"], utc=utc)}
-            if m.get("measurement_timestamp")
+            {**m, "measured_at": _to_report_ts(m["measured_at"], utc=utc)}
+            if m.get("measured_at")
             else m
         )
         for m in kept
@@ -462,7 +462,7 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
             "error": data.error_measurements,
             "pass_rate": data.pass_rate,
         },
-        # Measurements are JSON-safe (model_dump(mode="json")); measurement_timestamp
+        # Measurements are JSON-safe (model_dump(mode="json")); measured_at
         # localized above to the report's zone.
         "measurements": measurements,
         "instruments": data.instruments,

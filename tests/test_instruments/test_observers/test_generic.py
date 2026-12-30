@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
+from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
 from testerkit.instruments.observer import InstrumentEventBuilder
 from testerkit.instruments.observers.generic import (
     GenericObserver,
@@ -90,7 +90,7 @@ class TestGenericObserverOnCall:
 
         assert len(log.events) == 1
         event = log.events[0]
-        assert isinstance(event, InstrumentConfigure)
+        assert isinstance(event, InstrumentConfigured)
         assert event.method == "configure_range"
         assert event.parameters == {"auto": True}
 

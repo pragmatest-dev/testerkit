@@ -172,7 +172,7 @@ class StepRow(BaseModel):
     ended_at: datetime | None = Field(
         default=None, description="When it ended, in UTC; empty until then."
     )
-    duration_s: Number | None = Field(default=None, description="Duration in seconds.")
+    duration_seconds: Number | None = Field(default=None, description="Duration in seconds.")
     measurement_count: int | None = Field(
         default=None, description="Number of measurements in the step or vector."
     )

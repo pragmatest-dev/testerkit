@@ -24,7 +24,7 @@ class ChannelKind(StrEnum):
     - set: set/write → emits ``InstrumentSet``
     - control: read-write property → read side as above; emits
       ``InstrumentSet`` on set
-    - configure: setup/init → emits ``InstrumentConfigure``
+    - configure: setup/init → emits ``InstrumentConfigured``
     """
 
     read = "read"

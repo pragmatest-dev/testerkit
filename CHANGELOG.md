@@ -12,6 +12,24 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** saved runs and events have new names, with one new version of their formats (run file `0.3`, events `0.4`). Data saved by 0.7.x still opens, under the new names. Scripts, filters and tools that read these names must change. Other tools that read a folder with files of both versions (DuckDB and pandas by default) show the renamed fields of one of them as empty, without a warning.
+
+  | Where | Old | New |
+  |---|---|---|
+  | a measurement: run file, Python, queries, exports, answers | `timestamp`, `measurement_timestamp` | `measured_at` |
+  | `value_type` of an input or output | `scalar:float`, `scalar:int`, `scalar:bool`, `scalar:str`, `scalar:datetime` | `float`, `int`, `bool`, `str`, `datetime` |
+  | `value_type` of a list of one type | `list` | `list[float]`, `list[list[float]]`, `list[int]` and so on; `list` stays for mixed values |
+  | value fields of an input or output | `value_double`, `value_text`, `value_timestamp` | `value_float`, `value_str`, `value_datetime` |
+  | durations | `duration_s`, `avg_duration_s`, `min_duration_s`, `max_duration_s`, `p95_duration_s`, `total_time_s`, `pass_time_s`, `fail_time_s`, `error_time_s`, `avg_s`, `min_s`, `max_s`, `p95_s` | the same names ending in `_seconds` |
+  | a run that couldn't be saved | `last_attempt` | `last_attempted_at` |
+  | event of a site that ended | `error_message` | `message` |
+  | `instrument.reserved` | `waited_ms`, in milliseconds | `waited_seconds`, in seconds |
+  | event types | `test.steps_discovered`, `test.step_started`, `test.step_ended`, `test.vector_started`, `test.vector_ended` | `steps.discovered`, `step.started`, `step.ended`, `vector.started`, `vector.ended` |
+  | | `test.measurement`, `test.observation` | `measurement.recorded`, `output.recorded` |
+  | | `fixture.instrument_connected`, `fixture.instrument_disconnected`, `fixture.identity_verified` | `instrument.connected`, `instrument.disconnected`, `instrument.identity_verified` |
+  | | `site.completed`, `sync.release`, `instrument.configure`, `channel.checkpoint`, `file.checkpoint` | `site.ended`, `sync.released`, `instrument.configured`, `channel.checkpointed`, `file.checkpointed` |
+
+  A filter with an old event type is an error that gives the new one. In Python, `Measurement.timestamp` is `Measurement.measured_at`; an old field name passed to `Measurement` or to an event class is an error that gives the new one. The `input_set_code` of the same conditions is the same as before, and the event classes are `OutputRecorded` (was `Observation`), `SiteEnded`, `SyncReleased`, `InstrumentConfigured`, `InstrumentIdentityVerified`, `ChannelCheckpointed` and `FileCheckpointed`.
 - **Breaking:** the background helpers are called services (Y372, Y373). `testerkit daemon` is `testerkit service`, with `status` and `stop`. `restart` is gone: use `stop`, and a stopped service starts again by itself when something needs it. An old command is an error that gives the new one, and an old variable that is set stops a program that would use a service. Messages and screens say "service". The durations among these variables take decimals.
 
   | Old | New |

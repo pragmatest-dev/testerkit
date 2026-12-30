@@ -248,8 +248,8 @@ class TestYieldSummary:
         store = MeasurementsQuery()
         rows = store.yield_summary(phase="all", part=fixture_data["part"])
         for r in rows:
-            assert r.avg_duration_s is not None
-            assert r.avg_duration_s > 0
+            assert r.avg_duration_seconds is not None
+            assert r.avg_duration_seconds > 0
 
 
 class TestPareto:
@@ -470,8 +470,8 @@ class TestTimeLoss:
         store = MeasurementsQuery()
         rows = store.time_loss(phase="all", part=fixture_data["part"])
         assert len(rows) >= 1
-        total = sum(r.total_time_s or 0 for r in rows)
-        fail = sum(r.fail_time_s or 0 for r in rows)
+        total = sum(r.total_time_seconds or 0 for r in rows)
+        fail = sum(r.fail_time_seconds or 0 for r in rows)
         assert total > 0
         assert fail > 0
 
@@ -898,7 +898,7 @@ class TestSummaryCounts:
 
 class TestResolveValueTypeMissEmpty:
     """Fix #2: a (role, name) absent from its inputs/outputs table yields
-    empty results rather than fabricating 'scalar:float' and returning wrong rows."""
+    empty results rather than fabricating 'float' and returning wrong rows."""
 
     def test_unknown_output_field_returns_empty_parametric(self):
         store = MeasurementsQuery()
@@ -1491,12 +1491,12 @@ class TestYieldOverall:
         assert row.dppm == pytest.approx(1_000_000 / 3, rel=0.01)
 
     def test_duration_min_max(self, overall_fixture_data):
-        """min_duration_s and max_duration_s reflect true MIN/MAX over all runs."""
+        """min_duration_seconds and max_duration_seconds reflect true MIN/MAX over all runs."""
         store = MeasurementsQuery()
         row = store.yield_overall(phase="all", part=overall_fixture_data["part"])
         assert row is not None
-        assert row.min_duration_s == pytest.approx(180.0, abs=1.0)  # run_x: 3 min
-        assert row.max_duration_s == pytest.approx(300.0, abs=1.0)  # run_z: 5 min
+        assert row.min_duration_seconds == pytest.approx(180.0, abs=1.0)  # run_x: 3 min
+        assert row.max_duration_seconds == pytest.approx(300.0, abs=1.0)  # run_z: 5 min
 
     def test_returns_none_for_unknown_part(self):
         store = MeasurementsQuery()

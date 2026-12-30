@@ -1169,7 +1169,7 @@ class RunScope:
                 retry=event_retry,
                 # Measurement fields
                 measurement_name=measurement.name,
-                measurement_timestamp=measurement.timestamp,
+                measured_at=measurement.measured_at,
                 value=measurement.value,
                 unit=measurement.unit,
                 outcome=measurement.outcome.value if measurement.outcome else None,

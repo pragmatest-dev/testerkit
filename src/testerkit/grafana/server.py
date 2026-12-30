@@ -40,11 +40,11 @@ if TYPE_CHECKING:
 _VIEW_SQL: dict[str, str] = {
     "measurement_values": (
         "SELECT * EXCLUDE (measurement_value, measurement_outcome, measurement_unit, "
-        "limit_nominal, measurement_timestamp, run_started_at, run_ended_at, "
+        "limit_nominal, measured_at, run_started_at, run_ended_at, "
         "step_started_at, step_ended_at), "
         "measurement_value AS value, measurement_outcome AS outcome, "
         "measurement_unit AS units, limit_nominal AS nominal, "
-        "measurement_timestamp AT TIME ZONE 'UTC' AS measurement_timestamp, "
+        "measured_at AT TIME ZONE 'UTC' AS measured_at, "
         "run_started_at AT TIME ZONE 'UTC' AS run_started_at, "
         "run_ended_at AT TIME ZONE 'UTC' AS run_ended_at, "
         "step_started_at AT TIME ZONE 'UTC' AS step_started_at, "
@@ -57,7 +57,7 @@ _VIEW_SQL: dict[str, str] = {
         "run_ended_at AT TIME ZONE 'UTC' AS run_ended_at, "
         "step_started_at AT TIME ZONE 'UTC' AS step_started_at, "
         "step_ended_at AT TIME ZONE 'UTC' AS step_ended_at, "
-        "measurement_timestamp AT TIME ZONE 'UTC' AS measurement_timestamp) "
+        "measured_at AT TIME ZONE 'UTC' AS measured_at) "
         "FROM measurements"
     ),
     "runs": (
