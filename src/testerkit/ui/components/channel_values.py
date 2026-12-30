@@ -26,12 +26,17 @@ from uuid import UUID
 
 from nicegui import ui
 
-from testerkit.data.channels.models import ChannelSample, stream_key
+from testerkit.data.channels.models import ChannelSample, site_label_of, stream_key
 from testerkit.data.event_store import EventStore
 from testerkit.ui.components.site_scope import SiteScope
 from testerkit.ui.shared.event_binding import ui_channel_data, ui_subscribe
 from testerkit.ui.shared.theme import load_theme
 from testerkit.ui.shared.timestamps import format_time_short
+
+
+def _site_of_event(evt: dict[str, Any]) -> str:
+    """The site a channel event names, as its stream is labelled (``""`` = none)."""
+    return site_label_of(evt.get("site_index"), evt.get("site") or "")
 
 
 @dataclass
@@ -115,6 +120,7 @@ def create_channel_values_panel(
                 evt.get("instrument_role"),
                 evt.get("instrument_channel"),
                 evt.get("uut_pin"),
+                evt.get("site_index"),
                 evt.get("site"),
             ).tag
             or ""
@@ -163,7 +169,7 @@ def create_channel_values_panel(
         """Lifecycle close — mark the site's rows of the name so the timer italicizes them."""
         ch_id = evt.get("channel_id")
         for (row_id, _tag), row in rows.items():
-            if row_id == ch_id and (row.evt.get("site") or "") == (evt.get("site") or ""):
+            if row_id == ch_id and _site_of_event(row.evt) == _site_of_event(evt):
                 row.closed = True
                 row.dirty = True
 

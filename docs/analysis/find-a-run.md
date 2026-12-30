@@ -56,7 +56,7 @@ Measurements:
   i_idle: 12.1 mA [passed]  limit <= 15
 ```
 
-Start with `Outcome`. `failed` means that a reading was outside its limit or an `assert` was false, `errored` that something else went wrong, such as an instrument that didn't reply. [Outcomes](../runs/outcomes.md) describes them all.
+Start with `Outcome`. `failed` means that a reading was outside its limit, an `assert` was false or the test called `pytest.fail()`, `errored` that something else went wrong, such as an instrument that didn't reply. [Outcomes](../runs/outcomes.md) describes them all.
 
 ## Steps
 
@@ -69,11 +69,11 @@ Step Results:
       TimeoutError: no reply from the DMM
    1. ripple: errored
       TimeoutError: no reply from the DMM
-   2. idle_current: never_ran
-      not started: run stopped after `ripple` errored (on_error: stop)
+   2. idle_current: not_started
+      run stopped after `ripple` errored (on_error: stop)
 ```
 
-`ripple` is listed twice because a [retry](../tests/retries.md) repeated it. `never_ran` means that the unit wasn't tested for that step.
+`ripple` is listed twice because a [retry](../tests/retries.md) repeated it. `not_started` means that the unit wasn't tested for that step.
 
 On the [run page](../operator-ui/run-page.md), the **Steps** tab has the same list, with the reason under **Message**.
 
@@ -85,7 +85,7 @@ The **Measurements** tab lists the readings and limits without the conditions.
 
 ## Unfinished runs
 
-A run that hasn't ended is listed as `RUNNING`. `testerkit show` gives its outcome as `running`, and already prints its finished steps, `running` for the one that is running, and `never_ran` for those still to come.
+A run that hasn't ended is listed as `RUNNING`. `testerkit show` gives its outcome as `running`, and already prints its finished steps, `running` for the one that is running, and `not_started` for those still to come. On the run page, those have no status until the run ends.
 
 A run whose process was killed also stays `RUNNING` until TesterKit [saves it as `aborted`](../runs/runs.md#run-end).
 

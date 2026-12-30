@@ -669,9 +669,9 @@ def test_parse_input_set_reads_typed_values() -> None:
         measurement_name="m",
         input_set_code="abc",
         input_set=(
-            '[{"name":"vin","uut_pin":null,"value_type":"scalar:float","value_double":5.0,'
+            '[{"name":"vin","uut_pin":null,"value_type":"float","value_float":5.0,'
             '"unit":"V"},{"name":"mode","uut_pin":"P1","value_type":"scalar:text",'
-            '"value_text":"fast"}]'
+            '"value_str":"fast"}]'
         ),
     )
     info = parse_input_set(row)
@@ -797,6 +797,44 @@ def _dx(series: list[dict]) -> list[float]:
     return [i["value"][9] for s in series if s["type"] == "custom" for i in s["data"]]
 
 
+def test_conditions_keep_their_legend_order_and_colours_after_a_reload() -> None:
+    sets, cells = _grid((3, 3, 3))
+    for code, info in sets.items():
+        info.values["load"] = (10, 0.5, 2)[int(code[1])]
+        info.units["load"] = "A"
+    expected = [f"load={load} A, temp={temp}" for load in (0.5, 2, 10) for temp in (0, 20, 40)]
+    for rows in (cells, cells[::-1]):
+        plan = build_parametric_plan(
+            rows, sets, x_input="vin", facet_by=None, group_by=None, y_name="v"
+        )
+        option = build_option(plan)
+        # The ninth entry repeats a colour, so it carries its own dashed style.
+        legend = [e if isinstance(e, str) else e["name"] for e in option["legend"]["data"]]
+        assert legend == expected
+        assert [(s["name"], s["itemStyle"]["color"]) for s in option["series"]] == [
+            (label, _PALETTE[i % len(_PALETTE)]) for i, label in enumerate(expected)
+        ]
+        for series in option["series"]:
+            for item in series["data"]:
+                assert plan.cells[item["cell"]].color_key == series["name"]
+
+
+def test_panels_share_the_legend_order_even_when_their_first_values_differ() -> None:
+    sets, cells = _grid((1, 3, 2))
+    for code, info in sets.items():
+        info.values["load"] = (None, "off", 2)[int(code[1])]
+    # The first panel lacks the numeric load, which still comes first in the shared legend.
+    rows = [c for c in cells if c.code != "020"]
+    plan = build_parametric_plan(
+        rows, sets, x_input="vin", facet_by="temp", group_by=None, y_name="v"
+    )
+    option = build_option(plan)
+    labels = ["load=2", "load=off", f"load={model.NO_VALUE}"]
+    assert option["legend"]["data"] == labels
+    for series in option["series"]:
+        assert series["itemStyle"]["color"] == _PALETTE[labels.index(series["name"])]
+
+
 def test_cells_sit_at_their_x_and_the_jitter_counts_only_the_panels_own_series() -> None:
     sets, cells = _grid((3, 3, 3))
 
@@ -830,6 +868,22 @@ def test_connect_lines_pass_through_the_drawn_points() -> None:
         for i in s["data"]
     }
     assert line["data"] and all((x, y) in drawn for x, y in line["data"])
+
+
+def test_a_ninth_series_repeats_the_first_colour_as_a_dashed_outline() -> None:
+    sets, cells = _grid((3, 3, 3))
+    plan = build_parametric_plan(
+        cells, sets, x_input="vin", facet_by=None, group_by=None, y_name="v", connect="means"
+    )
+    option = build_option(plan)
+    marks = [s for s in option["series"] if s["type"] == "custom"]
+    assert marks[8]["itemStyle"] == marks[0]["itemStyle"]
+    assert [{i["value"][11] for i in s["data"]} for s in marks] == [{0}] * 8 + [{1}]
+    lines = [s["lineStyle"]["type"] for s in option["series"] if s["type"] == "line"]
+    assert lines == ["solid"] * 8 + ["dashed"]
+    *plain, ninth = option["legend"]["data"]
+    assert plain == [s["name"] for s in marks[:8]]
+    assert ninth["name"] == marks[8]["name"] and ninth["itemStyle"]["borderType"] == "dashed"
 
 
 def test_a_cell_whose_input_has_no_value_is_skipped_not_fatal() -> None:

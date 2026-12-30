@@ -18,7 +18,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from testerkit.data.events import Observation
+from testerkit.data.events import OutputRecorded
 from testerkit.data.files import _reset_for_tests
 from testerkit.execution._state import (
     push_current_step,
@@ -120,7 +120,7 @@ def test_observe_scalar_emits_observation_event(
 
     assert len(event_log.events) == 1
     ev = event_log.events[0]
-    assert isinstance(ev, Observation)
+    assert isinstance(ev, OutputRecorded)
     assert ev.name == "temp"
     assert ev.value == 23.5
     assert ev.session_id == session_id
@@ -136,7 +136,7 @@ def test_observe_blob_emits_observation_with_uri_value(
 
     assert len(event_log.events) == 1
     ev = event_log.events[0]
-    assert isinstance(ev, Observation)
+    assert isinstance(ev, OutputRecorded)
     assert ev.name == "payload"
     assert isinstance(ev.value, str), f"expected URI string, got {type(ev.value)}"
     assert ev.value.startswith("file://"), ev.value

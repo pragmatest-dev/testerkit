@@ -22,7 +22,7 @@ A test can have each marker once, except `testerkit_params`. A second one of the
 ERROR: tests/test_stack.py::test_a: stacked TesterKit markers not allowed: ['testerkit_retry']. Consolidate into one marker per type — multi-entry payloads (list of dicts for sweeps/mocks, multiple kwargs for limits/prompts) are supported on a single marker.
 ```
 
-A marker on a test class applies to its tests, except `testerkit_params`, which works only on a function. Limits from the class and from the test are combined by name.
+A marker on a test class applies to its tests. Limits and `testerkit_params` values from the class and from the test are combined by name, and the test's own wins.
 
 ## Arguments
 
@@ -89,7 +89,7 @@ It takes no keywords: `testerkit_sweeps(vin=[1, 2])` is an error. See [Sweeps](.
 |---|---|
 | `max_retries` | runs after the first one; 2 means at most three runs |
 | `delay_seconds` | seconds between runs |
-| `when` | `"failed"` retries only a missed limit or a false `assert`, `"errored"` only other errors; left out, both |
+| `when` | `"failed"` retries only a missed limit, a false `assert` or a `pytest.fail()` in the test, `"errored"` only other errors; left out, both |
 
 See [Retries](../tests/retries.md).
 
@@ -163,7 +163,8 @@ def test_rail(verify, dmm, channel: int) -> None:
 - In a sequence, the step's `params` replace the values it names, and the others stay.
 - If a sweep has the same argument, the sweep applies.
 - An unknown argument stops pytest before the first test: `test_rail` has no argument `chanel`.
-- **Without a sequence, the value isn't saved with the reading.** To save it, record it in the test with [`context.configure`](../tests/inputs-and-outputs.md).
+- The value is saved with the reading as one of its [inputs](../tests/inputs-and-outputs.md), in a sequence and without one.
+- On a class or a module, every test it covers needs the argument.
 
 ## File equivalents
 

@@ -14,11 +14,11 @@ detail, or an export is `testerkit-data`; diagnosing a single failure is
 
 | Question | Reach for |
 |---|---|
-| First-pass / final yield, RTY, DPMO, DPPM, counts | `testerkit metrics yield` |
+| First-pass / final / total yield, runs per unit, RTY, DPMO, counts | `testerkit metrics yield` (`--sequence-id` for one sequence) |
 | Top-N failing parts / steps / measurements | `testerkit metrics pareto --group-by part\|step\|measurement` |
-| Process capability (Ppk / Pp) | `testerkit metrics ppk --min-samples N` |
+| Process capability (Ppk / Pp) per step and set of conditions; one reading of each unit unless `--readings last` or `all` | `testerkit metrics ppk --min-samples N` |
 | Yield bucketed over time | `testerkit metrics trend --period day\|week\|month` |
-| Retested-serial count, retest rate, avg retries | `testerkit metrics retest` |
+| Retested units, retest rate, average retests | `testerkit metrics retest` |
 | Total/pass/fail/error seconds per period | `testerkit metrics time-loss` |
 
 For comparing readings across completed runs, start with `testerkit history <run_id>`

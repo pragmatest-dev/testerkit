@@ -27,7 +27,7 @@ from tests.test_read_models import _Meas, _synthetic_run
 # click stores it under). ``None``: the parameter belongs to a write.
 _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
     "testerkit_runs": {
-        "action": [("runs", None), ("show", None), ("runs", "refused"), ("runs add-again", None)],
+        "action": [("runs", None), ("show", None), ("runs", "refused")],
         "run_id": [("show", "run_id")],
         "limit": [("runs", "limit")],
         "project": [("runs", "data_dir"), ("show", "data_dir")],
@@ -57,6 +57,7 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
                 ("until", "until_date"),
                 ("uut_lot_number", "lot"),
                 ("profile_id", "profile"),
+                ("sequence_id", "sequence"),
                 ("project", "data_dir"),
             )
         },
@@ -65,6 +66,7 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
         ],
         "top_n": [("metrics pareto", "top_n")],
         "min_samples": [("metrics ppk", "min_samples")],
+        "readings": [("metrics ppk", "readings")],
     },
     "testerkit_discover": {"protocols": [("discover", "protocols")]},
     "testerkit_prompts": {

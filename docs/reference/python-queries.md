@@ -3,6 +3,8 @@
 Every class and method of `testerkit.queries`.
 
 <!-- GENERATED:python-queries:start -->
+While the [index](../data/manage-data.md#index-rebuild) of a store is being built, a query waits, gives one warning, and raises `testerkit.IndexNotReadyError` if no further file is read for 60 seconds. `index_built()` says whether it is complete, without waiting.
+
 ## Runs
 
 ### `RunsQuery`
@@ -21,7 +23,7 @@ Release service ref and close Flight client.
 
 #### `RunsQuery.count`
 
-`RunsQuery.count(*, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, outcome: str | list[str] | None = None, since: str | None = None, until: str | None = None) → int`
+`RunsQuery.count(*, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, outcome: str | list[str] | None = None, since: str | None = None, until: str | None = None) → int`
 
 Total number of runs matching the same filters as `list_recent`.
 
@@ -53,7 +55,7 @@ Return the run `run_id` names; `None` if there is none.
 
 `RunsQuery.index_built() → bool`
 
-Whether the index has read every run file once.
+Whether the runs index is built, without waiting for it.
 
 #### `RunsQuery.list_for_session`
 
@@ -63,13 +65,13 @@ Return all runs sharing a `session_id` (multi-UUT siblings).
 
 #### `RunsQuery.list_recent`
 
-`RunsQuery.list_recent(limit: int = 50, *, offset: int = 0, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, outcome: str | list[str] | None = None, serial: str | list[str] | None = None, station_definition: str | list[str] | None = None, since: str | None = None, until: str | None = None, without_part: bool = False) → list[RunRow]`
+`RunsQuery.list_recent(limit: int = 50, *, offset: int = 0, include_incomplete: bool = False, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, outcome: str | list[str] | None = None, serial: str | list[str] | None = None, station_definition: str | list[str] | None = None, since: str | None = None, until: str | None = None, without_part: bool = False) → list[RunRow]`
 
 Return one page of recent runs, most recent first.
 
 #### `RunsQuery.pareto`
 
-`RunsQuery.pareto(*, group_by: str = 'uut_part_number', top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[dict[str, Any]]`
+`RunsQuery.pareto(*, group_by: str = 'uut_part_number', top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[dict[str, Any]]`
 
 Pareto of failing runs grouped by `group_by` column.
 
@@ -133,9 +135,9 @@ Return the condition-point (vector) rows for a run.
 
 #### `StepsQuery.pareto`
 
-`StepsQuery.pareto(*, top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[dict[str, Any]]`
+`StepsQuery.pareto(*, top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[dict[str, Any]]`
 
-Failure pareto of failing steps grouped by `step_path`.
+Failure pareto of failing steps grouped by `step_path`, and without a sequence by `step_target` too.
 
 #### `StepsQuery.tree_for_run`
 
@@ -167,7 +169,7 @@ Return the plottable column schema — curated fixed columns plus role-keyed fie
 
 #### `MeasurementsQuery.development_hidden`
 
-`MeasurementsQuery.development_hidden(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → bool`
+`MeasurementsQuery.development_hidden(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, readings_only: bool = False) → bool`
 
 Whether the analytics hide `development` for these filters: no phase given and the data in view holds another phase (what a "development hidden" chip reports).
 
@@ -219,7 +221,7 @@ The measurement identities (step, name, characteristic ID, pin) seen on each par
 
 #### `MeasurementsQuery.only_development_in_view`
 
-`MeasurementsQuery.only_development_in_view(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → bool`
+`MeasurementsQuery.only_development_in_view(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, readings_only: bool = False) → bool`
 
 Whether, with no phase given, the analytics show `development` because it is the only phase the data in view holds (and the view holds some).
 
@@ -231,21 +233,21 @@ Y vs X scatter/line points over measurements, optionally split by `group_by`.
 
 #### `MeasurementsQuery.pareto`
 
-`MeasurementsQuery.pareto(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, top_n: int = 10, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[ParetoRow]`
+`MeasurementsQuery.pareto(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, top_n: int = 10, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[ParetoRow]`
 
 Failure pareto analysis: top failure modes by count.
 
 #### `MeasurementsQuery.ppk`
 
-`MeasurementsQuery.ppk(field: str | FieldRef | None = None, *, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, min_samples: int = 10, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[PpkRow]`
+`MeasurementsQuery.ppk(field: str | FieldRef | None = None, *, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, min_samples: int = 10, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, readings: ReadingChoice = 'first') → list[PpkRow]`
 
 Process performance (Ppk/Pp) per measurement.
 
 #### `MeasurementsQuery.retest`
 
-`MeasurementsQuery.retest(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[RetestRow]`
+`MeasurementsQuery.retest(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[RetestRow]`
 
-Retest rates: how often UUTs require multiple attempts.
+Retest rates: the units that were attempted more than once.
 
 #### `MeasurementsQuery.station_day_label`
 
@@ -261,27 +263,33 @@ Cardinality stats for the filter section's badge.
 
 #### `MeasurementsQuery.time_loss`
 
-`MeasurementsQuery.time_loss(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[TimeLossRow]`
+`MeasurementsQuery.time_loss(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[TimeLossRow]`
 
 Time lost to failures and errors.
 
 #### `MeasurementsQuery.trend`
 
-`MeasurementsQuery.trend(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[TrendRow]`
+`MeasurementsQuery.trend(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[TrendRow]`
 
 Yield trend over time.
 
+#### `MeasurementsQuery.yield_by_sequence`
+
+`MeasurementsQuery.yield_by_sequence(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[YieldRow]`
+
+One pooled yield row per sequence, by name.
+
 #### `MeasurementsQuery.yield_overall`
 
-`MeasurementsQuery.yield_overall(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None) → YieldRow | None`
+`MeasurementsQuery.yield_overall(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → YieldRow | None`
 
-Pooled yield metrics over the entire filtered set — no part/station/period grouping.
+Pooled yield metrics over the entire filtered set — no grouping.
 
 #### `MeasurementsQuery.yield_summary`
 
-`MeasurementsQuery.yield_summary(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None) → list[YieldRow]`
+`MeasurementsQuery.yield_summary(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, period: str = 'day', lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[YieldRow]`
 
-Yield summary: FPY, final yield, run counts, duration stats.
+Yield summary: FPY, final yield, total yield, run counts, duration stats.
 
 ## Events
 
@@ -346,6 +354,12 @@ Get or create the EventLog of a session this process runs.
 `EventStore.get_shared(data_dir: Path | None = None) → EventStore`
 
 Return a process-wide shared instance for `data_dir`.
+
+#### `EventStore.index_built`
+
+`EventStore.index_built() → bool`
+
+Whether the events index is built, without waiting for it.
 
 #### `EventStore.ingest_files`
 

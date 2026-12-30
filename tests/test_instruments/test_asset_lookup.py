@@ -77,7 +77,7 @@ def _connect(monkeypatch, driver, *, role="dmm", definition="generic_dmm", pin=N
 def test_an_asset_file_named_anything_is_found_by_serial(project, monkeypatch):
     record = _connect(monkeypatch, _Driver())
 
-    assert record.calibration.due_date == date(2031, 1, 1)
+    assert record.calibration.due == date(2031, 1, 1)
     assert record.calibration.lab == "Lab A"
 
 
@@ -86,13 +86,13 @@ def test_renaming_the_role_does_not_change_the_asset(project, monkeypatch):
     second = _connect(monkeypatch, _Driver(), role="multimeter")
 
     assert first.calibration == second.calibration
-    assert first.calibration.due_date == date(2031, 1, 1)
+    assert first.calibration.due == date(2031, 1, 1)
 
 
 def test_an_asset_of_a_definition_the_role_builds_on_is_found(project, monkeypatch):
     record = _connect(monkeypatch, _Driver(), definition="bench_dmm")
 
-    assert record.calibration.due_date == date(2031, 1, 1)
+    assert record.calibration.due == date(2031, 1, 1)
 
 
 def test_the_nearest_definition_wins(project):

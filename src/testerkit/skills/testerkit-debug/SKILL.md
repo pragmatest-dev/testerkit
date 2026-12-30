@@ -169,7 +169,7 @@ steps left out).
 | `require_operator_answers` | run stopped before step 1: auto answers are on, or an AI agent chose a value itself (named in the message); at a prompt the agent's own answer is not taken | ask the operator, and pass the value as `relayed` |
 | `require_calibration` | session stopped before the first step, or at the step that calls `instrument("<role>")`, listing each real instrument with its reason: no calibration record (a date the instrument reports itself is not one), past due, reported date differs from the record, or no identity | `testerkit asset cal <asset> --due YYYY-MM-DD`, pin `serial_number` on the role, or turn the policy off in the phase |
 | `require_characteristics` | a test failed at its end: a measurement names no `characteristic`; a pin alone is not enough (only with a part in use) | give it a limit with `characteristic:`, or mark the test with `testerkit_characteristics` |
-| `require_limits` | a step is `ERRORED` (a configuration mistake, not a failed unit; yield views count it with failures today, and yield definitions belong to the planned metrics redesign): `verify('<name>', ...)` found no limit | give it a limit, or `<name>: null` under `limits:` to record it unjudged, or use `measure` |
+| `require_limits` | a step is `ERRORED` (a configuration mistake, not a failed unit; yield still counts the errored run as an attempt that did not pass): `verify('<name>', ...)` found no limit | give it a limit, or `<name>: null` under `limits:` to record it unjudged, or use `measure` |
 
 Without the policy, every calibration finding (no record, no identity, past
 due, conflicting date) and a `verify` with no limit are warnings (the value is recorded `DONE`). Policies are yes/no
@@ -181,6 +181,7 @@ settings under `phases:` in `testerkit.yaml`; one left out keeps its default. Se
   the test source first.
 - **A missing run is a collection problem, not a data problem** — check
   `testerkit validate` and marker stacking before touching the index.
+- **A query waits while an index is built** — after a rebuild or an upgrade a read returns everything or an error (`IndexNotReadyError`, HTTP 503, or an MCP tool error with `files_read` and `files_total`), never a part; try again, it is not data loss
 - **Index staleness is never data loss** — `testerkit data reindex` rebuilds
   from parquet.
 

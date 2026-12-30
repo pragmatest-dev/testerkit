@@ -89,7 +89,7 @@ Period       Part             Runs  Pass  Fail    FPY  Final
 - **FPY** is first-pass yield, the share of boards that passed the first time. Three of four did.
 - **Final** is the share that passed in the end. All four did.
 
-The runs from the earlier lessons aren't counted. They are saved as `development`, which is left out as soon as the data has measurements from another phase.
+The runs from the earlier lessons aren't counted. They are saved as `development`, which is left out as soon as the data has a run of another phase.
 
 ## Next steps
 

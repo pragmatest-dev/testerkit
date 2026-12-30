@@ -16,7 +16,7 @@ The table below has the same cells, worst first. **Margin** is the distance to t
 - **X** picks the input on the X axis. **Panels by** draws a chart for each value of another input. **Group by** splits the cells by station, part, outcome or phase. **Connect** joins the cells with a line through the means or a band.
 - A click on a cell or row opens its trend. A click on a day, or **All days**, lists the single values, and a click on one opens its run.
 - Tick several rows to compare their trends.
-- The arrow at the top right of the chart saves it as a picture.
+- The arrow at the top right of the chart saves it as a picture. Reloading **Conditions** with the same data and settings keeps the legend and colours in the same order as in the saved picture.
 
 ## Filters
 

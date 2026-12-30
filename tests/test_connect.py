@@ -126,8 +126,8 @@ class TestStationConnection:
         events = _read_events_from_ipc(log_path)
         event_types = [e["event_type"] for e in events]
         assert "session.started" in event_types
-        assert "fixture.instrument_connected" in event_types
-        assert "fixture.instrument_disconnected" in event_types
+        assert "instrument.connected" in event_types
+        assert "instrument.disconnected" in event_types
         assert "session.ended" in event_types
 
     def test_stop_releases_all_instruments(self):
@@ -566,7 +566,7 @@ class TestObserveOnAStation:
             assert store is not None
             saved = store.query(name)
             assert saved.column("value")[0].as_py() == [1.0, 2.0]
-            assert saved.column("sample_interval")[0].as_py() == 1e-3
+            assert saved.column("sample_interval_seconds")[0].as_py() == 1e-3
             assert saved.column("sampled_at")[0].as_py() == start
             assert store.channel_unit(name) == "V"
             descriptor = store.descriptor(StreamKey(name))
@@ -582,7 +582,7 @@ class TestObserveOnAStation:
         wave = Waveform(dt=1e-3, Y=[1.0])
         with StationConnection(_make_station(), data_dir=_CANONICAL_DATA, mock=True) as conn:
             with pytest.raises(ValueError, match="carries its own dt, so leave"):
-                conn.observe(f"scope.{uuid4().hex}", wave, sample_interval=1e-3)
+                conn.observe(f"scope.{uuid4().hex}", wave, sample_interval_seconds=1e-3)
 
     @pytest.mark.parametrize("kind", ["bytes", "a file", "an image"])
     def test_a_value_that_is_a_file_is_refused_with_what_saves_it(self, kind):

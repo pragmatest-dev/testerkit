@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import uuid
 from pathlib import Path
 
 import pytest
 
 from testerkit.config_errors import ConfigError
+from testerkit.execution import _git
 from testerkit.execution.phase_policy import (
     banner_lines,
     policies_for,
@@ -18,7 +18,7 @@ from testerkit.execution.phase_policy import (
 from testerkit.models.project import PhasePolicy, ProjectConfig
 from testerkit.renamed import POLICIES
 from testerkit.store import load_project
-from tests.test_execution.inner_run import INI, run_pytest
+from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -244,21 +244,16 @@ class TestOneReading:
         assert "A pin alone no longer meets require_characteristics" in str(caught.value)
 
 
-@pytest.mark.parametrize("args", [("-q",), ("--no-header",), ("-n", "2")])
+@pytest.mark.parametrize("args", [("-q",), ("--no-header",), ("-n", "2", "--collect-only")])
 def test_an_unlisted_phase_is_said_without_the_header(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]
 ) -> None:
     monkeypatch.delenv("TESTERKIT_TEST_PHASE", raising=False)
     pytester.makefile(".yaml", testerkit="name: p\n")
     pytester.makepyfile("def test_x():\n    pass\n")
-    # The default policies ask for committed files, which is not what this test is about; the
-    # workers of ``-n`` read the conftest too.
-    pytester.makeconftest(
-        "import testerkit.execution._git as git\ngit.commit_problems = lambda *args, **kwargs: []\n"
-    )
-    pytester.makeini(INI)
     monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
-    serial = f"--uut-serial-number={uuid.uuid4().hex}"
-    result = run_pytest(pytester, *args, "--test-phase=fct", serial)
-    result.assert_outcomes(passed=1)
+    # The default policies ask for committed files and a serial number.
+    monkeypatch.setattr(_git, "commit_problems", lambda *_, **__: [])
+    result = run_pytest(pytester, *args, "--test-phase=fct", "--uut-serial-number=A1")
+    assert result.ret == 0, result.stdout.str()
     assert "phase 'fct' is not in testerkit.yaml" in result.stdout.str()

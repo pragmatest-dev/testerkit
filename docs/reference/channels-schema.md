@@ -27,12 +27,12 @@ One row is one sample.
 | `received_at` | time in UTC, microseconds | when TesterKit got the sample |
 | `sampled_at` | time in UTC, microseconds | when the instrument took it; empty if not known |
 | `value` | depends on the kind | the sample |
-| `sample_interval` | double | seconds between the values of an array; only in files of arrays |
-| `source_method` | text | what made the sample: the driver's method, such as `measure_dc_voltage`, the name of a setting, `observe` or `stream` |
+| `sample_interval_seconds` | double | seconds between the values of an array; only in files of lists |
+| `driver_method` | text | what made the sample: the driver's method, such as `measure_dc_voltage`, the name of a setting, `observe` or `stream` |
 | `session_id` | text | the session |
 | `sample_offset` | int64 | the position in the signal, from 0 |
 
-The file's metadata has the version of this layout, `schema_version`, and `testerkit.channel_descriptor`, a JSON text with the name, the unit, the instrument, its channel, the pin and the site.
+The file's metadata has the version of this layout, `schema_version`, and `testerkit.channel_descriptor`, a JSON text with the name, the unit, the instrument, its channel, the pin and the number of the site.
 
 This script reads one file with [PyArrow](https://arrow.apache.org/docs/python/ipc.html), which is installed with TesterKit. Run it in the project folder:
 
@@ -48,7 +48,7 @@ with pa.ipc.open_stream(path) as reader:
     table = reader.read_all()
 
 for row in table.slice(0, 2).to_pylist():
-    print(row["sample_offset"], row["value"], row["source_method"])
+    print(row["sample_offset"], row["value"], row["driver_method"])
 ```
 
 ```text
@@ -65,7 +65,9 @@ The [kind](../data/channels.md#sample-kinds) of the signal decides the type of `
 | number | `value`: double or int64 |
 | bool | `value`: bool |
 | text | `value`: string |
-| array | `value`: a list of one of these types, and `sample_interval` |
-| record | no `value`; one column for each named value |
+| list | `value`: a list of one of these types, and `sample_interval_seconds` |
+| dict | no `value`; one column for each named value |
+
+A record with a new field starts a new file with one more column, and the files before it don't change. A field that a record left out is null. A field that has only been empty so far has the Arrow type `null`.
 
 The first sample fixes the type for the session, with one exception: when the first float arrives in a signal of integers, the files that follow hold `double`. One session can then have `int64` files followed by `double` files.

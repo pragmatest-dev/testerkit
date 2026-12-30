@@ -187,7 +187,7 @@ def test_a_run_asks_and_cli_mcp_and_ui_answer_it_from_other_processes(
             lambda: next(
                 (
                     e
-                    for e in _events_now(session, "test.observation")
+                    for e in _events_now(session, "output.recorded")
                     if e.get("key", e.get("name")) == "lux"
                 ),
                 None,
@@ -248,7 +248,7 @@ def test_the_mcp_tool_answers_as_an_agent_where_the_run_allows_it(
         run.kill()
     (responded,) = _events(session, "prompt.answered")
     assert (responded["response_type"], responded["value"]) == ("agent_answered", "7.0")
-    observations = [e for e in _events_now(session, "test.observation") if e.get("value") == 7.0]
+    observations = [e for e in _events_now(session, "output.recorded") if e.get("value") == 7.0]
     assert observations and observations[0]["source_method"] == "agent"
 
 

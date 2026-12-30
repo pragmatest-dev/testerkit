@@ -231,7 +231,8 @@ async def test_the_page(tmp_path: Path, monkeypatch: Any) -> None:
         await user.should_see("Drop this new file", retries=50)
         with user:
             page_.drop_new()
-        assert page_.ws.changed() == []
+        # Only "extra": from NiceGUI 4 on a simulated user keeps its tab, and the edits above.
+        assert not [f for f in page_.ws.changed() if f.id == "extra"]
 
 
 def test_the_page_names_a_copy_that_leaves_out_an_address(tmp_path: Path) -> None:

@@ -18,6 +18,10 @@ These fields of the record identify a step. The values belong to `rail_holds_acr
 
 The same test can be used in several steps. They share a `step_target`, and the `step_path` tells them apart.
 
+Without a sequence, two files can each hold a test with one name, such as `test_voltage`. They are two steps: each has its own outcome, vectors, attempts and measurements. They have the same `step_name` and `step_path`, and `step_target` names the file. A list that shows both adds the file, as in `test_voltage (tests/test_a.py)`. So do the failures by step, the history of a reading and the rolled yield: each file's test counts by itself. A test moved to another file starts a new history. A step of a sequence is known by its own name, whatever test it runs.
+
+In your own queries and tables, group by `step_target` as well as `step_path` to keep such tests apart.
+
 In a run without a sequence, `step_name` is the name of the test function and `step_section` is empty. A test in a class has the class in its path, such as `TestIdle/test_idle_current`. A class that ran has a record of its own. A class inside a class has both in the path, such as `TestRail/TestIdle/test_idle_current`, and its outcome counts in the outcome of the class around it.
 
 The record also has the start and end time, the [outcome](../runs/outcomes.md), which is the verdict on the step, and [what the step measured and recorded](data-model.md). You can read the records [from Python](../analysis/query-from-python.md).
@@ -30,7 +34,7 @@ Without a sequence, the plan holds the tests that pytest [found in your test fil
 
 ## Unrun steps
 
-A step that did not run is saved in one of two ways: with the outcome `skipped`, or with no outcome, which the screens show as Never Ran.
+A step that did not run is saved in one of two ways: with the outcome `skipped`, or with no outcome, which the screens show as Not Started. While the run is going, the run page shows no status for a step still to come.
 
 A step is `skipped` when you [run only part of a sequence](../sequences/step-selection.md), when it has a [`skip`](../sequences/skips.md) setting, or when a step it [requires](../sequences/dependencies.md) failed, errored or did not run. A test can also skip itself after it has started.
 
@@ -44,8 +48,8 @@ This is part of the Steps tab on the [run page](../operator-ui/run-page.md), the
 | rail_checks/rail_within_spec | Passed | |
 | rail_checks/rail_holds_across_input | Passed | |
 | rail_checks/intermittent_glitch | Errored | `OSError: simulated VISA timeout` |
-| rail_checks/idle_current | Never Ran | `` not started: call stopped after `rail_checks/intermittent_glitch` errored (on_error: stop) `` |
-| rail_checks/no_load_voltage | Never Ran | `` not started: call stopped after `rail_checks/intermittent_glitch` errored (on_error: stop) `` |
+| rail_checks/idle_current | Not Started | `` call stopped after `rail_checks/intermittent_glitch` errored (on_error: stop) `` |
+| rail_checks/no_load_voltage | Not Started | `` call stopped after `rail_checks/intermittent_glitch` errored (on_error: stop) `` |
 
 A step with a [sweep](../tests/sweeps.md) repeats its test for a list of values, and each set of values is a [vector](data-model.md#vector). If the run ends after `rail_holds_across_input` has tested 3.3 V, the vectors for 5.0 V and 5.5 V are saved too, with no outcome and with the reason. If the run ends before the step starts, all its vectors are saved that way.
 
@@ -61,7 +65,7 @@ A step with a [sweep](../tests/sweeps.md) repeats its test for a list of values,
 | the run was limited to other steps of the sequence | the choice you made, such as `not selected (narrowed by -k no_load)` |
 | the step has a `skip` setting | where it is set, and the reason written there |
 | a required step failed, errored or did not run | the name of that step and its outcome |
-| the run or the call ended first | `not started:` and why it ended |
+| the run or the call ended first | `not started:` and why it ended. Under a step that is Not Started, `testerkit show`, the run page and the reports leave out `not started:` |
 
 When a call is skipped because the run was limited to other steps, or because a step it requires failed, errored or did not run, the message is on the steps inside the call.
 

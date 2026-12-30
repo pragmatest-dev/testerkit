@@ -24,7 +24,7 @@ class ChannelKind(StrEnum):
     - set: set/write → emits ``InstrumentSet``
     - control: read-write property → read side as above; emits
       ``InstrumentSet`` on set
-    - configure: setup/init → emits ``InstrumentConfigure``
+    - configure: setup/init → emits ``InstrumentConfigured``
     """
 
     read = "read"
@@ -99,10 +99,8 @@ class CalibrationInfo(BaseModel):
 
     model_config = {"extra": "forbid"}
 
-    due_date: date | None = Field(
-        default=None, description="Date on which the calibration expires."
-    )
-    last_cal: date | None = Field(default=None, description="Date of the last calibration.")
+    due: date | None = Field(default=None, description="Date on which the calibration expires.")
+    last: date | None = Field(default=None, description="Date of the last calibration.")
     certificate: str | None = Field(
         default=None, description="Number or name of the calibration certificate."
     )
@@ -110,19 +108,19 @@ class CalibrationInfo(BaseModel):
 
     def __bool__(self) -> bool:
         """Return True if any calibration field is populated."""
-        return any([self.due_date, self.last_cal, self.certificate, self.lab])
+        return any([self.due, self.last, self.certificate, self.lab])
 
     def is_expired(self) -> bool:
         """Check if calibration is expired."""
-        if self.due_date is None:
+        if self.due is None:
             return False
-        return self.due_date < datetime.now(UTC).date()
+        return self.due < datetime.now(UTC).date()
 
     def days_until_due(self, today: date | None = None) -> int | None:
         """Return days from ``today`` (UTC) until calibration is due, or None if no due date."""
-        if self.due_date is None:
+        if self.due is None:
             return None
-        return (self.due_date - (today or datetime.now(UTC).date())).days
+        return (self.due - (today or datetime.now(UTC).date())).days
 
 
 # Where an identity or a calibration fact came from.
@@ -204,7 +202,7 @@ class InstrumentRecord(BaseModel):
 
     def cal_due_iso(self) -> str | None:
         """The calibration due date as recorded: the driver's when reported, else the asset's."""
-        due = self.reported_cal_due or self.calibration.due_date
+        due = self.reported_cal_due or self.calibration.due
         return due.isoformat() if due else None
 
 

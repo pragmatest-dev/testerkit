@@ -23,10 +23,11 @@ read-time-adapt seam, so its version lives here rather than in
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
+from functools import partial
 from typing import Annotated, Any, Protocol, Self, TypeAlias, TypeVar
 
 from pydantic import (
@@ -836,15 +837,11 @@ class Capability(BaseModel):
 
         # Build units lookup from siblings: signal/condition/control name → unit
         units_map: dict[str, str] = {}
-        for name, sig in self.signals.items():
-            if sig.range and sig.range.unit:
-                units_map[name] = sig.range.unit
-        for name, cond in self.conditions.items():
-            if cond.range and cond.range.unit:
-                units_map[name] = cond.range.unit
-        for name, ctrl in self.controls.items():
-            if ctrl.range and ctrl.range.unit:
-                units_map[name] = ctrl.range.unit
+        for entries in (self.signals, self.conditions, self.controls):
+            for name, entry in entries.items():
+                unit = (entry.range.unit if entry.range else None) or entry.unit
+                if unit:
+                    units_map[name] = unit
 
         def _resolve_band_when_units(bands: list[SpecBand] | None) -> None:
             if not bands:
@@ -1271,6 +1268,22 @@ def band_matches(band: HasWhen, params: Mapping[str, Any]) -> bool:
         if value is None or not _contains(axis, value):
             return False
     return True
+
+
+def band_tests(
+    bands: Sequence[HasWhen],
+) -> list[tuple[dict[str, Callable[[Any], bool]], int]]:
+    """Per band: for each ``when`` name, whether a value lies in it, and how deeply the band
+    is nested. Of the bands that hold one point, the most deeply nested one applies."""
+    names = project_names_and_units()
+    boxes = [_box(band.when, names) for band in bands]
+    return [
+        (
+            {name: partial(_contains, axis) for name, axis in box.items()},
+            sum(_box_within(box, other) for other in boxes),
+        )
+        for box in boxes
+    ]
 
 
 def unsupplied_when_name(bands: Sequence[HasWhen], supplied: Collection[str]) -> str | None:

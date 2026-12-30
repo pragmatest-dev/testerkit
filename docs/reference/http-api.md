@@ -12,6 +12,7 @@ See [Launch requests](../runs/launch-requests.md).
 - A query parameter the route does not list is refused with `400`.
 - A list that takes `limit` returns at most that many rows.
 - Every error is an `application/problem+json` body (RFC 9457).
+- While an index is built, a route that reads it waits up to 10 seconds, then answers `503` with `Retry-After`, `files_read` and `files_total`.
 
 ## Definitions
 
@@ -106,7 +107,7 @@ Match part requirements to station capabilities.
 | <a id="part_definition"></a>`part_definition` | query | string | required |  | Part to check: its file name in `parts/` without `.yaml`. |
 | <a id="station_definition"></a>`station_definition` | query | string |  |  | Check only this station, in detail: its file name in `stations/` without `.yaml`. |
 
-Returns: an object with `id`, `name`, `location`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`, `compatible`, `matches` or an object with `part_id`, `stations`.
+Returns: an object with `id`, `name`, `location`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`, `notes`, `compatible`, `matches` or an object with `part_id`, `stations`.
 
 ### `POST /api/new/{entity_type}`
 
@@ -336,7 +337,7 @@ Get a specific test run with steps, instruments, and measurements.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
-| <a id="include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running, waiting or never ran. |
+| <a id="include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running or have not started. |
 
 Returns: [RunView](data-models.md#runview).
 
@@ -387,7 +388,7 @@ List steps for a run, ordered by step_index.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apirunsrun_idsteps-run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
-| <a id="get-apirunsrun_idsteps-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running, waiting or never ran. |
+| <a id="get-apirunsrun_idsteps-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running or have not started. |
 
 Returns: an object with `steps`.
 
@@ -398,7 +399,7 @@ Hierarchical step tree built from `step_path`.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apirunsrun_idstepstree-run_id"></a>`run_id` | path | string | required |  | The run's id, or a start of it that only one run has. |
-| <a id="get-apirunsrun_idstepstree-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running, waiting or never ran. |
+| <a id="get-apirunsrun_idstepstree-include_incomplete"></a>`include_incomplete` | query | boolean | `false` |  | Also gives the steps that are running or have not started. |
 
 Returns: an object with `tree`.
 
@@ -474,8 +475,8 @@ Query channel data.
 | <a id="instrument_role"></a>`instrument_role` | query | string |  |  | Only samples that the instrument with this role read. |
 | <a id="instrument_channel"></a>`instrument_channel` | query | string |  |  | Only samples from this channel of the instrument. |
 | <a id="uut_pin"></a>`uut_pin` | query | string |  |  | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
-| <a id="site"></a>`site` | query | string |  |  | Only samples of this site in a run with several sites; an empty text selects samples from outside one. |
-| <a id="kind"></a>`kind` | query | string |  |  | Only samples of one kind: `number`, `bool`, `text`, `array` or `record`. |
+| <a id="site_index"></a>`site_index` | query | integer or string |  |  | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
+| <a id="kind"></a>`kind` | query | string |  |  | Only samples of one kind: `number`, `bool`, `text`, `list` or `dict`. |
 
 Returns: an object with `channel_id`, `data` or an object with `channel_id`, `streams`.
 
@@ -595,6 +596,7 @@ Top failure modes.
 | <a id="get-apimetricspareto-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricspareto-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricspareto-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricspareto-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricspareto-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricspareto-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -612,10 +614,12 @@ Process performance.
 | <a id="get-apimetricsppk-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricsppk-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsppk-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricsppk-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricsppk-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricsppk-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricsppk-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="min_samples"></a>`min_samples` | query | integer | `10` |  | How many readings a measurement must have to be listed. |
+| <a id="readings"></a>`readings` | query | string | `first` | `first`, `last`, `all` | Which readings count when a unit was measured more than once: its `first` ever, its `last` or `all`. |
 
 Returns: an object with `data`.
 
@@ -629,6 +633,7 @@ Retest rates.
 | <a id="get-apimetricsretest-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricsretest-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsretest-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricsretest-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricsretest-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricsretest-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricsretest-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -659,6 +664,7 @@ Time lost to failures/errors.
 | <a id="get-apimetricstime-loss-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricstime-loss-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricstime-loss-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricstime-loss-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricstime-loss-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricstime-loss-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstime-loss-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -676,6 +682,7 @@ Yield trend.
 | <a id="get-apimetricstrend-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricstrend-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricstrend-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricstrend-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricstrend-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricstrend-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricstrend-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -685,7 +692,7 @@ Returns: an object with `data`.
 
 ### `GET /api/metrics/yield`
 
-Yield — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period).
+Yield — FPY, final yield, total yield, runs per unit, RTY, DPMO per (part, station, phase, sequence, period).
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
@@ -693,6 +700,7 @@ Yield — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period).
 | <a id="get-apimetricsyield-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricsyield-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsyield-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="get-apimetricsyield-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricsyield-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricsyield-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricsyield-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -732,9 +740,10 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="n"></a>`n` | int | required | Number of readings that have a number; the statistics cover only these. |
 | <a id="row_count"></a>`row_count` | int | required | Number of readings, also those without a usable number. |
 | <a id="run_rehearsal"></a>`run_rehearsal` | bool or None |  | True for a rehearsal; empty for every other run. |
-| <a id="sequence_id"></a>`sequence_id` | str or None |  | Sequence of the runs; empty for runs without one. |
+| <a id="inputsetcell-sequence_id"></a>`sequence_id` | str or None |  | Sequence of the runs; empty for runs without one. |
 | <a id="inputsetcell-station_hostname"></a>`station_hostname` | str or None |  | Name of the station's computer. |
 | <a id="step_path"></a>`step_path` | str or None |  | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="step_target"></a>`step_target` | str or None |  | What the step runs, such as a test function with its file. |
 | <a id="inputsetcell-test_phase"></a>`test_phase` | str or None |  | Phase of the runs, such as `production`. |
 | <a id="inputsetcell-uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the units. |
 | <a id="inputsetcell-uut_pin"></a>`uut_pin` | str or None |  | Pin of the measurement; empty when it has none. |
@@ -763,6 +772,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="inputsetcellsrequest-since"></a>`since` | date | required | First day of the period, `YYYY-MM-DD`, in the local time of each station. |
 | <a id="inputsetcellsrequest-station_hostname"></a>`station_hostname` | str or None |  | Only the station with this computer name. |
 | <a id="inputsetcellsrequest-step_path"></a>`step_path` | str | required | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="inputsetcellsrequest-step_target"></a>`step_target` | str or None |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="inputsetcellsrequest-test_phase"></a>`test_phase` | list[str] or None |  | Only these phases; left out, all phases. |
 | <a id="inputsetcellsrequest-until"></a>`until` | date or None |  | Last day of the period, `YYYY-MM-DD`, in the local time of each station; left out, up to now. |
 | <a id="inputsetcellsrequest-uut_part_number"></a>`uut_part_number` | str or None |  | Only this part number. |
@@ -790,6 +800,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="inputsetvaluesrequest-since"></a>`since` | date | required | First day of the period, `YYYY-MM-DD`, in the local time of each station. |
 | <a id="inputsetvaluesrequest-station_hostname"></a>`station_hostname` | str or None |  | Only the station with this computer name. |
 | <a id="inputsetvaluesrequest-step_path"></a>`step_path` | str | required | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="inputsetvaluesrequest-step_target"></a>`step_target` | str or None |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="inputsetvaluesrequest-test_phase"></a>`test_phase` | list[str] or None |  | Only these phases; left out, all phases. |
 | <a id="inputsetvaluesrequest-until"></a>`until` | date or None |  | Last day of the period, `YYYY-MM-DD`, in the local time of each station; left out, up to now. |
 | <a id="inputsetvaluesrequest-uut_part_number"></a>`uut_part_number` | str or None |  | Only this part number. |
@@ -814,7 +825,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="rehearse"></a>`rehearse` | bool | `false` | `true` asks for all that the phase asks for, and saves the run as a rehearsal, which does not count. |
 | <a id="relayed"></a>`relayed` | list[str] or None |  | Required with `started_by: agent`, also when empty, if the request sends `inputs`, `uut_serial_number`, `uut_serial_numbers` or `uut_part_number`: the names of those that the user named or said yes to. |
 | <a id="launchrequest-sequence"></a>`sequence` | str or None |  | Sequence that runs: its file name in `sequences/` without `.yaml`; left out, the project's `default_sequence`. |
-| <a id="launchrequest-site"></a>`site` | str or None |  | Only this site, by its number from 0 or its name. |
+| <a id="site"></a>`site` | str or None |  | Only this site, by its number from 0 or its name. |
 | <a id="started_by"></a>`started_by` | `operator` or `agent` | `operator` | Who starts the run: `operator` for a person, `agent` for an AI agent. |
 | <a id="launchrequest-station_definition"></a>`station_definition` | str or None |  | Station that the run uses: its file name in `stations/` without `.yaml`. |
 | <a id="station_serial_number"></a>`station_serial_number` | str or None |  | Serial number of the station, in place of its file name. |
@@ -837,6 +848,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="measurementidentity-characteristic"></a>`characteristic` | str or None |  | Characteristic of the measurement; left out, only measurements without one. |
 | <a id="measurementidentity-measurement_name"></a>`measurement_name` | str | required | Name of the measurement. |
 | <a id="measurementidentity-step_path"></a>`step_path` | str | required | Path of the step that has the measurement, such as `rail/check`. |
+| <a id="measurementidentity-step_target"></a>`step_target` | str or None |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="measurementidentity-uut_pin"></a>`uut_pin` | str or None |  | Pin of the measurement; left out, only measurements without one. |
 
 ### `NewRequest`
@@ -886,7 +898,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="422"></a>`422` | the request is understood and its content cannot be used, or a definition file did not load |
 | <a id="500"></a>`500` | an unexpected failure |
 | <a id="502"></a>`502` | a saved value that could not be read |
-| <a id="503"></a>`503` | a launch that could not be started |
+| <a id="503"></a>`503` | a launch that could not be started, or an index that is still being built |
 
 ### `DefinitionProblemResponse`
 
@@ -932,4 +944,15 @@ See [Launch requests](../runs/launch-requests.md).
 |---|---|---|---|
 | <a id="parametererrordetail-detail"></a>`detail` | str | required | What is wrong with it. |
 | <a id="parameter"></a>`parameter` | str | required | Name of the query parameter that is wrong. |
+
+### `IndexNotReadyResponse`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| <a id="indexnotreadyresponse-detail"></a>`detail` | str | required | What is wrong in this case. |
+| <a id="files_read"></a>`files_read` | int | required | Files that the index has read. |
+| <a id="files_total"></a>`files_total` | int or None |  | Files that it has to read; left out while they are listed. |
+| <a id="indexnotreadyresponse-status"></a>`status` | int | `503` | HTTP status of the answer. |
+| <a id="indexnotreadyresponse-title"></a>`title` | str | `The index is being built` | Summary of the kind of problem. |
+| <a id="indexnotreadyresponse-type"></a>`type` | str | `index-not-ready` | Kind of problem, as a short name. |
 <!-- GENERATED:http-api:end -->

@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError, warn
 from testerkit.data.channels.models import waveform_channel_fields
-from testerkit.data.events import Observation, VectorEnded, VectorStarted
+from testerkit.data.events import OutputRecorded, VectorEnded, VectorStarted
 from testerkit.data.models import (
     Measurement,
     Outcome,
@@ -424,7 +424,7 @@ class Context:
           (role ``output``) directly.
         - **Waveform** → ChannelStore (item 6 verb-layer unpack:
           writes ``wf.Y`` as the array payload with
-          ``sample_interval=wf.dt``); the outputs IO entry carries the
+          ``sample_interval_seconds=wf.dt``); the outputs IO entry carries the
           ``channel://`` URI. **Caveat**: ``t0`` and
           ``Waveform.attributes`` have no row-level home in today's
           schema (open per design doc §15) — they're dropped with a
@@ -466,7 +466,7 @@ class Context:
         # Item 16: namespace= prefix sugar. Applies uniformly to the
         # observations dict key, the channel_id (when written to
         # ChannelStore), the file artifact name (when written to
-        # FileStore), and the Observation event's ``name``.
+        # FileStore), and the OutputRecorded event's ``name``.
         run_only, _ = self._writes_run_record(level)
         full_key = f"{namespace}.{key}" if namespace else key
         if unit is not None:
@@ -514,14 +514,13 @@ class Context:
             # Item 6: Waveform routes to ChannelStore via verb-layer
             # unpack. classify_value reports Waveform as ``blob`` (no
             # ``tolist``); the design doc §4 says channel-shaped, so we
-            # route directly. Y → value; dt → sample_interval; t0 →
+            # route directly. Y → value; dt → sample_interval_seconds; t0 →
             # sampled_at; attributes → channel descriptor attributes.
             if isinstance(value, Waveform):
                 fields = waveform_channel_fields(value, observe_key=full_key, unit=unit)
                 if self._channel_store is not None:
                     uri = self._channel_store.write(
                         full_key,
-                        source="observe",
                         run_id=self._current_run_id(),
                         **fields,
                     )
@@ -547,7 +546,7 @@ class Context:
                         "block that wires the ChannelStore ContextVar."
                     )
                 uri = self._channel_store.write(
-                    full_key, value, source="observe", run_id=self._current_run_id(), unit=unit
+                    full_key, value, run_id=self._current_run_id(), unit=unit
                 )
                 self._default_io_unit_from_channel(full_key)
                 self._stamp_observation(full_key, uri, run_only=run_only, stored="list")
@@ -728,12 +727,12 @@ class Context:
         *,
         run_level: bool = False,
     ) -> None:
-        """Emit an ``Observation`` event for the value that landed in ``_observations``.
+        """Emit an ``OutputRecorded`` event for the value that landed in ``_observations``.
 
         Item 4 in the v0.2.0 data-architecture lift. Pre-item-4 the
         observe path was silent on the event timeline; subscribers
         couldn't see captures. After item 4, each observe call
-        produces exactly one ``Observation`` event with the value
+        produces exactly one ``OutputRecorded`` event with the value
         (or claim URI) plus step/vector context pulled from the
         active ContextVars.
 
@@ -773,7 +772,7 @@ class Context:
         run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
 
         event_log.emit(
-            Observation(
+            OutputRecorded(
                 session_id=self._session_id,
                 run_id=run_id,
                 step_name=getattr(step, "name", "") if step else "",
@@ -803,7 +802,7 @@ class Context:
         :meth:`_emit_observation` so in-body vectors land on the same timeline.
 
         ``vector_retry`` is sourced here as the 0-based occurrence ordinal of
-        this ``(step_path, vector_index)`` across the whole run, via the
+        this step's ``vector_index`` across the whole run, via the
         session-scoped :meth:`RunScope.next_vector_occurrence` counter. Because
         the counter survives pytest reruns, it counts in-body ``testerkit_retry``
         re-executions AND outer item reruns alike. The ordinal is written back
@@ -827,7 +826,10 @@ class Context:
         # The outer (class-level) vector this step's method runs inside.
         enc = run_scope._step_enclosing[-1] if run_scope._step_enclosing else None
         vector_outer_index: int | None = enc.index if enc is not None else None
-        occurrence = run_scope.next_vector_occurrence(step_path, vector_outer_index, vector_index)
+        step_target = getattr(step, "step_target", None) if step else None
+        occurrence = run_scope.next_vector_occurrence(
+            step_path, step_target, vector_outer_index, vector_index
+        )
         if vector is not None:
             vector.retry = occurrence
         # Inputs from the LIVE context (flattened chain) — the same view the test
@@ -1026,7 +1028,6 @@ class Context:
         return self._channel_store.write(
             full_name,
             sample,
-            source="stream",
             run_id=self._current_run_id(),
             unit=unit,
             instrument_role=instrument_role,

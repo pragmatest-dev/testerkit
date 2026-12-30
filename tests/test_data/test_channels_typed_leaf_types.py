@@ -10,7 +10,7 @@ After item 14: leaf types preserve through to the column dtype.
 - array: list<bool>, list<int>, list<float>, list<str> all typed via
   first element OR numpy dtype
 - ChannelDescriptor.value_type carries shape AND leaf type
-  (``"scalar:int"`` / ``"array:bool"`` / etc.)
+  (``"int"`` / ``"list[bool]"`` / etc.)
 """
 
 from __future__ import annotations
@@ -121,42 +121,42 @@ def test_numpy_float_array_preserves_float() -> None:
 
 
 def test_value_type_for_scalar_int() -> None:
-    assert _value_type_for(42) == "scalar:int"
+    assert _value_type_for(42) == "int"
 
 
 def test_value_type_for_scalar_bool() -> None:
-    assert _value_type_for(True) == "scalar:bool"
+    assert _value_type_for(True) == "bool"
 
 
 def test_value_type_for_scalar_float() -> None:
-    assert _value_type_for(3.14) == "scalar:float"
+    assert _value_type_for(3.14) == "float"
 
 
 def test_value_type_for_scalar_str() -> None:
-    assert _value_type_for("ALICE") == "scalar:str"
+    assert _value_type_for("ALICE") == "str"
 
 
 def test_value_type_for_array_bool() -> None:
-    """Digital waveform → ``array:bool``."""
-    assert _value_type_for([True, False, True]) == "array:bool"
+    """Digital waveform → ``list[bool]``."""
+    assert _value_type_for([True, False, True]) == "list[bool]"
 
 
 def test_value_type_for_array_int() -> None:
-    assert _value_type_for([1, 2, 3]) == "array:int"
+    assert _value_type_for([1, 2, 3]) == "list[int]"
 
 
 def test_value_type_for_array_float() -> None:
-    assert _value_type_for([1.0, 2.0, 3.0]) == "array:float"
+    assert _value_type_for([1.0, 2.0, 3.0]) == "list[float]"
 
 
 def test_value_type_for_array_str() -> None:
-    assert _value_type_for(["IDLE", "RUNNING"]) == "array:str"
+    assert _value_type_for(["IDLE", "RUNNING"]) == "list[str]"
 
 
 def test_value_type_for_numpy_bool_array() -> None:
     np = pytest.importorskip("numpy")
     arr = np.array([True, False], dtype=np.bool_)
-    assert _value_type_for(arr) == "array:bool"
+    assert _value_type_for(arr) == "list[bool]"
 
 
 # --------------------------------------------------------------------- #
@@ -217,7 +217,7 @@ def test_channel_descriptor_attributes_settable() -> None:
 def test_channel_descriptor_value_type_default_carries_leaf() -> None:
     """Default ``value_type`` is the typed form, not bare ``"scalar"``."""
     d = ChannelDescriptor(channel_id="x")
-    assert d.value_type == "scalar:float"
+    assert d.value_type == "float"
 
 
 # --------------------------------------------------------------------- #
@@ -297,7 +297,7 @@ _REFUSED = {
     "text_on_int": ([1], "ready", "fixed for this session"),
     "bool_on_float": ([0.5], True, "fixed for this session"),
     "float_field_on_int": ([{"a": 1}], {"a": 2.5}, "cannot be stored as int64"),
-    "float_on_int_2d": ([np.array([[1]])], np.array([[2.5]]), "cannot be stored as int64"),
+    "float_on_int_2d": ([np.array([[1]])], np.array([[2.5]]), "fixed for this session"),
 }
 
 

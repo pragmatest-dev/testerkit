@@ -257,7 +257,14 @@ def get_compatible_stations_for_part(
 
     matches = matching_service.find_compatible_stations(part, stations)
     return [
-        {"id": m.station_id, "name": m.station_name, "location": m.station_name}
+        {
+            "id": m.station_id,
+            "name": m.station_name,
+            "location": m.station_name,
+            "notes": m.match_result.notes,
+            "problems": m.match_result.problems,
+            "unchecked": m.match_result.unchecked,
+        }
         for m in matches
         if m.compatible
     ]
@@ -1535,7 +1542,7 @@ def get_run_channels(runs: list[RunSummary], *, multi_site: bool) -> list[Channe
     if not multi_site:
         return streams
     own = {"", *(r.site_name for r in runs), *(str(r.site_index) for r in runs)}
-    return [s for s in streams if s.site in own]
+    return [s for s in streams if s.stream_key.site_label in own]
 
 
 def get_run_events(run_ids: list[str], session_id: str, limit: int) -> list[dict[str, Any]]:
@@ -1641,7 +1648,7 @@ def get_running_sites(run_ids: list[str]) -> list[LaunchSite]:
         found = rq._query_dicts(f"SELECT * FROM runs WHERE run_id IN ({ids})")  # noqa: SLF001
     with StepsQuery() as sq:
         steps = sq._query_dicts(  # noqa: SLF001 — documented escape hatch
-            "SELECT run_id, step_name, step_path, step_type, step_index, step_retry, "
+            "SELECT run_id, step_name, step_path, step_target, step_type, step_index, step_retry, "
             f"vector_index, started_at, ended_at, outcome FROM steps WHERE run_id IN ({ids}) "
             "ORDER BY step_index, step_retry"
         )
@@ -1659,9 +1666,9 @@ def _launch_sites(runs: list[RunRow], steps: list[StepRow]) -> list[LaunchSite]:
             if s.run_id == run.run_id and s.vector_index is None and s.step_type != "sequence"
         ]
         # One row per logical step: its latest attempt (a retry is the same step).
-        latest: dict[str, Any] = {}
+        latest: dict[tuple[str, str | None], Any] = {}
         for s in sorted(own, key=lambda row: row.step_retry or 0):
-            latest[s.step_path or s.step_name or ""] = s
+            latest[s.step_path or s.step_name or "", s.step_target] = s
         logical = list(latest.values())
         running = next((s for s in logical if s.started_at and not s.ended_at), None)
         ended = [s for s in own if s.ended_at]
@@ -1719,7 +1726,7 @@ def step_counts(run_ids: list[str]) -> dict[str, int]:
         return {}
     ids = ", ".join(f"'{sql_escape(r)}'" for r in run_ids)
     sql = f"""
-        SELECT run_id, COUNT(DISTINCT (step_path, vector_outer_index)) AS steps
+        SELECT run_id, COUNT(DISTINCT (step_path, step_target, vector_outer_index)) AS steps
         FROM steps WHERE run_id IN ({ids}) GROUP BY run_id
     """
     with StepsQuery() as q:
@@ -1828,7 +1835,7 @@ def aggregate_run_stats(
 
     Returned keys: total_measurements, passed_measurements,
     failed_measurements, total_steps, steps_by_outcome
-    (``running`` and ``not_run`` beside the outcomes).
+    (``running`` and ``not_started`` beside the outcomes).
     """
     # Measurement rows key their outcome as ``measurement_outcome`` (the
     # ``measurements`` view column) — the same key the flat Measurements tab reads.
@@ -1838,10 +1845,7 @@ def aggregate_run_stats(
     passed_measurements = sum(1 for m in measurements if m.get("measurement_outcome") == "passed")
 
     last = last_attempts(steps)
-    steps_by_outcome = Counter(
-        step_status(s, run_ended=str(s.run_id) in ended_runs).replace("never_ran", "not_run")
-        for s in last
-    )
+    steps_by_outcome = Counter(step_status(s, run_ended=str(s.run_id) in ended_runs) for s in last)
 
     return {
         "total_measurements": total_measurements,

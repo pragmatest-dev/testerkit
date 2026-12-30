@@ -19,6 +19,7 @@ from testerkit.ui.shared.components import (
     filter_row,
     format_datetime,
     format_session_label,
+    index_being_built,
     multi_select_filter,
     page_header,
     page_layout,
@@ -49,13 +50,13 @@ _EVENT_TYPE_OPTIONS: list[str] = [
     "session.ended",
     "run.started",
     "run.ended",
-    "test.step_started",
-    "test.step_ended",
-    "test.measurement",
+    "step.started",
+    "step.ended",
+    "measurement.recorded",
     "channel.started",
     "instrument.set",
-    "fixture.instrument_connected",
-    "fixture.instrument_disconnected",
+    "instrument.connected",
+    "instrument.disconnected",
     "prompt.opened",
     "prompt.answer_offered",
     "prompt.answered",
@@ -199,7 +200,12 @@ def _session_options(chosen: list[str]) -> dict[str, str]:
     for sid in chosen:
         if sid not in options:
             older = get_session(sid)
-            options[sid] = format_session_label(older) if older else "Session not found"
+            if older:
+                options[sid] = format_session_label(older)
+            elif (building := index_being_built("events")) is not None:
+                options[sid] = f"Session (events index being built: {building.counts()})"
+            else:
+                options[sid] = "Session not found"
     return options
 
 
@@ -241,7 +247,7 @@ def _events_of(
     """The newest ``limit`` events that match, of the chosen sessions or of all, latest first."""
     events: list[dict[str, Any]] = []
     for sid in sessions or [None]:
-        if sid is not None and get_session(sid) is None:
+        if sid is not None and get_session(sid) is None and index_being_built("events") is None:
             continue  # an address naming no session matches nothing
         payload = query_events(
             session_id=sid, event_type=event_type, role=role, since=since, limit=limit
@@ -386,7 +392,7 @@ def _summarize(event: dict[str, Any]) -> str:
         val = event.get("value")
         unit = event.get("unit") or ""
         return f"{ch} ← {val} {unit}".strip()
-    if et == "test.measurement":
+    if et == "measurement.recorded":
         name = event.get("measurement_name") or ""
         val = event.get("value")
         outcome = event.get("outcome") or ""
@@ -395,7 +401,7 @@ def _summarize(event: dict[str, Any]) -> str:
         return event.get("station_definition") or ""
     if et in ("run.started", "run.ended"):
         return event.get("uut_serial_number") or event.get("station_definition") or ""
-    if et.startswith("test.step"):
+    if et.startswith("step."):
         return event.get("step_name") or ""
     if et == "warning.raised":
         where = event.get("step_path")

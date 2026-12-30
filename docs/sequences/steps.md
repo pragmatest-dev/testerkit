@@ -91,6 +91,8 @@ sequences/power_board.yaml: steps.idle.test: step 'idle' runs 'tests/test_power_
 
 **A method of a [`unittest.TestCase`](https://docs.python.org/3/library/unittest.html) class runs as pytest runs it,** with `setUp`, `tearDown`, `setUpClass`, `tearDownClass` and `addCleanup`. `skipTest` and `@unittest.skip` are saved as `skipped`, and a failure that `@unittest.expectedFailure` expects as `passed`. A method marked this way that succeeds is saved as `errored`, as without a sequence.
 
+If a `subTest` fails or raises an error and the method then calls `skipTest`, the step keeps the failure or error. Its [retry settings](../tests/retries.md) still apply.
+
 **`setUpClass` and `tearDownClass` run around each group of neighboring steps of the class.** With a step of something else between two methods of a class, `tearDownClass` runs before that step and `setUpClass` again after it. So a supply that `setUpClass` switches on is off during the step in between.
 
 Such a method gets no [pytest fixtures](https://docs.pytest.org/en/stable/explanation/fixtures.html#what-fixtures-are) as arguments. An argument gets its value from the step's `params` or `sweeps`, or has a default, and any other is refused before the first step. The mocks that [`mock.patch`](https://docs.python.org/3/library/unittest.mock.html#unittest.mock.patch) passes need none. A method with another decorator is not refused, since the decorator may pass the argument. If it doesn't, the step ends `errored`. To use a fixture such as `verify`, give it to the class with an [autouse fixture](https://docs.pytest.org/en/stable/how-to/unittest.html#using-autouse-fixtures-and-accessing-other-fixtures):

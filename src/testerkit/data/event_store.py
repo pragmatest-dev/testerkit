@@ -50,6 +50,13 @@ from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import KEEPS_RUN_OPEN, EventBase
+from testerkit.data.index_wait import (
+    SCREEN,
+    IndexNotReadyError,
+    current_policy,
+    set_policy,
+    using,
+)
 from testerkit.data.models import ensure_utc
 from testerkit.data.old_names import check_event_type
 from testerkit.execution.step_timeout import held_step_timeout
@@ -288,6 +295,14 @@ class EventStore:
         """
         body = json_mod.dumps([str(p) for p in paths]).encode()
         return bool(json_mod.loads(self._flight.action(INGEST_FILES_ACTION, body))["read"])
+
+    def index_built(self) -> bool:
+        """Whether the events index is built, without waiting for it. It stays true while a
+        running service only reads new files.
+
+        Until then a query waits for it.
+        """
+        return self._flight.index_built()
 
     def caught_up(self) -> bool:
         """Whether the events service has read every event file on disk into its index.
@@ -663,6 +678,13 @@ class EventStore:
 
     # -- Watch path ----------------------------------------------------------
 
+    def _index_is_built(self) -> bool:
+        try:
+            return self._flight.index_built()
+        except Exception as exc:  # noqa: BLE001 - "not known" is answered as "not yet"
+            logger.debug("events service did not say whether its index is built: %s", exc)
+            return False
+
     def on_event(
         self,
         callback: Callable[[dict], None],
@@ -694,6 +716,9 @@ class EventStore:
         Cross-process: a held-open push stream delivers new events as they land.
         No lock is held during a call, so two threads can call *callback* at the same time.
 
+        Subscribing never waits for an index. The replay of past events is a query and waits
+        for it in the background, as the caller would.
+
         Returns an unsubscribe callable. A call that has begun may still end after it.
         """
         check_event_type(event_type)
@@ -708,8 +733,14 @@ class EventStore:
         # vs. their transaction-start timestamps, but ``nextval()``
         # advances under the lock and is strictly monotonic with
         # commit order.
+        # Asked before the position is read: what the service reads from its files after that
+        # is not pushed, so the replay of an index that was not built takes its end later.
+        whole = replay == "none" or self._index_is_built()
+        # A subscription never waits for the index: it needs events from here on, and this
+        # position. What the service reads later has a higher position and is pushed.
         try:
-            cursor_rows = self._flight_query("SELECT MAX(event_number) AS m FROM events")
+            with using(SCREEN):
+                cursor_rows = self._flight_query("SELECT MAX(event_number) AS m FROM events")
             cursor_event_number = (
                 int(cursor_rows[0]["m"]) if cursor_rows and cursor_rows[0].get("m") else 0
             )
@@ -740,8 +771,17 @@ class EventStore:
         # dispatched event id is stamped, and both paths check before
         # delivering, so each event reaches the callback exactly once
         # regardless of which path saw it first.
+        # What this subscription was given live, while its replay may overlap it.
+        given: set[str] | None = None if whole else set()
+
+        def live(evt: dict) -> None:
+            seen = given
+            if seen is not None:
+                seen.add(str(evt.get("id") or ""))
+            callback(evt)
+
         sub = _Subscription(
-            callback,
+            callback if whole else live,
             event_type=event_type,
             role=role,
             session_id=session_id,
@@ -759,27 +799,42 @@ class EventStore:
             # is ``<=``, watcher is ``>``) — ``_delivered_ids`` still
             # dedups any in-process emit that raced replay.
             replay_until_event_number = cursor_event_number
+            # Past events are a query: it waits as the caller of the subscription would.
+            policy = current_policy()
 
             def _replay_in_background() -> None:
-                if replay == "unmaterialized_runs":
-                    existing = self.events_for_unmaterialized_runs(
-                        until_event_number=replay_until_event_number,
-                    )
-                else:
-                    existing = self.events(
-                        session_id=session_id,
-                        run_id=run_id,
-                        event_type=event_type,
-                        role=role,
-                        since=since,
-                        until_event_number=replay_until_event_number,
-                    )
+                nonlocal given, replay_until_event_number
+                set_policy(policy)
+                try:
+                    if not whole:  # waits for the index, then replays all it holds
+                        newest = self._flight_query("SELECT MAX(event_number) AS m FROM events")
+                        replay_until_event_number = max(
+                            cursor_event_number, int(newest[0]["m"] or 0) if newest else 0
+                        )
+                    if replay == "unmaterialized_runs":
+                        existing = self.events_for_unmaterialized_runs(
+                            until_event_number=replay_until_event_number,
+                        )
+                    else:
+                        existing = self.events(
+                            session_id=session_id,
+                            run_id=run_id,
+                            event_type=event_type,
+                            role=role,
+                            since=since,
+                            until_event_number=replay_until_event_number,
+                        )
+                except IndexNotReadyError as exc:
+                    warn(f"Event subscriber: past events were not replayed. {exc}", stacklevel=2)
+                    return
                 # Dispatch each event to the new subscriber's callback,
                 # then stamp ``_delivered_ids`` so the watcher dedups
                 # against the boundary on the first pushed batch. Mirrors the
                 # sync-replay behaviour, just in a background thread so
                 # the watcher can serve real-time events concurrently.
                 for evt in existing:
+                    if given is not None and str(evt.get("id") or "") in given:
+                        continue
                     try:
                         callback(evt)
                         evt_id = str(evt.get("id") or "")
@@ -793,6 +848,7 @@ class EventStore:
                             f"Event subscriber failed during replay: {exc}",
                             stacklevel=2,
                         )
+                given = None
 
             threading.Thread(
                 target=_replay_in_background,

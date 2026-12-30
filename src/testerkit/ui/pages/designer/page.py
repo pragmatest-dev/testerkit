@@ -233,7 +233,7 @@ def _rebuild_status(state: DesignerState, container, rebuild) -> None:
             ui.icon("radio_button_unchecked").classes("text-muted text-sm")
             ui.label(f"{state.available_pin_count} available").classes("text-sm text-muted")
         with ui.row().classes("items-center gap-2"):
-            ui.icon("precision_manufacturing").classes("text-chart-4 text-sm")
+            ui.icon("precision_manufacturing").classes("text-chart-5 text-sm")
             ui.label(count_text(len(state.instruments), "instrument")).classes("text-sm text-muted")
 
         if state.selected_pin:

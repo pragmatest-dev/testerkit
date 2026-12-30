@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
+from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
 from testerkit.instruments.observers.daqmx import DaqmxObserver
 
 from .conftest import make_observer
@@ -34,14 +34,14 @@ class TestDaqmxConfigure:
         obs, log = make_observer(DaqmxObserver, role="daq")
         obs.on_call("add_ai_voltage_chan", (), {"min_val": -10, "max_val": 10}, None)
         assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentConfigure)
+        assert isinstance(log.events[0], InstrumentConfigured)
         assert log.events[0].method == "add_ai_voltage_chan"
 
     def test_cfg_timing(self):
         obs, log = make_observer(DaqmxObserver, role="daq")
         obs.on_call("cfg_samp_clk_timing", (), {"rate": 1000}, None)
         assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentConfigure)
+        assert isinstance(log.events[0], InstrumentConfigured)
 
 
 class TestDaqmxSilent:

@@ -103,6 +103,7 @@ def test_primary_key_ddl_columns_only_sentinels_vector_outer_index() -> None:
     assert primary_key_ddl_columns(VECTORS_KEY) == (
         "run_id",
         "step_path",
+        "step_target_key",
         "step_retry",
         "vector_outer_index_key",
         "vector_index",

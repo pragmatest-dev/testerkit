@@ -13,6 +13,7 @@ from testerkit.ui.shared.components import (
     page_header,
     page_layout,
     render_capability_detail,
+    render_match_findings,
     setup_hash_sync_for_tabs,
 )
 from testerkit.ui.shared.layout import create_layout
@@ -204,6 +205,9 @@ def _render_stations_tab(part_id: str):
                     with ui.card_section():
                         ui.label(station["name"]).classes("font-semibold")
                         ui.label(station.get("location", "")).classes("text-xs text-muted")
+                        render_match_findings(
+                            station["notes"], station["problems"], station["unchecked"]
+                        )
                     with ui.card_actions():
 
                         def go_to_station(_, s=station):

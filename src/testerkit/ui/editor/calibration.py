@@ -23,7 +23,7 @@ def as_date(value: Any) -> date | None:
 
 def calibration(due: date | None, today: date) -> tuple[str, str]:
     """The tone ("", "warn" or "fail") and the words for a calibration due on ``due``."""
-    days = CalibrationInfo(due_date=due).days_until_due(today)
+    days = CalibrationInfo(due=due).days_until_due(today)
     if days is None:
         return "", "no calibration date"
     if days < 0:

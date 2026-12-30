@@ -166,7 +166,8 @@ def enforce_band_coverage(match: MatchResult, requirement: PolicyInForce) -> Non
             field=requirement.describe(),
             problem="the part needs points the station's instruments do not cover:\n"
             + "\n".join(f"  {text}" for text in match.problems),
-            fix="add a band for that point, or a top-level value the bands fall back to",
+            fix="for a gap, add a band or a top-level value the bands fall back to; for a point "
+            "outside what the instrument states, use one that states it",
         )
 
 

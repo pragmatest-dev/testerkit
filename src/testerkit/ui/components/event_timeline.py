@@ -23,7 +23,6 @@ from testerkit.ui.shared.timestamps import parse_iso_timestamp
 _CATEGORIES: dict[str, tuple[str, str, str]] = {
     "session": ("bg-chart-1", "bg-chart-1/20 text-text", "Session"),
     "run": ("bg-chart-1", "bg-chart-1/20 text-text", "Run"),
-    "fixture": ("bg-chart-4", "bg-chart-4/20 text-text", "Fixture"),
     "test": ("bg-chart-2", "bg-chart-2/20 text-text", "Test"),
     "site": ("bg-chart-8", "bg-chart-8/20 text-text", "Site"),
     "sync": ("bg-chart-8", "bg-chart-8/20 text-text", "Sync"),
@@ -40,9 +39,14 @@ _CATEGORIES: dict[str, tuple[str, str, str]] = {
 _OTHER_CATEGORY = ("bg-skip", "bg-sunken text-muted", "Other")
 
 
+# The events of a test's steps and what they record share one chip.
+_TEST_THINGS = frozenset({"step", "steps", "vector", "measurement", "output"})
+
+
 def _category_for(event_type: str) -> str:
-    """Extract category from dotted event_type (e.g. 'test.measurement' → 'test')."""
-    return event_type.split(".")[0] if "." in event_type else event_type
+    """The chip of an event type (e.g. 'measurement.recorded' → 'test')."""
+    thing = event_type.split(".")[0]
+    return "test" if thing in _TEST_THINGS else thing
 
 
 def _detail_measurement(e: dict) -> str:
@@ -100,14 +104,14 @@ def _detail_stream_ended(e: dict) -> str:
 
 
 _DETAIL_FORMATTERS: dict[str, Callable[[dict], str]] = {
-    "test.measurement": _detail_measurement,
-    "test.observation": _detail_observation,
+    "measurement.recorded": _detail_measurement,
+    "output.recorded": _detail_observation,
     "instrument.read": _detail_read,
     "instrument.set": _detail_set,
     "session.started": _detail_session_started,
     "run.started": _detail_run_started,
-    "test.step_started": lambda e: e.get("step_name", ""),
-    "test.step_ended": _detail_step_ended,
+    "step.started": lambda e: e.get("step_name", ""),
+    "step.ended": _detail_step_ended,
     "run.ended": lambda e: e.get("outcome", ""),
     "channel.started": _detail_channel_started,
     "channel.ended": lambda e: f"{e.get('channel_id', '')} ({e.get('reason', '')})",

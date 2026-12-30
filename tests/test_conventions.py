@@ -588,6 +588,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "execution/role_clashes.py": "finds the project's conftest.py files; skips the data folder",
     "execution/test_source.py": "lists the installed source files that define fixtures, not data",
     "execution/dead_output.py": "lists this process's open file descriptors, not data",
+    "pytest_plugin/helper_asserts.py": "walks the tests folders for helper files, not data",
     # Forwarder: reads the window of recent date folders (looked up by name from a
     # per-store watermark); the first pass, with no watermark, reconciles once.
     "replication.py": "forwarder readers over the date-folder window",

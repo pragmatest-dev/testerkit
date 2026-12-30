@@ -167,7 +167,7 @@ _MEASUREMENT_FIELD_ALIASES = {
     "value": "measurement_value",
     "unit": "measurement_unit",
     "outcome": "measurement_outcome",
-    "timestamp": "measurement_timestamp",
+    "timestamp": "measured_at",
 }
 
 

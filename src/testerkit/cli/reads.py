@@ -25,32 +25,18 @@ from testerkit.cli._time import (
     utc_from_variable,
     utc_or_variable,
 )
+from testerkit.cli.metrics import _renamed
 from testerkit.cli.root import main
-from testerkit.cli.runs import _wait_for_index
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.measurement_text import number_text
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
+from testerkit.data.step_names import with_files
 from testerkit.mcp.reads import READ_TOOLS
 from testerkit.models.config_problem import is_problem
 
 # A required one of these is the command's argument; every other parameter is an option.
 _ARGUMENTS = frozenset({"run_id", "channel_id", "type", "id"})
-
-# Commands that read the runs index: a new index lists runs only as it reads their files, so
-# an unfinished one would answer from part of the data.
-_READS_RUN_INDEX = frozenset(
-    {
-        "steps",
-        "history",
-        "input-sets",
-        "input-set-cells",
-        "input-set-days",
-        "input-set-values",
-        "measurement-identities",
-        "station-day-label",
-    }
-)
 
 # The one option that is an instant. The others named ``since``/``until`` are station calendar
 # days and pass through as given.
@@ -94,7 +80,7 @@ _TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
     "files": ("files", ("created_at", "name", "run_id", "size_bytes", "uri")),
     "steps": (
         "steps",
-        ("step_index", "step_name", "outcome", "duration_s", "measurement_count", "message"),
+        ("step_index", "step_name", "outcome", "duration_seconds", "measurement_count", "message"),
     ),
     "input-sets": ("data", ("input_set_code", "input_set")),
     "input-set-cells": ("data", _CELL_COLUMNS),
@@ -158,6 +144,8 @@ def _value_type(annotation: Any) -> Any:
         kinds = [kind for kind in get_args(annotation) if kind is not type(None)]
         # ``str | list[str]``: the list form takes one value too.
         annotation = next((k for k in kinds if get_origin(k) is list), kinds[0])
+        if Literal[""] in kinds:  # a number, or "" to ask for none: read as text
+            annotation = str
     if get_origin(annotation) is Annotated:
         annotation = get_args(annotation)[0]
     return annotation
@@ -263,7 +251,11 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
             raise click.ClickException(str(exc)) from None
         _answer(name, result, as_json=as_json, utc=utc)
 
-    return click.Command(name, params=params, callback=run, help=_help_text(description))
+    command = click.Command(name, params=params, callback=run, help=_help_text(description))
+    if "site_index" in signature.parameters:
+        note = ", the number of the site (the first is 0)"
+        command = _renamed("--site", "--site-index", note)(command)
+    return command
 
 
 def _read(
@@ -282,11 +274,6 @@ def _read(
         from testerkit.mcp import tools
 
         folder = resolve_data_dir(data_dir)
-        if name in _READS_RUN_INDEX:
-            from testerkit.analysis.runs_query import RunsQuery
-
-            with RunsQuery(_data_dir=folder) as query:
-                _wait_for_index(query)
         read = getattr(tools, f"{function.__name__}_tool")
         return read(**arguments, data_dir=folder)
     except FlightPermanentError as exc:
@@ -382,7 +369,16 @@ def _echo(name: str, value: dict[str, Any], *, utc: bool) -> None:
     if not rows:
         click.echo(f"No {name.replace('-', ' ')} found.")
         return
-    _echo_table(rows, columns, utc=utc)
+    _echo_table(_with_files(rows, columns), columns, utc=utc)
+
+
+def _with_files(rows: list[dict[str, Any]], columns: tuple[str, ...]) -> list[dict[str, Any]]:
+    """The table's rows with the file added to a step's name where two files share it."""
+    column = next((c for c in ("step_name", "step_path") if c in columns), None)
+    if column is None:
+        return rows
+    names = with_files([(str(row.get(column) or ""), row.get("step_target")) for row in rows])
+    return [{**row, column: name} for row, name in zip(rows, names, strict=True)]
 
 
 def _echo_csv(text: str, what: str) -> None:
@@ -400,10 +396,13 @@ def _echo_history(value: dict[str, Any]) -> None:
     click.echo(f"Run {short_run_id(value['run_id'])}  UUT {value.get('uut_serial_number') or ''}")
     if value.get("message"):
         click.echo(value["message"])
-    for reading in value["readings"]:
+    steps = with_files(
+        [(r.get("step_path") or "", r.get("step_target")) for r in value["readings"]]
+    )
+    for reading, step in zip(value["readings"], steps, strict=True):
         unit = reading.get("measurement_unit") or ""
         click.echo(
-            f"\n{reading.get('step_path') or ''} {reading['measurement_name']} "
+            f"\n{step} {reading['measurement_name']} "
             f"at {reading['conditions'] or 'no conditions'}: "
             f"{number_text(reading.get('measurement_value'))} {unit} "
             f"[{reading.get('measurement_outcome') or ''}]"

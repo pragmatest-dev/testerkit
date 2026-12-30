@@ -97,7 +97,7 @@ def write_bench(
     (pytester.path / "stations").mkdir()
     (pytester.path / "stations" / "bench.yaml").write_text(
         "instruments:\n"
-        "  dmm:\n    type: dmm\n    driver: drivers.Dmm\n    resource_name: R1\n"
+        f"  dmm:\n    type: dmm\n    driver: drivers.Dmm\n    resource_name: {resource}-meter\n"
         f"  mux:\n    type: relay_board\n    driver: drivers.Mux\n    resource_name: {resource}\n"
     )
     (pytester.path / "fixtures").mkdir()

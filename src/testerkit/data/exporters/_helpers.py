@@ -16,7 +16,8 @@ from typing import Any
 from pydantic import BaseModel
 
 from testerkit.data.backends._event_accumulator import worst_outcome
-from testerkit.data.events import MeasurementRecorded, StepEnded, VectorStarted
+from testerkit.data.events import MeasurementRecorded, StepEnded, StepStarted, VectorStarted
+from testerkit.data.step_names import with_files
 
 
 def discover_dynamic_columns(
@@ -44,6 +45,23 @@ def discover_dynamic_columns(
                 out_seen.add(k)
                 out_keys.append(k)
     return in_keys, out_keys
+
+
+def group_paths(starts: dict[int, StepStarted]) -> dict[int, str]:
+    """The path of each step for a format that names its groups by it, by ``step_index``: with
+    the file (its ``/`` written ``.``) where tests of two files share the path, so that each
+    keeps a group of its own."""
+    indices = sorted(starts)
+    names = with_files(
+        [
+            (
+                starts[i].step_path or starts[i].step_name,
+                (starts[i].step_target or "").replace("/", "."),
+            )
+            for i in indices
+        ]
+    )
+    return dict(zip(indices, names, strict=True))
 
 
 def attempt_number(m: MeasurementRecorded) -> int:

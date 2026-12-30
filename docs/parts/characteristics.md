@@ -43,14 +43,7 @@ An instrument's [capability](../stations/capabilities.md) has the same two setti
 
 ## Specified value
 
-The value stands in one of two places, depending on its use:
-
-| Place | Used for |
-|---|---|
-| `bands` of the characteristic | [limits](../limits/spec-limits.md) |
-| `signals`, with a `value` or a `range` | [matching](../stations/matching.md) stations to the part |
-
-Neither replaces the other. For both uses, write both:
+The value stands under the characteristic's `bands`, for [limits](../limits/spec-limits.md). [Matching](../stations/matching.md) stations to the part reads it there too:
 
 ```yaml
 # parts/buck_3v3.yaml (under characteristics:)
@@ -59,12 +52,12 @@ rail_3v3:
   direction: output
   unit: V
   pin: TP_VOUT
-  signals:
-    voltage: {value: 3.3, unit: V}
   bands:
     - nominal: 3.3
       accuracy: {pct_reading: 2}
 ```
+
+Under `signals`, a `value` or a `range` states what only the equipment needs, such as a range wider than any band. Matching compares both.
 
 A band takes these values, each in the `unit` of the characteristic. A band can have a `unit` of its own that differs only in the prefix, and so can its `accuracy`: `nominal: 3.3` with `accuracy: {absolute: 50, unit: mV}` gives 3.25 to 3.35 V. A unit that doesn't convert, such as `mA` on a characteristic in `V`, is refused when the file is loaded.
 
@@ -81,7 +74,7 @@ A band states `low` / `high` or `accuracy`, not both. `accuracy` needs a numeric
 
 A specified value can depend on a condition, such as a temperature. For limits, state it in the `when` of a [band](#bands).
 
-For matching, state it under `conditions`, such as the frequency of a ripple voltage. [Matching reports](../stations/matching.md#unchecked-conditions) a condition that the instrument's data doesn't cover.
+A condition that matters only for the equipment goes under `conditions`, such as the frequency of a ripple voltage. Matching compares both, except [temperature and humidity](../stations/matching.md#temperature-and-humidity), which are the unit's. [Matching reports](../stations/matching.md#unchecked-conditions) a condition that the instrument's data doesn't cover.
 
 A characteristic also accepts `controls` and `attributes`, as an instrument's capability does. In a part, matching doesn't compare them, and no limit is calculated from them.
 

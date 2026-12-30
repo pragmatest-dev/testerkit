@@ -12,19 +12,21 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Callable, Collection, Coroutine
+from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 from urllib.parse import quote, urlencode
 
-from nicegui import ui
+from nicegui import run, ui
 
 from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.channels.models import WiringFilter
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.index_wait import IndexStatus, indexes_being_built
 from testerkit.data.outcome_colors import outcome_classes
 from testerkit.data.run_ids import short_run_id
 from testerkit.instruments.locks import ReservationError, ResourceInUse
@@ -41,18 +43,73 @@ if TYPE_CHECKING:
     from testerkit.connect import StationConnection
 
 
+_Read = TypeVar("_Read")
+
+
+def index_being_built(store: str) -> IndexStatus | None:
+    """The status of *store*'s index while it is not built; ``None`` once it is."""
+    return indexes_being_built(resolve_data_dir()).get(store)
+
+
+def look_up(
+    store: str, read: Callable[[], _Read], found: Callable[[_Read], object] = bool
+) -> tuple[_Read, IndexStatus | None]:
+    """What a page for one thing reads, and the status of *store*'s index when it found
+    nothing because the index is not built: the page then says so, not "not found"."""
+    result = read()
+    if found(result):
+        return result, None
+    status = index_being_built(store)
+    if status is None:
+        result = read()  # the build may have ended since the first read
+    return result, status
+
+
+def render_index_building(store: str, status: IndexStatus) -> None:
+    """The card in place of what the index has not read yet. The page loads again when the
+    index is built."""
+    holder = ui.column().classes("testerkit-holder w-full")
+
+    def draw(now: IndexStatus) -> None:
+        holder.clear()
+        render_no_data_card(
+            holder,
+            title=f"The {store} index is still being built.",
+            reason=f"{now.counts().capitalize()}. This page loads again when the index is built.",
+            icon="hourglass_empty",
+        )
+
+    async def look() -> None:
+        building = await run.io_bound(indexes_being_built, resolve_data_dir())
+        if building is None:  # while shutting down
+            return
+        if store in building:
+            draw(building[store])
+        else:
+            timer.deactivate()
+            ui.navigate.reload()
+
+    draw(status)
+    timer = ui.timer(2.0, look)
+
+
 def channel_stream_label(
     channel_id: str,
     instrument_role: str | None,
     instrument_channel: str | None,
     uut_pin: str | None,
+    site_index: int | None = None,
     site: str | None = None,
+    *,
+    site_names: Mapping[int, str] | None = None,
 ) -> str:
     """The label of one stream: its name, then its wiring (``v_sense · TP1``).
 
     A UUT pin wins; with no pin the instrument role and channel (``v_sense ·
     dmm:ch1``); with no wiring at all, just the name. A stream of a multi-site launch
-    ends with its site (``v_sense · TP1 @ left``).
+    ends with its site's number (``v_sense · TP1 @ Site 0``), or with its name where the
+    caller has it from a run (``site_names``). ``site`` is the text 0.7 saved for a site
+    with a name.
     """
     if uut_pin:
         label = f"{channel_id} · {uut_pin}"
@@ -62,6 +119,8 @@ def channel_stream_label(
         label = f"{channel_id} · {instrument_role or instrument_channel}"
     else:
         label = channel_id
+    if site_index is not None:
+        site = (site_names or {}).get(site_index) or f"Site {site_index}"
     return f"{label} @ {site}" if site else label
 
 
@@ -206,8 +265,9 @@ def session_filter_banner(session_id: str, clear_path: str) -> None:
     if not session_id:
         return
     label, found = lookup_session_label(session_id)
-
-    from nicegui import ui
+    if not found and (status := index_being_built("events")) is not None:
+        render_index_building("events", status)
+        return
 
     # Banner styling diverges by lookup outcome: known sessions get the
     # ``accent`` "filtered to run" card; an unknown session_id (stale
@@ -265,12 +325,19 @@ def lookup_session_label(session_id: str) -> tuple[str, bool]:
       operators reload the page rarely. Restart the server (or call
       ``_session_facts.cache_clear()``) to flush.
     """
-    session = _session_facts(session_id)
+    try:
+        session = _session_facts(session_id)
+    except _NotReadYet:
+        return "(unknown)", False
     if session is None:
         return "(unknown)", False
     base = format_session_label(session)
     uut = session.get("uut_serial_number") or ""
     return (f"{uut} · {base}" if uut else base), True
+
+
+class _NotReadYet(Exception):
+    """A session not found in an index that is still being built: not an answer to keep."""
 
 
 @lru_cache(maxsize=256)
@@ -284,6 +351,8 @@ def _session_facts(session_id: str) -> dict | None:
                 return s
     except (OSError, RuntimeError):
         pass
+    if index_being_built("events") is not None:
+        raise _NotReadYet  # lru_cache keeps no exception
     return None
 
 
@@ -993,19 +1062,11 @@ def display_status(
 ) -> str:
     """Compute the display status from raw row fields.
 
-    Outcomes are past-tense by construction (the row reflects what
-    happened). For a row that's still in flight or never reached, we
-    derive a present-tense display label without polluting the
-    ``Outcome`` enum:
-
     * ``Running`` — ``started_at`` set, ``ended_at`` not set.
-      In flight right now.
-    * ``Waiting`` — outcome ``planned`` and the parent run is still
-      in flight (``parent_ended_at`` is None). Queued, hasn't had
-      its turn yet.
-    * ``Planned`` — outcome ``planned`` and the parent run already
-      finished. The step never ran.
-    * Otherwise — the past-tense outcome, title-cased.
+    * No outcome, in a run that has ended (``parent_ended_at`` set) — ``Not Started``.
+    * No outcome otherwise — ``Waiting``: a run or a site that has not begun. A step
+      still to come has no status (:func:`status_row_fields`).
+    * Otherwise — the outcome, title-cased.
 
     Pass ``parent_ended_at`` only for step rows; runs are top-level
     and don't have a parent.
@@ -1015,10 +1076,7 @@ def display_status(
             return "Running"
         outcome = outcome or "aborted"  # cut off with its run: no end
     if not outcome:
-        # outcome=None at finalize means the row was collected but
-        # never ran — display "Never Ran" once the parent run has
-        # finalized; otherwise the row is still queued ("Waiting").
-        return "Waiting" if parent_ended_at is None else "Never Ran"
+        return "Waiting" if parent_ended_at is None else "Not Started"
     return outcome.title()
 
 
@@ -1635,6 +1693,7 @@ def attach_status_chip(
     column: str = "status",
     *,
     with_prompt_badge: bool = False,
+    unseen: str = "",
 ) -> None:
     """Render a colored chip for any table column whose value is a
     display status (``passed``, ``running``, ``waiting``, …).
@@ -1659,16 +1718,20 @@ def attach_status_chip(
       target. Bell renders only when the row also has ``prompt_count
       > 0``; a row with ``prompt_count == 0`` keeps the original
       chip-only layout.
+
+    A row whose label is empty has no chip; ``unseen`` is the text a screen reader gets
+    in its place.
     """
     # Vue's mustache ``{{ ... }}`` collides with ``str.format``'s
     # placeholder syntax — ``.format()`` would collapse the doubles
     # to single braces and Vue would never interpolate. Build the
     # template via concat so the mustaches reach Vue intact.
     chip = (
-        f'<span :class="props.row.{column}_class" '
+        f'<span v-if="props.value" :class="props.row.{column}_class" '
         'class="px-2 py-0.5 rounded text-xs font-medium">'
         "{{ props.value }}"
         "</span>"
+        f'<span v-else class="sr-only">{unseen}</span>'
     )
     if with_prompt_badge:
         badge = (
@@ -1696,14 +1759,16 @@ def status_row_fields(
     parent_ended_at=None,
     column: str = "status",
 ) -> dict[str, str]:
-    """Build the ``<column>`` + ``<column>_class`` fields for a row.
+    """Build the ``<column>`` + ``<column>_class`` fields for a step's row.
 
     One call covers what every row needs to render through
     :func:`attach_status_chip` — the human label and its color
     classes, computed via :func:`display_status` and
     :func:`status_chip_classes` so the rest of the codebase doesn't
-    repeat the lookup.
+    repeat the lookup. A step still to come, in a run that is going, has an empty label.
     """
+    if not (started_at or outcome or parent_ended_at):
+        return {column: "", f"{column}_class": ""}
     label = display_status(
         started_at=started_at,
         ended_at=ended_at,
@@ -1989,6 +2054,21 @@ def problems_list_link(file: str) -> str | None:
     return f"{page}?status={_PROBLEMS_FILTER_VALUE}" if page else None
 
 
+def render_match_findings(
+    notes: Sequence[str], problems: Sequence[str], unchecked: Sequence[str]
+) -> None:
+    """A station's match notes, band gaps and unchecked points (Y218 (31), Y313)."""
+    for label, texts, color in (
+        ("Notes", notes, "text-text"),
+        ("Gaps", problems, "text-fail"),
+        ("Can't check", unchecked, "text-warn"),
+    ):
+        if texts:
+            ui.label(f"{label}:").classes("text-xs text-muted mt-1")
+            for text in texts:
+                ui.label(text).classes(f"text-xs {color}")
+
+
 def render_definition_error(exc: ConfigError) -> None:
     """A page that needs a definition which did not load: the error card instead of the page."""
     with _framed():
@@ -2117,10 +2197,10 @@ class InstrumentToggle:
         if evt.get("role") != self.role:
             return
 
-        if et == "fixture.instrument_connected":
+        if et == "instrument.connected":
             self._other_sessions.add(sid)
             self._sync()
-        elif et == "fixture.instrument_disconnected":
+        elif et == "instrument.disconnected":
             self._other_sessions.discard(sid)
             self._sync()
 

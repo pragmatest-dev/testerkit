@@ -12,7 +12,7 @@ After 3b (this PR):
   routes the bytes through ``FileStore.write(...)`` with the
   session_id from InstrumentEventBuilder.
 - The returned ``file://`` URI is written into ChannelStore as the
-  channel's sample value — works as a ``scalar:str`` channel because
+  channel's sample value — works as a ``str`` channel because
   C2 (item 14) made ChannelStore accept str leaf types.
 - The URI is returned to the caller, so ``InstrumentEventBuilder.read``'s
   existing ``ctx._observations.setdefault(...)`` stamping picks it
@@ -72,13 +72,13 @@ class FakeChannelStore:
         self,
         channel_id: str,
         value,
-        source: str = "",
+        driver_method: str = "",
         instrument_role: str = "",
         resource: str = "",
         run_id=None,  # noqa: ANN001
         **_kwargs,
     ) -> str:
-        self.writes.append((channel_id, value, source))
+        self.writes.append((channel_id, value, driver_method))
         if channel_id not in self._started:
             self._started.add(channel_id)
             if self._event_log is not None and self._session_id is not None:
@@ -90,7 +90,7 @@ class FakeChannelStore:
                         run_id=run_id,
                         channel_id=channel_id,
                         instrument_role=instrument_role or None,
-                        source_method=source or None,
+                        driver_method=driver_method or None,
                         instrument_resource_name=resource or None,
                     )
                 )

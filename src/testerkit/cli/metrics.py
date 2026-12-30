@@ -6,10 +6,14 @@ import json
 
 import click
 
+from testerkit.analysis.measurement_facets import pareto_buckets
 from testerkit.cli._common import _get_data_dir, add_renamed
 from testerkit.cli._time import resolve_since_until, resolve_until, utc_or_variable
 from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
+from testerkit.data._sql_helpers import NO_SEQUENCE
+from testerkit.data.measurement_text import statistic_text
+from testerkit.data.step_names import with_files
 
 
 def _renamed(old: str, new: str, note: str = ""):
@@ -63,6 +67,12 @@ def _base_filters(func):
     func = click.option("--profile-id", "profile", default=None, help="Test profile the run used")(
         func
     )
+    func = click.option(
+        "--sequence-id",
+        "sequence",
+        default=None,
+        help=f"Sequence the run ran ('{NO_SEQUENCE}' for runs that have none)",
+    )(func)
     func = click.option(
         "--utc",
         "utc_mode",
@@ -121,9 +131,20 @@ add_renamed(metrics_group, "summary", "metrics yield")
     help="Length of time that one row covers.",
 )
 def metrics_yield(
-    data_dir, phase, since, until_date, part, station, lot, profile, utc_mode, period, as_json
+    data_dir,
+    phase,
+    since,
+    until_date,
+    part,
+    station,
+    lot,
+    profile,
+    sequence,
+    utc_mode,
+    period,
+    as_json,
 ):
-    """Yield: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats."""
+    """Yield: FPY, final yield, total yield, runs per unit, RTY, DPMO, duration stats."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.yield_summary(
@@ -131,6 +152,7 @@ def metrics_yield(
             station=station,
             lot=lot,
             profile=profile,
+            sequence=sequence,
             phase=phase,
             since=since,
             until=until_date,
@@ -148,29 +170,29 @@ def metrics_yield(
             return
 
         click.echo(
-            f"{'Period':<12} {'Part':<16} {'Station':<16} {'Runs':>5} "
-            f"{'Pass':>5} {'Fail':>5} {'FPY':>6} {'Final':>6} "
-            f"{'RTY':>6} {'DPMO':>8} {'DPPM':>8} {'Avg(s)':>7}"
+            f"{'Period':<12} {'Part':<16} {'Station':<16} {'Phase':<12} {'Sequence':<16} "
+            f"{'Runs':>5} {'Pass':>5} {'Fail':>5} {'FPY':>6} {'Final':>6} {'Total':>6} "
+            f"{'Runs/unit':>9} {'No attempt':>10} {'RTY':>6} {'DPMO':>8} {'Avg(s)':>7}"
         )
-        click.echo("-" * 120)
+        click.echo("-" * 158)
+
+        def percent(value: float | None) -> str:
+            return f"{value * 100:.1f}%" if value is not None else "N/A"
+
         for r in rows:
-            fpt = r.first_pass_total
-            fpp = r.first_pass_passed
-            fpy = f"{fpp / fpt * 100:.1f}%" if fpt else "N/A"
-            us = r.unique_serials
-            fp = r.final_passed
-            final = f"{fp / us * 100:.1f}%" if us else "N/A"
-            rty = f"{r.rty * 100:.1f}%" if r.rty is not None else "N/A"
+            fpy = r.first_pass_passed / r.first_pass_total if r.first_pass_total else None
+            final = r.final_passed / r.first_pass_total if r.first_pass_total else None
+            per_unit = f"{r.runs_per_unit:.2f}" if r.runs_per_unit is not None else "N/A"
             dpmo = f"{r.dpmo:.0f}" if r.dpmo is not None else "N/A"
-            dppm = f"{r.dppm:.0f}" if r.dppm is not None else "N/A"
-            avg_d = r.avg_duration_s
+            avg_d = r.avg_duration_seconds
             avg = f"{avg_d:.1f}" if avg_d is not None else "N/A"
             click.echo(
                 f"{str(r.period):<12} {str(r.part):<16} "
-                f"{str(r.station):<16} {r.total_runs:>5} "
+                f"{str(r.station):<16} {r.phase:<12} {r.sequence:<16} {r.total_runs:>5} "
                 f"{r.passed:>5} {r.failed:>5} "
-                f"{fpy:>6} {final:>6} "
-                f"{rty:>6} {dpmo:>8} {dppm:>8} {avg:>7}"
+                f"{percent(fpy):>6} {percent(final):>6} {percent(r.total_yield):>6} "
+                f"{per_unit:>9} {r.units_without_attempt:>10} "
+                f"{percent(r.rty):>6} {dpmo:>8} {avg:>7}"
             )
 
 
@@ -197,6 +219,7 @@ def metrics_pareto(
     station,
     lot,
     profile,
+    sequence,
     utc_mode,
     top_n,
     group_by,
@@ -217,6 +240,7 @@ def metrics_pareto(
                 station=station,
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
                 since=since,
                 until=until_date,
             )
@@ -226,6 +250,7 @@ def metrics_pareto(
                 station=station,
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
                 since=since,
                 until=until_date,
             ):
@@ -249,6 +274,7 @@ def metrics_pareto(
                 station=station,
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
                 since=since,
                 until=until_date,
             )
@@ -259,6 +285,7 @@ def metrics_pareto(
                 station=station,
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
                 since=since,
                 until=until_date,
             ):
@@ -277,6 +304,7 @@ def metrics_pareto(
                 station=station,
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
                 phase=phase,
                 since=since,
                 until=until_date,
@@ -284,7 +312,7 @@ def metrics_pareto(
             )
         finally:
             store.close()
-        rows = [r.to_bucket_dict() for r in raw]
+        rows = pareto_buckets(raw)
         header = "Measurement (step: name)"
 
     if not rows:
@@ -311,8 +339,27 @@ def metrics_pareto(
 @metrics_group.command("ppk")
 @_base_filters
 @click.option("--min-samples", default=10, help="Minimum sample count")
+@click.option(
+    "--readings",
+    type=click.Choice(["first", "last", "all"]),
+    default="first",
+    show_default=True,
+    help="Which readings count when a unit was measured more than once.",
+)
 def metrics_ppk(
-    data_dir, phase, since, until_date, part, station, lot, profile, utc_mode, min_samples, as_json
+    data_dir,
+    phase,
+    since,
+    until_date,
+    part,
+    station,
+    lot,
+    profile,
+    sequence,
+    utc_mode,
+    min_samples,
+    readings,
+    as_json,
 ):
     """Process performance (Ppk/Pp) per measurement."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
@@ -322,10 +369,12 @@ def metrics_ppk(
             station=station,
             lot=lot,
             profile=profile,
+            sequence=sequence,
             phase=phase,
             since=since,
             until=until_date,
             min_samples=min_samples,
+            readings=readings,
         )
 
         if not rows:
@@ -340,10 +389,12 @@ def metrics_ppk(
 
         click.echo(
             f"{'Measurement':<24} {'Characteristic':<16} {'Pin':<10} {'Unit':<6} "
-            f"{'N':>5} {'Mean':>10} {'Sigma':>10} {'Ppk':>7} {'Pp':>7}"
+            f"{'N':>5} {'Left out':>8} {'Mean':>10} {'Sigma':>10} {'Ppk':>7} {'Pp':>7}  "
+            "Step, conditions"
         )
-        click.echo("-" * 102)
-        for r in rows:
+        click.echo("-" * 129)
+        steps = with_files([(r.step_path or "-", r.step_target) for r in rows])
+        for r, step in zip(rows, steps, strict=True):
             name = str(r.measurement_name)
             if len(name) > 22:
                 name = name[:19] + "..."
@@ -357,9 +408,12 @@ def metrics_ppk(
             pp_val = f"{r.pp:.3f}" if r.pp is not None else "N/A"
             unit = r.measurement_unit or "-"
             click.echo(
-                f"{name:<24} {char:<16} {pin:<10} {unit:<6} {r.n or 0:>5} {r.mean or 0:>10.4f} "
-                f"{r.sigma or 0:>10.4f} {ppk_val:>7} {pp_val:>7}"
+                f"{name:<24} {char:<16} {pin:<10} {unit:<6} {r.n or 0:>5} "
+                f"{r.readings_left_out:>8} {statistic_text(r.mean, 4):>10} "
+                f"{statistic_text(r.sigma, 4):>10} {ppk_val:>7} {pp_val:>7}  "
+                f"{step}, {r.conditions}"
             )
+        click.echo(f"Readings of each unit: {readings}.")
 
 
 @metrics_group.command("trend")
@@ -371,7 +425,18 @@ def metrics_ppk(
     help="Length of time that one row covers.",
 )
 def metrics_trend(
-    data_dir, phase, since, until_date, part, station, lot, profile, utc_mode, period, as_json
+    data_dir,
+    phase,
+    since,
+    until_date,
+    part,
+    station,
+    lot,
+    profile,
+    sequence,
+    utc_mode,
+    period,
+    as_json,
 ):
     """Yield trend over time."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
@@ -381,6 +446,7 @@ def metrics_trend(
             station=station,
             lot=lot,
             profile=profile,
+            sequence=sequence,
             phase=phase,
             since=since,
             until=until_date,
@@ -397,10 +463,13 @@ def metrics_trend(
             )
             return
 
-        click.echo(f"{'Period':<14} {'Total':>6} {'Passed':>7} {'Yield':>7}")
-        click.echo("-" * 38)
+        click.echo(f"{'Period':<14} {'Sequence':<16} {'Total':>6} {'Passed':>7} {'Yield':>7}")
+        click.echo("-" * 55)
         for r in rows:
-            click.echo(f"{str(r.period):<14} {r.total:>6} {r.passed:>7} {r.yield_pct or 0:>6.1f}%")
+            click.echo(
+                f"{str(r.period):<14} {r.sequence:<16} {r.total:>6} {r.passed:>7} "
+                f"{r.yield_pct or 0:>6.1f}%"
+            )
 
 
 @metrics_group.command("retest")
@@ -412,9 +481,20 @@ def metrics_trend(
     help="Length of time that one row covers.",
 )
 def metrics_retest(
-    data_dir, phase, since, until_date, part, station, lot, profile, utc_mode, period, as_json
+    data_dir,
+    phase,
+    since,
+    until_date,
+    part,
+    station,
+    lot,
+    profile,
+    sequence,
+    utc_mode,
+    period,
+    as_json,
 ):
-    """Retest rates: how often UUTs are retried."""
+    """Retest rates: units run more than once with the same sequence."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.retest(
@@ -422,6 +502,7 @@ def metrics_retest(
             station=station,
             lot=lot,
             profile=profile,
+            sequence=sequence,
             phase=phase,
             since=since,
             until=until_date,
@@ -438,13 +519,13 @@ def metrics_retest(
             )
             return
 
-        click.echo(f"{'Period':<14} {'Serials':>8} {'Retested':>9} {'Rate':>7} {'Avg Ret':>8}")
-        click.echo("-" * 50)
+        click.echo(f"{'Period':<14} {'Units':>8} {'Retested':>9} {'Rate':>7} {'Avg retests':>12}")
+        click.echo("-" * 54)
         for r in rows:
             click.echo(
                 f"{str(r.period):<14} {r.total_serials:>8} "
                 f"{r.retested_count:>9} {r.retest_rate or 0:>6.1f}% "
-                f"{r.avg_retries or 0:>7.1f}"
+                f"{r.avg_retries or 0:>12.1f}"
             )
 
 
@@ -457,7 +538,18 @@ def metrics_retest(
     help="Length of time that one row covers.",
 )
 def metrics_time_loss(
-    data_dir, phase, since, until_date, part, station, lot, profile, utc_mode, period, as_json
+    data_dir,
+    phase,
+    since,
+    until_date,
+    part,
+    station,
+    lot,
+    profile,
+    sequence,
+    utc_mode,
+    period,
+    as_json,
 ):
     """Time lost to failures and errors."""
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
@@ -467,6 +559,7 @@ def metrics_time_loss(
             station=station,
             lot=lot,
             profile=profile,
+            sequence=sequence,
             phase=phase,
             since=since,
             until=until_date,
@@ -490,8 +583,8 @@ def metrics_time_loss(
         for r in rows:
             click.echo(
                 f"{str(r.period):<14} "
-                f"{r.total_time_s or 0:>10.1f} "
-                f"{r.pass_time_s or 0:>10.1f} "
-                f"{r.fail_time_s or 0:>10.1f} "
-                f"{r.error_time_s or 0:>10.1f}"
+                f"{r.total_time_seconds or 0:>10.1f} "
+                f"{r.pass_time_seconds or 0:>10.1f} "
+                f"{r.fail_time_seconds or 0:>10.1f} "
+                f"{r.error_time_seconds or 0:>10.1f}"
             )

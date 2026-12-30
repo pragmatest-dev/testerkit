@@ -19,7 +19,7 @@ A click on a row opens the signal's page, with its details, a chart and a table 
 | **closed** | The recording ended. |
 | **idle** | No sample in the last few seconds, and the page didn't see the recording start. It may still be going on. |
 
-**Time** and **Offset** set the X axis. **Offset** is the number of the sample, counted from the start of each session, which lays several recordings over each other.
+**Time** and **Offset** set the X axis. **Offset** is the number of the sample, counted from the start of each session, which lays several recordings over each other. After eight lines the colours repeat, and those lines are dashed.
 
 ## Filters
 
@@ -41,7 +41,7 @@ received_at               value       session_id
 
 - "No channels recorded yet." No test has saved a signal.
 - "No channels match the current filters."
-- An unknown name gives "Channel 'name' is not registered."
+- An unknown name gives "Channel 'name' is not registered." While the [channels index is built](../data/manage-data.md#index-rebuild), a name that isn't read yet gives "The channels index is still being built." with the files read and the total, and the page loads again when the index is built.
 
 ## Related pages
 

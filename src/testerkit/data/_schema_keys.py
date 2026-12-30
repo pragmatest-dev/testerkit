@@ -62,11 +62,20 @@ from __future__ import annotations
 # rendered expression.
 RUNS_KEY: tuple[str, ...] = ("run_id",)
 
-STEPS_KEY: tuple[str, ...] = ("run_id", "step_path", "step_retry", "vector_outer_index")
+# `step_target` sits beside `step_path`: a run without a sequence holds tests of one name in
+# different files under one path, and the target (file and function) tells them apart.
+STEPS_KEY: tuple[str, ...] = (
+    "run_id",
+    "step_path",
+    "step_target",
+    "step_retry",
+    "vector_outer_index",
+)
 
 VECTORS_KEY: tuple[str, ...] = (
     "run_id",
     "step_path",
+    "step_target",
     "step_retry",
     "vector_outer_index",
     "vector_index",
@@ -76,6 +85,7 @@ VECTORS_KEY: tuple[str, ...] = (
 MEASUREMENT_FACTS_KEY: tuple[str, ...] = (
     "run_id",
     "step_path",
+    "step_target",
     "step_retry",
     "vector_outer_index",
     "vector_index",
@@ -86,6 +96,7 @@ MEASUREMENT_FACTS_KEY: tuple[str, ...] = (
 IO_KEY: tuple[str, ...] = (
     "run_id",
     "step_path",
+    "step_target",
     "step_retry",
     "vector_outer_index",
     "vector_index",
@@ -101,7 +112,7 @@ IO_KEY: tuple[str, ...] = (
 # always concrete), so they need no sentinel there at all. Used only by
 # :func:`primary_key_ddl_columns`; the cloud MERGE path does NOT use this —
 # see :func:`null_safe_key_columns`.
-_DDL_SENTINEL_COLUMNS: frozenset[str] = frozenset({"vector_outer_index"})
+_DDL_SENTINEL_COLUMNS: frozenset[str] = frozenset({"step_target", "vector_outer_index"})
 
 
 def null_safe_key_columns(key: tuple[str, ...]) -> tuple[str, ...]:
@@ -121,9 +132,10 @@ def null_safe_key_columns(key: tuple[str, ...]) -> tuple[str, ...]:
 
 def primary_key_ddl_columns(key: tuple[str, ...]) -> tuple[str, ...]:
     """`key` rewritten for a local DuckDB `PRIMARY KEY (...)` clause: each
-    column in `_DDL_SENTINEL_COLUMNS` (today, only `vector_outer_index`) named
-    as its `{col}_key` sentinel — the `COALESCE({col}, -1)` column the table
-    itself stores and keeps in sync (`vector_outer_index_key`) — since a real
+    column in `_DDL_SENTINEL_COLUMNS` (`vector_outer_index`, `step_target`) named
+    as its `{col}_key` sentinel — the `COALESCE({col}, -1)` (``''`` for the target) column
+    the table itself stores and keeps in sync (`vector_outer_index_key`, `step_target_key`) — since
+    a real
     DuckDB PK cannot contain a NULL-able column at all. Every other column
     (including `vector_index`/`vector_retry`, `NOT NULL` at rest on
     `vectors_materialized`) passes through unchanged. Lets the daemon's

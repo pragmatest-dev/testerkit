@@ -14,7 +14,7 @@ from uuid import UUID
 from testerkit.data.events import (
     InstrumentConnected,
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     RunEnded,
     RunStarted,
     StepEnded,
@@ -107,7 +107,7 @@ def swept_step_events(
                     **kw,
                     vector_index=vi,
                     measurement_name=f"vout_{m}",
-                    measurement_timestamp=ts(vt),
+                    measured_at=ts(vt),
                     value=2.0 + vi * 0.01 + m,
                     unit="V",
                     outcome="passed",
@@ -188,7 +188,7 @@ def plain_step_events(name: str, idx: int, *, t: float, run_id: UUID = RUN_ID) -
             limit_high=3.6,
             occurred_at=ts(t + 0.2),
         ),
-        Observation(**kw, vector_index=None, name="temp", value=25.0, unit="C"),
+        OutputRecorded(**kw, vector_index=None, name="temp", value=25.0, unit="C"),
         StepEnded(
             **kw,
             vector_index=None,

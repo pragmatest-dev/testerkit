@@ -11,7 +11,6 @@ same Flight client, different storage shape.
 
 from __future__ import annotations
 
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -19,11 +18,16 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
-from testerkit.analysis.measurements_query import other_phase_in_view, window_clauses
-from testerkit.data import _index_epoch, runs_duckdb_manager
+from testerkit.analysis.measurements_query import other_phase_runs_in_view, window_clauses
+from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND, RefusalReason
-from testerkit.data._sql_helpers import multi_filter_clauses, phase_clauses, sql_escape
+from testerkit.data._sql_helpers import (
+    multi_filter_clauses,
+    phase_clauses,
+    sequence_expr,
+    sql_escape,
+)
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.read_models import station_day_expr
 from testerkit.data.run_ids import in_run
@@ -348,7 +352,7 @@ class RefusedRun(BaseModel):
     # Why, in the system's words (the real cause); shown to engineers, not in the banner.
     error: str | None = None
     refused_version: str | None = None
-    last_attempt: datetime | None = None
+    last_attempted_at: datetime | None = None
     file: str
     # The run file's full path (``unsaved:<run id>`` when there is none); used to try the run
     # again, never serialized.
@@ -409,12 +413,12 @@ class RunsQuery:
         self.close()
 
     def index_built(self) -> bool:
-        """Whether the index has read every run file once. Until then a list can be missing
-        runs, or be empty, while the files are still being read."""
-        rows = self._query_dicts(
-            f"SELECT 1 FROM _index_meta WHERE key = '{_index_epoch.SCAN_WATERMARK_KEY}'"
-        )
-        return bool(rows)
+        """Whether the runs index is built, without waiting for it. It stays true while a running
+        service only reads new files.
+
+        Until then a query waits for it.
+        """
+        return self._flight.index_built()
 
     def list_recent(
         self,
@@ -427,6 +431,7 @@ class RunsQuery:
         station: str | list[str] | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
         outcome: str | list[str] | None = None,
         serial: str | list[str] | None = None,
         station_definition: str | list[str] | None = None,
@@ -469,6 +474,7 @@ class RunsQuery:
                     "station_hostname": station,
                     "uut_lot_number": lot,
                     "profile_id": profile,
+                    sequence_expr(): sequence,
                     "outcome": outcome,
                     "uut_serial_number": serial,
                     "station_definition": station_definition,
@@ -495,14 +501,8 @@ class RunsQuery:
         Returns whatever's in the table — including in-flight rows.
         Single-id lookup; the caller asked for this specific run.
 
-        A run missing from a new or rebuilt index may only be unread so far: this waits until
-        the index has read every run file before it answers ``None``.
         """
-        while (row := self._row_of(run_id)) is None:
-            if self.index_built():
-                return self._row_of(run_id)  # it may have been read since the lookup above
-            time.sleep(0.25)
-        return row
+        return self._row_of(run_id)
 
     def _row_of(self, run_id: str) -> RunRow | None:
         rows = self._query_dicts(f"""
@@ -546,6 +546,7 @@ class RunsQuery:
         until: str | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Pareto of failing runs grouped by ``group_by`` column.
 
@@ -591,6 +592,7 @@ class RunsQuery:
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
         where = " AND ".join([*clauses, f"COALESCE({group_by}, '') != ''"])
         return self._query_dicts(f"""
@@ -622,6 +624,7 @@ class RunsQuery:
         until: str | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
     ) -> bool:
         """Whether a failed run under these filters has no value for ``group_by``, so
         :meth:`pareto` could not rank it."""
@@ -633,6 +636,7 @@ class RunsQuery:
             until=until,
             lot=lot,
             profile=profile,
+            sequence=sequence,
         )
         where = " AND ".join(
             [*clauses, f"COALESCE({group_by}, '') = ''", "outcome IN ('failed', 'errored')"]
@@ -649,6 +653,7 @@ class RunsQuery:
         until: str | None,
         lot: str | list[str] | None,
         profile: str | list[str] | None,
+        sequence: str | list[str] | None,
     ) -> list[str]:
         """The ``WHERE`` clauses that pick the runs of a Pareto."""
         clauses = ["ended_at IS NOT NULL"]
@@ -662,6 +667,7 @@ class RunsQuery:
                     "station_hostname": station,
                     "uut_lot_number": lot,
                     "profile_id": profile,
+                    sequence_expr(): sequence,
                 }
             )
         )
@@ -669,7 +675,7 @@ class RunsQuery:
         clauses.extend(_run_window(since, until))
 
         def other_phase_exists() -> bool:
-            return other_phase_in_view(
+            return other_phase_runs_in_view(
                 self._query_dicts,
                 part=part,
                 station=station,
@@ -677,6 +683,7 @@ class RunsQuery:
                 until=until,
                 lot=lot,
                 profile=profile,
+                sequence=sequence,
             )
 
         clauses.extend(phase_clauses("test_phase", phase, other_phase_exists=other_phase_exists))
@@ -691,6 +698,7 @@ class RunsQuery:
         station: str | list[str] | None = None,
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
+        sequence: str | list[str] | None = None,
         outcome: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -713,6 +721,7 @@ class RunsQuery:
                     "station_hostname": station,
                     "uut_lot_number": lot,
                     "profile_id": profile,
+                    sequence_expr(): sequence,
                     "outcome": outcome,
                 }
             )
@@ -740,12 +749,16 @@ class RunsQuery:
         from testerkit.data._flight_errors import FlightPermanentError
 
         out: dict[str, list[str]] = {}
-        for column in ("test_phase", "uut_part_number", "station_hostname", "profile_id"):
+        columns = {
+            column: (column, f"WHERE {column} IS NOT NULL AND {column} != ''")
+            for column in ("test_phase", "uut_part_number", "station_hostname", "profile_id")
+        }
+        # The runs with no sequence are a choice of their own.
+        columns["sequence_id"] = (sequence_expr(), "")
+        for column, (value, where) in columns.items():
             try:
                 rows = self._query_dicts(
-                    f"SELECT DISTINCT {column} AS v FROM runs "
-                    f"WHERE {column} IS NOT NULL AND {column} != '' "
-                    f"ORDER BY {column}"
+                    f"SELECT DISTINCT {value} AS v FROM runs {where} ORDER BY v"
                 )
                 out[column] = [r["v"] for r in rows]
             except FlightPermanentError:
@@ -793,10 +806,10 @@ class RunsQuery:
         Reads only what the index recorded at refusal; no run file is opened.
         """
         rows = self._query_dicts(
-            "SELECT path, reason, error, refused_version, last_attempt, run_id, started_at, "
+            "SELECT path, reason, error, refused_version, last_attempted_at, run_id, started_at, "
             "uut_serial_number, project_name, station_name FROM _ingested "
             "WHERE status = 'quarantined' "
-            "ORDER BY started_at DESC NULLS LAST, last_attempt DESC"
+            "ORDER BY started_at DESC NULLS LAST, last_attempted_at DESC"
         )
         out: list[RefusedRun] = []
         for row in rows:
@@ -815,7 +828,7 @@ class RunsQuery:
                     reason=reason,
                     error=row["error"],
                     refused_version=row["refused_version"],
-                    last_attempt=row["last_attempt"],
+                    last_attempted_at=row["last_attempted_at"],
                     file=""
                     if reason is RefusalReason.NOT_SAVED
                     else f"{path.parent.name}/{path.name}",

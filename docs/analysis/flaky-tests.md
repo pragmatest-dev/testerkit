@@ -42,15 +42,15 @@ with RunsQuery() as runs, StepsQuery() as steps:
     for run in runs.list_recent(limit=200, part="PB-100"):
         attempts = defaultdict(list)
         for step in steps.list_for_run(run.run_id):  # attempts come in order
-            attempts[step.step_path, step.vector_outer_index].append(step)
-        for (name, _), tries in attempts.items():
+            attempts[step.step_path, step.step_target, step.vector_outer_index].append(step)
+        for (name, _, _), tries in attempts.items():
             if len(tries) > 1 and tries[-1].outcome == "passed":
                 print(run.run_id[:13], run.uut_serial_number, name)
                 for step in tries:
                     print("   ", step.outcome, step.message or "")
 ```
 
-`attempts` collects the attempts of each step, in the order they ran. A step is printed if it has more than one and the last one passed. `vector_outer_index` keeps the repeats of a [sweep around several steps](../tests/sweeps.md#sweep-levels) apart, because they aren't retries.
+`attempts` collects the attempts of each step, in the order they ran. A step is printed if it has more than one and the last one passed. `step_target` names what a step ran, which keeps tests of one name in two files apart. `vector_outer_index` keeps the repeats of a [sweep around several steps](../tests/sweeps.md#sweep-levels) apart, because they aren't retries.
 
 Run it in your project folder, with the Python that TesterKit is installed in:
 
@@ -74,7 +74,7 @@ Each entry starts with the run, the serial number of the unit and the step. The 
 - **`errored` with a message:** the test broke before the unit was judged. Here the multimeter didn't reply.
 - **`errored` without a message:** one value of a sweep errored and a later one passed. `list_vectors_for_run` returns the message.
 - **`failed` without a message:** a reading was outside its limit. `testerkit show` with the run ID prints the reading. For SN004, it was 51.2 mV with a limit of 50 mV.
-- **`failed` with a message:** an `assert` in the test was false. The message can take several lines.
+- **`failed` with a message:** an `assert` in the test was false, or the test called `pytest.fail()`. The message can take several lines.
 
 **A unit that passed only on a retry may be marginal.** Measure it again before you ship it.
 

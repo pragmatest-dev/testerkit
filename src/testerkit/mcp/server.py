@@ -76,6 +76,7 @@ except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the 
 
 from testerkit.api.models import InlineSequence, PromptAnswerRequest
 from testerkit.api.params import (
+    SITE_IS_SITE_INDEX,
     HostnameFilter,
     Limit,
     LotFilter,
@@ -91,12 +92,15 @@ from testerkit.api.params import (
     PromptRun,
     PromptSession,
     Protocols,
+    ReadingsOfUnit,
+    SequenceFilter,
     StationFilter,
     TopN,
     UuidText,
 )
 from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
+from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
 from testerkit.data.models import Outcome
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.reads import READ_TOOLS
@@ -110,7 +114,12 @@ from testerkit.mcp.tools import (
     schema_tool,
     testerkit_tool,
 )
-from testerkit.models.config_problem import RequestNotValidResponse, is_problem, problem
+from testerkit.models.config_problem import (
+    IndexNotReadyResponse,
+    RequestNotValidResponse,
+    is_problem,
+    problem,
+)
 from testerkit.models.project import ProfileConfig
 from testerkit.schema_export import SCHEMA_MAP
 
@@ -156,6 +165,8 @@ def _arguments_problem(tool: str, error: ValidationError) -> dict[str, Any]:
         for entry in error.errors()
         if entry["type"] == "unexpected_keyword_argument"
     ]
+    if "site" in unknown and tool == "testerkit_channels":
+        return problem(400, SITE_IS_SITE_INDEX)
     if unknown and not body:
         return problem(400, f"Unknown argument {', '.join(sorted(unknown))} for {tool}")
     fields: list[tuple[tuple[str, ...], str]] = []
@@ -172,14 +183,20 @@ def _arguments_problem(tool: str, error: ValidationError) -> dict[str, Any]:
 
 
 class _DefinitionProblems(Middleware):
-    """A definition file a tool needs that does not load (a ``testerkit.yaml`` that names the
+    """Also: a tool waits a short time for an index that is being built, and then says so.
+
+    A definition file a tool needs that does not load (a ``testerkit.yaml`` that names the
     data folder, say), or an argument it cannot take, is the HTTP routes' 422 problem object,
     whichever tool it is."""
 
     async def on_call_tool(self, context: MiddlewareContext, call_next: Any) -> Any:
         try:
-            return await call_next(context)
+            with using(SERVER):
+                return await call_next(context)
         except Exception as error:
+            if isinstance(error.__cause__, IndexNotReadyError):
+                unready = IndexNotReadyResponse.from_error(error.__cause__)
+                return _ToolError(structured_content=unready.body())
             # FastMCP wraps what a tool raised; the definition error is its cause.
             if isinstance(error.__cause__, ConfigError):
                 return _ToolError(structured_content=definition_problem(error.__cause__))
@@ -460,8 +477,7 @@ def create_mcp_server() -> FastMCP:
             bool,
             Field(
                 description=(
-                    "For `get` of `run`: also gives the steps that are running, waiting or "
-                    "never ran."
+                    "For `get` of `run`: also gives the steps that are running or have not started."
                 )
             ),
         ] = False,
@@ -975,15 +991,19 @@ def create_mcp_server() -> FastMCP:
         project: ProjectFolder = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
+        readings: ReadingsOfUnit = "first",
     ) -> dict[str, Any] | ToolResult:
         """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
         Fast analytics without loading all data into Python. Supports:
-        - yield: FPY, final yield, run counts, duration stats
+        - yield: FPY, final yield, total yield, runs per unit, run counts, duration stats,
+          one row per part, station, phase, sequence and period
         - pareto: Top failure modes by count
-        - ppk: Process performance (Ppk/Pp) per measurement
+        - ppk: Process performance (Ppk/Pp) per step, set of conditions and measurement
         - trend: Yield trend over time
-        - retest: Retested units and retest rate per part, station, phase and period
+        - retest: Retested units and retest rate per part, station, phase and period; a unit is
+          in the row of its first run, and a further run of the same sequence is a retest
         - time_loss: Time lost to failures and errors
         """
         return _marked(
@@ -1000,6 +1020,8 @@ def create_mcp_server() -> FastMCP:
                 project=project,
                 uut_lot_number=uut_lot_number,
                 profile_id=profile_id,
+                sequence_id=sequence_id,
+                readings=readings,
             )
         )
 
@@ -1019,15 +1041,14 @@ def create_mcp_server() -> FastMCP:
     # Tool: testerkit_runs
     # -------------------------------------------------------------------------
 
-    @mcp.tool(name="testerkit_runs")  # `try_adding_again` writes
+    @mcp.tool(name="testerkit_runs", annotations=_READS)
     def query_runs(
         action: Annotated[
             str,
             Field(
                 description=(
-                    "What to do: `list` the runs, `get` one, list the `refused` ones that could "
-                    "not be shown, or `try_adding_again`, which reads their files once more and "
-                    "never deletes one."
+                    "What to do: `list` the runs, `get` one, or list the `refused` ones that could "
+                    "not be shown."
                 )
             ),
         ] = "list",
@@ -1062,12 +1083,11 @@ def create_mcp_server() -> FastMCP:
         ] = None,
     ) -> dict[str, Any] | ToolResult:
         """Query the runs table — denormalized run-level summaries."""
-        if action not in ("list", "get", "refused", "try_adding_again"):
+        if action not in ("list", "get", "refused"):
             return _marked(
                 problem(
                     400,
-                    f"Unknown action '{action}'. Valid: "
-                    "['list', 'get', 'refused', 'try_adding_again']",
+                    f"Unknown action '{action}'. Valid: ['list', 'get', 'refused']",
                 )
             )
         return _marked(

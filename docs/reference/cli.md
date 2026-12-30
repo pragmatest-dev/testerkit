@@ -491,7 +491,7 @@ Query the steps table for one run.
 | `RUN_ID` | `text` | The run's id, or a start of it that only one run has. |
 | `--action` | `text` | list for the steps in order, tree for the steps below the ones they belong to.  *(default: `list`)* |
 | `--data-dir` | `text` | Results directory |
-| `--include-incomplete` | `flag` | Also gives the steps that are running, waiting or never ran. |
+| `--include-incomplete` | `flag` | Also gives the steps that are running or have not started. |
 | `--json` | `flag` | Output as JSON |
 
 See [Step records](../data/step-records.md).
@@ -512,8 +512,8 @@ Query channel data from the streaming channel store.
 | `--instrument-role` | `text` | Only samples that the instrument with this role read. |
 | `--instrument-channel` | `text` | Only samples from this channel of the instrument. |
 | `--uut-pin` | `text` | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
-| `--site` | `text` | Only samples of this site in a run with several sites; an empty text selects samples from outside one. |
-| `--kind` | `text` | Only samples of one kind: number, bool, text, array or record. |
+| `--site-index` | `text` | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
+| `--kind` | `text` | Only samples of one kind: number, bool, text, list or dict. |
 | `--json` | `flag` | Output as JSON |
 
 See [Read channel data](../data/read-channel-data.md).
@@ -686,6 +686,7 @@ Cells of one measurement over a window of station days (each station's local cal
 | `--sequence-id` | `text` | Only this sequence. |
 | `--input-set-codes` | `text` | Only these input sets, by their input_set_code from testerkit_input_sets. |
 | `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -709,6 +710,7 @@ The cells of testerkit_input_set_cells one station day at a time, oldest first.
 | `--sequence-id` | `text` | Only this sequence. |
 | `--input-set-codes` | `text` | Input sets to follow over the days, one to ten, by their input_set_code from testerkit_input_sets. |
 | `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -739,6 +741,7 @@ Raw measurement rows of one cell, from a testerkit_input_set_cells row.
 | `--limit-high` | `float` | Only readings that were judged with this upper limit. |
 | `--limit-comparator` | `text` | Only readings that were judged with this comparator. |
 | `--cell` | `text` | One row of testerkit_input_set_cells exactly as returned, in place of the separate filters. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -754,6 +757,7 @@ The input sets seen on one measurement.
 | `--measurement-name` | `text` | Name of the measurement. |
 | `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
 | `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -786,6 +790,7 @@ Top failures (Pareto).
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -805,6 +810,7 @@ Process performance (Ppk/Pp) per measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -814,15 +820,17 @@ Process performance (Ppk/Pp) per measurement.
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--min-samples` | `integer` | Minimum sample count  *(default: `10`)* |
+| `--readings` | `{first, last, all}` | Which readings count when a unit was measured more than once.  *(default: `first`)* |
 
 #### `testerkit metrics retest`
 
-Retest rates: how often UUTs are retried.
+Retest rates: units run more than once with the same sequence.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -841,6 +849,7 @@ Time lost to failures and errors.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -859,6 +868,7 @@ Yield trend over time.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -871,12 +881,13 @@ Yield trend over time.
 
 #### `testerkit metrics yield`
 
-Yield: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
+Yield: FPY, final yield, total yield, runs per unit, RTY, DPMO, duration stats.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |

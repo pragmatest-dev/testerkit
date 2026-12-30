@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import importlib
 import io
+import itertools
+import math
 import re
 import tokenize
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -204,6 +207,74 @@ def test_every_text_can_be_read(dark: bool) -> None:
         if (ratio := (high + 0.05) / (low + 0.05)) < 4.5:
             weak[f"{text} on {ground}"] = round(ratio, 2)
     assert not weak
+
+
+# What each kind of colour blindness makes of a colour (Machado, Oliveira and Fernandes, 2009).
+_SIGHT = {
+    "normal": ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)),
+    "protan": (
+        (0.152286, 1.052583, -0.204868),
+        (0.114503, 0.786281, 0.099216),
+        (-0.003882, -0.048116, 1.051998),
+    ),
+    "deutan": (
+        (0.367322, 0.860646, -0.227968),
+        (0.280085, 0.672501, 0.047413),
+        (-0.01182, 0.04294, 0.968881),
+    ),
+    "tritan": (
+        (1.255528, -0.076749, -0.178779),
+        (-0.078411, 0.930809, 0.147602),
+        (0.004733, 0.691367, 0.3039),
+    ),
+}
+
+
+def _seen(colour: str, sight: str) -> tuple[float, float, float]:
+    """The colour as OKLab, a scale on which equal distances look equally different."""
+    parts = [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    rgb = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts]
+    r, g, b = (
+        min(1.0, max(0.0, sum(k * c for k, c in zip(row, rgb, strict=True))))
+        for row in _SIGHT[sight]
+    )
+    long = math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    medium = math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    short = math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    return (
+        0.2104542553 * long + 0.793617785 * medium - 0.0040720468 * short,
+        1.9779984951 * long - 2.428592205 * medium + 0.4505937099 * short,
+        0.0259040371 * long + 0.7827717662 * medium - 0.808675766 * short,
+    )
+
+
+@pytest.mark.parametrize("dark", [False, True], ids=["light", "dark"])
+def test_the_chart_colours_can_be_told_apart(dark: bool) -> None:
+    """The eight colours were found by a search with these rules. 8 is a good distance for a
+    red-green colour-blind reader and 15 for normal sight; the least here is what they reach."""
+    values = theme_values.theme_values(dark=dark)
+    chart = [values[f"chart-{n}"] for n in range(1, theme.CHART_COLOURS + 1)]
+
+    def closest(sight: str, pairs: Iterable[tuple[str, str]]) -> float:
+        return min(100 * math.dist(_seen(a, sight), _seen(b, sight)) for a, b in pairs)
+
+    pairs = list(itertools.combinations(chart, 2))
+    assert closest("protan", pairs) >= 7.5 and closest("deutan", pairs) >= 7.5
+    assert closest("normal", pairs) >= 14
+    assert closest("tritan", pairs) >= 5.5
+    # No series looks like an outcome.
+    outcomes = [values["pass"], values["fail"]]
+    assert closest("normal", itertools.product(chart, outcomes)) >= 12
+    # Visible as a line on a card. The lighter ones on white are the price of vivid colours.
+    card = _luminance(values["surface-raised"])
+    contrast = [(max(card, own) + 0.05) / (min(card, own) + 0.05) for own in map(_luminance, chart)]
+    assert min(contrast) >= (3 if dark else 2.2)
+    assert sum(ratio >= 3 for ratio in contrast) >= (8 if dark else 5)
+
+
+def test_a_colour_that_repeats_is_dashed_then_dotted() -> None:
+    types = [theme.line_type(n) for n in range(25)]
+    assert types == ["solid"] * 8 + ["dashed"] * 8 + ["dotted"] * 8 + ["solid"]
 
 
 def test_done_is_filled_and_what_did_not_run_is_an_outline() -> None:

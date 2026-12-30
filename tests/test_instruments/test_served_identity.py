@@ -11,7 +11,7 @@ import pytest
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import IdentityVerified, InstrumentConnected
+from testerkit.data.events import InstrumentConnected, InstrumentIdentityVerified
 from testerkit.execution.site_runner import _check_shared_identity
 from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.instruments.pool import InstrumentPool
@@ -88,8 +88,8 @@ def _pool(log: _Log) -> InstrumentPool:
     return InstrumentPool(session_id=uuid4(), event_log=cast(EventLog, log), channel_store=None)
 
 
-def _identity_events(log: _Log) -> list[IdentityVerified]:
-    return [e for e in log.events if isinstance(e, IdentityVerified)]
+def _identity_events(log: _Log) -> list[InstrumentIdentityVerified]:
+    return [e for e in log.events if isinstance(e, InstrumentIdentityVerified)]
 
 
 def _handed(driver: _Driver, definition: str | None = "acme_m1") -> ServedIdentity:

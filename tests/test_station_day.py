@@ -14,7 +14,7 @@ from typing import Any
 import duckdb
 import pytest
 
-from testerkit.analysis.measurements_query import _TREND_SQL, _build_where, _period_col
+from testerkit.analysis.measurements_query import _TREND_SQL, _period_col
 from testerkit.data import read_models
 from testerkit.data._runs_duckdb_daemon import (
     _bulk_insert_measurement_rows,
@@ -311,9 +311,10 @@ def test_raw_values_and_metrics_buckets_ignore_the_session_time_zone(
         def trend(period: str) -> dict[str, date]:
             sql = _TREND_SQL.format(
                 period_expr=_period_col(period),
-                where=_build_where(since="2026-09-01"),
+                where="",
+                range_where="",
             )
-            return {row[1]: row[3] for row in con.execute(sql).fetchall()}
+            return {row[1]: row[4] for row in con.execute(sql).fetchall()}
 
         assert trend("day") == {"bench-tokyo": date(2026, 9, 27), "bench-la": date(2026, 9, 27)}
         # both Sunday 09-27 locally: the week of Monday 09-21 (LA's UTC date is Monday 09-28)

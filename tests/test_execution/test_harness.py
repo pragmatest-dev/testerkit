@@ -487,7 +487,7 @@ def test_a_retry_never_turns_a_failure_into_a_pass(scoped, loops, readings, harn
         (KeyboardInterrupt(), Outcome.TERMINATED),
         (SystemExit(1), Outcome.TERMINATED),
         (StepTimeout("too slow"), Outcome.ERRORED),
-        (pytest.fail.Exception("smoke"), Outcome.ERRORED),
+        (pytest.fail.Exception("smoke"), Outcome.FAILED),
         (CancelledError(), Outcome.ERRORED),
     ],
 )

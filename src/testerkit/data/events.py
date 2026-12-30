@@ -10,9 +10,10 @@ from __future__ import annotations
 import os
 import socket
 import sys
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
@@ -20,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 from testerkit.data._process import process_uuid
 from testerkit.data._process import site_count as launch_site_count
 from testerkit.data.data_dir import get_or_create_machine_id
-from testerkit.data.models import Outcome, _utcnow
+from testerkit.data.models import Outcome, RefusesOldNames, _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 # Event *payload* catalog version — the second of events' two coordinates
@@ -634,16 +635,18 @@ class SiteStarted(EventBase):
     uut_serial_number: str = Field(description="Serial number of the unit.")
 
 
-class SiteCompleted(EventBase):
+class SiteEnded(EventBase, RefusesOldNames):
     """Emitted when a UUT site finishes execution."""
 
-    event_type: Literal["site.completed"] = "site.completed"
+    renamed_fields: ClassVar[Mapping[str, str]] = {"error_message": "message"}
+
+    event_type: Literal["site.ended"] = "site.ended"
     site_index: int = Field(description="Number of the site, counted from 0.")
     site_name: str | None = Field(
         default=None, description="Name of the site, if the fixture gives one."
     )
     outcome: str = Field(description="Result of the site's run.")
-    error_message: str | None = Field(
+    message: str | None = Field(
         default=None, description="Why the site ended without a normal result."
     )
 
@@ -656,10 +659,10 @@ class SyncArrived(EventBase):
     name: str = Field(description="Name of the point where the sites waited for each other.")
 
 
-class SyncRelease(EventBase):
+class SyncReleased(EventBase):
     """Only in runs from before 0.8.0."""
 
-    event_type: Literal["sync.release"] = "sync.release"
+    event_type: Literal["sync.released"] = "sync.released"
     name: str = Field(description="Name of the point where the sites waited for each other.")
 
 
@@ -671,7 +674,7 @@ class SyncRelease(EventBase):
 class InstrumentConnected(EventBase):
     """Emitted when an instrument is connected and identified."""
 
-    event_type: Literal["fixture.instrument_connected"] = "fixture.instrument_connected"
+    event_type: Literal["instrument.connected"] = "instrument.connected"
 
     role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
     definition: str | None = Field(default=None, description="Instrument definition of the role.")
@@ -714,8 +717,8 @@ class InstrumentConnected(EventBase):
     )
 
 
-class IdentityVerified(EventBase):
-    event_type: Literal["fixture.identity_verified"] = "fixture.identity_verified"
+class InstrumentIdentityVerified(EventBase):
+    event_type: Literal["instrument.identity_verified"] = "instrument.identity_verified"
     role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
     expected: dict[str, Any] = Field(
         default_factory=dict,
@@ -734,7 +737,7 @@ class IdentityVerified(EventBase):
 class InstrumentDisconnected(EventBase):
     """Emitted when an instrument is disconnected during teardown."""
 
-    event_type: Literal["fixture.instrument_disconnected"] = "fixture.instrument_disconnected"
+    event_type: Literal["instrument.disconnected"] = "instrument.disconnected"
     role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
     definition: str | None = Field(default=None, description="Instrument definition of the role.")
     serial_number: str | None = Field(default=None, description="Serial number of the instrument.")
@@ -746,7 +749,7 @@ class InstrumentDisconnected(EventBase):
 
 
 class StepStarted(EventBase):
-    event_type: Literal["test.step_started"] = "test.step_started"
+    event_type: Literal["step.started"] = "step.started"
     step_name: str = Field(description="Name of the step.")
     step_index: int = Field(description="Position of the step in the run, counted from 0.")
     step_path: str = Field(
@@ -805,7 +808,7 @@ class StepStarted(EventBase):
         return True
 
 
-class MeasurementRecorded(EventBase):
+class MeasurementRecorded(EventBase, RefusesOldNames):
     """A single measurement. Normalized: carries only measurement-specific fields.
 
     Run metadata (station, UUT, operator, etc.) lives in ``RunStarted``.
@@ -813,7 +816,9 @@ class MeasurementRecorded(EventBase):
     Subscribers denormalize at write time.
     """
 
-    event_type: Literal["test.measurement"] = "test.measurement"
+    renamed_fields: ClassVar[Mapping[str, str]] = {"measurement_timestamp": "measured_at"}
+
+    event_type: Literal["measurement.recorded"] = "measurement.recorded"
 
     # Step/vector context
     step_name: str = Field(description="Name of the step.")
@@ -852,7 +857,7 @@ class MeasurementRecorded(EventBase):
 
     # Measurement fields
     measurement_name: str = Field(description="Name of the measurement.")
-    measurement_timestamp: datetime | None = Field(
+    measured_at: datetime | None = Field(
         default=None, description="When the value was read, in UTC."
     )
     value: float | None = Field(default=None, description="Value that was read.")
@@ -901,7 +906,7 @@ class MeasurementRecorded(EventBase):
         return self.outcome in (Outcome.FAILED, Outcome.ERRORED)
 
 
-class Observation(EventBase):
+class OutputRecorded(EventBase):
     """Emitted by ``Context.observe(key, value)``.
 
     Carries the observation that landed in the vector's outputs IO entry
@@ -913,7 +918,7 @@ class Observation(EventBase):
     where ``observe()`` calls were silent on the event timeline.
     """
 
-    event_type: Literal["test.observation"] = "test.observation"
+    event_type: Literal["output.recorded"] = "output.recorded"
 
     # Step/vector context (matches MeasurementRecorded shape). vector_index
     # defaults to None (ambient / step-scope) — an observation with no owning
@@ -961,7 +966,7 @@ class Observation(EventBase):
 
 
 class StepEnded(EventBase):
-    event_type: Literal["test.step_ended"] = "test.step_ended"
+    event_type: Literal["step.ended"] = "step.ended"
     step_name: str = Field(description="Name of the step.")
     step_index: int = Field(description="Position of the step in the run, counted from 0.")
     step_path: str = Field(
@@ -1062,7 +1067,7 @@ class VectorStarted(EventBase):
     the step hierarchy.
     """
 
-    event_type: Literal["test.vector_started"] = "test.vector_started"
+    event_type: Literal["vector.started"] = "vector.started"
     step_name: str = Field(description="Name of the step.")
     step_index: int = Field(description="Position of the step in the run, counted from 0.")
     step_path: str = Field(
@@ -1103,7 +1108,7 @@ class VectorEnded(EventBase):
     verdict and its observations, mirroring ``StepEnded`` at vector grain.
     """
 
-    event_type: Literal["test.vector_ended"] = "test.vector_ended"
+    event_type: Literal["vector.ended"] = "vector.ended"
     step_name: str = Field(description="Name of the step.")
     step_index: int = Field(description="Position of the step in the run, counted from 0.")
     step_path: str = Field(
@@ -1183,7 +1188,7 @@ class StepsDiscovered(EventBase):
     record is built.
     """
 
-    event_type: Literal["test.steps_discovered"] = "test.steps_discovered"
+    event_type: Literal["steps.discovered"] = "steps.discovered"
     # Strings for step_target, step_path, step_type, step_section and markers; ints for
     # step_index and vector_count_planned; nested lists for the sweep definitions.
     items: list[dict[str, JsonValue]] = Field(
@@ -1226,7 +1231,7 @@ class RouteOpened(EventBase):
 # ---------------------------------------------------------------------------
 
 
-class ChannelStarted(EventBase):
+class ChannelStarted(EventBase, RefusesOldNames):
     """A stream received its first sample in this session.
 
     Position 2 lifecycle event: emitted once per stream — a channel name read
@@ -1241,6 +1246,8 @@ class ChannelStarted(EventBase):
     ``stream(...)`` / ``channels.write`` / service-driven writes).
     """
 
+    renamed_fields: ClassVar[Mapping[str, str]] = {"source_method": "driver_method"}
+
     event_type: Literal["channel.started"] = "channel.started"
     channel_id: str = Field(description="Name of the channel.")
     unit: str | None = Field(default=None, description="Unit of the samples.")
@@ -1251,8 +1258,12 @@ class ChannelStarted(EventBase):
             "Role of the instrument that the samples come from; empty when a script wrote them."
         ),
     )
-    source_method: str | None = Field(
-        default=None, description="Method of the driver that read the samples."
+    driver_method: str | None = Field(
+        default=None,
+        description=(
+            "Method of the driver that read or set the value; empty when the test's own code "
+            "recorded it."
+        ),
     )
     instrument_resource_name: str | None = Field(
         default=None, description="Address of the instrument."
@@ -1262,9 +1273,9 @@ class ChannelStarted(EventBase):
     uut_pin: str | None = Field(
         default=None, description="Pin of the unit where the samples were read."
     )
-    site: str | None = Field(
+    site_index: int | None = Field(
         default=None,
-        description="Site that recorded the channel, by name or number; empty with one site.",
+        description="Number of the site that recorded the channel; empty with one site.",
     )
 
 
@@ -1283,14 +1294,14 @@ class ChannelEnded(EventBase):
 
     event_type: Literal["channel.ended"] = "channel.ended"
     channel_id: str = Field(description="Name of the channel.")
-    site: str | None = Field(
+    site_index: int | None = Field(
         default=None,
-        description="Site that recorded the channel, by name or number; empty with one site.",
+        description="Number of the site that recorded the channel; empty with one site.",
     )
     reason: str = Field(description="Why the recording ended.")
 
 
-class ChannelCheckpoint(EventBase):
+class ChannelCheckpointed(EventBase):
     """Low-rate liveness + progress marker from an active channel producer.
 
     A channel's samples ride the off-spine fan-out, so a long active channel
@@ -1304,7 +1315,7 @@ class ChannelCheckpoint(EventBase):
     one per cadence regardless of sample rate — never per-sample.
     """
 
-    event_type: Literal["channel.checkpoint"] = "channel.checkpoint"
+    event_type: Literal["channel.checkpointed"] = "channel.checkpointed"
     uri: str = Field(description="Address of the recording.")
     sample_offset: int = Field(default=0, description="Number of samples that are saved so far.")
 
@@ -1323,10 +1334,10 @@ class InstrumentSet(EventBase):
     resource_name: str = Field(default="", description="Address of the instrument.")
 
 
-class InstrumentConfigure(EventBase):
+class InstrumentConfigured(EventBase):
     """Emitted when a driver configure method is called via proxy."""
 
-    event_type: Literal["instrument.configure"] = "instrument.configure"
+    event_type: Literal["instrument.configured"] = "instrument.configured"
     instrument_role: str = Field(
         description="Role of the instrument on the station, such as `dmm`."
     )
@@ -1342,19 +1353,21 @@ class InstrumentConfigure(EventBase):
 # ---------------------------------------------------------------------------
 
 
-class InstrumentReserved(EventBase):
+class InstrumentReserved(EventBase, RefusesOldNames):
     """Emitted by the pool when an exclusive instrument reservation is acquired.
 
-    ``waited_ms`` is the monotonic duration of the acquire call — 0.0 when
+    ``waited_seconds`` is the monotonic duration of the acquire call — 0.0 when
     uncontended, positive when another holder was blocking.  Hold duration is
     derivable as ``InstrumentReleased.occurred_at − InstrumentReserved.occurred_at``.
     """
 
+    renamed_fields: ClassVar[Mapping[str, str]] = {"waited_ms": "waited_seconds"}
+
     event_type: Literal["instrument.reserved"] = "instrument.reserved"
     role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
     resource_name: str = Field(description="Address of the instrument.")
-    waited_ms: float = Field(
-        description="Milliseconds that the step waited until the instrument was free."
+    waited_seconds: float = Field(
+        description="Seconds that the step waited until the instrument was free."
     )
     step_index: int | None = Field(
         default=None, description="Position of the step in the run, counted from 0."
@@ -1420,7 +1433,7 @@ class FileEnded(EventBase):
     size_bytes: int | None = Field(default=None, description="Size of the file in bytes.")
 
 
-class FileCheckpoint(EventBase):
+class FileCheckpointed(EventBase):
     """Low-rate liveness + progress marker from an active file sink.
 
     A file stream's frames ride the off-spine fan-out, so a long active stream
@@ -1434,7 +1447,7 @@ class FileCheckpoint(EventBase):
     one per cadence regardless of write rate — never per-write.
     """
 
-    event_type: Literal["file.checkpoint"] = "file.checkpoint"
+    event_type: Literal["file.checkpointed"] = "file.checkpointed"
     uri: str = Field(description="Address of the file.")
     byte_offset: int = Field(default=0, description="Number of bytes that are saved so far.")
 
@@ -1538,25 +1551,25 @@ class PromptAnswered(EventBase):
 
 SESSION_EVENTS = {SessionStarted, SessionEnded}
 RUN_EVENTS = {RunStarted, RunEnded, RunMaterialized, WarningRaised}
-SITE_EVENTS = {SiteStarted, SiteCompleted, SyncArrived, SyncRelease}
+SITE_EVENTS = {SiteStarted, SiteEnded, SyncArrived, SyncReleased}
 FIXTURE_EVENTS = {
     InstrumentConnected,
-    IdentityVerified,
+    InstrumentIdentityVerified,
     InstrumentDisconnected,
 }
 TEST_EVENTS = {
     StepStarted,
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     StepEnded,
     VectorStarted,
     VectorEnded,
     StepsDiscovered,
 }
 ROUTE_EVENTS = {RouteClosed, RouteOpened}
-INSTRUMENT_EVENTS = {InstrumentSet, InstrumentConfigure, InstrumentReserved, InstrumentReleased}
-CHANNEL_EVENTS = {ChannelStarted, ChannelEnded, ChannelCheckpoint}
-FILE_EVENTS = {FileStarted, FileEnded, FileCheckpoint}
+INSTRUMENT_EVENTS = {InstrumentSet, InstrumentConfigured, InstrumentReserved, InstrumentReleased}
+CHANNEL_EVENTS = {ChannelStarted, ChannelEnded, ChannelCheckpointed}
+FILE_EVENTS = {FileStarted, FileEnded, FileCheckpointed}
 PROMPT_EVENTS = {PromptOpened, PromptAnswerOffered, PromptAnswered}
 ALL_EVENTS = (
     SESSION_EVENTS
@@ -1580,15 +1593,15 @@ Event = Annotated[
     | RunMaterialized
     | WarningRaised
     | SiteStarted
-    | SiteCompleted
+    | SiteEnded
     | SyncArrived
-    | SyncRelease
+    | SyncReleased
     | InstrumentConnected
-    | IdentityVerified
+    | InstrumentIdentityVerified
     | InstrumentDisconnected
     | StepStarted
     | MeasurementRecorded
-    | Observation
+    | OutputRecorded
     | StepEnded
     | VectorStarted
     | VectorEnded
@@ -1596,15 +1609,15 @@ Event = Annotated[
     | RouteClosed
     | RouteOpened
     | InstrumentSet
-    | InstrumentConfigure
+    | InstrumentConfigured
     | InstrumentReserved
     | InstrumentReleased
     | ChannelStarted
     | ChannelEnded
-    | ChannelCheckpoint
+    | ChannelCheckpointed
     | FileStarted
     | FileEnded
-    | FileCheckpoint
+    | FileCheckpointed
     | PromptOpened
     | PromptAnswerOffered
     | PromptAnswered,

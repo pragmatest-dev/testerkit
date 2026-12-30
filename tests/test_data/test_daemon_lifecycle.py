@@ -479,6 +479,22 @@ def test_another_program_with_the_daemons_old_number_is_not_stopped(
     assert mgr.read_state().get("pid") != os.getpid()
 
 
+def test_a_daemon_from_before_a_rename_is_replaced(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, killed: list[int]
+) -> None:
+    """It still reads and writes under the old path."""
+    folder = tmp_path / "project"
+    folder.mkdir()
+    _every_command_is(monkeypatch, "python", "-m", "testerkit.data.toy", folder)
+    _running(_AcquirableManager(folder), os.getpid())
+    moved = _AcquirableManager(folder.rename(tmp_path / "renamed"))
+
+    moved.acquire()
+
+    assert killed == [os.getpid()]
+    assert moved.read_state()["daemon_dir"] == str(tmp_path / "renamed")
+
+
 def test_the_folders_own_daemon_is_stopped_also_after_a_move(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, killed: list[int]
 ) -> None:

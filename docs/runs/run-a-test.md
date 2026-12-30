@@ -42,7 +42,7 @@ Without `--test-phase=development`, the run would be in the profile's own [phase
 |---|---|
 | `--test-profile=production` | uses this profile |
 | `--sequence=rail` | uses this sequence; refused if the profile names another one |
-| `--no-test-profile` | ignores the default profile for this run |
+| `--no-test-profile` | ignores `TESTERKIT_TEST_PROFILE` and the project's `default_profile` for this run |
 | `--no-sequence` | ignores the default sequence for this run; refused if the profile names one |
 
 With both `--no-` options, pytest runs the test functions by themselves, without the sequence's values. Here that is the input voltage `vin`:

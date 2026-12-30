@@ -30,7 +30,7 @@ from testerkit.utils import local_time
 _INSTRUMENT_TYPES = {
     "instrument.read",
     "instrument.set",
-    "instrument.configure",
+    "instrument.configured",
 }
 _MAX_DETAIL_LEN = 40
 
@@ -85,7 +85,7 @@ def create_instrument_activity(
                 f"{evt.get('channel_id', '')}.{evt.get('attribute', '')} = "
                 f"{_truncate(evt.get('value', ''))}"
             )
-        elif et == "instrument.configure":
+        elif et == "instrument.configured":
             role = evt.get("instrument_role", "")
             detail = f"{role}.{evt.get('method', '')}()"
         else:

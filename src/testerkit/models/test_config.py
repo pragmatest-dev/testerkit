@@ -1002,6 +1002,13 @@ class FixtureDefinition(BaseModel):
             sites = data.get("sites")
             if isinstance(sites, list):
                 for index, site in enumerate(sites):
+                    if site is None:  # a bare `-`
+                        raise ConfigError(
+                            field=f"sites[{index}]",
+                            problem="the entry is empty",
+                            fix="write `- {}` for a site with the fixture's own connections, "
+                            "or `- name: <name>`",
+                        )
                     if isinstance(site, dict):
                         _reject_connection_names(
                             site.get("connections"), f"sites[{index}].connections"

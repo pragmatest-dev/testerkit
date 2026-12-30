@@ -7,6 +7,8 @@ from nicegui import run, ui
 from testerkit.api.runner import get_runner
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.index_wait import IndexStatus, indexes_being_built
 from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_prompts, prompts_ready
 from testerkit.ui.shared.services import LaunchSite, get_running_runs, get_running_sites
 from testerkit.ui.shared.theme import load_theme
@@ -283,8 +285,32 @@ def create_layout(title: str = "TesterKit") -> None:
             )
             ui.label("TesterKit").classes("testerkit-title")
             ui.element("div").classes("flex-1")  # spacer pushes what is live right
+            _create_index_notice()
             _create_running_tests()
             _create_prompts_bell()
+
+
+def _index_notice_text(building: dict[str, IndexStatus]) -> str:
+    """What the header says while an index is built; nothing when every index is built."""
+    if not building:
+        return ""
+    counts = "; ".join(f"{store}: {status.counts()}" for store, status in building.items())
+    return f"Lists are incomplete while an index is built ({counts})"
+
+
+def _create_index_notice() -> None:
+    """A notice in the header while an index is built: a page does not wait for it (Y335)."""
+    notice = ui.label().classes("testerkit-index-notice text-xs text-accent whitespace-nowrap")
+    notice.set_visibility(False)
+
+    async def refresh() -> None:
+        building = await run.io_bound(indexes_being_built, resolve_data_dir())
+        if building is None:  # while shutting down
+            return
+        notice.set_text(_index_notice_text(building))
+        notice.set_visibility(bool(building))
+
+    ui.timer(2.0, refresh)
 
 
 def _running_test_address(launch_id: str, sites: list[LaunchSite], waits: bool) -> str:

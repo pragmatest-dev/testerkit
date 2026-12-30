@@ -9,6 +9,7 @@ values panel, from :func:`raw_box_option`.
 
 from __future__ import annotations
 
+import math
 import statistics
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -27,9 +28,9 @@ from testerkit.ui.pages.explore_model import (
     value_key,
     value_options,
 )
-from testerkit.ui.shared.theme import colour
+from testerkit.ui.shared.theme import CHART_COLOURS, colour, line_type, series_dash
 
-_PALETTE = [colour(f"chart-{n}") for n in range(1, 9)]
+_PALETTE = [colour(f"chart-{n}") for n in range(1, CHART_COLOURS + 1)]
 _BOX_HALF_WIDTH = 6
 # Cells sharing an X in a panel are spread by this many pixels each, within this limit either
 # side of the X. The renderer shrinks the spread so it stays within 40% of the pixel distance
@@ -39,8 +40,9 @@ _JITTER_MAX_PX = 24
 _JITTER_REACH = 0.4
 
 # The one cell renderer. Data: [x, mean, vmin, vmax, mean-std, mean+std, low, high, failures,
-# dx, gap]; ``dx`` is the jitter in pixels for cells that share an X, ``gap`` the smallest
+# dx, gap, dash]; ``dx`` is the jitter in pixels for cells that share an X, ``gap`` the smallest
 # distance between two X values of the panel in axis units (0 when there is no neighbour).
+# ``dash`` is above 0 when the colour repeats an earlier series': an outline, dashed or dotted.
 _RENDER_ITEM = (
     """(params, api) => {
   const v = (i) => api.value(i);
@@ -50,16 +52,20 @@ _RENDER_ITEM = (
   const px = api.coord([x, mean])[0] + dx * Math.min(1, reach / __MAX__);
   const yAt = (value) => api.coord([x, value])[1];
   const color = api.visual('color');
+  const dash = [null, [4, 3], [1.5, 2.5]][v(11)];
   const kids = [];
   const w = __W__;
   if (vmin === vmax) {
-    kids.push({type: 'circle', shape: {cx: px, cy: yAt(mean), r: 3.5}, style: {fill: color}});
+    kids.push({type: 'circle', shape: {cx: px, cy: yAt(mean), r: 3.5}, style: dash
+      ? {fill: window.tkColor('surface-raised'), stroke: color, lineWidth: 1.5}
+      : {fill: color}});
   } else {
     kids.push({type: 'line', shape: {x1: px, y1: yAt(vmin), x2: px, y2: yAt(vmax)},
-               style: {stroke: color, lineWidth: 1.5}});
+               style: {stroke: color, lineWidth: 1.5, lineDash: dash}});
     kids.push({type: 'rect', shape: {x: px - w, y: yAt(hi), width: 2 * w,
                height: Math.max(yAt(lo) - yAt(hi), 1)},
-               style: {fill: color, opacity: 0.25, stroke: color}});
+               style: dash ? {fill: 'none', stroke: color, lineWidth: 1.5, lineDash: dash}
+                           : {fill: color, opacity: 0.25, stroke: color}});
     kids.push({type: 'line', shape: {x1: px - w, y1: yAt(mean), x2: px + w, y2: yAt(mean)},
                style: {stroke: color, lineWidth: 2.5}});
   }
@@ -166,6 +172,14 @@ def _cell_tip(cell: Cell, label: str) -> str:
     return "<br/>".join(lines)
 
 
+def _condition_value(value: Any) -> tuple:
+    """Order numbers by value, then other inputs by text, with missing values last."""
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        if not (isinstance(value, float) and math.isnan(value)):
+            return (0, value)
+    return (1, value is None, value_key(value))
+
+
 def build_parametric_plan(
     cells: Sequence[Cell],
     sets: dict[str, InputSetInfo],
@@ -203,6 +217,18 @@ def build_parametric_plan(
         raw_x = info.values[x_input]
         x: float | str = float(raw_x) if numeric else x_labels[value_key(raw_x)]
         drawn.append(DrawCell(c, panel, series, color_key, x, _cell_tip(c, set_label(info))))
+
+    def series_order(d: DrawCell) -> tuple:
+        # Colours and the legend follow the first appearance of each series. Order by
+        # the inputs that define it, independent of the X value, panel and query order.
+        conditions = tuple(
+            (name, _condition_value(value))
+            for name, value in sorted(sets[d.cell.code].values.items())
+            if name not in (x_input, facet_by)
+        )
+        return (d.color_key if group_by else "", conditions, d.series)
+
+    drawn.sort(key=series_order)
     panels = sorted({d.panel for d in drawn})
     if facet_by:
         order = list(value_options(all_sets, facet_by))
@@ -265,7 +291,7 @@ def _x_gap(plan: ChartPlan, panel: str) -> float:
     return min((b - a for a, b in zip(xs, xs[1:], strict=False)), default=0.0)
 
 
-def _item(d: DrawCell, dx: float, gap: float, index: int) -> dict[str, Any]:
+def _item(d: DrawCell, dx: float, gap: float, index: int, dash: int) -> dict[str, Any]:
     s, std = d.cell.stats, d.cell.std or 0.0
     assert s.mean is not None
     return {
@@ -281,6 +307,7 @@ def _item(d: DrawCell, dx: float, gap: float, index: int) -> dict[str, Any]:
             d.cell.failures,
             dx,
             gap,
+            dash,
         ],
         "tip": d.tip,
         "cell": index,
@@ -288,7 +315,7 @@ def _item(d: DrawCell, dx: float, gap: float, index: int) -> dict[str, Any]:
 
 
 def _connect_series(
-    plan: ChartPlan, panel_index: int, series: str, items: list[DrawCell], color: str
+    plan: ChartPlan, panel_index: int, series: str, items: list[DrawCell], color: str, line: str
 ) -> list[dict[str, Any]]:
     """The Connect option for one series: points merged per X value, sorted by X."""
     by_x: dict[float, list[StatsPart]] = {}
@@ -302,7 +329,7 @@ def _connect_series(
         "name": f"{series} (means)",
         "data": [[x, s.mean] for x, s in merged.items()],
         "symbol": "none",
-        "lineStyle": {"color": color, "width": 1.2},
+        "lineStyle": {"color": color, "width": 1.2, "type": line},
         "itemStyle": {"color": color},
     }
     if plan.connect != "envelope":
@@ -383,16 +410,22 @@ def _jitter(plan: ChartPlan) -> dict[int, float]:
     return offsets
 
 
+def _legend_entry(key: str, index: int, color: str) -> str | dict[str, Any]:
+    """A series in the legend; one whose colour repeats is an outline, as in the chart."""
+    if not series_dash(index):
+        return key
+    outline = {"color": "transparent", "borderColor": color, "borderWidth": 1.5}
+    return {"name": key, "itemStyle": {**outline, "borderType": line_type(index)}}
+
+
 def build_option(plan: ChartPlan) -> dict[str, Any]:
     """The ECharts option for ``plan``: one grid per panel, one shared Y range."""
     n_panels = len(plan.panels)
     columns = min(n_panels, 3)
     rows = -(-n_panels // columns)
     y_range = plan.y_range
-    colors = {
-        key: _PALETTE[i % len(_PALETTE)]
-        for i, key in enumerate(dict.fromkeys(d.color_key for d in plan.cells))
-    }
+    order = {key: i for i, key in enumerate(dict.fromkeys(d.color_key for d in plan.cells))}
+    colors = {key: _PALETTE[i % len(_PALETTE)] for key, i in order.items()}
     jitter = _jitter(plan)
     grids, x_axes, y_axes, titles, series = [], [], [], [], []
     for p, panel in enumerate(plan.panels):
@@ -454,7 +487,7 @@ def build_option(plan: ChartPlan) -> dict[str, Any]:
             in_key = list(dict.fromkeys(d.series for _, d in members))
             data = []
             for i, d in members:
-                value_item = _item(d, jitter.get(i, 0.0), gap, i)
+                value_item = _item(d, jitter.get(i, 0.0), gap, i, series_dash(order[key]))
                 if plan.x_kind == "category":
                     value_item["value"][0] = plan.categories.index(str(d.x))
                 data.append(value_item)
@@ -474,14 +507,19 @@ def build_option(plan: ChartPlan) -> dict[str, Any]:
             if plan.connect and plan.x_kind == "value":
                 for s_name in in_key:
                     series += _connect_series(
-                        plan, p, s_name, [d for _, d in members if d.series == s_name], colors[key]
+                        plan,
+                        p,
+                        s_name,
+                        [d for _, d in members if d.series == s_name],
+                        colors[key],
+                        line_type(order[key]),
                     )
     return {
         "animation": False,
         "useUTC": True,
         "tooltip": {":formatter": "(p) => (p.data && p.data.tip) ? p.data.tip : ''"},
         "legend": {
-            "data": list(colors),
+            "data": [_legend_entry(key, i, colors[key]) for key, i in order.items()],
             "top": 0,
             "type": "scroll",
             "show": len(colors) > 1,

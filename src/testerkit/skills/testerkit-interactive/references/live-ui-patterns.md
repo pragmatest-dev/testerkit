@@ -96,7 +96,7 @@ example as working code, and do not invent a `.latest` shim to make it work
   state via `ui_subscribe`. Reach for it instead of hand-rolling a
   connect/disconnect button that re-derives that logic.
 - **`station.configure(role, method, **params)`** on `StationConnection`
-  only emits an `InstrumentConfigure` event for the activity log — it never
+  only emits an `InstrumentConfigured` event for the activity log — it never
   calls the driver. Pair it with an actual driver call
   (`toggle.driver.start_continuous(...)`) when the UI action does something;
   don't expect `configure` alone to change instrument state.

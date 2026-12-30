@@ -22,13 +22,15 @@ body{
   --tk-pass:#137a3a;--tk-pass-soft:#d9f0e0;
   --tk-fail:#be123c;--tk-fail-soft:#fbe1e7;
   --tk-warn:#a04a04;--tk-warn-soft:#fbeacb;   /* errored, terminated, a waiting prompt */
-  --tk-skip:#5c636d;--tk-skip-soft:#e7e1d8;   /* done (filled); skipped, waiting, never ran (outline) */
+  --tk-skip:#5c636d;--tk-skip-soft:#e7e1d8;   /* done (filled); skipped, waiting, not started (outline) */
   --tk-run:#0067c8;--tk-run-soft:#e3effb;     /* running */
   /* limits and ranges in drawings */
   --tk-band:#e9eef3;--tk-band-edge:#2b3038;--tk-dot:#5c6774;
-  /* chart series, in this order; their meaning is the legend's */
-  --tk-chart-1:#0067c8;--tk-chart-2:#b85c00;--tk-chart-3:#0b7a5b;--tk-chart-4:#7a4fc9;
-  --tk-chart-5:#c2347f;--tk-chart-6:#0e7f96;--tk-chart-7:#5d7a12;--tk-chart-8:#8a5a44;
+  /* chart series, in this order; their meaning is the legend's. Found by a search for eight
+     vivid colours that also look different to a colour-blind reader, so change them together:
+     test_theme.py measures it. For lines and fills, not for words: 3, 4 and 8 are light. */
+  --tk-chart-1:#0067c8;--tk-chart-2:#c95c0e;--tk-chart-3:#3cbab6;--tk-chart-4:#e0a10c;
+  --tk-chart-5:#7a197b;--tk-chart-6:#0008e5;--tk-chart-7:#e0118f;--tk-chart-8:#fd3ffe;
   /* side menu */
   --tk-menu:#2b3038;--tk-menu-raised:#3b424c;--tk-menu-line:#474f5a;--tk-menu-text:#faf7f2;--tk-menu-text-muted:#b7bdc5;
   --tk-menu-mark:#74b6ff;--tk-menu-warn:#fbbf55;
@@ -48,8 +50,8 @@ body.body--dark{
   --tk-warn:#fbbf55;--tk-warn-soft:#46330f;--tk-skip:#b7bdc5;--tk-skip-soft:#343b44;
   --tk-run:#56a6ff;--tk-run-soft:#1c344f;
   --tk-band:#2f3a46;--tk-band-edge:#faf7f2;--tk-dot:#a7b1bd;
-  --tk-chart-1:#56a6ff;--tk-chart-2:#f0a04b;--tk-chart-3:#4fc79b;--tk-chart-4:#b79af5;
-  --tk-chart-5:#f07db4;--tk-chart-6:#55c3d8;--tk-chart-7:#a9c752;--tk-chart-8:#cfa28c;
+  --tk-chart-1:#56a6ff;--tk-chart-2:#c55907;--tk-chart-3:#4bece7;--tk-chart-4:#f3a00a;
+  --tk-chart-5:#c90cca;--tk-chart-6:#2762fd;--tk-chart-7:#ef0d80;--tk-chart-8:#fe66e0;
   --tk-menu:#15181c;--tk-menu-raised:#2a3038;--tk-menu-line:#343b44;
   --tk-shadow:0 1px 2px #0006,0 8px 28px #0007;
   color-scheme:dark;

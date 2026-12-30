@@ -54,8 +54,8 @@ def _files_index_path(files_dir: Path) -> Path:
     return files_dir / _index_epoch.index_file_name(_files_fingerprint())
 
 
-def _mark_build_complete(conn: duckdb.DuckDBPyConnection, fingerprint: str) -> None:
-    """Stamp a hand-seeded stale table as a COMPLETE prior build at
+def _mark_build_complete(conn: duckdb.DuckDBPyConnection, fingerprint: str, folder: Path) -> None:
+    """Stamp a hand-seeded stale table as a COMPLETE prior build of *folder* at
     *fingerprint* so :func:`_index_epoch.open_index` treats the next open as
     a normal reopen (idempotent ``ensure_schema`` ALTER-reconcile) rather
     than an interrupted-build self-heal (discard + rebuild from durable
@@ -63,6 +63,7 @@ def _mark_build_complete(conn: duckdb.DuckDBPyConnection, fingerprint: str) -> N
     _index_epoch.stamp_index_meta(
         conn, testerkit_version="0.0.0-test-stale", schema_version="0.1", fingerprint=fingerprint
     )
+    _index_epoch._stamp_folder(conn, folder)
 
 
 def _count(conn: duckdb.DuckDBPyConnection, sql: str) -> int:
@@ -85,7 +86,7 @@ def _write_pre_removal_channel_segment(
             pa.field("received_at", pa.timestamp("us", tz="UTC"), nullable=False),
             pa.field("sampled_at", pa.timestamp("us", tz="UTC"), nullable=True),
             pa.field("value", pa.float64()),
-            pa.field("source_method", pa.utf8()),
+            pa.field("driver_method", pa.utf8()),
             pa.field("session_id", pa.utf8()),
             pa.field("machine_id", pa.utf8()),
             pa.field("sample_offset", pa.int64()),
@@ -104,7 +105,7 @@ def _write_pre_removal_channel_segment(
             "received_at": [now],
             "sampled_at": [None],
             "value": [3.3],
-            "source_method": ["legacy"],
+            "driver_method": ["legacy"],
             "session_id": [f"{session_short}-legacy-session"],
             "machine_id": ["11111111-1111-4111-8111-111111111111"],
             "sample_offset": [0],
@@ -178,7 +179,7 @@ class TestChannelsPersistentIndex:
             value=2.0,
             received_at=datetime.now(UTC),
             session_id=uuid4().hex,
-            source_method="test",
+            driver_method="test",
         )
         ix.ingest_batch(StreamKey("scope.ch1"), sample_to_batch(sample))
         assert ix.query("scope.ch1").num_rows == 2  # 1 durable + 1 overlay
@@ -247,15 +248,15 @@ class TestChannelsPersistentIndex:
                     session_id VARCHAR,
                     received_at TIMESTAMPTZ,
                     sampled_at TIMESTAMPTZ,
-                    source_method VARCHAR,
-                    sample_interval DOUBLE,
+                    driver_method VARCHAR,
+                    sample_interval_seconds DOUBLE,
                     value VARCHAR,
                     sample_offset BIGINT,
                     machine_id VARCHAR
                 )
                 """
             )
-            _mark_build_complete(stale_conn, _channel_fingerprint())
+            _mark_build_complete(stale_conn, _channel_fingerprint(), index_path.parent)
         finally:
             stale_conn.close()
 
@@ -312,13 +313,13 @@ class TestChannelsPersistentIndex:
                     session_id VARCHAR,
                     received_at TIMESTAMPTZ,
                     sampled_at TIMESTAMPTZ,
-                    source_method VARCHAR,
-                    sample_interval DOUBLE,
+                    driver_method VARCHAR,
+                    sample_interval_seconds DOUBLE,
                     value VARCHAR
                 )
                 """
             )
-            _mark_build_complete(stale_conn, _channel_fingerprint())
+            _mark_build_complete(stale_conn, _channel_fingerprint(), index_path.parent)
         finally:
             stale_conn.close()
 

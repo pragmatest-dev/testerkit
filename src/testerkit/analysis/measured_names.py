@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.config_errors import ConfigError
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.read_models import InputSetCellsRequest
 from testerkit.execution.test_source import (
     FunctionNode,
@@ -251,6 +252,8 @@ def measured_names(
     code = names_in_code(project_root, test)
     try:
         recorded = recorded_names(step_path, sequence_id)
+    except IndexNotReadyError:
+        raise
     # The code names are worth having whatever is wrong with the store.
     except Exception:  # noqa: BLE001
         logger.warning("past results could not be read for %s", step_path, exc_info=True)

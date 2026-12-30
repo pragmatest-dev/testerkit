@@ -18,7 +18,7 @@ For one run, choose **Results**, open the run and choose its **Events** tab. The
 |---|---|---|---|
 | 2026-12-25 20:28:39 | `run.started` | | SN001 |
 | 2026-12-25 20:28:41 | `channel.started` | | scope_step (V) |
-| 2026-12-25 20:28:41 | `test.measurement` | | rise_time_us = 11.0 (passed) |
+| 2026-12-25 20:28:41 | `measurement.recorded` | | rise_time_us = 11.0 (passed) |
 
 The screen and the command show local time; the Python output below is in UTC. Some rows are left out here. Click a row to see all the fields of the event.
 
@@ -29,14 +29,14 @@ For all sessions together, choose **Events** in the sidebar. You can filter by s
 `testerkit events` prints the latest 100 events, oldest first. Filter by session, event type, role or start time:
 
 ```bash
-testerkit events --event-type test.measurement --since 1h
+testerkit events --event-type measurement.recorded --since 1h
 ```
 
 ```text
-occurred_at               event_type        session_id                            run_id         outcome
-------------------------  ----------------  ------------------------------------  -------------  -------
-2026-12-25T22:37:45-0700  test.measurement  8cc298c4-e787-4d05-8753-571eeb081b56  b6af69b2-5e15  passed
-2026-12-25T22:37:45-0700  test.measurement  8cc298c4-e787-4d05-8753-571eeb081b56  b6af69b2-5e15  passed
+occurred_at               event_type            session_id                            run_id         outcome
+------------------------  --------------------  ------------------------------------  -------------  -------
+2026-12-25T22:37:45-0700  measurement.recorded  8cc298c4-e787-4d05-8753-571eeb081b56  b6af69b2-5e15  passed
+2026-12-25T22:37:45-0700  measurement.recorded  8cc298c4-e787-4d05-8753-571eeb081b56  b6af69b2-5e15  passed
 ```
 
 The table has only the main fields. `--json` prints them all, such as a measurement's name and value.
@@ -50,7 +50,7 @@ An AI agent [connected to TesterKit](../ai-agents/connect-an-agent.md) reads eve
 ```json
 {
   "session_id": "4c986301-709a-46d0-aa2e-dbf140265449",
-  "event_type": "test.measurement"
+  "event_type": "measurement.recorded"
 }
 ```
 
@@ -60,7 +60,7 @@ The [HTTP API](../reference/http-api.md) has the same filters at `/api/events`.
 
 ## Python
 
-`queries.RunsQuery` finds the run, and `queries.EventStore` reads its events. Run this in the project folder:
+`queries.RunsQuery` finds the run, and `queries.EventStore` reads its events. Both [wait while an index is built](manage-data.md#index-rebuild). Run this in the project folder:
 
 ```python
 # list_events.py
@@ -73,20 +73,20 @@ store = queries.EventStore()
 for event in store.events(session_id=run.session_id):
     print(event["occurred_at"][11:19], event["event_type"])
 
-for event in store.events(run_id=run.run_id, event_type="test.measurement"):
+for event in store.events(run_id=run.run_id, event_type="measurement.recorded"):
     print(event["measurement_name"], event["value"], event["unit"], event["outcome"])
 ```
 
 ```text
 03:28:32 session.started
 03:28:39 run.started
-03:28:39 test.steps_discovered
-03:28:39 test.step_started
+03:28:39 steps.discovered
+03:28:39 step.started
 03:28:41 channel.started
-03:28:41 test.observation
-03:28:41 test.measurement
-03:28:41 test.measurement
-03:28:41 test.step_ended
+03:28:41 output.recorded
+03:28:41 measurement.recorded
+03:28:41 measurement.recorded
+03:28:41 step.ended
 03:28:41 run.ended
 03:28:41 channel.ended
 03:28:41 session.ended

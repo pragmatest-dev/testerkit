@@ -32,6 +32,20 @@ def colour(name: str) -> str:
     return six_digits(theme_values()[name])
 
 
+CHART_COLOURS = 8
+
+
+def series_dash(index: int) -> int:
+    """How often the chart colours were used up before the series at ``index``: 0 for the first
+    eight, 1 for the next eight, 2 for the eight after them, then 0 again."""
+    return index // CHART_COLOURS % 3
+
+
+def line_type(index: int) -> str:
+    """The line of the series at ``index``: solid, and dashed or dotted when its colour repeats."""
+    return ("solid", "dashed", "dotted")[series_dash(index)]
+
+
 def _dark_script() -> str:
     """Script that gives every chart the dark values while the page is dark."""
     light, dark = theme_values(), theme_values(dark=True)
@@ -90,7 +104,7 @@ def chart_theme() -> dict[str, Any]:
         "nameTextStyle": {"color": muted},
     }
     return {
-        "color": [colour(f"chart-{n}") for n in range(1, 9)],
+        "color": [colour(f"chart-{n}") for n in range(1, CHART_COLOURS + 1)],
         "backgroundColor": "transparent",
         "textStyle": {"fontFamily": theme_values()["font-text"]},
         "title": {"textStyle": {"color": text}, "subtextStyle": {"color": muted}},

@@ -96,6 +96,23 @@ def stamp_index_meta(
     )
 
 
+# The folder the index was built in. Its rows name files by their full path, so a copy, a
+# move or a rename of the folder leaves them naming files elsewhere.
+_FOLDER_KEY = "folder"
+
+
+def _folder_key(folder: Path) -> str:
+    return os.path.normcase(os.path.realpath(folder))
+
+
+def _stamp_folder(conn: duckdb.DuckDBPyConnection, folder: Path) -> None:
+    conn.execute(
+        "INSERT INTO _index_meta (key, value) VALUES (?, ?) "
+        "ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [_FOLDER_KEY, _folder_key(folder)],
+    )
+
+
 # ── Scan watermark ───────────────────────────────────────────────────
 #
 # Producers write into ``<store>/<YYYY-MM-DD>/`` folders and tell the index about
@@ -148,6 +165,19 @@ def watermark_after(folders: list[Path], *, today: date | None = None) -> str:
     ceiling = (today or datetime.now(UTC).date()).isoformat()
     names = [p.name for p in folders if _DATE_FOLDER.match(p.name)]
     return min(max(names), ceiling) if names else ceiling
+
+
+#: Errors of the index itself, such as a full disk at a commit. They say nothing about the file
+#: that was being read.
+INDEX_ERRORS = (
+    duckdb.IOException,
+    duckdb.TransactionException,
+    duckdb.OutOfMemoryException,
+    duckdb.FatalException,
+)
+#: A scan that meets one of these stops and is run again: leaving the file out would leave a
+#: hole in an index that counts as built.
+NOT_THE_FILE = (OSError, *INDEX_ERRORS)
 
 
 def folders_to_scan(
@@ -215,7 +245,7 @@ class _Listing(NamedTuple):
     linked_folders: list[str]
 
 
-def _list_folder(folder: Path, *, strict: bool) -> _Listing:
+def _list_folder(folder: Path, *, strict: bool, seen: Callable[[], None] | None = None) -> _Listing:
     """What is directly in *folder*; nothing when there is no such folder."""
     found = _Listing([], [], [])
     nowhere: list[Path] = []  # reported below: the error would be caught as a folder's own
@@ -223,6 +253,8 @@ def _list_folder(folder: Path, *, strict: bool) -> _Listing:
     try:
         with os.scandir(folder) as entries:
             for entry in entries:
+                if seen is not None:
+                    seen()
                 empty = False
                 linked = entry.is_symlink()
                 if linked and not os.path.exists(entry.path):
@@ -257,42 +289,46 @@ def _list_folder(folder: Path, *, strict: bool) -> _Listing:
 _REF_FILE = re.compile(r"^[0-9a-f]{8}_")
 
 
-def _files_below(folder: Path, *, strict: bool) -> list[Path]:
+def _files_below(
+    folder: Path, *, strict: bool, seen: Callable[[], None] | None = None
+) -> list[Path]:
     """The run files in a subfolder an earlier version made, and below it. Links to folders
     are not followed here."""
     ref_folder = folder.name.endswith("_ref")
     # Beside its run file, a _ref folder holds that run's data.
     if ref_folder and folder.with_name(f"{folder.name[:-4]}.parquet").is_file():
         return []
-    files, folders, linked = _list_folder(folder, strict=strict)
+    files, folders, linked = _list_folder(folder, strict=strict, seen=seen)
     if ref_folder:  # left behind when its run file was deleted, or a serial such as "q_ref/z"
         files = [f for f in files if not _REF_FILE.match(f.name)]
     for name in linked:
         _cannot_read(folder / name, "is a linked folder", strict=strict)
     for name in folders:
-        files += _files_below(folder / name, strict=strict)
+        files += _files_below(folder / name, strict=strict, seen=seen)
     return files
 
 
-def run_files(date_folder: Path, *, strict: bool = False) -> list[Path]:
+def run_files(
+    date_folder: Path, *, strict: bool = False, seen: Callable[[], None] | None = None
+) -> list[Path]:
     """The run files of one date folder, also those in a subfolder an earlier version made.
 
     The date folder may be a link. With ``strict``, anything that could hide a run file
     raises ``PermissionError`` instead of being left out.
     """
-    files, folders, linked = _list_folder(date_folder, strict=strict)
+    files, folders, linked = _list_folder(date_folder, strict=strict, seen=seen)
     for name in linked:
         if _RUN_FILE_START.match(name):
             _cannot_read(date_folder / name, "is a linked folder", strict=strict)
     for name in folders:
         if _RUN_FILE_START.match(name):
-            files += _files_below(date_folder / name, strict=strict)
+            files += _files_below(date_folder / name, strict=strict, seen=seen)
     return files
 
 
-def loose_run_files(root: Path) -> list[Path]:
+def loose_run_files(root: Path, *, seen: Callable[[], None] | None = None) -> list[Path]:
     """The run files directly under a run root, outside every date folder."""
-    return _list_folder(root, strict=False).files
+    return _list_folder(root, strict=False, seen=seen).files
 
 
 def run_root_files(root: Path, *, strict: bool = False) -> list[Path]:
@@ -456,6 +492,7 @@ def open_index(
     stamp_meta: Callable[[duckdb.DuckDBPyConnection], None],
     index_file_is_the_cause: Callable[[Path], bool],
     extra_config: dict[str, Any] | None = None,
+    names_full_paths: bool = True,
 ) -> tuple[duckdb.DuckDBPyConnection, bool]:
     """Open the content-addressed derived index at *index_path* (named
     ``_index.<fp>.duckdb`` by the caller, see :func:`index_file_name`) and
@@ -467,7 +504,7 @@ def open_index(
     repopulates it from parquet (its ``_ingested`` ledger is empty). The schema
     is idempotently aligned with the code via the injected ``ensure_schema``.
 
-    Two self-heal paths, both funnelling into a discard + rebuild:
+    Three self-heal paths, all funnelling into a discard + rebuild:
 
     1. **Unreadable file** (corrupt, #47): a ``kill -9`` mid-write, a bad disk
        block, a DuckDB storage-format bump on upgrade. Opening raises a DuckDB
@@ -485,6 +522,11 @@ def open_index(
        (``built_at`` in ``_index_meta``) was never written. A missing marker
        is treated as an interrupted build and the whole index is discarded
        and rebuilt from parquet.
+
+    3. **Built in another folder**: the folder was copied, moved or renamed. The
+       rows name files by their full path, so they are rebuilt from the files here.
+       Not for a store whose rows name files relative to its folder (``names_full_paths``
+       off), which holds wherever the folder is.
 
     Every (re)build re-stamps ``_index_meta`` via the injected ``stamp_meta``
     (provenance + build-complete marker); a complete pre-existing index opens
@@ -523,25 +565,27 @@ def open_index(
                 pass
         conn = reset_index(index_path, ensure_schema=ensure_schema, extra_config=extra_config)
         stamp_meta(conn)
+        _stamp_folder(conn, index_path.parent)
         return conn, True
 
-    # Path 2 — readable. A pre-existing file with no build-complete marker
-    # was interrupted mid-build; a fresh file always needs (and gets) its
-    # first stamp below, unconditionally.
+    # Paths 2 and 3 — readable, but of no use: interrupted mid-build, or built in another
+    # folder. A fresh file always needs (and gets) its first stamp below.
     if not is_fresh:
-        if "built_at" in read_index_meta(conn):
-            return conn, False  # build complete → normal open, keep the existing rows
-        logger.warning(
-            "Derived index at %s has no build-complete marker (an interrupted "
-            "build) — discarding and rebuilding from parquet.",
-            index_path,
-        )
+        meta = read_index_meta(conn)
+        if "built_at" not in meta:
+            why = "has no build-complete marker (an interrupted build)"
+        elif names_full_paths and meta.get(_FOLDER_KEY) != _folder_key(index_path.parent):
+            why = "does not say it was built in this folder (copied, moved or renamed)"
+        else:
+            return conn, False  # normal open, keep the existing rows
+        logger.warning("Derived index at %s %s — discarding and rebuilding it.", index_path, why)
         try:
             conn.close()
         except duckdb.Error:
             pass
         conn = reset_index(index_path, ensure_schema=ensure_schema, extra_config=extra_config)
     stamp_meta(conn)
+    _stamp_folder(conn, index_path.parent)
     return conn, True
 
 

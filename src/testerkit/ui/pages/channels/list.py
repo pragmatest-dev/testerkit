@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -428,6 +429,7 @@ def _stream_href(row: dict[str, Any], session_id: str) -> str:
         instrument_role=row["instrument_role"],
         instrument_channel=row["instrument_channel"],
         uut_pin=row["uut_pin"],
+        site_index=row["site_index"],
         site=row["site"] or None,
     )
     return channel_href(row["channel_id"], wiring, session_id, row["kind"])
@@ -455,18 +457,21 @@ def _show_empty_state(slot: ui.column, *, has_data: bool = False) -> None:
     )
 
 
-def channel_row(stream: ChannelWithRecent) -> dict[str, Any]:
+def channel_row(
+    stream: ChannelWithRecent, site_names: Mapping[int, str] | None = None
+) -> dict[str, Any]:
     key = stream.stream_key
     kind = stream.kind.value if stream.kind else ""
     unit = stream.unit or ""
-    last_updated = stream.recent.last_updated or stream.first_seen
+    last_updated = stream.recent.last_updated or stream.first_seen_at
 
     return {
         "channel_id": stream.channel_id,
-        "label": channel_stream_label(*key),
-        "key": "\x1f".join((*key, kind)),
+        "label": channel_stream_label(*key, site_names=site_names),
+        "key": "\x1f".join("" if part is None else str(part) for part in (*key, kind)),
         "instrument_channel": key.instrument_channel,
         "uut_pin": key.uut_pin,
+        "site_index": key.site_index,
         "site": key.site,
         "kind": kind,
         "instrument_role": key.instrument_role,

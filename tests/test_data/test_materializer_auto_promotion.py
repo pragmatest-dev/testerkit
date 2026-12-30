@@ -40,7 +40,7 @@ from testerkit.data.backends.parquet import (
 )
 from testerkit.data.events import (
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     RunEnded,
     RunStarted,
     StepEnded,
@@ -332,7 +332,7 @@ class TestAutoPromotionLive:
         row; the observation rides on the step record's outputs IO list."""
         acc, ctx = _seeded_accumulator()
         acc.on_event(
-            Observation(
+            OutputRecorded(
                 session_id=ctx["session_id"],
                 run_id=ctx["run_id"],
                 step_name=ctx["step_name"],
@@ -357,7 +357,7 @@ class TestAutoPromotionLive:
         """≥1 verify in a vector → no DONE row for the observation."""
         acc, ctx = _seeded_accumulator()
         acc.on_event(
-            Observation(
+            OutputRecorded(
                 session_id=ctx["session_id"],
                 run_id=ctx["run_id"],
                 step_name=ctx["step_name"],
@@ -407,7 +407,7 @@ class TestAutoPromotionLive:
             ("humidity", 45.0, 400000),
         ):
             acc.on_event(
-                Observation(
+                OutputRecorded(
                     session_id=ctx["session_id"],
                     run_id=ctx["run_id"],
                     step_name=ctx["step_name"],
@@ -503,7 +503,7 @@ class TestKindStabilityLive:
         acc, ctx = _seeded_accumulator()
         for vi, value in enumerate([3.31, 3.32, 3.33]):
             acc.on_event(
-                Observation(
+                OutputRecorded(
                     session_id=ctx["session_id"],
                     run_id=ctx["run_id"],
                     step_name=ctx["step_name"],
@@ -540,12 +540,16 @@ class TestObservationKind:
         [
             ("channel://x?session=abc", "uri"),
             ("file://2026-05-31/abc/x.npz", "uri"),
-            (True, "scalar:bool"),
-            (False, "scalar:bool"),
-            (42, "scalar:int"),
-            (3.14, "scalar:float"),
-            ("hello", "scalar:str"),
-            ([1, 2, 3], "list"),
+            (True, "bool"),
+            (False, "bool"),
+            (42, "int"),
+            (3.14, "float"),
+            ("hello", "str"),
+            ([1, 2, 3], "list[int]"),
+            ([1.5, float("nan")], "list[float]"),
+            ([[1.0], [2.0]], "list[list[float]]"),
+            ([1, "a"], "list"),
+            ([], "list"),
             ({"a": 1}, "dict"),
         ],
     )
@@ -558,5 +562,5 @@ class TestObservationKind:
         """``True`` is also int in Python; bool branch must come first."""
         from testerkit.data.backends._row_helpers import observation_kind
 
-        assert observation_kind(True) == "scalar:bool"
-        assert observation_kind(False) == "scalar:bool"
+        assert observation_kind(True) == "bool"
+        assert observation_kind(False) == "bool"
