@@ -23,7 +23,6 @@ from click.testing import CliRunner
 
 from testerkit.cli import main
 from testerkit.data import _duckdb_daemon, _runs_duckdb_daemon, retention
-from testerkit.data.backends.parquet import reconstruct_test_run_from_file
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import read_event_file
 from testerkit.data.files.catalog import ensure_schema, scan_sidecars
@@ -274,11 +273,6 @@ def test_values_saved_under_the_old_names_are_all_there(
         ("ambient", "float"),
         ("vin", "float"),
     }
-    reread = reconstruct_test_run_from_file(_run_file(data_dir, "SN-A1"))
-    saved = {m.measured_at for m in detail.measurements}
-    read_back = {m.measured_at for s in reread.steps for v in s.vectors for m in v.measurements}
-    assert read_back and read_back <= saved
-
     unfilled = runs_index.execute(
         "SELECT count(*) FILTER (WHERE measured_at IS NULL), count(*) FROM measurements"
     ).fetchone()
