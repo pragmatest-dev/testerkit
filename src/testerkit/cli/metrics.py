@@ -498,13 +498,13 @@ def metrics_retest(
             )
             return
 
-        click.echo(f"{'Period':<14} {'Serials':>8} {'Retested':>9} {'Rate':>7} {'Avg Ret':>8}")
-        click.echo("-" * 50)
+        click.echo(f"{'Period':<14} {'Units':>8} {'Retested':>9} {'Rate':>7} {'Avg retests':>12}")
+        click.echo("-" * 54)
         for r in rows:
             click.echo(
                 f"{str(r.period):<14} {r.total_serials:>8} "
                 f"{r.retested_count:>9} {r.retest_rate or 0:>6.1f}% "
-                f"{r.avg_retries or 0:>7.1f}"
+                f"{r.avg_retries or 0:>12.1f}"
             )
 
 

@@ -7,7 +7,7 @@ A retest takes time on the station, and it hides in final [yield](yield.md): a b
 ## Definition
 
 - **Retest rate:** units with more than one run of the same [sequence](../sequences/sequences.md), the file that lists the steps of a test, divided by all units.
-- **Average retests:** further runs of the same sequence, divided by all units. The command calls it `Avg Ret`.
+- **Average retests:** further runs of the same sequence, divided by all units. The command calls it `Avg retests`.
 
 A retest is a new run of the same unit with the same sequence, on any day and at any station. A [retry](../tests/retries.md) repeats a step inside a run and doesn't count. A unit that ran two sequences once each is not retested. Runs without a sequence are one group.
 
@@ -34,9 +34,9 @@ These are the ten boards from [Yield](yield.md#example). SN004 and SN007 were ea
 
 ```text
 $ testerkit metrics retest --test-phase production
-Period          Serials  Retested    Rate  Avg Ret
---------------------------------------------------
-2026-12-30           10         2   20.0%     0.2
+Period            Units  Retested    Rate  Avg retests
+------------------------------------------------------
+2026-12-30           10         2   20.0%          0.2
 ```
 
 ## Interpretation

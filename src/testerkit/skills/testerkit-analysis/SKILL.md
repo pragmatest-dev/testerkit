@@ -18,7 +18,7 @@ detail, or an export is `testerkit-data`; diagnosing a single failure is
 | Top-N failing parts / steps / measurements | `testerkit metrics pareto --group-by part\|step\|measurement` |
 | Process capability (Ppk / Pp) | `testerkit metrics ppk --min-samples N` |
 | Yield bucketed over time | `testerkit metrics trend --period day\|week\|month` |
-| Retested-serial count, retest rate, avg retries | `testerkit metrics retest` |
+| Retested units, retest rate, average retests | `testerkit metrics retest` |
 | Total/pass/fail/error seconds per period | `testerkit metrics time-loss` |
 
 For comparing readings across completed runs, start with `testerkit history <run_id>`

@@ -1198,16 +1198,23 @@ def _render_summary_cards(
     """Render summary metric cards."""
     container.clear()
     dpmo_str = format_number(int(dpmo)) if dpmo is not None else "—"
-    with container:
+    # One width for every card: six in a row, or four and three when the seventh shows.
+    columns = "xl:grid-cols-4" if units_without_attempt else "xl:grid-cols-6"
+    with (
+        container,
+        ui.element("div").classes(f"w-full grid grid-cols-2 md:grid-cols-3 {columns} gap-4"),
+    ):
         _metric_card("First Pass Yield", _percent(fpy), "check_circle", "pass")
         _metric_card("Final Yield", _percent(final_yield), "verified", "accent")
         _metric_card("RTY", _percent(rty), "playlist_add_check", "chart-6")
         _metric_card("Total Runs", str(total_runs), "list_alt", "muted")
         _metric_card("Total Failures", str(total_failures), "error", "fail")
         _metric_card("DPMO", dpmo_str, "pest_control", "warn")
-        _metric_card(
-            "Units without an attempt", str(units_without_attempt), "device_unknown", "warn"
-        )
+        if units_without_attempt:
+            _metric_card(
+                "Units without an attempt", str(units_without_attempt), "device_unknown", "warn"
+            )
+    with container:
         ui.label(_YIELD_COUNTS_NOTE).classes("w-full text-sm text-slate-600")
 
 
@@ -1271,7 +1278,7 @@ def _render_sequence_table(container: Any, rows: list[Any]) -> None:
 
 
 def _metric_card(label: str, value: str, icon: str, color: str) -> None:
-    with ui.card().classes("flex-1 min-w-48"):
+    with ui.card().classes("flex-1 min-w-40"):
         with ui.column().classes("gap-2"):
             with ui.row().classes("items-center gap-2"):
                 ui.icon(icon).classes(f"text-{color}")
@@ -1593,12 +1600,12 @@ def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None
         ).classes("w-full h-72")
         columns = [
             {"name": "period", "label": day_label, "field": "period", "align": "left"},
-            {"name": "serials", "label": "Serials", "field": "serials", "align": "right"},
+            {"name": "units", "label": "Units", "field": "units", "align": "right"},
             {"name": "retested", "label": "Retested", "field": "retested", "align": "right"},
             {"name": "rate", "label": "Rate", "field": "rate", "align": "right"},
             {
                 "name": "avg_retries",
-                "label": "Avg retries",
+                "label": "Avg retests",
                 "field": "avg_retries",
                 "align": "right",
             },
@@ -1609,7 +1616,7 @@ def _render_retest_body(container: Any, rows: list[Any], day_label: str) -> None
                 {
                     "id": str(idx),
                     "period": str(r.period),
-                    "serials": r.total_serials,
+                    "units": r.total_serials,
                     "retested": r.retested_count,
                     "rate": f"{r.retest_rate or 0:.1f}%",
                     "avg_retries": f"{r.avg_retries or 0:.2f}",
