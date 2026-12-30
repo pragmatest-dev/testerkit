@@ -55,7 +55,8 @@ for it.
 
 `testerkit match` compares a part with written station and instrument definitions, the same
 way every time. Use it once those files exist; it is not needed to plan, and it finds nothing
-in a definition that lists no capabilities.
+in a definition that lists no capabilities. One supply channel serves what a part asks at one
+pin (voltage, current, readback); each further powered pin needs its own channel.
 
 ## 1. Pick the shape (the decision that matters)
 
