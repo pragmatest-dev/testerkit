@@ -128,8 +128,8 @@ from testerkit.data.measurement_projection import (
 )
 from testerkit.data.models import Outcome, saved_run_outcome
 from testerkit.data.read_models import (
+    carrier_input_set_text_expr,
     input_set_code_expr,
-    input_set_text_expr,
     input_sets_catalog_over,
     local_measurement_rows_select,
     local_vector_attempts_select,
@@ -1554,7 +1554,7 @@ def _measurement_unnest_insert(src: str, *, file_path_expr: str) -> str:
         FROM (
             SELECT *, {input_set_code_expr("input_set")} AS input_set_code
             FROM (
-                SELECT *, COALESCE({input_set_text_expr("inputs")}, '[]') AS input_set
+                SELECT *, {carrier_input_set_text_expr()} AS input_set
                 FROM {src}
                 WHERE record_type IN ('step', 'vector')
             )

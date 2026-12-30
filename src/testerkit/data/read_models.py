@@ -199,6 +199,7 @@ _RUNS_SLIM_NAMES: tuple[str, ...] = (
     "part_definition",
     "station_definition",
     "fixture_definition",
+    "station_utc_offset_minutes",
 )
 _RUNS_TYPES: dict[str, str] = dict(RUNS_COLUMNS)
 assert set(_RUNS_SLIM_NAMES) <= set(_RUNS_TYPES), (
@@ -267,6 +268,7 @@ _MEASUREMENTS_SLIM_NAMES: tuple[str, ...] = (
     # cloud's dashboard Ppk matches local instead of merging characteristics/pins.
     "characteristic",
     "uut_pin",
+    "station_utc_offset_minutes",
 )
 _MEASUREMENTS_TYPES: dict[str, str] = dict(mp.MEASUREMENTS_COLUMNS)
 assert set(_MEASUREMENTS_SLIM_NAMES) <= set(_MEASUREMENTS_TYPES), (
@@ -310,7 +312,10 @@ assert set(_MEASUREMENT_INPUT_ENTRY_NAMES) <= _IO_TABLE_NAMES, (
     "(the local `inputs` table's own shape)"
 )
 
-# `("inputs", MEASUREMENT_INPUT_ENTRY_COLUMNS)` is appended below rather than
+# `input_set_code` and `("inputs", MEASUREMENT_INPUT_ENTRY_COLUMNS)` are appended below: neither
+# is a column of `MEASUREMENTS_COLUMNS`. The code is derived from the carrier's inputs
+# (:func:`with_carrier_input_set`).
+# `("inputs", MEASUREMENT_INPUT_ENTRY_COLUMNS)` is appended rather than
 # folded into `_MEASUREMENTS_SLIM_NAMES`/`_MEASUREMENTS_TYPES`: `inputs` is
 # not a column of `MEASUREMENTS_COLUMNS` (it comes from the separate
 # `inputs_projection_select` builder, aggregated per carrier — see
@@ -320,41 +325,36 @@ assert set(_MEASUREMENT_INPUT_ENTRY_NAMES) <= _IO_TABLE_NAMES, (
 # :data:`ColumnType`.
 MEASUREMENTS_SLIM_COLUMNS: tuple[tuple[str, ColumnType], ...] = tuple(
     (name, _MEASUREMENTS_TYPES[name]) for name in _MEASUREMENTS_SLIM_NAMES
-) + (("inputs", MEASUREMENT_INPUT_ENTRY_COLUMNS),)
+) + (("input_set_code", "STRING"), ("inputs", MEASUREMENT_INPUT_ENTRY_COLUMNS))
 
 
-_SLIM_CARRIER_KEY: tuple[str, ...] = (
+# One vector attempt (or step execution): local `MeasurementsQuery`'s `_VECTOR_KEY` (docs/48 D27).
+# With `step_index` and `vector_retry`, a vector re-executed in-body (`testerkit_retry`) keeps
+# each attempt's inputs on that attempt's own measurements.
+_CARRIER_KEY: tuple[str, ...] = (
     "run_id",
     "step_path",
     "step_target",
     "step_retry",
     "vector_index",
     "vector_outer_index",
+    "step_index",
+    "vector_retry",
 )
-# The at-rest key is local `MeasurementsQuery`'s `_VECTOR_KEY` (docs/48 D27):
-# the slim key plus `step_index` and `vector_retry`, so a vector re-executed
-# in-body (`testerkit_retry`) whose attempts each record measurements keeps
-# each attempt's inputs on its own measurements.
-_AT_REST_CARRIER_KEY: tuple[str, ...] = (*_SLIM_CARRIER_KEY, "step_index", "vector_retry")
 
 
-def _measurement_input_entries_select(
-    source_sql: str, key: tuple[str, ...] = _SLIM_CARRIER_KEY
-) -> str:
+def _measurement_input_entries_select(source_sql: str) -> str:
     """One row per measurement carrier, with its `inputs` entries aggregated
     into a single ordered list — built entirely from the existing shared
     `inputs_projection_select` builder (no hand-copied SQL shape).
 
-    Grouped by the carrier key `key` (default :data:`_SLIM_CARRIER_KEY`,
-    `run_id, step_path, step_retry, vector_index, vector_outer_index` — the
-    step-grain key `steps_query._step_io_join` uses, byte-identical
-    normalization per `io_table_select`'s docstring), so a step-scope
-    carrier (`vector_index IS NULL`) groups its entries just as cleanly as a
-    vector-scope one. Each entry keeps exactly `MEASUREMENT_INPUT_ENTRY_
-    COLUMNS`'s fields, ordered by `ordinal` (the same UNNEST-WITH-ORDINALITY
-    position the local `inputs` table stores)."""
+    Grouped by :data:`_CARRIER_KEY`, so a step-scope carrier (`vector_index IS
+    NULL`) groups its entries just as cleanly as a vector-scope one. Each entry
+    keeps exactly `MEASUREMENT_INPUT_ENTRY_COLUMNS`'s fields, ordered by
+    `ordinal` (the same UNNEST-WITH-ORDINALITY position the local `inputs`
+    table stores)."""
     entry_struct = ", ".join(f'"{name}" := "{name}"' for name in _MEASUREMENT_INPUT_ENTRY_NAMES)
-    key_cols = ", ".join(key)
+    key_cols = ", ".join(_CARRIER_KEY)
     return f"""
         SELECT {key_cols},
             LIST(STRUCT_PACK({entry_struct}) ORDER BY ordinal) AS inputs
@@ -363,34 +363,33 @@ def _measurement_input_entries_select(
 
 
 def _measurements_with_nested_inputs(
-    source_sql: str, select_list: str, *, per_attempt: bool = False
+    source_sql: str, select_list: str, *, input_set_code: bool = False
 ) -> str:
     """`measurements_projection_select` (aliased `ms`) LEFT JOINed to each
     carrier's nested `inputs` list, selecting `select_list` plus `inputs`.
     Shared by :func:`measurements_slim_select` and
     :func:`measurements_at_rest_select` so the join is written once. LEFT JOIN
     so a measurement with no inputs (a plain, unswept step) gets an empty list
-    rather than dropping the row. `per_attempt` joins on
-    :data:`_AT_REST_CARRIER_KEY` (adds `step_index`, `vector_retry`) instead of
-    the slim key."""
-    key = _AT_REST_CARRIER_KEY if per_attempt else _SLIM_CARRIER_KEY
-    extra = (
-        """
-           AND io.step_index IS NOT DISTINCT FROM ms.step_index
-           AND io.vector_retry IS NOT DISTINCT FROM ms.vector_retry"""
-        if per_attempt
-        else ""
+    rather than dropping the row. `input_set_code` computes each carrier's code
+    from its own row (:func:`with_carrier_input_set`) and offers it to
+    `select_list` as `ms.input_set_code`."""
+    projection = (
+        mp.measurements_projection_carrying(with_carrier_input_set(source_sql), ("input_set_code",))
+        if input_set_code
+        else mp.measurements_projection_select(source_sql)
     )
     return f"""
         SELECT {select_list}, COALESCE(io.inputs, []) AS inputs
-        FROM ({mp.measurements_projection_select(source_sql)}) AS ms
-        LEFT JOIN ({_measurement_input_entries_select(source_sql, key)}) AS io
+        FROM ({projection}) AS ms
+        LEFT JOIN ({_measurement_input_entries_select(source_sql)}) AS io
             ON io.run_id = ms.run_id
            AND io.step_path = ms.step_path
            AND io.step_target IS NOT DISTINCT FROM ms.step_target
            AND io.step_retry = ms.step_retry
            AND io.vector_index IS NOT DISTINCT FROM ms.vector_index
-           AND io.vector_outer_index IS NOT DISTINCT FROM ms.vector_outer_index{extra}"""
+           AND io.vector_outer_index IS NOT DISTINCT FROM ms.vector_outer_index
+           AND io.step_index IS NOT DISTINCT FROM ms.step_index
+           AND io.vector_retry IS NOT DISTINCT FROM ms.vector_retry"""
 
 
 def measurements_slim_select(source_sql: str) -> str:
@@ -405,7 +404,9 @@ def measurements_slim_select(source_sql: str) -> str:
     A step is the same across runs by `step_path`, and also by `step_target` only where
     `sequence_id` is NULL (:func:`mp.identity_target_expr`)."""
     slim_cols = ", ".join(f"ms.{name}" for name in _MEASUREMENTS_SLIM_NAMES)
-    return _measurements_with_nested_inputs(source_sql, slim_cols)
+    return _measurements_with_nested_inputs(
+        source_sql, f"{slim_cols}, ms.input_set_code", input_set_code=True
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -455,6 +456,7 @@ _STEPS_SLIM_NAMES: tuple[str, ...] = (
     "outcome",
     "started_at",
     "ended_at",
+    "station_utc_offset_minutes",
 )
 _STEPS_TYPES: dict[str, str] = dict(mp.STEPS_COLUMNS)
 assert set(_STEPS_SLIM_NAMES) <= set(_STEPS_TYPES), (
@@ -551,12 +553,8 @@ def steps_at_rest_select(source_sql: str) -> str:
 
 def measurements_at_rest_select(source_sql: str) -> str:
     """`measurements_projection_select` minus `file_path`, with the carrier's
-    `inputs` nested, every column instead of the D3 subset. Unlike the slim
-    model it joins inputs on local `MeasurementsQuery`'s full vector key
-    (including `step_index` and `vector_retry`)."""
-    return _measurements_with_nested_inputs(
-        source_sql, "ms.* EXCLUDE (file_path)", per_attempt=True
-    )
+    `inputs` nested, every column instead of the D3 subset."""
+    return _measurements_with_nested_inputs(source_sql, "ms.* EXCLUDE (file_path)")
 
 
 # --------------------------------------------------------------------------- #
@@ -689,8 +687,9 @@ def inputs_measurements_catalog_select(inputs_src: str, measurements_src: str) -
     moved here per plan-ingest-derivation.md §1.2 ("per-run decomposable
     because the join key includes run_id, so the org-wide DISTINCT equals
     the union of the per-run DISTINCTs"). Same join predicate as that
-    function: `(run_id, step_path, step_retry, COALESCE(vector_index, -1),
-    COALESCE(vector_outer_index, -1))`, no value filters ("missing is valid"
+    function plus `vector_retry`: `(run_id, step_path, step_retry, COALESCE(vector_index, -1),
+    COALESCE(vector_outer_index, -1), vector_retry)`, so two attempts of a retried vector are two
+    carrier rows; no value filters ("missing is valid"
     — co-occurrence answers "did they ever share a carrier row", not "did
     they both have a value"). The measurement side carries the full identity
     (step + name + characteristic ID + pin, docs/48 D28). ``inputs_src`` is
@@ -709,13 +708,13 @@ def inputs_measurements_catalog_select(inputs_src: str, measurements_src: str) -
            AND L.step_target IS NOT DISTINCT FROM M.step_target
            AND L.step_retry = M.step_retry
            AND COALESCE(L.vector_index, -1) = COALESCE(M.vector_index, -1)
-           AND COALESCE(L.vector_outer_index, -1) = COALESCE(M.vector_outer_index, -1)"""
+           AND COALESCE(L.vector_outer_index, -1) = COALESCE(M.vector_outer_index, -1)
+           AND L.vector_retry IS NOT DISTINCT FROM M.vector_retry"""
 
 
 # --------------------------------------------------------------------------- #
 # Measurement summaries and input sets — docs/48 D28. Built over the     #
-# per-attempt at-rest rows (`measurements_at_rest`), never slim: slim fans an #
-# in-body retry's inputs onto both attempts.                                  #
+# per-attempt at-rest rows (`measurements_at_rest`).                          #
 # --------------------------------------------------------------------------- #
 
 Dialect = Literal["duckdb", "bigquery"]
@@ -898,6 +897,22 @@ def _attempt_rank(prefix: str = "") -> str:
     return (
         f"struct_pack(v := COALESCE({prefix}vector_retry, 0), s := COALESCE({prefix}step_retry, 0))"
     )
+
+
+def carrier_input_set_text_expr() -> str:
+    """The input-set text of a raw run row, from its own nested `inputs`; a row with no inputs
+    has the empty set `[]`. The index ingest and `measurements_slim` both take their code from
+    this text."""
+    return f"""COALESCE({input_set_text_expr("inputs")}, '[]')"""
+
+
+def with_carrier_input_set(source_sql: str) -> str:
+    """`source_sql` (raw run rows) plus each row's `input_set_code`, the code the local index
+    gives its measurements."""
+    return f"""(
+        SELECT *, {input_set_code_expr("input_set")} AS input_set_code
+        FROM (SELECT *, {carrier_input_set_text_expr()} AS input_set FROM {source_sql})
+    )"""
 
 
 def with_input_set(rows_sql: str) -> str:
@@ -1978,6 +1993,7 @@ class RunSlimRow(BaseModel):
     part_definition: str | None = None
     station_definition: str | None = None
     fixture_definition: str | None = None
+    station_utc_offset_minutes: int | None = None
 
 
 class StepRow(BaseModel):
@@ -2059,6 +2075,7 @@ class StepSlimRow(BaseModel):
     outcome: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
+    station_utc_offset_minutes: int | None = None
 
 
 class VectorRow(BaseModel):
@@ -2462,6 +2479,8 @@ class MeasurementSlimRow(BaseModel):
     limit_comparator: str | None = None
     characteristic: str | None = None
     uut_pin: str | None = None
+    station_utc_offset_minutes: int | None = None
+    input_set_code: str
     inputs: list[MeasurementInputEntry]
 
 
