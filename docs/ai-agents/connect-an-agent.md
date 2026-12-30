@@ -49,7 +49,7 @@ For another assistant, use its name: `claude-desktop`, `copilot`, `cursor`, `cod
 - **Your own text stays.** In a `CLAUDE.md` or `AGENTS.md` that exists, the command changes only the part between `<!-- testerkit:start -->` and `<!-- testerkit:end -->`, and adds that part if it is missing. Other servers in a settings file stay too.
 - **For `codex`, the tools aren't registered until you add the printed lines** to `~/.codex/config.toml`.
 - **Without the `claude` command,** the setup prints the line to run yourself.
-- **`copilot` writes the command as `testerkit`,** without its folder. VS Code has to find it on the `PATH`. The others write the full path.
+- **`copilot` writes the command as `testerkit`,** without its folder. VS Code has to find it on the `PATH`. The others write the full path. With the [TesterKit extension](../integrations/vs-code.md), which gives Copilot the tools itself, use `testerkit setup copilot --no-mcp`.
 - **`claude-desktop --legacy`** writes to Claude Desktop's settings file instead of building `testerkit.mcpb`.
 
 ## Check

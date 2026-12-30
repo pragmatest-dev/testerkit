@@ -371,7 +371,12 @@ def setup_claude_desktop(legacy: bool, print_only: bool):
 
 @setup.command("copilot")
 @click.option("--print-only", is_flag=True, help="Print config instead of installing")
-def setup_copilot(print_only: bool):
+@click.option(
+    "--no-mcp",
+    is_flag=True,
+    help="Leave out .vscode/mcp.json, where the TesterKit extension gives Copilot the tools.",
+)
+def setup_copilot(print_only: bool, no_mcp: bool):
     """Configure TesterKit for GitHub Copilot (VS Code + CLI).
 
     Sets up the MCP server, projects the packaged Agent Skills into
@@ -395,10 +400,11 @@ def setup_copilot(print_only: bool):
     }
 
     if print_only:
-        click.echo(".vscode/mcp.json:\n")
-        click.echo(json.dumps(mcp_config, indent=2))
+        if not no_mcp:
+            click.echo(".vscode/mcp.json:\n")
+            click.echo(json.dumps(mcp_config, indent=2) + "\n")
         click.echo(
-            f"\nWould copy {len(_skill_names())} Agent Skill dir(s) to .github/skills/ "
+            f"Would copy {len(_skill_names())} Agent Skill dir(s) to .github/skills/ "
             "(native Agent Skills format — Copilot reads SKILL.md directly):"
         )
         for name in _skill_names():
@@ -407,21 +413,22 @@ def setup_copilot(print_only: bool):
         return
 
     # 1. Create/merge .vscode/mcp.json
-    vscode_dir = Path.cwd() / ".vscode"
-    vscode_dir.mkdir(exist_ok=True)
-    mcp_file = vscode_dir / "mcp.json"
+    if not no_mcp:
+        vscode_dir = Path.cwd() / ".vscode"
+        vscode_dir.mkdir(exist_ok=True)
+        mcp_file = vscode_dir / "mcp.json"
 
-    if mcp_file.exists():
-        existing = json.loads(mcp_file.read_text())
-        if "servers" not in existing:
-            existing["servers"] = {}
-        existing["servers"]["testerkit"] = mcp_config["servers"]["testerkit"]
-        final_config = existing
-    else:
-        final_config = mcp_config
+        if mcp_file.exists():
+            existing = json.loads(mcp_file.read_text())
+            if "servers" not in existing:
+                existing["servers"] = {}
+            existing["servers"]["testerkit"] = mcp_config["servers"]["testerkit"]
+            final_config = existing
+        else:
+            final_config = mcp_config
 
-    mcp_file.write_text(json.dumps(final_config, indent=2) + "\n")
-    click.echo("✓ Wrote .vscode/mcp.json (testerkit MCP server)")
+        mcp_file.write_text(json.dumps(final_config, indent=2) + "\n")
+        click.echo("✓ Wrote .vscode/mcp.json (testerkit MCP server)")
 
     # 2. Project Agent Skills into .github/skills/
     skills_dst = Path.cwd() / ".github" / "skills"

@@ -84,6 +84,11 @@ is still saved.
 **Y218 (6) – `instruments_in_calibration` judges only the real instruments the run uses.**
 *Narrows Y124.*
 
+**Y351 – An instrument that a test asks for by name meets the same calibration policy (2026-12-29).** With
+`instrument("dmm")`, an instrument that fails `instruments_in_calibration` errors the step before the test gets
+it, and the run stops, as for one taken as an argument. *Why:* the unit was measured with the same overdue
+meter either way, and a warning let it pass. *Replaces* the exception that gave only a warning.
+
 **Y205 – The results client only labels a run with its phase;** nothing is enforced. *Why:* the
 steps already happened somewhere else.
 

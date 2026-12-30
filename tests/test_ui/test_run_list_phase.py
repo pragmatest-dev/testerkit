@@ -28,6 +28,34 @@ def _run(run_id: str, rehearsal: bool = False) -> RunSummary:
     )
 
 
+@pytest.mark.parametrize(
+    ("known", "said"),
+    [
+        (
+            {"station_name": "Power bench", "station_serial_number": "BENCH-1"},
+            "Power bench · BENCH-1",
+        ),
+        ({"station_name": "Power bench"}, "Power bench"),
+        ({"station_serial_number": "BENCH-1"}, "bench · BENCH-1"),
+        ({}, "bench"),
+        ({"station_definition": ""}, "lab-pc"),
+    ],
+)
+def test_a_station_is_its_name_and_serial_number(known: dict[str, str], said: str) -> None:
+    fields = {"station_definition": "bench", "station_hostname": "lab-pc", **known}
+    assert RunSummary.model_validate({"test_run_id": "r", **fields}).station_label == said
+
+
+async def test_two_benches_of_one_design_differ_on_the_dashboard() -> None:
+    runs = [
+        _run(serial).model_copy(update={"station_serial_number": serial}) for serial in ("B1", "B2")
+    ]
+    async with user_simulation(root=lambda: dashboard._render_recent_runs(runs)) as user:
+        await user.open("/")
+        (table,) = user.find(kind=ui.table).elements
+        assert [row["station"] for row in table.rows] == ["bench · B1", "bench · B2"]
+
+
 _RUNS = [_run("counted"), _run("tried", rehearsal=True)]
 
 

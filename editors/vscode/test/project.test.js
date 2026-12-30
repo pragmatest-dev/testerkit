@@ -157,6 +157,114 @@ test('without a serial number nothing runs', async () => {
   assert.equal(state.tasks.length, 0);
 });
 
+test('a serial number set for development runs is used without asking, and in no other phase', async () => {
+  project.lists.profile = [
+    { id: 'dev', config: { sequence: 'rail', test_phase: 'development' } },
+    { id: 'prod', config: { sequence: 'rail', test_phase: 'production' } },
+  ];
+  project.choose({ serial: 'A', part: 'PN-1' });
+  await project.start();
+  assert.equal(state.shown.length, 0);
+  const { args } = state.tasks[0].execution;
+  assert.deepEqual(args.slice(3, 7), ['--uut-serial', 'A', '--uut-part-number', 'PN-1']);
+  assert.equal(args[args.indexOf('--test-phase') + 1], 'development', 'also where the environment names another phase');
+  project.choose({ profile: 'prod' });
+  await project.start();
+  assert.equal(state.shown[0].options.value, undefined);
+  assert.equal(state.tasks.length, 1);
+  assert.equal(state.shown.length, 1);
+});
+
+test('a rehearsal is rerun as one, is marked, and neither causes nor clears an entry', async () => {
+  const rehearsal = { run_rehearsal: true, test_phase: 'production' };
+  ran('A', 'failed', [step('a', 'failed')], rehearsal);
+  await project.poll();
+  assert.deepEqual(await attention(), []);
+  assert.match(project.runItem(runs[0]).description, /Rehearsal of production/);
+  project.lists.profile[0].config.test_phase = 'production';
+  state.answers = ['A', 'A'];
+  await project.rerunFailed(runs[0]);
+  let { args } = state.tasks[0].execution;
+  assert.deepEqual(args.slice(args.indexOf('--test-phase'), -1), ['--test-phase', 'production', '--rehearse']);
+  ran('A', 'failed', [step('a', 'failed')], { ...rehearsal, profile_id: 'dev' });
+  await project.rerunFailed(runs[0]);
+  ({ args } = state.tasks[1].execution);
+  assert.ok(args.includes('--rehearse') && !args.includes('--test-phase'), 'the profile gives the phase');
+  project.lists.profile[0].config.test_phase = undefined;
+  state.answers = ['A'];
+  await project.rerunFailed(runs[0]);
+  ({ args } = state.tasks[2].execution);
+  assert.equal(args[args.indexOf('--test-phase') + 1], 'production', 'the profile gives none');
+  ran('B', 'failed', [step('a', 'failed')]);
+  ran('B', 'passed', [step('a', 'passed')], rehearsal);
+  await project.poll();
+  assert.deepEqual(await attention(), ['B']);
+});
+
+test('a fixture with several sites asks for each unit, and a rerun tests one at its site', async () => {
+  project.defaults.default_fixture = 'dual';
+  project.lists.fixture = [{ id: 'dual', sites: [{ name: 'left' }, {}] }, { id: 'single', sites: [] }];
+  project.choose({ serial: 'KEPT' });
+  state.answers = ['A', 'B'];
+  await project.start();
+  assert.deepEqual(state.shown.map((s) => s.options.prompt), ['Serial number of the unit at site left', 'Serial number of the unit at site 1']);
+  assert.deepEqual(state.tasks[0].execution.args.slice(3, 5), ['--uut-serials', '0=A,1=B']);
+  assert.ok(state.shown[1].options.validateInput('A'), 'one unit is not at two sites');
+  ran('B', 'failed', [step('a', 'failed')], { site_index: 1, profile_id: 'dev', fixture_definition: 'dual' });
+  project.defaults.default_fixture = 'single';
+  state.answers = ['B'];
+  await project.rerunFailed(runs[0]);
+  let { args } = state.tasks[1].execution;
+  assert.deepEqual(args.slice(3, 7), ['--uut-serial', 'B', '--site', '1']);
+  assert.equal(args[args.indexOf('--fixture') + 1], 'dual', 'the run\'s fixture, not today\'s default');
+  project.defaults.default_fixture = 'dual';
+  ran('B', 'failed', [step('a', 'failed')], { fixture_definition: 'single' });
+  state.answers = ['B'];
+  await project.rerunFailed(runs[0]);
+  ({ args } = state.tasks[2].execution);
+  assert.ok(!args.includes('--site') && args.includes('single'));
+  project.lists.profile = [{ id: 'dev', config: { sequence: 'rail', fixture: 'single' } }];
+  assert.deepEqual(project.sites('dev'), [], 'the profile\'s fixture comes first');
+});
+
+test('a rerun keeps the phase of its run, and asks for the unit unless it was development', async () => {
+  project.lists.profile = [];
+  project.choose({ serial: 'A' });
+  ran('A', 'failed', [step('a', 'failed')], { test_phase: 'production' });
+  state.answers = ['A'];
+  await project.rerunFailed(runs[0]);
+  assert.equal(state.shown.length, 1);
+  const { args } = state.tasks[0].execution;
+  assert.equal(args[args.indexOf('--test-phase') + 1], 'production');
+});
+
+test('nothing starts while TesterKit is updated', async () => {
+  project.updating = true;
+  state.answers = ['A'];
+  await assert.rejects(project.start(), /being updated/);
+  await assert.rejects(project.command(), /being updated/);
+  assert.equal(state.tasks.length, 0);
+});
+
+test('without the serial number of every site nothing runs', async () => {
+  project.defaults.default_fixture = 'dual';
+  project.lists.fixture = [{ id: 'dual', sites: [{}, {}] }];
+  state.answers = ['A'];
+  await project.start();
+  assert.equal(state.tasks.length, 0);
+});
+
+test('rerunning another unit\'s failure asks, with that unit and its own part number', async () => {
+  project.lists.profile[0].config.test_phase = 'development';
+  project.choose({ serial: 'A', part: 'PN-1' });
+  ran('B', 'failed', [step('a', 'failed')], { profile_id: 'dev', uut_part_number: 'PN-2' });
+  state.answers = ['B'];
+  await project.rerunFailed(runs[0]);
+  assert.equal(state.shown[0].options.value, 'B');
+  const { args } = state.tasks[0].execution;
+  assert.equal(args[args.indexOf('--uut-part-number') + 1], 'PN-2');
+});
+
 test('a refused run of some steps offers the whole sequence', async () => {
   state.answers = ['A'];
   await project.start({ sequence: 'rail', step: 'a' });

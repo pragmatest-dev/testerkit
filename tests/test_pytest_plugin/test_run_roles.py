@@ -41,6 +41,8 @@ def connects(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return pool.active[role]
 
     monkeypatch.setattr(run_instruments, "_connect", fake_connect)
+    # Calibration has tests of its own; it reads settings that this config doesn't have.
+    monkeypatch.setattr(run_instruments, "_judge_calibration", lambda *_: None)
     return calls
 
 

@@ -1,6 +1,6 @@
 # Live run
 
-The Live Run screen shows what a run is doing now, and is where you answer its questions. It opens when you press **Start Test**, and from **ACTIVE TESTS** in the sidebar.
+The Live Run screen shows what a run is doing now, and is where you answer its questions. It opens when you press **Start Test**, and from the list of running tests at the top right when the run waits for an answer or is just starting. Any other run in that list opens its [run page](run-page.md), which shows the readings as they come in.
 
 ![The table of a launch with two sites, left and right, both running, each with its serial number, current step and the question it waits for](../_assets/operator-ui/live.png)
 

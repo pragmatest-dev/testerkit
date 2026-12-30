@@ -2,8 +2,9 @@
   "name": "testerkit",
   "displayName": "TesterKit",
   "description": "Hardware test runs, units and project files beside your code.",
-  "version": "0.0.1",
+  "version": "0.0.4",
   "publisher": "pragmatest",
+  "icon": "media/icon.png",
   "private": true,
   "license": "Apache-2.0",
   "repository": {
@@ -205,6 +206,16 @@
         "category": "TesterKit"
       },
       {
+        "command": "testerkit.choosePart",
+        "title": "Choose Part",
+        "category": "TesterKit"
+      },
+      {
+        "command": "testerkit.chooseUut",
+        "title": "Choose UUT",
+        "category": "TesterKit"
+      },
+      {
         "command": "testerkit.openRun",
         "title": "Open Run",
         "category": "TesterKit",
@@ -264,6 +275,26 @@
           "command": "testerkit.refresh",
           "when": "view == testerkit.project",
           "group": "navigation"
+        },
+        {
+          "command": "testerkit.install",
+          "when": "view == testerkit.project",
+          "group": "1_setup@1"
+        },
+        {
+          "command": "testerkit.choosePython",
+          "when": "view == testerkit.project",
+          "group": "1_setup@2"
+        },
+        {
+          "command": "testerkit.setupAssistant",
+          "when": "view == testerkit.project",
+          "group": "1_setup@3"
+        },
+        {
+          "command": "testerkit.showLog",
+          "when": "view == testerkit.project",
+          "group": "2_log@1"
         }
       ],
       "view/item/context": [
@@ -320,7 +351,7 @@
         },
         {
           "command": "testerkit.install",
-          "when": "testerkit.setup == missing || testerkit.setup == old"
+          "when": "testerkit.setup == missing || testerkit.setup == old || testerkit.project"
         },
         {
           "command": "testerkit.setupAssistant",
@@ -356,6 +387,14 @@
         },
         {
           "command": "testerkit.chooseInstruments",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.choosePart",
+          "when": "testerkit.project"
+        },
+        {
+          "command": "testerkit.chooseUut",
           "when": "testerkit.project"
         },
         {

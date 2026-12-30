@@ -221,7 +221,7 @@ def init(
             elif ai == "claude-desktop":
                 ctx.invoke(setup_claude_desktop, legacy=False, print_only=False)
             elif ai == "copilot":
-                ctx.invoke(setup_copilot, print_only=False)
+                ctx.invoke(setup_copilot, print_only=False, no_mcp=False)
         finally:
             os.chdir(original_cwd)
 

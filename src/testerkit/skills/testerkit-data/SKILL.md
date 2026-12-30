@@ -61,8 +61,11 @@ testerkit export <run_id> -f stdf -o exports/          # STDF and other event-sh
 testerkit sbom <run_id> -o sbom.json                   # CycloneDX 1.6
 ```
 
-`show` takes a run ID, or the start of one. `export` also takes a session ID. Prefer
-`--json` for tool use — stable across schema changes and token-efficient.
+`show` takes a run ID, or the start of one. `export` also takes a session ID.
+
+**Use the `testerkit_*` tools (section 7) when you have them. Without them, use these commands
+with `--json`** (`show` takes `-f json`), which stays stable across schema changes.
+
 `testerkit show` prints measurements only; it doesn't list outputs or artifact URIs.
 
 ## 4. Query API (scripted)

@@ -101,7 +101,7 @@ testerkit runs
 ```text
 Run ID         Started                    UUT Serial      Project              Station              Outcome    Phase
 -------------------------------------------------------------------------------------------------------------------------------
-189e76f9-ee00  2026-12-26T01:00:14-0700                   first_board                               passed     development
+189e76f9-ee00  2026-12-26T01:00:14-0700                   first_board          lab-pc               passed     development
 ```
 
 Show yours with the start of its ID:

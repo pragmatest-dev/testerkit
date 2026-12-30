@@ -468,6 +468,20 @@ class UUT(BaseModel):
     lot_number: str | None = None
 
 
+def station_label(
+    *,
+    name: str | None = None,
+    definition: str | None = None,
+    serial_number: str | None = None,
+    hostname: str | None = None,
+) -> str:
+    """What every list calls the station of a run, such as ``Power bench · BENCH-1`` (Y359).
+
+    The station's name, else the name of its file, else the hostname; then its serial number.
+    """
+    return " · ".join(part for part in (name or definition or hostname, serial_number) if part)
+
+
 class RunSummary(BaseModel):
     """Lightweight run header read from parquet index (no steps/measurements)."""
 
@@ -485,6 +499,7 @@ class RunSummary(BaseModel):
     part_definition: str | None = None
     station_definition: str | None = None
     station_name: str | None = None
+    station_serial_number: str | None = None
     station_hostname: str | None = None
     fixture_definition: str | None = None
     test_phase: str | None = None
@@ -495,6 +510,16 @@ class RunSummary(BaseModel):
     total_steps: int = 0
     project_name: str | None = None
     file_path: str | None = None  # internal: parquet file location for fast measurement lookup
+
+    @property
+    def station_label(self) -> str:
+        """What lists call the station (:func:`station_label`)."""
+        return station_label(
+            name=self.station_name,
+            definition=self.station_definition,
+            serial_number=self.station_serial_number,
+            hostname=self.station_hostname,
+        )
 
 
 class TestRun(BaseModel):

@@ -104,9 +104,9 @@ you're asking for. Reach for:
 
 ## AI Agent Integration
 
-**Prefer CLI with `--json` for tool use** — most commands that read or list something accept `--json` for machine-readable output, such as `runs`, `history`, `validate`, `discover`, `metrics summary`, `profile show` and `prompts list`; `show` takes `-f json`. This is more token-efficient and reliable than MCP for local operations.
+**Use the `testerkit_*` tools when you have them. Without them, use the command line with `--json`.** If your tools are loaded on demand, search for `testerkit` first. On the command line, most commands that read or list something accept `--json` for machine-readable output, such as `runs`, `history`, `validate`, `discover`, `metrics summary`, `profile show` and `prompts list`; `show` takes `-f json`.
 
-**MCP tools** (for remote/discovery use cases):
+**MCP tools**:
 - `testerkit_project` — CRUD on stations, parts, sequences, fixtures, instruments, assets and profiles (list also takes `run`; save also takes `test`). Catalog entries are not `testerkit_project` types
 - `testerkit_schema` — JSON Schema for a YAML type (call before generating any YAML)
 - `testerkit_open` — URL to view an entity in the browser

@@ -12,6 +12,69 @@ and the exceptions with their reasons. Whoever needs a new name reads it first; 
 a new rule from the owner. Names that users give their phases, steps or parts are never checked.
 *Why (owner):* "naming and consistency is so important to a good framework". Not built yet: #238.
 
+**Y352 – The list of condition names in `testerkit.yaml` is `condition_names:`, not `dimensions:`
+(2026-12-29).** *Why:* a "dimension" is a condition everywhere else. It is not `conditions:`, because that key
+of an instrument file holds the ranges in which an accuracy holds, and one key would have two meanings.
+*Changes the key of Y99. Not built yet: #234.*
+
+**Y353 – A serial number is `-serial-number` in every option and variable (2026-12-29):** `--uut-serial-number`,
+`--uut-serial-numbers`, `--fixture-serial-number`, `--station-serial-number`, `TESTERKIT_UUT_SERIAL_NUMBER`,
+`TESTERKIT_FIXTURE_SERIAL_NUMBER`. An old one is an error that gives the new one. *Why:* the saved data, the
+filters of `testerkit` and the options for part and lot number were long already. Few people type it often: a
+phase that requires the number asks for it. A short form could be added later; taking one away would break
+scripts. *Replaces the short serial options that Y36 and Y278 allowed. Not built yet: #229.*
+
+**Y354 – `--station-definition` and `--fixture-definition` everywhere, also in `pytest` (2026-12-29),** in place
+of `--station` and `--fixture`; `--part` of `fixture check` is `--part-definition`. An old one is an error that
+gives the new one. The rule: when a result holds several things about a unit, station or fixture (its
+definition, its serial number, its computer), the option says which one. `--sequence`, `--operator` and
+`--test-profile` each name one thing and stay. *Why (owner):* "short aliases are easy later but we're still
+establishing base terminology for everyone". *Replaces the short forms that Y36 and Y278 allowed for these.
+Not built yet: #229.*
+
+**Y355 – `connector_pins:` in an instrument file gives each terminal one pin or a list of pins (2026-12-29),**
+in place of `connector_pin:`: `hi: 3`, `lo: [9, 10, 11]`, `shield: shell`. One value is read as a list of one.
+Several pins in one text, such as `"9, 10, 11"`, are an error that says to write a list. *Why:* the key holds
+several entries, so it is plural (Y75), and nobody should have to hide a list in a text. The old key is an
+error that gives the new one. *Not built yet: #316.*
+
+**Y356 – No ranges written as text (2026-12-29).** `channels:` of a capability and `pins:` of a characteristic
+take a single value or a list. `CH[1:4]`, `"1:4"` and several names in one text, such as `CH1, CH2`, are an
+error that prints the full list, ready to paste. *Why:* `1:4` without quotes is a time in YAML, `CH1, CH2` was
+one channel without a message, and sweeps and switch routes refuse such text already. Accepted: a long line
+for an instrument with many channels. A range form can come later, then the same in every file. *Part of #316,
+not built yet.*
+
+**Y357 – Every duration is in seconds and its name ends in `_seconds` (2026-12-29),** in settings, Python,
+answers and saved data; decimals are allowed. Settings: `delay` → `delay_seconds`, `push_max_wait` →
+`push_max_wait_seconds`, `sink_flush_interval` → `sink_flush_interval_seconds`, `writer_flush_interval` →
+`writer_flush_interval_seconds`, `checkpoint_cadence` → `checkpoint_interval_seconds`, `settling_ms` →
+`settling_seconds`; a prompt's `timeout_seconds` takes decimals too. Data and answers: `sample_interval` →
+`sample_interval_seconds`, `waited_ms` → `waited_seconds`, `duration_s` → `duration_seconds`, metric answers
+such as `avg_s` → `avg_seconds`. An old setting is an error that gives the new line, with the number converted.
+Saved results from 0.7.0 on still open. Stay: `dt` and `t0` of a `Waveform`, `station_utc_offset_minutes`.
+Another unit needs its own decision, and its name is written out as well (`_milliseconds`, not `_ms`). *Why:* a
+YAML key or a column has no other place for its unit, and tools on the same bench differ (PyVISA's `timeout`
+is in milliseconds). Kubernetes and Prometheus write it out too. *Not built yet: #316; the saved names once
+the timing is agreed with Cloud. The options of `testerkit forward` are not covered.*
+
+**Y358 – A point in time ends in `_at` (2026-12-29):** the event in the past tense, then `_at`, as in
+`started_at`. So a reading's `timestamp`, also called `measurement_timestamp`, becomes `measured_at`
+everywhere, a channel's `first_seen` becomes `first_seen_at`, and the `last_attempt` of a run that couldn't be
+saved becomes `last_attempted_at`. Not covered: whole days (`since`, `until`, `day`, calibration dates),
+`value_timestamp`, the column for a value that is itself a date, and `t0` of a `Waveform`. *Why:* the owner
+wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open. *Not built
+yet: #316, once the timing is agreed with Cloud.*
+
+**Y359 – "Station" is the station's name with its serial number (2026-12-29),** such as
+`Power bench · BENCH-1-SIM`, in every table, page, answer of the metrics and terminal output. Without a name it
+is the name of the station's file, and without a station file the hostname, so a first `pytest` on a laptop
+shows the laptop. The serial number is added whenever there is one. The metrics count by the same value. The
+hostname has its own heading, "Hostname", never "Station". The saved run is unchanged: its station name stays
+empty until someone sets one. *Why:* the dashboard and the metrics showed the hostname also for a named
+station, and two benches built from one design looked the same. Accepted: two benches of one design without
+serial numbers count as one, and naming a bench later starts a new row. *Not built yet: #144.*
+
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,
 sequence and `test_phase` (Y35). An old name is an error that gives the new one. Options of `pytest`

@@ -43,7 +43,7 @@ rule everywhere yet.
 | Filter option of `testerkit` | The name of the column | `--uut-part-number` | `--part` | Y211, Y217 |
 | Command that reads what an MCP tool reads | The name of the tool | `testerkit events` for `testerkit_events` | | Y261 |
 | Command group for a kind of definition | Singular, then a verb | `testerkit station list` | `testerkit stations list` | Y136 |
-| `pytest` option | May be shorter than the column | `--uut-serial`, `--operator` | | Y36, Y278 |
+| `pytest` option | May be shorter than the column only when results hold one thing of that kind | `--operator`, `--uut-serial-number`, `--station-definition` | `--uut-serial`, `--station` | Y36, Y278, Y353, Y354 |
 | `pytest` option that switches a default of the project off | `--no-` and the name of the option | `--no-sequence` | | Y97 |
 | Environment variable for an option | `TESTERKIT_` and the option | `TESTERKIT_TEST_PHASE` | | Y87 |
 | Class for a definition or an asset | The kind, then `Definition` or `Asset` | `StationDefinition`, `StationAsset` | `StationConfig` | Y65 |
@@ -74,6 +74,7 @@ checks them (Y279).
 | param | A value that a step gives a test | | Y53, #234 |
 | input | A value that the run records as given | | Y53, #234 |
 | low, high | The ends of a limit, band condition or range | min and max, lower and upper | Y22, Y24 |
+| condition name | A name that a `when:` may use, listed in `condition_names:` | dimension | Y352, #234 |
 | policy | One thing a phase asks of a run | requirement, rule | Y260, Y270, #285 |
 | prompt | A question to the operator | dialog | Y274, #228 |
 | answer | The reply to a prompt | respond | Y274, #228 |

@@ -346,6 +346,7 @@ async def result_detail_page(
                     info_field("Part Number", run_obj.uut_part_number or "")
                     if not several:  # the site filter names each unit
                         info_field("Serial", data[0].run.uut_serial_number or "")
+                    info_field("Station", run_obj.station_label)
                     info_field("Hostname", run_obj.station_hostname or "")
                     info_field("Project", run_obj.project_name or "")
                     info_field("Started", format_datetime(data[0].run.started_at))

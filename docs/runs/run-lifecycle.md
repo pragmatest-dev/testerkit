@@ -52,7 +52,7 @@ TesterKit now connects the station's instruments that the selected tests use. Th
 
 The start is refused if connecting raises an error, or if an instrument [clearly identifies itself](../stations/instruments.md) as a different one than your files state. Instruments already connected are disconnected.
 
-**An instrument that a test looks up with `instrument("dmm")` connects at that moment.** If that raises an error, the step is `errored` and the run stops as `terminated`. An instrument taken as an argument is connected before the run.
+**An instrument that a test looks up with `instrument("dmm")` connects at that moment.** If that raises an error, or a policy requires calibration and the instrument's isn't valid, the step is `errored` and the run stops as `terminated`. An instrument taken as an argument is connected before the run.
 
 ## Steps
 
@@ -74,7 +74,7 @@ The finished run is a file in the [data folder](../data/data-directory.md). The 
 ```text
 Run ID         Started                    UUT Serial      Project              Station              Outcome    Phase
 -------------------------------------------------------------------------------------------------------------------------------
-a0e8210c-0382  2026-12-25T17:58:22-0700   SN001           profiles-example     bench_01             passed     development
+a0e8210c-0382  2026-12-25T17:58:22-0700   SN001           profiles-example     Bench 01             passed     development
 ```
 
 `profiles-example` is the project's name. The run also names the profile, part, sequence and fixture.
