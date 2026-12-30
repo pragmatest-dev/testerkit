@@ -270,6 +270,7 @@ from testerkit.pytest_plugin.helper_asserts import assert_counts, register_helpe
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PHASE_RULES_ENV,
+    PROFILE_SWEPT,
     PROJECT_FILE_KEY,
     PROJECT_KEY,
     RAN_KEY,
@@ -287,6 +288,7 @@ from testerkit.pytest_plugin.helpers import (
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
     VALUE_SOURCES_KEY,
+    YAML_NAMES,
     AnswerRef,
     UnitIdentity,
     ask_identity,
@@ -302,6 +304,7 @@ from testerkit.pytest_plugin.helpers import (
     given_fixture_serial,
     identity_prompts_allowed,
     item_conditions,
+    item_value_sources,
     item_vector_params,
     join_marker_names,
     load_chosen_fixture,
@@ -328,6 +331,7 @@ from testerkit.pytest_plugin.helpers import (
     state_node,
     step_ids_given,
     store_answer,
+    yaml_names,
 )
 from testerkit.pytest_plugin.markers import (
     FILE_LAYERS,
@@ -4028,7 +4032,14 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         # pure structural step and the methods' context stays un-shadowed.
         c_vec: TestVector | None = None
         if want["condition"]:
-            c_vec = TestVector(index=vi, params=dict(want["condition"]))
+            c_vec = TestVector(
+                index=vi,
+                params=dict(want["condition"]),
+                # A sequence's sweeps are its file's; a class's are a marker's.
+                param_source_methods=(
+                    dict.fromkeys(dict(want["condition"]), "config") if group is not None else {}
+                ),
+            )
             logger_inst.begin_outer_vector(c_vec)
         stack.append(
             {
@@ -4183,10 +4194,18 @@ def _record_left_out(logger_inst: Any, item: pytest.Item, inputs: dict[str, Any]
         return
     matrix_map = state_node(item).stash.get(VECTORS_MATRIX_KEY, {})
     count = len(matrix_map.get(getattr(item, "originalname", ""), []))
+    sources = item_value_sources(item)
+    from_yaml = yaml_names(item)
     for vector, reason in left_out:
         # With the item's own inputs, such as a fixture's param, as the loop's other vectors.
         params = {**inputs, **vector.params()}
-        logger_inst.record_skipped_vector(vector["_index"], params, reason, count=count)
+        logger_inst.record_skipped_vector(
+            vector["_index"],
+            params,
+            reason,
+            count=count,
+            sources={**sources, **{n: "config" for n in vector.params() if n in from_yaml}},
+        )
 
 
 def _record_setup_failure_step(
@@ -4211,7 +4230,13 @@ def _record_setup_failure_step(
     if _own_inputs(item, inputs):
         # Which vector this was, so a retry of it that passes replaces this record.
         index = vec_idx if vec_idx is not None else 0
-        vector = TestVector(index=index, params=dict(inputs), outcome=outcome, message=message)
+        vector = TestVector(
+            index=index,
+            params=dict(inputs),
+            param_source_methods=item_value_sources(item),
+            outcome=outcome,
+            message=message,
+        )
         logger_inst.begin_outer_vector(vector)
     _keep_message(step, message)
     step.outcome = escalate_outcome(step.outcome, outcome)
@@ -4258,7 +4283,11 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         _record_left_out(logger_inst, item, inputs)
         outer_vec: TestVector | None = None
         if _own_inputs(item, inputs):
-            outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
+            outer_vec = TestVector(
+                index=vec_idx if vec_idx is not None else 0,
+                params=dict(inputs),
+                param_source_methods=item_value_sources(item),
+            )
             logger_inst.begin_outer_vector(outer_vec)
         item.stash[_BODY_RUNNING] = True
         outcome_obj = None
@@ -5075,6 +5104,10 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         metafunc.definition, "vectors"
     )
     _stash_sweep_layers(metafunc, outer_calls, inner_calls, loops)
+    if (node := metafunc.definition.parent) is not None:
+        node.stash.setdefault(PROFILE_SWEPT, {})[metafunc.definition.originalname] = swept_names(
+            profile_entry.sweeps
+        )
 
     if loops:
         # Inner sweeps + function-level @parametrize feed the matrix.
@@ -6352,6 +6385,7 @@ class SequenceFile(pytest.File):
                     test=step.prompt.message if isinstance(step, PromptStep) else step.test,
                     outer=planned.outer,
                     vector=row,
+                    yaml={*planned.step.params, *swept_names(planned.step.sweeps)},
                     groups=planned.groups,
                     requires=planned.requires,
                     req_scopes=planned.req_scopes,
@@ -6930,6 +6964,7 @@ def _stamp_step_item(
     sweeps: SweepLayers | None = None,
     levels: tuple[StepLevel, ...] = (),
     marks: Sequence[pytest.Mark] = (),
+    yaml: set[str] | None = None,
 ) -> None:
     """Record on the item where it sits in the sequence and which vector it runs."""
     for mark in marks:  # the marks of its values, as ``pytest.param`` would put them on it
@@ -6955,6 +6990,7 @@ def _stamp_step_item(
     item.stash[_STEP_TEST] = test
     item.stash[STEP_OUTER] = outer
     item.stash[STEP_VECTOR] = vector
+    item.stash[YAML_NAMES] = yaml or set()
 
 
 def _watch_step_limits(item: pytest.Item, planned: _PlannedItem, sequence_file: Path) -> None:

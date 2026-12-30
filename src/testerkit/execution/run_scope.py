@@ -6,7 +6,7 @@ import contextlib
 import hashlib
 import os
 import socket
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from contextvars import Token
 from datetime import datetime, tzinfo
 from pathlib import Path
@@ -404,6 +404,15 @@ def instrument_cal_fields(rec: InstrumentRecord) -> dict[str, Any]:
     }
 
 
+def _sources_over(
+    given: Mapping[str, str], configured: Mapping[str, Any], sources: Mapping[str, str]
+) -> dict[str, str]:
+    """The *given* sources of inputs, with ``configure()`` over them: a value it replaced is
+    the source ``configure()`` had, so one the code set has none."""
+    kept = {name: source for name, source in given.items() if name not in configured}
+    return {**kept, **sources}
+
+
 class DuplicateMeasurementError(Exception):
     """Raised when a measurement name is recorded twice in one step.
 
@@ -798,6 +807,8 @@ class RunScope:
             self._run_input_units[name] = unit
         if source_method:
             self._run_input_source_methods[name] = source_method
+        else:
+            self._run_input_source_methods.pop(name, None)
 
     def record_run_output(
         self,
@@ -1051,6 +1062,8 @@ class RunScope:
         enc_inputs = coerce_dict(enclosing.params) if enclosing is not None else {}
         enc_units = dict(enclosing.param_units) if enclosing is not None else {}
         enc_sources = dict(enclosing.param_source_methods) if enclosing is not None else {}
+        # What a step declares for itself is a call's ``params:``, from the sequence file.
+        given_sources = {**enc_sources, **dict.fromkeys(declared or {}, "config")}
         if is_start:
             event: StepStarted | StepEnded = StepStarted(
                 session_id=self._session_id,
@@ -1099,10 +1112,11 @@ class RunScope:
                 input_units={**enc_units, **own_units},
                 output_units=coerce_dict(ctx.observed_units) if ctx is not None else {},
                 output_pins={},
-                input_source_methods={
-                    **enc_sources,
-                    **(coerce_dict(ctx.configured_source_methods) if ctx is not None else {}),
-                },
+                input_source_methods=_sources_over(
+                    given_sources,
+                    own_inputs,
+                    coerce_dict(ctx.configured_source_methods) if ctx is not None else {},
+                ),
                 output_source_methods=(
                     coerce_dict(ctx.observed_source_methods) if ctx is not None else {}
                 ),
@@ -1316,7 +1330,13 @@ class RunScope:
             self._step_declared_inputs.pop()
 
     def record_skipped_vector(
-        self, index: int, params: dict[str, Any], reason: str, *, count: int
+        self,
+        index: int,
+        params: dict[str, Any],
+        reason: str,
+        *,
+        count: int,
+        sources: Mapping[str, str] | None = None,
     ) -> None:
         """Record a vector of a ``vectors`` loop that a mark left out: ended, never started.
 
@@ -1339,6 +1359,7 @@ class RunScope:
                 outcome=Outcome.SKIPPED.value,
                 message=reason,
                 inputs=coerce_dict({**step.inputs, **params}),
+                input_source_methods=dict(sources or {}),
                 step_target=step.step_target,
             )
         )
@@ -1492,10 +1513,9 @@ class RunScope:
                     input_units={**dict(vector.param_units), **end_configured_units},
                     output_units={**dict(vector.observation_units), **end_observed_units},
                     output_pins=dict(vector.observation_pins),
-                    input_source_methods={
-                        **dict(vector.param_source_methods),
-                        **end_configured_sources,
-                    },
+                    input_source_methods=_sources_over(
+                        vector.param_source_methods, end_configured, end_configured_sources
+                    ),
                     output_source_methods={
                         **dict(vector.observation_source_methods),
                         **end_observed_sources,
