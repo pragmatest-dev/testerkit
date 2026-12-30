@@ -182,7 +182,8 @@ fixture; the station's role (`dmm`); a UUT pin (`pins["TP_VOUT"]`); a wire by na
 (`connections["vout_measure"]`, also for a pin with two connections); a spec of the
 part (`for connection in connections.for_characteristic("rail_3v3"):`, or a sequence
 step that lists `characteristics:` and a plain loop; a limit adds no pins, and
-such a loop gets only connections whose `function:` fits the characteristic). `connection=` in `verify` / `measure` saves the pin, instrument and
+such a loop gets only connections whose `function:` fits the characteristic, also
+from listed `connections:`; any connection is still taken by name). `connection=` in `verify` / `measure` saves the pin, instrument and
 channel with the reading; a loop does that by itself. Use `dmm` directly for setup,
 power and calls that read many channels at once.
 

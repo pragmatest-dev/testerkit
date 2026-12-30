@@ -105,12 +105,13 @@ take all. *Amends* the rule of #101 that `connections` always takes all of the s
 **Y404 – A loop over a characteristic gives only connections of its function,** in a plain loop and in
 `for_characteristic`, also when the test or step lists the connections itself. A connection without
 `function` fits any (a current measured with a voltmeter across a resistor: leave `function` off). A
-listed connection that fits none of the listed characteristics at its pin, and a listed characteristic
-that none of the listed connections at its pins fits, are errors that name both, before the first step
-where the run can tell, and in `validate`; a connection at a wrong pin is an error too. A connection
-taken by name stays as it is, for values calculated from several readings. *Why:* 3.3 V was saved as
-3.3 mA and passed, where the same test without the list stopped. No known test relies on it, so there is
-no transition. *Owner:* yes, 2026-12-30.
+listed connection of another function is left out of the loop, without an error. Where none of the listed
+ones fits, the loop is an error that names both, at that call and before anything is measured (also `len`,
+`values`, `keys` and `bool`); not before the first step, since whether a test loops can't be known.
+`validate` warns there and is never an error for it. A connection taken by name stays as it is: a supply
+listed to be switched on, or meters read for a calculated value. *Why:* 3.3 V was saved as 3.3 mA and
+passed, where the same test without the list stopped. No known test relies on it, so there is no
+transition. *Owner:* yes, 2026-12-30.
 
 **Y295 – A reading names its connection with `connection=`,** in `verify` and `measure`:
 `verify("v_out", reading, connection=vout)`. It is then saved with the pin, instrument and channel, as in a

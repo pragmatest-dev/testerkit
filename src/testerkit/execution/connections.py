@@ -191,7 +191,13 @@ class ConnectionIterator:
         fixture: Callable[[], FixtureDefinition | None] | None = None,
         listed_connections: bool = False,
     ) -> None:
+        # What the step or test takes; a loop visits these, or those of them that measure
+        # one of its characteristics (Y404).
+        self._listed = connections
         self._connections = connections
+        if listed_connections and characteristics:
+            fit = conn_to_chars or {}
+            self._connections = [c for c in connections if c.name in fit]
         # The step or test lists `connections:`, which narrow what a characteristic leads to.
         self._listed_connections = listed_connections
         # Characteristics in scope while no fixture is selected: iterating would loop
@@ -233,6 +239,8 @@ class ConnectionIterator:
                 "fixture that fits is chosen",
             )
         if not self._connections:
+            if misfit := self._misfit():
+                raise misfit
             if self._fixture is not None and self._fixture() is None:
                 raise ConfigError(
                     field="fixture",
@@ -245,6 +253,13 @@ class ConnectionIterator:
                 + self._why_none(),
                 fix=self._how_to_get_one(),
             )
+
+    def _misfit(self) -> ConfigError | None:
+        """Why none of the listed connections is in the loop, where their functions are."""
+        spec = get_active_part_context()
+        if not (self._listed_connections and self._listed and self._characteristics and spec):
+            return None
+        return function_misfit(self._listed, self._characteristics, spec)
 
     def _why_none(self) -> str:
         if not self._characteristics:
@@ -328,11 +343,11 @@ class ConnectionIterator:
 
     def keys(self) -> KeysView[str]:
         self._check_something_to_visit()
-        return self._by_name.keys()
+        return {c.name: c for c in self._connections}.keys()
 
     def values(self) -> ValuesView[Connection]:
         self._check_something_to_visit()
-        return {name: self._wrap(c) for name, c in self._by_name.items()}.values()
+        return {c.name: self._wrap(c) for c in self._connections}.values()
 
     def for_characteristic(self, char_id: str) -> ConnectionIterator:
         """Return the connections ``char_id`` is measured at.
@@ -348,7 +363,8 @@ class ConnectionIterator:
             conn for conn in self._connections if char_id in self._conn_to_chars.get(conn.name, ())
         ]
         no_fixture_for = self._no_fixture_for
-        if not subset and char_id not in self._characteristics:
+        # Of a listed one too, where `connections:` is listed: it says when none measures it.
+        if not subset and (self._listed_connections or char_id not in self._characteristics):
             subset, no_fixture_for = self._connections_at(char_id)
         return ConnectionIterator(
             subset,
@@ -374,10 +390,10 @@ class ConnectionIterator:
             raise unknown_characteristic_error(spec.part, char_id)
         if self._listed_connections:
             pins = {char_id: list(spec.part.characteristics[char_id].resolved_pins)}
-            at = _connections_to_chars_map(self._connections, pins, spec)
-            if not at and (misfit := function_misfit(self._connections, [char_id], spec)):
+            at = _connections_to_chars_map(self._listed, pins, spec)
+            if not at and (misfit := function_misfit(self._listed, [char_id], spec)):
                 raise misfit
-            return [c for c in self._connections if c.name in at], []
+            return [c for c in self._listed if c.name in at], []
         fixture = self._fixture() if self._fixture is not None else None
         if fixture is None:
             return [], [char_id]
@@ -690,8 +706,6 @@ def resolve_test_connections(
             )
         connections = _channel_selectors(instrument_channels, fixture_cfg, union_pins)
 
-    if per_char_pins and (misfit := function_misfit(connections, characteristics, spec_ctx)):
-        raise ConnectionResolutionError(str(misfit))
     return connections, _connections_to_chars_map(connections, per_char_pins, spec_ctx)
 
 
@@ -763,35 +777,33 @@ def _connections_to_chars_map(
 def function_misfit(
     connections: Sequence[FixtureConnection], characteristics: Sequence[str], spec_ctx: Any
 ) -> ConfigError | None:
-    """What is wrong with listing *connections* beside *characteristics* of the part, by their
-    functions (Y404): a connection that measures none of those at its pin, or a characteristic
-    that none of the connections at its pins measures."""
-    chars = {char_id: spec_ctx.part.characteristics[char_id] for char_id in characteristics}
-    at: list[tuple[FixtureConnection, list[str]]] = []
-    for conn in connections:
-        pin_id = _pin_of(conn, spec_ctx)
-        at.append((conn, [i for i, char in chars.items() if pin_id in char.resolved_pins]))
-    wrong: dict[tuple[str, str], FixtureConnection] = {}
-    for conn, here in at:
-        if here and not any(_measures(conn, chars[i]) for i in here):
-            wrong |= {(conn.name, i): conn for i in here}
-    for char_id, char in chars.items():
-        listed = [conn for conn, here in at if char_id in here]
-        if listed and not any(_measures(conn, char) for conn in listed):
-            wrong |= {(conn.name, char_id): conn for conn in listed}
-    if not wrong:
+    """The characteristics of the part that none of the listed *connections* at their pins
+    measures, with what each of those measures instead (Y404)."""
+    said: list[str] = []
+    missed: list[str] = []
+    others: list[str] = []
+    pins = [(conn, _pin_of(conn, spec_ctx)) for conn in connections]
+    for char_id in characteristics:
+        char = spec_ctx.part.characteristics[char_id]
+        here = [conn for conn, pin_id in pins if pin_id in char.resolved_pins]
+        # Without a ``function`` on either side a connection fits, so below both have one.
+        if not here or any(_measures(conn, char) for conn in here):
+            continue
+        said += [
+            f"{conn.name} measures {conn.function.value}, {char_id} is {char.function.value}"
+            for conn in here
+            if conn.function is not None and char.function is not None
+        ]
+        missed.append(char_id)
+        others += [conn.name for conn in here]
+    if not said:
         return None
-    said = "; ".join(
-        f"{name} measures {conn.function.value}, {i} is {chars[i].function.value}"
-        for (name, i), conn in wrong.items()
-        # Both have one: without, the connection fits.
-        if conn.function is not None and chars[i].function is not None
-    )
-    names = ", ".join(dict.fromkeys(f"`{name}`" for name, _ in wrong))
-    missed = ", ".join(dict.fromkeys(i for _, i in wrong))
+    what = ", ".join(missed)
+    names = ", ".join(f"`{name}`" for name in dict.fromkeys(others))
     return ConfigError(
         field="connections",
-        problem=said,
-        fix=f"list the connection that measures {missed}, or leave `function` off {names} "
-        f"if it measures {missed} another way",
+        problem="; ".join(said),
+        fix=f"list the connection that measures {what}, leave `function` off {names} if it "
+        f"measures {what} another way, or, for a value you calculate, take the connections "
+        f'by name, such as `connections["{others[0]}"]`',
     )

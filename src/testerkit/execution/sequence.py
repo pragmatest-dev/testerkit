@@ -1508,15 +1508,9 @@ def _named_nowhere(role: str) -> bool:
 
 
 def _check_connections(
-    step: CodeStep,
-    effective: EffectiveStep,
-    code: CodeLayers,
-    fixtures: ConnectionSets | None,
-    parts: Sequence[PartDefinition],
-    file: Path,
+    step: CodeStep, effective: EffectiveStep, fixtures: ConnectionSets | None, file: Path
 ) -> None:
-    """A connection that no fixture of the project has stops the run, and so does a list whose
-    functions don't measure the step's characteristics (Y404)."""
+    """A connection that no fixture of the project has stops the run."""
     if fixtures is None or getattr(step, "skip", None):
         return
     named = effective.entry.connections
@@ -1534,43 +1528,37 @@ def _check_connections(
                         else "add it to a file in fixtures/"
                     ),
                 )
-    misfit = _certain_misfit(
-        named or code.stated.get("connections"),
-        effective.entry.characteristics or code.characteristics,
-        fixtures,
-        parts,
-    )
-    if misfit is not None:
-        raise ConfigError(
-            file=file,
-            field=f"{step.where}.connections",
-            problem=misfit.problem,
-            fix=misfit.fix,
-        )
 
 
-def _certain_misfit(
-    listed: Any,
-    characteristics: Sequence[str],
-    fixtures: ConnectionSets,
+def _misfit_warnings(
+    step: CodeStep,
+    effective: EffectiveStep,
+    code: CodeLayers,
+    fixtures: ConnectionSets | None,
     parts: Sequence[PartDefinition],
-) -> ConfigError | None:
-    """The misfit a run gets whichever fixture and part it takes; ``None`` when one of them
-    has none, or the project's files don't say."""
-    if not listed or not characteristics:
-        return None
-    found: list[ConfigError | None] = []
-    for part in parts:
+) -> Iterator[StepWarning]:
+    """A warning where no listed connection measures a characteristic the step lists (Y404):
+    a loop for it stops the test, and a lookup by name does not."""
+    listed = effective.entry.connections or code.stated.get("connections")
+    characteristics = effective.entry.characteristics or code.characteristics
+    if fixtures is None or getattr(step, "skip", None) or not listed or not characteristics:
+        return
+    for part, connections in itertools.product(parts, fixtures):
         if not set(characteristics) <= part.characteristics.keys():
             continue
-        for connections in fixtures:
+        try:
             fixture = FixtureDefinition(id="checked", connections=dict(connections))
-            try:
-                taken = declared_connections(listed, fixture)
-            except ConnectionResolutionError:
-                continue
-            found.append(function_misfit(taken, characteristics, SimpleNamespace(part=part)))
-    return found[0] if found and all(found) else None
+            taken = declared_connections(listed, fixture)
+        except ConnectionResolutionError:
+            continue
+        if misfit := function_misfit(taken, characteristics, SimpleNamespace(part=part)):
+            yield StepWarning(
+                step=step.name,
+                problem=f"{step.where}.connections: {misfit.problem}",
+                fix=misfit.fix or "",
+                field=f"{step.where}.connections",
+            )
+            return
 
 
 def takes_verify(func: Callable[..., Any]) -> bool:
@@ -1857,7 +1845,10 @@ def check_sequence(
                 found = _roles_not_taken(step, func)
                 unfilled.extend(found)
                 notes.extend(w.line() for w in found)
-                _check_connections(step, effective, code, connections, parts, file)
+                _check_connections(step, effective, connections, file)
+                found = list(_misfit_warnings(step, effective, code, connections, parts))
+                unfilled.extend(found)
+                notes.extend(w.line() for w in found)
                 for name in sorted(code.shared_limits - set(step.limits) - set(sequence.limits)):
                     if (limit := effective.entry.limits.get(name)) is not None and parts:
                         found = list(_unknown_warnings(name, limit, parts, step.name))
@@ -2120,7 +2111,8 @@ def _call_previews(
                             p.sequence, step, effective_child.roles, station_roles, run_file
                         )
                     unfilled += _roles_not_taken(step, func)
-                    _check_connections(step, effective_child, code, connections, parts, run_file)
+                    _check_connections(step, effective_child, connections, run_file)
+                    unfilled += _misfit_warnings(step, effective_child, code, connections, parts)
                     own_written = effective_child.written_sweep_layers
                     vectors.append(_Vectors(p.above, effective_child.entry.sweeps))
                 previews.extend(dict.fromkeys(w.line() for w in unfilled))

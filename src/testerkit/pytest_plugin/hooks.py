@@ -30,7 +30,6 @@ from contextvars import Token
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import pytest
@@ -92,11 +91,6 @@ from testerkit.execution._state import (
     set_test_node_configs,
 )
 from testerkit.execution.audit import audit_traceability
-from testerkit.execution.connections import (
-    ConnectionResolutionError,
-    function_misfit,
-    marked_connections,
-)
 from testerkit.execution.dead_output import stdout_was_terminal
 from testerkit.execution.fixture_phase import in_fixtures
 from testerkit.execution.identity import (
@@ -271,7 +265,6 @@ from testerkit.pytest_plugin import (
 )
 from testerkit.pytest_plugin.autouse import (
     CALL_PASSED,
-    _extract_characteristic_marker_ids,
     end_item_vector,
     limits_of,
     note_break,
@@ -388,7 +381,6 @@ from testerkit.pytest_plugin.run_instruments import (
     RunRoles,
     connect_before_step_one,
     connect_role,
-    site_connection_sets,
 )
 from testerkit.pytest_plugin.sequence_cleanup import (
     CLEANUP_PLUGIN,
@@ -1756,7 +1748,6 @@ def _start_after_collection(session: pytest.Session) -> None:
     # What can be known now is checked before anything connects or anyone is asked for a serial.
     _check_limit_names(session)
     _check_limit_characteristics(session)
-    _check_listed_functions(session)
     _check_launch(session)
     _ask_run_inputs(config)
     _resolve_serials(config)
@@ -1889,45 +1880,6 @@ def _check_limit_characteristics(session: pytest.Session) -> None:
                 if str(error) not in warned:
                     warned.add(str(error))
                     show_config_warning(str(error))
-
-
-def _check_listed_functions(session: pytest.Session) -> None:
-    """Refuse, before anything runs, a test or step whose listed connections don't measure its
-    listed characteristics (:func:`function_misfit`). A list that names something the part or
-    the fixture doesn't have is left to the step."""
-    config = session.config
-    goes_on = config.option.continue_on_collection_errors
-    if config.option.collectonly or is_worker_mode() or (session.testsfailed and not goes_on):
-        return
-    with _config_errors_as_usage():
-        choice = select_part(config)
-        part = load_part(choice[0]) if choice else None
-        fixture = load_chosen_fixture(config)
-    if part is None or fixture is None:
-        return
-    spec = SimpleNamespace(part=part)
-    sets = [
-        fixture.model_copy(update={"connections": connections, "sites": []})
-        for connections in site_connection_sets(fixture, get_current_site_index())
-    ]
-    for item in session.items:
-        if (
-            not isinstance(item, pytest.Function)
-            or _CONFIG_SKIP in item.stash
-            or _certainly_skipped(item)
-        ):
-            continue
-        marker = next(iter(field_markers(item, "testerkit_connections")), None)
-        characteristics = _extract_characteristic_marker_ids(item)
-        if marker is None or not set(characteristics) <= part.characteristics.keys():
-            continue
-        for flat in sets:
-            try:
-                listed = marked_connections(marker, flat)
-            except ConnectionResolutionError:
-                continue
-            if misfit := function_misfit(listed, characteristics, spec):
-                raise pytest.UsageError(f"{item.nodeid}: {misfit}")
 
 
 def _own_limit_names(item: pytest.Function) -> set[str]:
