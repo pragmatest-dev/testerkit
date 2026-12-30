@@ -56,7 +56,9 @@ for it.
 `testerkit match` compares a part with written station and instrument definitions, the same
 way every time. Use it once those files exist; it is not needed to plan, and it finds nothing
 in a definition that lists no capabilities. One supply channel serves what a part asks at one
-pin (voltage, current, readback); each further powered pin needs its own channel.
+pin (voltage, current, readback); each further powered pin needs its own channel. A part's `temperature` and `humidity` are the
+unit's, so they are not compared with an instrument's `conditions` or band `when`; the match
+lists the instrument's range under `unchecked`, for the user to check where it stands.
 
 ## 1. Pick the shape (the decision that matters)
 

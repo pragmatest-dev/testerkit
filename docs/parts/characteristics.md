@@ -74,7 +74,7 @@ A band states `low` / `high` or `accuracy`, not both. `accuracy` needs a numeric
 
 A specified value can depend on a condition, such as a temperature. For limits, state it in the `when` of a [band](#bands).
 
-A condition that matters only for the equipment goes under `conditions`, such as the frequency of a ripple voltage. Matching compares both. [Matching reports](../stations/matching.md#unchecked-conditions) a condition that the instrument's data doesn't cover.
+A condition that matters only for the equipment goes under `conditions`, such as the frequency of a ripple voltage. Matching compares both, except [temperature and humidity](../stations/matching.md#temperature-and-humidity), which are the unit's. [Matching reports](../stations/matching.md#unchecked-conditions) a condition that the instrument's data doesn't cover.
 
 A characteristic also accepts `controls` and `attributes`, as an instrument's capability does. In a part, matching doesn't compare them, and no limit is calculated from them.
 

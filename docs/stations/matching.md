@@ -73,7 +73,7 @@ A [capability](capabilities.md) covers a characteristic when all of these fit:
 - **Direction:** the opposite one. A part's `output` needs an instrument's `input`. A `bidir` instrument fits `input`, `output` and `bidir`; a part's `bidir` fits nothing else.
 - **Signal:** the same name, such as `voltage`, if the part gives a value or range for it under `signals`.
 - **Range:** the part's `value` or whole `range` lies inside the instrument's. An end that a [`comparator`](../limits/comparators.md) leaves out, on either side, counts as left out: `{low: 0, high: 10, comparator: GELT}` doesn't cover 10, and a part's range of that kind needs no cover there. If a [band](capabilities.md#bands) of the instrument holds and has a range, that one is used.
-- **Conditions:** what the part states under `conditions`, or under `when` in a band, lies inside what the instrument states, the whole range of it. Where the part states none, the instrument's `default` for the condition or setting is assumed.
+- **Conditions:** what the part states under `conditions`, or under `when` in a band, lies inside what the instrument states, the whole range of it. Where the part states none, the instrument's `default` for the condition or setting is assumed. [Temperature and humidity](#temperature-and-humidity) are different.
 
 The part's signals choose among the instrument's bands too: a band for 10 to 100 kHz applies to a signal of 500 V at a `frequency` of 50 kHz. A unit can be written on a range or beside it, as in `{unit: kHz, range: {low: 0, high: 10}}`.
 
@@ -162,11 +162,37 @@ If the part calls the condition `switching_frequency`, TesterKit can't compare t
 dmm ac_voltage_input voltage: can't check: the instrument's bands use `frequency`; the part gives `switching_frequency`, `voltage`
 ```
 
-The same holds for a condition of the part that the instrument doesn't mention, such as `temperature`. `unchecked` doesn't change the result word, so a `compatible` station can have both lists. Read them before you rely on it.
+The same holds for a condition of the part that the instrument doesn't mention, such as `load`. `unchecked` doesn't change the result word, so a `compatible` station can have both lists. Read them before you rely on it.
 
 **A signal with a `range`, `accuracy` or `resolution` outside its bands isn't checked for gaps.** That value counts for every condition that no band covers.
 
 To stop a run with anything under `problems`, use the policy [`require_band_coverage`](../profiles/policies.md#instrument-coverage).
+
+## Temperature and humidity
+
+A part's `temperature` and `humidity` are those of the unit, such as in a chamber. What an instrument states about them, under `conditions` or in the `when` of a band, is about the air around the instrument. So the two aren't compared. `unchecked` names the range that the instrument's data holds in:
+
+```yaml
+# instruments/handheld_dmm.yaml (under capabilities:)
+- function: dc_voltage
+  direction: input
+  signals:
+    voltage:
+      range: {low: -600, high: 600, unit: V}
+      bands:
+        - when: {temperature: {low: 18, high: 28, unit: degC}}
+          accuracy: {pct_reading: 0.5}
+```
+
+```text
+dmm dc_voltage_input voltage: the instrument's data holds at temperature 18 to 28 degC around it; check that it stands in that range
+```
+
+You get this line also when the part gives 25 °C or no temperature, because TesterKit doesn't know where the instrument stands. If the instrument is in the chamber with the unit, this line is all that tells you to check it.
+
+The bands of a signal can give several temperature ranges. All values of the signal are then compared in one of them: the widest whose bands cover them, and the line names it. Bands of two ranges are never used together. Humidity works the same way.
+
+Compared like any other condition are a temperature or humidity that the instrument measures, sources or sets, as a signal or under `controls`, and a condition with another name, such as `ambient_temperature`. Only the names `temperature` and `humidity`, written like this, are treated as the surroundings.
 
 ## Related pages
 

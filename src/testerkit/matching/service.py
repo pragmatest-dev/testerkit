@@ -10,6 +10,7 @@ Key concepts:
 - Direction pairing happens here: UUT OUTPUT ↔ Instrument INPUT
 - Matching is multi-tier: function → direction → range → accuracy → resolution
 - Ranges and conditions are compared whole, from a part's signals and its bands
+- The part's temperature and humidity are the unit's, not the instrument's surroundings
 - A channel that measures may serve any requirements; an output serves those of one pin
 """
 
@@ -962,6 +963,99 @@ def _lowest_bit(mask: int) -> int:
     return (mask & -mask).bit_length() - 1
 
 
+# -----------------------------------------------------------------------------
+# The instrument's surroundings (Y399)
+# -----------------------------------------------------------------------------
+
+# Conditions of the place an instrument stands in. A part's are those of the unit.
+_SURROUNDINGS: tuple[str, ...] = ("temperature", "humidity")
+
+
+class _Stated(NamedTuple):
+    """What an instrument states about one of its surroundings: a range, or values."""
+
+    low: float | None  # ``None``: open
+    high: float | None
+    members: tuple[str | float | bool, ...]  # the values, where it is not a range
+    unit: str
+
+    @property
+    def values(self) -> tuple[Any, ...]:
+        return (self.low, self.high, self.members)
+
+    @property
+    def width(self) -> float:
+        if self.members:
+            return 0
+        return math.inf if self.low is None or self.high is None else self.high - self.low
+
+    def text(self) -> str:
+        if self.members:
+            found = " or ".join(str(member) for member in self.members)
+        elif self.low is None:
+            found = "any value" if self.high is None else f"up to {_shown(self.high)}"
+        elif self.high is None:
+            found = f"from {_shown(self.low)}"
+        elif self.low == self.high:
+            found = _shown(self.low)
+        else:
+            found = f"{_shown(self.low)} to {_shown(self.high)}"
+        return f"{found} {self.unit}".rstrip()
+
+
+# The surroundings of one place: what it is in for each name that is stated.
+_Room = dict[str, _Stated]
+
+
+def _stated_by(spec: Any, unit: str | None = None) -> _Stated | None:
+    """A ``when:`` entry, or a condition's range or options, of one of the surroundings."""
+    unit = getattr(spec, "unit", None) or unit
+    if isinstance(spec, RangeSpec):
+        return _Stated(*_bounds(spec, unit), (), unit or "")
+    found = _reading(spec, unit)
+    if found is None:
+        return None
+    if isinstance(found, list):
+        return _Stated(None, None, tuple(found), unit or "")
+    low, high = found
+    return _Stated(float(low), float(high), (), unit or "")
+
+
+def _rooms(bands: Sequence[SpecBand], around: set[str]) -> list[tuple[_Room, list[SpecBand]]]:
+    """Each place the *bands* speak of, with the bands that hold there, the widest first.
+    Bands of two temperature ranges never hold together, nor of two humidity ranges."""
+    stated: dict[str, dict[str, _Stated]] = {}  # name -> its ranges, by their values
+    for band in bands:
+        for name in _SURROUNDINGS:
+            if name in around and name in band.when:
+                if found := _stated_by(band.when[name]):
+                    stated.setdefault(name, {})[repr(found.values)] = found
+    rooms = []
+    for combination in itertools.product(*(found.values() for found in stated.values())):
+        room = dict(zip(stated, combination))
+        inside = [
+            band
+            for band in bands
+            if all(
+                name not in band.when
+                or (found := _stated_by(band.when[name])) is None
+                or found.values == room[name].values
+                for name in room
+            )
+        ]
+        if not room or any(name in band.when for band in inside for name in room):
+            rooms.append((room, inside))
+
+    def widest(entry: tuple[_Room, list[SpecBand]]) -> list[tuple[float, str]]:
+        return [
+            (-entry[0][name].width, repr(entry[0][name].values))
+            for name in _SURROUNDINGS
+            if name in entry[0]
+        ]
+
+    return sorted(rooms, key=widest)
+
+
 def _sweep_bands(
     fit: _Fit,
     signal: Signal,
@@ -970,17 +1064,19 @@ def _sweep_bands(
     given: dict[str, _Need],
     fallback: bool,
     label: str,
+    around: set[str],
 ) -> None:
     """Over every point of *given*: is the value inside the range that applies there, and
     does a band cover the point where the signal has nothing to fall back on."""
     bands = signal.bands or []
-    used = {key for band in bands for key in band.when}
+    used = {key for band in bands for key in band.when} - around
     names = list(given)
     axes = [_samples(given[name], name, bands) for name in names]
     boxes: dict[int, _Region] = {}
     depth: dict[int, int] = {}
     for i, (tests, nesting) in enumerate(band_tests(bands)):
-        if tests.keys() <= given.keys():  # a name without a value: the band never holds
+        # A name without a value: the band never holds. The surroundings were chosen already.
+        if tests.keys() - around <= given.keys():
             boxes[i] = tuple(
                 sum(
                     1 << k
@@ -1022,12 +1118,20 @@ def _sweep_bands(
 
 
 def _compare(station_cap: StationCapability, required: CapabilityRequirement) -> _Fit:
-    """Compare the needed values and conditions, whole, with what the instrument states."""
+    """Compare the needed values and conditions, whole, with what the instrument states.
+
+    The part's temperature and humidity are those of the unit, so they are not compared
+    with the instrument's surroundings. What the instrument states about those is listed
+    as unchecked. All values of one signal are compared in one place.
+    """
     fit = _Fit()
     needs, unmatched = _needs(station_cap, required)
     prefix = f"{station_cap.role} {station_cap.name}"
     for why in unmatched:
         fit.unchecked.append(f"{prefix}: can't check: {why}")
+
+    # A temperature or humidity that the instrument measures, sources or sets is compared.
+    around = set(_SURROUNDINGS) - station_cap.signals.keys() - station_cap.controls.keys()
 
     # The part's signals belong to every operating point, as its conditions do.
     stimulus: dict[str, _Need] = {
@@ -1036,70 +1140,129 @@ def _compare(station_cap: StationCapability, required: CapabilityRequirement) ->
         if (found := _signal_need(signal)) is not None
     }
 
+    of_signal: dict[str | None, list[tuple[tuple[float, float] | None, dict[str, _Need]]]] = {}
     for signal_name, value, conditions in needs:
-        signal = station_cap.signals.get(signal_name) if signal_name else None
-        if signal_name and signal is None:
+        if signal_name and station_cap.signals.get(signal_name) is None:
             if value is not None:
                 fit.lacks = True
                 continue
             signal_name = None  # nothing to compare, but its conditions still count
+        of_signal.setdefault(signal_name, []).append((value, conditions))
+
+    for signal_name, group in of_signal.items():
+        signal = station_cap.signals.get(signal_name) if signal_name else None
         label = f"{prefix} {signal_name}: " if signal_name else f"{prefix}: "
-        for name, need in conditions.items():
-            limits, stated = _stated(station_cap, name, signal)
-            if limits and not _within(need, stated):
-                fit.beyond.append(label + _beyond(name, need, stated))
+        tried: list[tuple[_Room, _Fit]] = []
+        for room, bands in _rooms((signal.bands or []) if signal else [], around):
+            there = signal.model_copy(update={"bands": bands}) if signal else None
+            found = _Fit()
+            for value, conditions in group:
+                _compare_point(
+                    found,
+                    station_cap,
+                    required,
+                    there,
+                    signal_name,
+                    value,
+                    conditions,
+                    stimulus,
+                    around,
+                    label,
+                )
+            tried.append((room, found))
+        # The widest of the places that cover everything, else of those that cover most,
+        # and of those one that can say what is beyond it.
+        room, found = min(tried, key=lambda t: (not t[1].covered, t[1].lacks, len(t[1].gaps)))
+        fit.lacks |= found.lacks
+        fit.beyond += found.beyond
+        fit.gaps += found.gaps
+        fit.unchecked += found.unchecked
 
-        own: dict[str, _Need] = {signal_name: value} if signal_name and value is not None else {}
-        given: dict[str, _Need] = own | stimulus | conditions | own  # the signal named first
-        for name, entry in (station_cap.conditions | station_cap.controls).items():
-            if name not in given and entry.default is not None:
-                given[name] = [_default_of(entry)]
-
-        fallback = signal is not None and bool(signal.range or signal.accuracy or signal.resolution)
-        bands = (signal.bands or []) if signal is not None else []
-        used = set() if fallback else {key for band in bands for key in band.when}
-        lacking = (used | station_cap.conditions.keys()) - given.keys()
-        known = {
-            *station_cap.conditions,
-            *station_cap.controls,
-            *station_cap.signals,
-            *(k for m in station_cap.signals.values() for b in m.bands or [] for k in b.when),
-        }
-        extra = conditions.keys() - known
-        if lacking:
-            verb = "bands use" if lacking <= used else "capability states"
-            has = set(required.signals) | set(conditions)
-            if value is not None:
-                has.add(str(signal_name))
+        for name in around:
+            entry = station_cap.conditions.get(name)
+            if entry is not None and name not in room:
+                spec = entry.range if entry.range is not None else entry.options or None
+                if stated := _stated_by(spec, entry.unit):
+                    room = {**room, name: stated}
+        if room:
+            where = " and ".join(f"{n} {room[n].text()}" for n in _SURROUNDINGS if n in room)
             fit.unchecked.append(
-                f"{label}can't check: the instrument's {verb} {_names(used | lacking)}; "
-                f"the part gives {_names(has & given.keys())}"
+                f"{label}the instrument's data holds at {where} around it; "
+                "check that it stands in that range"
             )
-        elif extra:
-            fit.unchecked.append(
-                f"{label}can't check: the part gives {_names(extra)}; "
-                "the instrument states nothing about it"
-            )
-        if signal is None or signal_name is None:
-            continue
-
-        # The signal's own value is bounded by its range, else by what its bands state.
-        if value is not None and signal.range is None:
-            ranges: list[_Need] = [
-                found
-                for band in bands
-                if band.range is not None
-                and (found := _reading(band.range, band.unit or signal.unit))
-            ]
-            if ranges and len(ranges) == len(bands) and not _within(value, ranges):
-                fit.beyond.append(label + _beyond(signal_name, value, ranges))
-
-        _sweep_bands(fit, signal, signal_name, value, given, fallback, label)
 
     fit.beyond = list(dict.fromkeys(fit.beyond))
     fit.gaps = list(dict.fromkeys(fit.gaps))
     fit.unchecked = list(dict.fromkeys(fit.unchecked))
     return fit
+
+
+def _compare_point(
+    fit: _Fit,
+    station_cap: StationCapability,
+    required: CapabilityRequirement,
+    signal: Signal | None,
+    signal_name: str | None,
+    value: tuple[float, float] | None,
+    conditions: dict[str, _Need],
+    stimulus: dict[str, _Need],
+    around: set[str],
+    label: str,
+) -> None:
+    """Add to *fit* how one value, or its conditions alone, compares with *signal*, whose
+    bands are those of one place. The names in *around* are the instrument's surroundings."""
+    compared = {name: need for name, need in conditions.items() if name not in around}
+    for name, need in compared.items():
+        limits, stated = _stated(station_cap, name, signal)
+        if limits and not _within(need, stated):
+            fit.beyond.append(label + _beyond(name, need, stated))
+
+    own: dict[str, _Need] = {signal_name: value} if signal_name and value is not None else {}
+    others = {name: need for name, need in stimulus.items() if name not in around}
+    given: dict[str, _Need] = own | others | compared | own  # the signal named first
+    for name, entry in (station_cap.conditions | station_cap.controls).items():
+        if name not in given and name not in around and entry.default is not None:
+            given[name] = [_default_of(entry)]
+
+    fallback = signal is not None and bool(signal.range or signal.accuracy or signal.resolution)
+    bands = (signal.bands or []) if signal is not None else []
+    used = set() if fallback else {key for band in bands for key in band.when} - around
+    lacking = (used | station_cap.conditions.keys()) - given.keys() - around
+    known = {
+        *station_cap.conditions,
+        *station_cap.controls,
+        *station_cap.signals,
+        *(k for m in station_cap.signals.values() for b in m.bands or [] for k in b.when),
+    }
+    extra = conditions.keys() - known
+    if lacking:
+        verb = "bands use" if lacking <= used else "capability states"
+        has = set(required.signals) | set(conditions)
+        if value is not None:
+            has.add(str(signal_name))
+        fit.unchecked.append(
+            f"{label}can't check: the instrument's {verb} {_names(used | lacking)}; "
+            f"the part gives {_names(has & given.keys())}"
+        )
+    elif extra:
+        fit.unchecked.append(
+            f"{label}can't check: the part gives {_names(extra)}; "
+            "the instrument states nothing about it"
+        )
+    if signal is None or signal_name is None:
+        return
+
+    # The signal's own value is bounded by its range, else by what its bands state.
+    if value is not None and signal.range is None:
+        ranges: list[_Need] = [
+            found
+            for band in bands
+            if band.range is not None and (found := _reading(band.range, band.unit or signal.unit))
+        ]
+        if ranges and len(ranges) == len(bands) and not _within(value, ranges):
+            fit.beyond.append(label + _beyond(signal_name, value, ranges))
+
+    _sweep_bands(fit, signal, signal_name, value, given, fallback, label, around)
 
 
 # -----------------------------------------------------------------------------
