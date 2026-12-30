@@ -262,7 +262,6 @@ from testerkit.pytest_plugin.autouse import (
     end_item_vector,
     limits_of,
     note_break,
-    warn_of_shared_loops,
 )
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
@@ -1726,7 +1725,6 @@ def _start_after_collection(session: pytest.Session) -> None:
         station_model = load_run_station(config)
         if station_model is not None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
-        warn_of_shared_loops(session)
     # What can be known now is checked before anything connects or anyone is asked for a serial.
     _check_limit_names(session)
     _check_launch(session)

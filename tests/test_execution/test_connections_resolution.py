@@ -788,7 +788,8 @@ def test_raising_inner_characteristic_loop_does_not_leak_into_next_test(
 def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Pytester) -> None:
     """Limits on two characteristics: the plain loop stops, ``for_characteristic`` does not.
 
-    One run holds every case, and the run warns before the first step.
+    One run holds every case. Nothing warns before a loop is at a wrong pin: what a test does
+    with its connections is known only then (#365).
     """
     pytester.makeini(_INI)
     _write_two_char_part(pytester)
@@ -822,6 +823,10 @@ def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Py
                 for conn in context.connections.for_characteristic("idle_current"):
                     assert verify("i_idle", 0.05).uut_pin == "TP_VIN"
 
+            def test_by_name(context, verify):
+                context.connections["vout_measure"]
+                verify("v_rail", 3.3)
+
             def test_break_in_nested_loops(context, verify):
                 for _ in context.connections.for_characteristic("rail_3v3"):
                     for _ in context.connections.for_characteristic("idle_current"):
@@ -849,8 +854,8 @@ def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Py
         ),
     )
     result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
-    result.assert_outcomes(passed=6)
-    assert str(result.stdout).count("ConfigWarning: test_plain_loop, ") == 1
+    result.assert_outcomes(passed=7)
+    assert "a loop over" not in str(result.stdout)
 
 
 def test_a_pin_two_characteristics_share_is_visited_for_each(pytester: pytest.Pytester) -> None:

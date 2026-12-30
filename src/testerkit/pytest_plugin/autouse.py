@@ -28,7 +28,6 @@ from testerkit.data.models import Outcome
 from testerkit.execution._state import (
     get_active_part_context,
     get_current_context,
-    get_current_site_index,
     push_active_characteristic,
     reset_active_characteristic,
     set_active_limits,
@@ -57,7 +56,6 @@ from testerkit.models.test_config import (
 )
 from testerkit.pytest_plugin.helpers import (
     item_conditions,
-    load_chosen_fixture,
     safe_get_session_fixture,
     select_part,
     state_node,
@@ -218,50 +216,6 @@ def characteristic_connections(
         return resolve_test_connections(characteristics, None, spec, fixture)[0]
     except (ConfigError, ConnectionResolutionError, ValidationError, pytest.UsageError):
         return []
-
-
-def warn_of_shared_loops(session: pytest.Session) -> None:
-    """Before anything is powered: name the steps whose loop would visit pins of several
-    characteristics only because their limits do, as limits at the top of a sequence make every
-    step's. A check in such a loop stops the step (:func:`run_scope._refuse_another_pin`). A
-    test may handle it, so this is a warning, and stating ``characteristics:`` or
-    ``connections:`` on the step answers it.
-    """
-    config = session.config
-    fixture, chosen = load_chosen_fixture(config), select_part(config)
-    if fixture is None or chosen is None:
-        return
-    site = get_current_site_index()
-    if site < len(fixture.sites):
-        fixture = fixture.model_copy(update={"connections": fixture.site_connections(site)})
-    spec = SimpleNamespace(part=load_part(chosen[0]))
-    steps: dict[str, None] = {}
-    named: dict[str, None] = {}
-    for item in session.items:
-        if any(
-            next(iter(field_markers(item, f"testerkit_{key}")), None) is not None
-            for key in ("characteristics", "connections")
-        ):
-            continue
-        try:
-            characteristics = _scope_characteristics(item, limits_of(item)[0])
-            connections, owners = resolve_test_connections(characteristics, None, spec, fixture)
-        except (ConfigError, ConnectionResolutionError, ValidationError):
-            continue  # the step itself reports it
-        found = dict.fromkeys(char for chars in owners.values() for char in chars)
-        # A characteristic that is not at every connection has a pin that is not its own.
-        partial = any(char not in chars for chars in owners.values() for char in found)
-        if len({c.uut_pin or c.net for c in connections}) > 1 and partial:
-            steps[item.nodeid.split("[")[0].rsplit("::", 1)[-1]] = None
-            named.update(found)
-    if steps:
-        show_config_warning(
-            f"{', '.join(steps)}: a loop over `context.connections` visits the pins of "
-            f"{', '.join(named)}, because the step has limits on all of them. A check in that "
-            "loop stops the step at a pin that is not its own. Fix: put each limit on the step "
-            "that uses it. If the test loops over `context.connections.for_characteristic(...)`, "
-            "list them in the step's `characteristics:` and this warning goes away.",
-        )
 
 
 @pytest.fixture(autouse=True)
