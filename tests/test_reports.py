@@ -38,6 +38,8 @@ def sample_run():
         ended_at=datetime(2026, 2, 7, 12, 5, 0, tzinfo=UTC),
         uut=UUT(serial="SN-001", part_number="PN-100", revision="A"),
         station_definition="bench_01",
+        station_name="Power bench",
+        station_serial_number="BENCH-1",
         part_definition="widget_v1",
         part_name="Widget",
         operator_id="test_op",
@@ -208,6 +210,7 @@ class TestGenerateReport:
         assert out.exists()
         html = out.read_text()
         assert "Test Report" in html
+        assert "Power bench · BENCH-1" in html
         assert "SN-001" in html
         assert "vout" in html
 
@@ -327,6 +330,7 @@ class TestCLI:
         )
         assert result.exit_code == 0
         assert "SN-001" in result.output
+        assert "Station: Power bench · BENCH-1" in result.output
 
 
 class TestReportTimezone:
