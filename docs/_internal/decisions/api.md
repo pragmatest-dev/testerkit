@@ -142,3 +142,8 @@ also means V or A. `require_fixture_serial` becomes `require_fixture_serial_numb
 `require_spec_links` (Y270). *Why:* a reading passes it by naming either one, and both are words of the part
 file; "spec" also means an instrument's accuracy. *Considered:* `require_characteristics`, which would not say
 that a pin is enough. *Built with the policies (#285). Part of #240.*
+
+**Y384 – Where a setting comes from is `sequence_default`, `profile_default`, `removed_by_profile` or
+`removed_by_step` (2026-12-30)** in the API and MCP, with underscores in place of spaces, beside `profile` and
+`step`. A screen writes them with spaces. *Why:* every other fixed value is written that way. `env-launch`
+goes from the allowed values of `run_config.json`: nothing ever wrote it. *Part of #249.*
