@@ -332,6 +332,13 @@ def metrics_pareto(
 @metrics_group.command("ppk")
 @_base_filters
 @click.option("--min-samples", default=10, help="Minimum sample count")
+@click.option(
+    "--readings",
+    type=click.Choice(["first", "last", "all"]),
+    default="first",
+    show_default=True,
+    help="Which readings count when a unit was measured more than once.",
+)
 def metrics_ppk(
     data_dir,
     phase,
@@ -344,6 +351,7 @@ def metrics_ppk(
     sequence,
     utc_mode,
     min_samples,
+    readings,
     as_json,
 ):
     """Process performance (Ppk/Pp) per measurement."""
@@ -359,6 +367,7 @@ def metrics_ppk(
             since=since,
             until=until_date,
             min_samples=min_samples,
+            readings=readings,
         )
 
         if not rows:
@@ -373,9 +382,10 @@ def metrics_ppk(
 
         click.echo(
             f"{'Measurement':<24} {'Characteristic':<16} {'Pin':<10} {'Unit':<6} "
-            f"{'N':>5} {'Mean':>10} {'Sigma':>10} {'Ppk':>7} {'Pp':>7}"
+            f"{'N':>5} {'Left out':>8} {'Mean':>10} {'Sigma':>10} {'Ppk':>7} {'Pp':>7}  "
+            "Step, conditions"
         )
-        click.echo("-" * 102)
+        click.echo("-" * 129)
         for r in rows:
             name = str(r.measurement_name)
             if len(name) > 22:
@@ -390,9 +400,12 @@ def metrics_ppk(
             pp_val = f"{r.pp:.3f}" if r.pp is not None else "N/A"
             unit = r.measurement_unit or "-"
             click.echo(
-                f"{name:<24} {char:<16} {pin:<10} {unit:<6} {r.n or 0:>5} {r.mean or 0:>10.4f} "
-                f"{r.sigma or 0:>10.4f} {ppk_val:>7} {pp_val:>7}"
+                f"{name:<24} {char:<16} {pin:<10} {unit:<6} {r.n or 0:>5} "
+                f"{r.readings_left_out:>8} {r.mean or 0:>10.4f} "
+                f"{r.sigma or 0:>10.4f} {ppk_val:>7} {pp_val:>7}  "
+                f"{r.step_path or '-'}, {r.conditions}"
             )
+        click.echo(f"Readings of each unit: {readings}.")
 
 
 @metrics_group.command("trend")

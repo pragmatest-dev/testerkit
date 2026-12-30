@@ -220,7 +220,7 @@ def test_runs_without_a_reading_hide_development() -> None:
         time_loss = q.time_loss(part=part, sequence="ict")
         assert q.development_hidden(part=part, sequence="ict")
         assert not q.only_development_in_view(part=part, sequence="ict")
-        assert not q.development_hidden(part=part, sequence="ict", readings=True)
+        assert not q.development_hidden(part=part, sequence="ict", readings_only=True)
     assert ict is not None and overall is not None
     assert (ict.total_runs, _units(ict)) == (3, (3, 0, 0))
     assert (overall.total_runs, _units(overall)) == (4, (4, 1, 1))

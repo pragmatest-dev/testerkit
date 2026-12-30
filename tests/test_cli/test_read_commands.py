@@ -67,6 +67,7 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
         ],
         "top_n": [("metrics pareto", "top_n")],
         "min_samples": [("metrics ppk", "min_samples")],
+        "readings": [("metrics ppk", "readings")],
     },
     "testerkit_discover": {"protocols": [("discover", "protocols")]},
     "testerkit_prompts": {

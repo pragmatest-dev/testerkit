@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
@@ -274,12 +275,18 @@ class ParetoRow(BaseModel):
         }
 
 
+ReadingChoice = Literal["first", "last", "all"]
+"""Which readings of a unit Ppk uses when the unit was measured more than once."""
+
+
 class PpkRow(BaseModel):
-    """One row from :meth:`MeasurementsQuery.ppk` — one homogeneous population:
-    one (part, station, measurement_name, characteristic, uut_pin) sharing a
-    single spec limit pair, with readings and limits in ``measurement_unit``.
-    Splitting on characteristic / pin / limits keeps Ppk over a single distribution
-    instead of pooling differing specs under a shared name."""
+    """One row from :meth:`MeasurementsQuery.ppk`: one part, station, step, set of
+    conditions, measurement name, characteristic, pin and pair of limits, with readings and
+    limits in ``measurement_unit``.
+
+    ``conditions`` names the vector's inputs, and ``input_set_code`` is the code of that
+    input set. ``readings`` says which readings of a unit were used (``first``, ``last`` or
+    ``all``) and ``readings_left_out`` how many of the row's readings were not."""
 
     part: str
     station: str
@@ -287,6 +294,11 @@ class PpkRow(BaseModel):
     characteristic: str | None = None
     uut_pin: str | None = None
     measurement_unit: str | None = None
+    step_path: str | None = None
+    conditions: str | None = None
+    input_set_code: str | None = None
+    readings: str = "all"
+    readings_left_out: int = 0
     n: int
     mean: float | None = None
     sigma: float | None = None

@@ -812,6 +812,7 @@ Process performance (Ppk/Pp) per measurement.
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--min-samples` | `integer` | Minimum sample count  *(default: `10`)* |
+| `--readings` | `{first, last, all}` | Which readings count when a unit was measured more than once.  *(default: `first`)* |
 
 #### `testerkit metrics retest`
 

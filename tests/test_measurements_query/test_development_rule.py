@@ -249,6 +249,6 @@ def test_pareto_hides_development_beside_a_run_without_a_reading(
     with MeasurementsQuery() as q:
         assert q.development_hidden(part=errored_production_part)
         assert not q.only_development_in_view(part=errored_production_part)
-        assert not q.development_hidden(part=errored_production_part, readings=True)
-        assert q.only_development_in_view(part=errored_production_part, readings=True)
+        assert not q.development_hidden(part=errored_production_part, readings_only=True)
+        assert q.only_development_in_view(part=errored_production_part, readings_only=True)
     assert totals(errored_production_part) == [1]

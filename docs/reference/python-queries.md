@@ -167,7 +167,7 @@ Return the plottable column schema — curated fixed columns plus role-keyed fie
 
 #### `MeasurementsQuery.development_hidden`
 
-`MeasurementsQuery.development_hidden(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, readings: bool = False) → bool`
+`MeasurementsQuery.development_hidden(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, readings_only: bool = False) → bool`
 
 Whether the analytics hide `development` for these filters: no phase given and the data in view holds another phase (what a "development hidden" chip reports).
 
@@ -219,7 +219,7 @@ The measurement identities (step, name, characteristic ID, pin) seen on each par
 
 #### `MeasurementsQuery.only_development_in_view`
 
-`MeasurementsQuery.only_development_in_view(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, readings: bool = False) → bool`
+`MeasurementsQuery.only_development_in_view(*, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, readings_only: bool = False) → bool`
 
 Whether, with no phase given, the analytics show `development` because it is the only phase the data in view holds (and the view holds some).
 
@@ -237,7 +237,7 @@ Failure pareto analysis: top failure modes by count.
 
 #### `MeasurementsQuery.ppk`
 
-`MeasurementsQuery.ppk(field: str | FieldRef | None = None, *, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, min_samples: int = 10, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[PpkRow]`
+`MeasurementsQuery.ppk(field: str | FieldRef | None = None, *, part: str | list[str] | None = None, station: str | list[str] | None = None, phase: str | list[str] | None = None, since: str | None = None, until: str | None = None, min_samples: int = 10, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None, readings: ReadingChoice = 'first') → list[PpkRow]`
 
 Process performance (Ppk/Pp) per measurement.
 

@@ -60,11 +60,11 @@ Concept page: [Process capability](../analysis/process-capability.md)
 | Ppk | the smaller of (high limit − mean) / 3σ and (mean − low limit) / 3σ | [Process performance index](https://en.wikipedia.org/wiki/Process_performance_index) |
 | Pp | (high limit − low limit) / 6σ | the same |
 
-- **σ:** the sample standard deviation of all readings in the row, divided by n − 1.
-- **Counts:** all readings except `NaN` and infinity, from all attempts and all runs.
+- **σ:** the sample standard deviation of the readings in the row, divided by n − 1.
+- **Counts:** of each unit that was measured more than once, its first reading ever for that row, phase and sequence; with `--readings last` its last, with `all` every one. `NaN` and infinity are left out, and so are runs that haven't ended.
 - **One limit:** Ppk uses that limit, and Pp is empty.
 - **Empty:** without limits, or if σ is 0.
-- **One row for:** each part, station, measurement name, characteristic, pin, unit and pair of limits, with at least 10 readings, or `--min-samples`.
+- **One row for:** each part, station, step, set of conditions, measurement name, characteristic, pin, unit and pair of limits, with at least 10 readings, or `--min-samples`.
 - **Units:** readings and limits are converted to the unit of the latest reading. A unit that doesn't convert has a row of its own.
 - **Order:** lowest Ppk first.
 

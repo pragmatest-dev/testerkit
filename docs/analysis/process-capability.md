@@ -15,9 +15,21 @@ Cpk is a different number: it uses the variation inside small groups of readings
 
 ## Counted runs
 
-Ppk uses every reading that is a number, also from failed runs, [retries](../tests/retries.md), retests and runs that haven't ended.
+Ppk uses every reading that is a number, also from failed runs, from the runs that have ended.
 
-Readings go into one row if they have the same part, station, measurement name, [characteristic](../parts/characteristics.md), pin, unit and limits. A characteristic is the property of the part that was measured. A row needs at least 10 readings, or as many as you set with `--min-samples`. A measurement with fewer isn't in the table, even if it failed.
+**Each unit counts once.** When a unit was measured again, by a [retry](../tests/retries.md) or by another run, only its first reading counts. Capability numbers assume readings that don't depend on each other, and keeping the last reading of a unit mostly keeps the passes. A unit's first reading is its first ever for that part, phase and [sequence](../sequences/sequences.md), so a date or station filter never makes a later reading the first one.
+
+Choose other readings with `--readings`, or **Readings of each unit** on the screen:
+
+| Choice | Readings of a unit that count |
+|---|---|
+| `first`, the default | the first one |
+| `last` | the last one |
+| `all` | every one |
+
+The result names the choice, and `Left out` counts the readings of each row that weren't used.
+
+**Each step and set of conditions has its own row.** Readings go into one row if they have the same part, station, step, conditions, measurement name, [characteristic](../parts/characteristics.md), pin, unit and limits. The conditions are the inputs the reading was taken at, such as each load of a [sweep](../tests/sweeps.md). A characteristic is the property of the part that was measured. A row needs at least 10 readings, or as many as you set with `--min-samples`. A row with fewer isn't in the table, even if one of them failed. An input that is different every time, such as a time of day, gives every reading its own row.
 
 Readings and limits are converted to the unit of the latest reading first, so 3301 mV and 3.3 V are in one row, in the unit that the `Unit` column names. A reading in a unit that doesn't [convert](../reference/units.md), such as A among volts, has a row of its own. A reading without a unit goes with the others if they are all of one quantity. [`testerkit history`](diagnosis.md) converts in the same way.
 
@@ -50,15 +62,13 @@ The lowest Ppk comes first. `ripple` is in mV with a high limit of 50 mV, and `i
 
 **One reading can decide the number.** The failed 3.17 V reading of SN004 causes most of the spread of `v_rail`. Look at the readings in [Explore measurements](explore-measurements.md) and find out why it happened. It belongs in the Ppk unless you have shown that the measurement was wrong.
 
-**10 readings are few.** The [NIST handbook](https://www.itl.nist.gov/div898/handbook/pmc/section1/pmc16.htm) gives about 50 independent readings as large enough. Readings of the same board aren't independent.
-
-**Different conditions are mixed.** If a [sweep](../tests/sweeps.md) measures `v_rail` at three input voltages, all readings go into one row, and the difference between the voltages counts as variation. So do readings with the same name in different steps. Explore measurements keeps conditions apart.
+**10 readings are few.** The [NIST handbook](https://www.itl.nist.gov/div898/handbook/pmc/section1/pmc16.htm) gives about 50 independent readings as large enough.
 
 **`N/A` for Ppk** means that there is no limit or that all readings are equal.
 
 ## Screens and commands
 
-- **Command line:** `testerkit metrics ppk`. `--json` adds the part, station and limits of each row.
+- **Command line:** `testerkit metrics ppk`. `--readings` chooses the readings of each unit. `--json` adds the part, station, limits and code of the conditions of each row.
 - **[Metrics screen](../operator-ui/metrics.md):** the **Ppk** tab lists the 15 lowest, always with at least 10 readings.
 - **[HTTP API](../reference/http-api.md):** `GET /api/metrics/ppk`.
 

@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable, Sequence
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from testerkit.analysis.measurement_facets import (
     ColumnSchema,
@@ -31,6 +31,7 @@ from testerkit.analysis.measurement_facets import (
     ParametricRow,
     ParetoRow,
     PpkRow,
+    ReadingChoice,
     RetestRow,
     SummaryCounts,
     TimeLossRow,
@@ -41,6 +42,7 @@ from testerkit.analysis.measurement_facets import (
 from testerkit.config_errors import ConfigError
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
+from testerkit.data._input_sets import parse_input_set, set_label
 from testerkit.data._json_numbers import plain_json_sql
 from testerkit.data._sql_helpers import (
     glob_to_like_pattern,
@@ -64,6 +66,7 @@ from testerkit.data.read_models import (
     StationDayLabel,
     StationTimeRow,
     input_set_cells_select,
+    input_set_code_expr,
     input_set_days_select,
     input_sets_for_identity_select,
     local_input_set_include_types_select,
@@ -919,7 +922,7 @@ SELECT
     measurement_name,
     characteristic,
     uut_pin,
-    measurement_unit,
+    measurement_unit,{columns}
     COUNT(*) AS n,
     ROUND(AVG(measurement_value), 6) AS mean,
     ROUND(STDDEV_SAMP(measurement_value), 6) AS sigma,
@@ -941,16 +944,70 @@ SELECT
     END AS ppk
 FROM {source}
 GROUP BY part, station, measurement_name, characteristic, uut_pin, measurement_unit,
-    limit_low, limit_high
+    limit_low, limit_high{groups}
 HAVING COUNT(*) >= {min_samples}
 ORDER BY ppk ASC NULLS LAST
 """
 
-# Ppk of the readings as saved. testerkit-server compares its own Ppk with this query.
+# Ppk of all readings as saved, not split by step or conditions. testerkit-server compares
+# its own Ppk with this query.
 _PPK_SQL = _PPK_ROWS_SQL.format(
     source=f"({_PPK_READINGS_SQL}) AS readings",
+    columns="",
+    groups="",
     min_samples="{min_samples}",
 )
+
+# What one Ppk row holds, apart from part, station and unit of measure.
+_PPK_MEASURED = "step_path, measurement_name, characteristic, uut_pin, input_set"
+
+# The readings of ``MeasurementsQuery.ppk``. A reading of a run that has not ended has no
+# input set yet, so it is not among them.
+_PPK_UNIT_READINGS_SQL = f"""
+SELECT
+    COALESCE(uut_part_number, 'unknown') AS part,
+    COALESCE(station_hostname, 'unknown') AS station,
+    {_PPK_MEASURED},
+    measurement_value,
+    measurement_unit,
+    limit_low,
+    limit_high,
+    COALESCE(measurement_timestamp, run_started_at) AS taken_at,
+    COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit,
+    {_PHASE_EXPR} AS phase,
+    {sequence_expr()} AS sequence,
+    run_id,
+    run_started_at,
+    step_retry,
+    vector_retry,
+    {{in_view}} AS in_view
+FROM measurement_facts
+WHERE input_set IS NOT NULL
+    {{and_clauses}}
+"""
+
+# After ``in_one_unit``. A unit's readings are ordered over its whole history (of the phases and
+# sequences asked for), so a filter on station, lot, profile or dates never makes a later
+# reading the first one.
+_PPK_PICKED_SQL = """,
+ranked AS (
+    SELECT *, ROW_NUMBER() OVER (
+        PARTITION BY part, unit, phase, sequence, {measured}, measurement_unit,
+            limit_low, limit_high
+        ORDER BY run_started_at {order}, run_id {order}, step_retry {order},
+            vector_retry {order}, taken_at {order}
+    ) AS pick
+    FROM in_one_unit
+),
+viewed AS (
+    SELECT *, COUNT(*) FILTER (WHERE NOT ({kept})) OVER (
+        PARTITION BY part, station, {measured}, measurement_unit, limit_low, limit_high
+    ) AS left_out
+    FROM ranked
+    WHERE in_view AND isfinite(measurement_value)
+),
+kept AS (SELECT * FROM viewed WHERE {kept})
+"""
 
 _TREND_SQL = f"""
 WITH {_RUN_CTES}
@@ -1094,18 +1151,18 @@ class MeasurementsQuery:
         profile: str | list[str] | None = None,
         sequence: str | list[str] | None = None,
         *,
-        readings: bool = False,
+        readings_only: bool = False,
     ) -> str | list[str] | None:
         """The phase filter the analytics apply.
 
         A given phase is returned unchanged. With none given, ``development`` is hidden only
         when the data in view (the other filters) holds another phase: one existence check
         resolves ``None`` (hide development) or ``"all"`` (the view holds only development).
-        ``readings`` is for a metric that counts only readings: it looks at them, not at runs.
+        ``readings_only`` is for a metric that counts only readings: it looks at them, not at runs.
         """
         if _coerce_filter_values(phase):
             return phase
-        check = other_phase_in_view if readings else other_phase_runs_in_view
+        check = other_phase_in_view if readings_only else other_phase_runs_in_view
         if check(
             self._query_dicts,
             part=part,
@@ -1130,14 +1187,14 @@ class MeasurementsQuery:
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
         sequence: str | list[str] | None = None,
-        readings: bool = False,
+        readings_only: bool = False,
     ) -> bool:
         """Whether the analytics hide ``development`` for these filters: no phase given and
         the data in view holds another phase (what a "development hidden" chip reports).
-        Metrics that count runs look at the runs; ``readings=True`` answers for those that
+        Metrics that count runs look at the runs; ``readings_only=True`` answers for those that
         count only readings (Ppk, Pareto by measurement)."""
         found = self._effective_phase(
-            part, station, phase, since, until, lot, profile, sequence, readings=readings
+            part, station, phase, since, until, lot, profile, sequence, readings_only=readings_only
         )
         return found is None
 
@@ -1152,10 +1209,10 @@ class MeasurementsQuery:
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
         sequence: str | list[str] | None = None,
-        readings: bool = False,
+        readings_only: bool = False,
     ) -> bool:
         """Whether, with no phase given, the analytics show ``development`` because it is the
-        only phase the data in view holds (and the view holds some). ``readings`` as in
+        only phase the data in view holds (and the view holds some). ``readings_only`` as in
         ``development_hidden``."""
         if _coerce_filter_values(phase):
             return False  # a phase was given: the rule is not in play
@@ -1167,10 +1224,10 @@ class MeasurementsQuery:
             lot=lot,
             profile=profile,
             sequence=sequence,
-            readings=readings,
+            readings_only=readings_only,
         ):
             return False  # another phase exists: development is hidden, not shown alone
-        if not readings:
+        if not readings_only:
             # No other phase is in view, so any run there is a development run.
             return _runs_in_view(
                 self._query_dicts,
@@ -1373,7 +1430,7 @@ class MeasurementsQuery:
                 part=part,
                 station=station,
                 phase=self._effective_phase(
-                    part, station, phase, since, until, lot, profile, sequence, readings=True
+                    part, station, phase, since, until, lot, profile, sequence, readings_only=True
                 ),
                 since=since,
                 until=until,
@@ -1453,6 +1510,7 @@ class MeasurementsQuery:
         lot: str | list[str] | None = None,
         profile: str | list[str] | None = None,
         sequence: str | list[str] | None = None,
+        readings: ReadingChoice = "first",
     ) -> list[PpkRow]:
         """Process performance (Ppk/Pp) per measurement.
 
@@ -1461,13 +1519,18 @@ class MeasurementsQuery:
         is an error (outputs have no limits). ``None`` includes all
         measurements (existing behavior).
 
-        Returns one row per homogeneous population — (part, station,
-        measurement_name, characteristic, uut_pin) sharing a single spec
-        limit pair — so Ppk is computed over one distribution rather than
-        pooling the same name across pins / characteristics / differing specs.
-        Readings and limits are first converted to the unit of the latest
+        Returns one row per part, station, step, set of conditions (the vector's inputs),
+        measurement name, characteristic, pin and pair of limits, so Ppk is computed over one
+        distribution. Readings and limits are first converted to the unit of the latest
         reading; a unit that doesn't convert to it has rows of its own.
+
+        ``readings`` says which readings of a unit count when it was measured more than once:
+        ``first`` (its first ever, for that row, phase and sequence), ``last`` or ``all``.
+        ``station``, ``lot``, ``profile``, ``since`` and ``until`` choose which of those are
+        counted. Readings of a run that has not ended are not used.
         """
+        if readings not in get_args(ReadingChoice):
+            raise ValueError(f"readings must be 'first', 'last' or 'all', not {readings!r}")
         name_clause = ""
         if field is not None:
             resolved = _resolve_selector(field)
@@ -1482,25 +1545,70 @@ class MeasurementsQuery:
                         "Outputs and inputs have no limits — use histogram() for distributions."
                     )
                 name_clause = f"\n    AND measurement_name = '{sql_escape(ref.name)}'"
-        base_and = _build_and_clauses(
-            part=part,
-            station=station,
-            phase=self._effective_phase(
-                part, station, phase, since, until, lot, profile, sequence, readings=True
-            ),
-            since=since,
-            until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+        phase = self._effective_phase(
+            part, station, phase, since, until, lot, profile, sequence, readings_only=True
         )
-        readings = self._in_one_unit(
-            _PPK_READINGS_SQL.format(and_clauses=base_and + name_clause),
-            key="part, station, measurement_name, characteristic, uut_pin",
-            numbers=("measurement_value", "limit_low", "limit_high"),
+        history: dict[str, Any] = {"part": part, "phase": phase, "sequence": sequence}
+        picks: dict[str, Any] = {
+            "station": station,
+            "lot": lot,
+            "profile": profile,
+            "since": since,
+            "until": until,
+        }
+        if readings == "all":
+            # No history to look at, so the filters narrow the scan itself.
+            and_clauses = _build_and_clauses(**history, **picks)
+            in_view = "TRUE"
+        else:
+            # The first reading is never after ``until``, the last never before ``since``.
+            window = (None, until) if readings == "first" else (since, None)
+            and_clauses = "".join(
+                f"\n    AND {clause}" for clause in _run_window_clauses(*window)
+            ) + _build_and_clauses(**history)
+            in_view = " AND ".join(
+                _build_filter_clauses(
+                    **picks,
+                    phase="all",
+                    lot_expr="uut_lot_number",
+                    profile_expr="profile_id",
+                    station_expr="COALESCE(station_hostname, 'unknown')",
+                    date_expr=_STATION_DAY,
+                )
+            )
+        source = _PPK_UNIT_READINGS_SQL.format(
+            in_view=in_view or "TRUE", and_clauses=and_clauses + name_clause
         )
-        sql = readings + _PPK_ROWS_SQL.format(source="in_one_unit", min_samples=int(min_samples))
-        return [PpkRow(**r) for r in self._query_dicts(sql)]
+        sql = (
+            self._in_one_unit(
+                source,
+                key=f"part, {_PPK_MEASURED}",
+                numbers=("measurement_value", "limit_low", "limit_high"),
+            )
+            + _PPK_PICKED_SQL.format(
+                measured=_PPK_MEASURED,
+                order="DESC" if readings == "last" else "ASC",
+                kept="TRUE" if readings == "all" else "pick = 1",
+            )
+            + _PPK_ROWS_SQL.format(
+                source="kept",
+                columns=(
+                    f"\n    step_path,\n    input_set,"
+                    f"\n    {input_set_code_expr('input_set')} AS input_set_code,"
+                    f"\n    '{readings}' AS readings,"
+                    "\n    ANY_VALUE(left_out) AS readings_left_out,"
+                ),
+                groups=", step_path, input_set",
+                min_samples=int(min_samples),
+            )
+        )
+        out: list[PpkRow] = []
+        for row in self._query_dicts(sql):
+            text = row.pop("input_set")
+            code = row["input_set_code"]
+            info = parse_input_set(InputSetsCatalogRow(input_set_code=code, input_set=text))
+            out.append(PpkRow(**row, conditions=set_label(info)))
+        return out
 
     def trend(
         self,

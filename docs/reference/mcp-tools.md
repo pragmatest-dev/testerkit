@@ -246,6 +246,7 @@ Query manufacturing-test analytics.
 | <a id="period"></a>`period` | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 | <a id="profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |
 | <a id="testerkit_metrics-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
+| <a id="readings"></a>`readings` | string | `first` | `first`, `last`, `all` | Which readings count when a unit was measured more than once: its `first` ever, its `last` or `all`. |
 | <a id="sequence_id"></a>`sequence_id` | string |  |  | Only runs of this sequence. |
 | <a id="testerkit_metrics-since"></a>`since` | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_metrics-station_hostname"></a>`station_hostname` | string |  |  | Only runs on the station with this computer name. |
