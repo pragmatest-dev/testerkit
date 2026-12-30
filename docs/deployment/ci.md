@@ -27,7 +27,7 @@ jobs:
 
 On another CI server, use the last three commands.
 
-No station file names the CI server, so the run uses `default_station` from `testerkit.yaml` or, without one, the only station file. With several station files and no default, the run doesn't start. Add the station to the `pytest` command, for example `--station bench_01`.
+No station file names the CI server, so the run uses `default_station` from `testerkit.yaml` or, without one, the only station file. With several station files and no default, the run doesn't start. Add the station to the `pytest` command, for example `--station-definition bench_01`.
 
 ## Mocks
 

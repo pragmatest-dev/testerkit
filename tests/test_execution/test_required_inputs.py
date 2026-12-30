@@ -460,7 +460,7 @@ def test_the_refused_keys_cover_every_run_column_and_flag(
             "uut_serial_number",
             "use `--uut-serial-number` / `TESTERKIT_UUT_SERIAL_NUMBER` and drop the key",
         ),
-        ("station", "use `--station` and drop the key"),
+        ("station", "use `--station-definition` and drop the key"),
         ("part", "use `--uut-part-number` / `TESTERKIT_UUT_PART_NUMBER` and drop the key"),
         ("station_hostname", "TesterKit records `station_hostname` itself; drop the key"),
     ],

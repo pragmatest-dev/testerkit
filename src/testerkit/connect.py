@@ -667,7 +667,7 @@ def connect(
     with this computer's ``hostname`` replaces the addresses of the station file.
 
     Args:
-        station: Station ID. If None, the station a run without ``--station`` chooses.
+        station: Station ID. If None, the station a run without ``--station-definition`` chooses.
         data_dir: Where to write events. Falls back to testerkit.yaml → TESTERKIT_HOME.
         mock: ``True`` uses mocks, ``False`` the real instruments. Left out: in a run, what
             the run uses; else what ``testerkit.yaml``, its profile and

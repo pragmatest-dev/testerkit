@@ -63,7 +63,9 @@ def test_the_asset_overrides_the_uut_resource_and_per_site_values(project):
         extra="uut_resource_name: COM7\nsites:\n  right:\n    uut_resource_name: COM8\n",
     )
 
-    fixture = load_chosen_fixture(_config(project, fixture="jig", fixture_serial_number="07"))
+    fixture = load_chosen_fixture(
+        _config(project, fixture_definition="jig", fixture_serial_number="07")
+    )
 
     assert fixture is not None
     assert fixture.uut_resource_name == "COM7"
@@ -76,7 +78,7 @@ def test_an_asset_naming_an_unknown_site_is_an_error(project):
     _asset(project, "jig_07", "07", extra="sites:\n  middle:\n    uut_resource_name: X\n")
 
     with pytest.raises(ConfigError, match="middle"):
-        load_chosen_fixture(_config(project, fixture="jig", fixture_serial_number="07"))
+        load_chosen_fixture(_config(project, fixture_definition="jig", fixture_serial_number="07"))
 
 
 def test_a_serial_from_the_environment_is_used_when_no_flag(project, monkeypatch):
@@ -84,7 +86,7 @@ def test_a_serial_from_the_environment_is_used_when_no_flag(project, monkeypatch
     _asset(project, "jig_07", "07")
     monkeypatch.setenv("TESTERKIT_FIXTURE_SERIAL_NUMBER", "07")
 
-    config = _config(project, fixture="jig")
+    config = _config(project, fixture_definition="jig")
 
     assert select_fixture_copy(config).asset is not None
     assert select_fixture_copy(config).serial_number == "07"
@@ -95,7 +97,9 @@ def test_a_serial_of_a_fixture_it_builds_on_is_accepted(project):
     _write(project, "fixtures", "jig", "name: Jig\nbase: family\n")
     _asset(project, "family_01", "01", fixture="family")
 
-    copy = select_fixture_copy(_config(project, fixture="jig", fixture_serial_number="01"))
+    copy = select_fixture_copy(
+        _config(project, fixture_definition="jig", fixture_serial_number="01")
+    )
 
     assert copy.asset is not None and copy.asset.fixture == "family"
 
@@ -106,13 +110,15 @@ def test_a_serial_of_another_definition_is_an_error_naming_both(project):
     _asset(project, "other_09", "09", fixture="other")
 
     with pytest.raises(ConfigError, match=r"other_09.*fixture other.*not to fixture 'jig'"):
-        select_fixture_copy(_config(project, fixture="jig", fixture_serial_number="09"))
+        select_fixture_copy(_config(project, fixture_definition="jig", fixture_serial_number="09"))
 
 
 def test_an_unknown_serial_is_a_new_copy_and_is_recorded(project):
     _write(project, "fixtures", "jig", _FIXTURE)
 
-    copy = select_fixture_copy(_config(project, fixture="jig", fixture_serial_number="NEW"))
+    copy = select_fixture_copy(
+        _config(project, fixture_definition="jig", fixture_serial_number="NEW")
+    )
 
     assert copy.asset is None
     assert copy.serial_number == "NEW"
@@ -121,7 +127,7 @@ def test_an_unknown_serial_is_a_new_copy_and_is_recorded(project):
 def test_no_serial_means_no_copy(project):
     _write(project, "fixtures", "jig", _FIXTURE)
 
-    copy = select_fixture_copy(_config(project, fixture="jig"))
+    copy = select_fixture_copy(_config(project, fixture_definition="jig"))
 
     assert (copy.asset, copy.serial_number) == (None, None)
 
@@ -134,7 +140,7 @@ def test_a_serial_is_ignored_when_no_fixture_is_chosen(project):
 
 def test_run_metadata_carries_the_fixture_serial_make_and_model(project):
     _write(project, "fixtures", "jig", _FIXTURE)
-    config = _config(project, fixture="jig", fixture_serial_number="NEW")
+    config = _config(project, fixture_definition="jig", fixture_serial_number="NEW")
     fixture = load_chosen_fixture(config)
 
     meta = build_run_metadata(

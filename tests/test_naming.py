@@ -146,7 +146,7 @@ _NAMES_RENAMED_NAMES = {
     "src/testerkit/renamed.py",  # the errors for the old serial options and variables
 }
 # A line that declares a command's old option, to refuse it.
-_REFUSES_AN_OLD_OPTION = re.compile(r"^@_renamed\(.*$", re.MULTILINE)
+_REFUSES_AN_OLD_OPTION = re.compile(r"^.*\b_renamed\(.*$", re.MULTILINE)
 
 
 def _scanned_files() -> Iterator[Path]:

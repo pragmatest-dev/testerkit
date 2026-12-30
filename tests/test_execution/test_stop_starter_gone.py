@@ -215,7 +215,8 @@ class Terminal:
 def _pytest_command(project: Project, fixture: str, serials: str) -> list[str]:
     return [
         sys.executable, "-m", "pytest", str(project.path / "test_body.py"),
-        f"--fixture={project.path / fixture}", f"--station={project.path / 'station.yaml'}",
+        f"--fixture-definition={project.path / fixture}",
+        f"--station-definition={project.path / 'station.yaml'}",
         serials, f"--data-dir={resolve_data_dir()}",
         "-p", "no:cacheprovider", "-p", "no:randomly", "-s",
     ]  # fmt: skip

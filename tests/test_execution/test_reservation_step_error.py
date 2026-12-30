@@ -129,7 +129,7 @@ def test_reservations_are_released_when_step_setup_raises(
     monkeypatch.setenv("RELEASE_FILE", str(release_file))
     run_pytest(
         pytester,
-        "--station=release",
+        "--station-definition=release",
         "--mock-instruments",
         f"--uut-serial-number={uuid.uuid4().hex}",
     )
@@ -182,7 +182,10 @@ def test_step_reserves_roles_in_resource_order(
     order_file = pytester.path / "order.txt"
     monkeypatch.setenv("ORDER_FILE", str(order_file))
     run_pytest(
-        pytester, "--station=order", "--mock-instruments", f"--uut-serial-number={uuid.uuid4().hex}"
+        pytester,
+        "--station-definition=order",
+        "--mock-instruments",
+        f"--uut-serial-number={uuid.uuid4().hex}",
     )
     taken = [line.split() for line in order_file.read_text().splitlines()]
     assert [role for role, _ in taken] == ["b_second", "a_first"]
@@ -254,7 +257,7 @@ def test_every_reservation_failure_is_one_errored_step(
     serial = uuid.uuid4().hex
     result = run_pytest(
         pytester,
-        "--station=refuse",
+        "--station-definition=refuse",
         "--mock-instruments",
         f"--uut-serial-number={serial}",
         "-p",
@@ -298,7 +301,7 @@ def _failing_once(pytester: pytest.Pytester, tests: str) -> pytest.RunResult:
     pytester.makeconftest(FAIL_ONCE)
     return run_pytest(
         pytester,
-        "--station=refuse",
+        "--station-definition=refuse",
         "--mock-instruments",
         f"--uut-serial-number={uuid.uuid4().hex}",
         "-p",
@@ -389,7 +392,7 @@ def test_every_fixture_the_rerun_sets_up_is_torn_down(pytester: pytest.Pytester)
     pytester.makeconftest(FAIL_ONCE)
     result = run_pytest(
         pytester,
-        "--station=refuse",
+        "--station-definition=refuse",
         "--mock-instruments",
         f"--uut-serial-number={uuid.uuid4().hex}",
         "-p",

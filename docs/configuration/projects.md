@@ -37,7 +37,7 @@ Without a `testerkit.yaml`, tests run without defaults, and the results go to on
 
 **The project is the nearest folder with a `testerkit.yaml`,** starting at the folder you are in and going up. A run, a command and a script started in `tests/` use the same settings, profiles, definitions and data folder as one started in the project folder.
 
-A run looks up names in its own project only: a station name from another project isn't found. A `--station` or `--fixture` path to a file of another project, also through a link, stops the run. So does a path into a project when the run has none: start `pytest` in that project.
+A run looks up names in its own project only: a station name from another project isn't found. A `--station-definition` or `--fixture-definition` path to a file of another project, also through a link, stops the run. So does a path into a project when the run has none: start `pytest` in that project.
 
 In a git repository with several projects, each needs its own `testerkit.yaml` and its own pytest settings, in `pytest.ini` or a pytest section of `pyproject.toml`. Without these, a run may not find the sequence's tests. When the folder you start `pytest` in and pytest's [root folder](https://docs.pytest.org/en/stable/reference/customize.html#rootdir) are in two different projects, the run stops before the first test and names both.
 

@@ -1,5 +1,5 @@
-"""The serial number options and variables that have the long name now (Y353). The old ones are
-errors that give the new one."""
+"""The options and variables that have the long name now (Y353, Y354). The old ones are errors
+that give the new one."""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ import os
 
 from testerkit.config_errors import ConfigError
 
-SERIAL_OPTIONS = {
+OPTIONS = {
+    "--station": "--station-definition",
+    "--fixture": "--fixture-definition",
     "--uut-serial": "--uut-serial-number",
     "--uut-serials": "--uut-serial-numbers",
     "--fixture-serial": "--fixture-serial-number",

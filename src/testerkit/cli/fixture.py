@@ -177,8 +177,14 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
 
 @fixture.command("check")
 @argument("name", help="Name of the file in fixtures/ without .yaml.")
-@click.option("--station", "station_id", default=None, help="Station whose roles to check against.")
-@click.option("--part", "part_id", default=None, help="Part whose pins to check against.")
+@click.option(
+    "--station-definition", "station_id", default=None, help="Station whose roles to check against."
+)
+@_renamed("--station", "--station-definition")
+@click.option(
+    "--part-definition", "part_id", default=None, help="Part whose pins to check against."
+)
+@_renamed("--part", "--part-definition")
 @click.option(
     "--fixture-serial-number", default=None, help="Check the fixture copy with this serial."
 )
@@ -194,7 +200,8 @@ def fixture_check(
     reported like `station check`. Exits 1 on any problem.
 
     Example:
-        testerkit fixture check buck_3v3_bench --station bench_01 --part buck_3v3
+        testerkit fixture check buck_3v3_bench \
+            --station-definition bench_01 --part-definition buck_3v3
     """
     failed = False
     try:
@@ -204,7 +211,9 @@ def fixture_check(
         selected = get_part(part_id) if part_id else None
         if part_id and selected is None:
             raise ConfigError(
-                field="--part", problem=f"no part definition {part_id!r}", fix="check `part list`"
+                field="--part-definition",
+                problem=f"no part definition {part_id!r}",
+                fix="check `part list`",
             )
         try:
             station = select_station(station_id, None)[0]

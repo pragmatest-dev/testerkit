@@ -595,7 +595,9 @@ class TestSessionOpensOrphansOnTheSwitchesItUses:
         assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["101"]
         _switch_project(pytester, resource, "def test_x(mux):\n    pass\n")
         serial = uuid4().hex
-        result = pytester.runpytest_subprocess("--station=bench", f"--uut-serial-number={serial}")
+        result = pytester.runpytest_subprocess(
+            "--station-definition=bench", f"--uut-serial-number={serial}"
+        )
         result.assert_outcomes(passed=1)
         log = (pytester.path / "mux.log").read_text()
         assert log.splitlines()[0] == "open ['101']"  # opened before anything else touched it
@@ -616,7 +618,7 @@ class TestSessionOpensOrphansOnTheSwitchesItUses:
         _killed_owner(tmp_path, resource)
         _switch_project(pytester, resource, "def test_x(dmm):\n    pass\n")
         result = pytester.runpytest_subprocess(
-            "--station=bench", f"--uut-serial-number={uuid4().hex}"
+            "--station-definition=bench", f"--uut-serial-number={uuid4().hex}"
         )
         result.assert_outcomes(passed=1)
         assert not (pytester.path / "mux.log").exists()

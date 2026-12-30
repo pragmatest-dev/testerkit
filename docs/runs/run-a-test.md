@@ -58,13 +58,13 @@ Here `fixture` is pytest's word for a value that a test function takes as an arg
 The [station](../stations/stations.md) is the file that lists the bench's instruments, and the [fixture](../fixtures/fixtures.md) is the file that says how the unit is wired to them. To name them:
 
 ```bash
-pytest --uut-serial-number=SN001 --station=bench_01 --fixture=buck_3v3_bench
+pytest --uut-serial-number=SN001 --station-definition=bench_01 --fixture-definition=buck_3v3_bench
 ```
 
 A name without a file stops the start and lists the files there are:
 
 ```text
-ERROR: --station: --station 'bench_9' matches no station definition (found: bench_01)
+ERROR: --station-definition: --station-definition 'bench_9' matches no station definition (found: bench_01)
   Fix: name an existing station definition, or add stations/bench_9.yaml
 ```
 

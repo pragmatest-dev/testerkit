@@ -117,7 +117,7 @@ def test_two_fitting_fixtures_stop_in_development_and_list_them(
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert "more than one fixture fits" in output
     assert "bench" in output and "bench_hv" in output
-    assert "--fixture <id>" in output and "default_fixture" in output
+    assert "--fixture-definition <id>" in output and "default_fixture" in output
     assert "Traceback" not in output
 
 
@@ -139,7 +139,7 @@ def test_two_fitting_fixtures_in_ci_fail_at_once_naming_use_auto_answers(
 
     output = _output(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR, output
-    assert "--fixture <id>" in output and "TESTERKIT_USE_AUTO_ANSWERS" in output
+    assert "--fixture-definition <id>" in output and "TESTERKIT_USE_AUTO_ANSWERS" in output
     assert "TESTERKIT_USE_AUTO_ANSWERS=1" not in output
     assert "Traceback" not in output
     assert "test_wired" not in output.replace("test_probe.py", ""), "no test ran"
@@ -192,10 +192,10 @@ def test_a_characteristic_limit_runs_with_no_fixture_selected(pytester: pytest.P
 def test_flag_names_the_fixture_and_wins_over_the_fit_rule(pytester: pytest.Pytester) -> None:
     _project(pytester, _PINS, "bench", "bench_hv")
 
-    result = pytester.runpytest("--mock-instruments", "--fixture=bench_hv")
+    result = pytester.runpytest("--mock-instruments", "--fixture-definition=bench_hv")
 
     assert result.ret == pytest.ExitCode.OK, _output(result)
-    assert "fixture:  bench_hv   (--fixture)" in _output(result)
+    assert "fixture:  bench_hv   (--fixture-definition)" in _output(result)
 
 
 def test_default_fixture_is_announced(pytester: pytest.Pytester) -> None:
@@ -209,7 +209,7 @@ def test_default_fixture_is_announced(pytester: pytest.Pytester) -> None:
 
 @pytest.mark.parametrize(
     ("args", "yaml"),
-    [(["--fixture=ghost"], ""), ([], "default_fixture: ghost\n")],
+    [(["--fixture-definition=ghost"], ""), ([], "default_fixture: ghost\n")],
     ids=["flag", "default_fixture"],
 )
 def test_a_name_that_matches_no_file_stops(

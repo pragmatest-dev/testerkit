@@ -20,7 +20,7 @@ Code folders contain Python scripts:
 ```bash
 pytest                            # Run tests
 pytest --mock-instruments         # Run with mock instruments (precedence: CLI > TESTERKIT_MOCK_INSTRUMENTS env > testerkit.yaml mock_instruments: > false)
-pytest --station=my_bench         # Run against specific station (id or YAML path)
+pytest --station-definition=my_bench         # Run against specific station (id or YAML path)
 pytest --test-profile=production  # Apply a named profile
 
 testerkit init [name] [--tier bringup|bench|factory]  # Scaffold a new project (skip-if-exists)

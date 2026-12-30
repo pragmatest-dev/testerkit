@@ -222,27 +222,39 @@ def _new_copy(station_id: str, host: str, copies: list[StationAsset]) -> Station
         "Name of the file in stations/ without .yaml; left out, the station that a run would use."
     ),
 )
-@click.option("--station", default=None, help="The station to check, as pytest's --station.")
+@click.option(
+    "--station-definition",
+    default=None,
+    help="The station to check, as pytest's --station-definition.",
+)
+@_renamed("--station", "--station-definition")
 @click.option(
     "--station-serial-number", default=None, help="Check the station copy with this serial."
 )
 @_renamed("--station-serial", "--station-serial-number")
-def station_check(name: str | None, station: str | None, station_serial_number: str | None):
+def station_check(
+    name: str | None, station_definition: str | None, station_serial_number: str | None
+):
     """Connect every role as a run does, without tests, and report each one.
 
     Checks that each instrument answers, that what it reports matches the definition and
     the role's serial_number, and its calibration date (taken from the instrument's asset
     record when one matches). Exits 1 when any role fails. The station is chosen exactly as
-    a run chooses it: `--station-serial-number`, then NAME (or `--station`), then a station copy
-    naming this machine, a station file's `hostname:`, `default_station`, then the only station. The
-    first line says which station and why.
+    a run chooses it: `--station-serial-number`, then NAME (or
+    `--station-definition`), then a station copy naming this machine, a station file's
+    `hostname:`, `default_station`, then the only station. The first line says which station
+    and why.
 
     Example:
         testerkit station check bench_01
     """
-    if name and station and name != station:
-        raise click.UsageError(f"two stations named: {name!r} and --station {station!r}")
-    chosen, choice = load_or_exit(lambda: select_station(name or station, station_serial_number))
+    if name and station_definition and name != station_definition:
+        raise click.UsageError(
+            f"two stations named: {name!r} and --station-definition {station_definition!r}"
+        )
+    chosen, choice = load_or_exit(
+        lambda: select_station(name or station_definition, station_serial_number)
+    )
     serial = choice.copy.serial_number
     copy = f", copy {serial}" if serial else ""
     click.echo(f"station: {chosen.id}{copy} ({choice.reason})")

@@ -49,7 +49,7 @@ If several fit, the operator is asked which one is on the bench. In the `develop
 
 ```text
 ERROR: fixture: more than one fixture fits this part and station: buck_3v3_bench, load_board
-  Fix: pass --fixture <id>, or set default_fixture in testerkit.yaml
+  Fix: pass --fixture-definition <id>, or set default_fixture in testerkit.yaml
 ```
 
 [Run selection](../runs/run-selection.md) has the full order.

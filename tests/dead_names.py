@@ -20,6 +20,9 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
     "renamed serial option (now '-serial-number')": re.compile(
         r"--(?:uut|fixture|station)-serials?(?![\w-])"
     ),
+    "renamed station or fixture option (now '-definition')": re.compile(
+        r"--(?:station|fixture)(?![\w-])|fixture check[^\n]*--part(?![\w-])"
+    ),
     "renamed serial variable (now '_SERIAL_NUMBER')": re.compile(
         r"\bTESTERKIT_(?:UUT|FIXTURE)_SERIAL(?!_NUMBER)"
     ),

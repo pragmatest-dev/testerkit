@@ -29,8 +29,7 @@ of `--station` and `--fixture`; `--part` of `fixture check` is `--part-definitio
 gives the new one. The rule: when a result holds several things about a unit, station or fixture (its
 definition, its serial number, its computer), the option says which one. `--sequence`, `--operator` and
 `--test-profile` each name one thing and stay. *Why (owner):* "short aliases are easy later but we're still
-establishing base terminology for everyone". *Replaces the short forms that Y36 and Y278 allowed for these.
-Not built yet: #229.*
+establishing base terminology for everyone". *Replaces the short forms that Y36 and Y278 allowed for these.*
 
 **Y355 – `connector_pins:` in an instrument file gives each terminal one pin or a list of pins (2026-12-29),**
 in place of `connector_pin:`: `hi: 3`, `lo: [9, 10, 11]`, `shield: shell`. One value is read as a list of one.

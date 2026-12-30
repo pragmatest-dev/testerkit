@@ -61,7 +61,7 @@ The sections don't contain your test code. A limit written in a test, with a mar
 
 ## Launch settings
 
-`overrides` lists the options of the `pytest` command that choose or change the configuration, such as `--station`, `--test-profile` or `--mock-instruments`. `env_launch` lists the environment variables that do the same, such as `TESTERKIT_MOCK_INSTRUMENTS`. [Run configuration file](../reference/run-config-file.md) has both lists.
+`overrides` lists the options of the `pytest` command that choose or change the configuration, such as `--station-definition`, `--test-profile` or `--mock-instruments`. `env_launch` lists the environment variables that do the same, such as `TESTERKIT_MOCK_INSTRUMENTS`. [Run configuration file](../reference/run-config-file.md) has both lists.
 
 The serial number of the unit and the operator are not here. They are saved in the run itself.
 

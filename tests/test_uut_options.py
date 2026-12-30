@@ -15,7 +15,7 @@ from uuid import uuid4
 import pytest
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
-from testerkit.renamed import SERIAL_OPTIONS
+from testerkit.renamed import OPTIONS
 from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
@@ -123,8 +123,8 @@ def test_part_flag_was_removed_and_names_its_replacement(pytester_with_test):
     assert "--part=" not in "\n".join(help_result.outlines)
 
 
-@pytest.mark.parametrize(("old", "new"), list(SERIAL_OPTIONS.items()))
-def test_an_old_serial_option_gives_the_new_one(pytester, old: str, new: str) -> None:
+@pytest.mark.parametrize(("old", "new"), list(OPTIONS.items()))
+def test_an_old_option_gives_the_new_one(pytester, old: str, new: str) -> None:
     result = pytester.runpytest(f"{old}=SN1")
 
     assert result.ret == pytest.ExitCode.USAGE_ERROR

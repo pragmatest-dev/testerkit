@@ -139,7 +139,11 @@ def _run(
 ) -> tuple[pytest.RunResult, str]:
     serial = uuid.uuid4().hex
     result = run_pytest(
-        pytester, "--station=bench", f"--uut-serial-number={serial}", *args, crashes=crashes
+        pytester,
+        "--station-definition=bench",
+        f"--uut-serial-number={serial}",
+        *args,
+        crashes=crashes,
     )
     return result, serial
 
@@ -256,7 +260,7 @@ def test_a_steps_connection_names_its_instrument_and_switch(pytester: pytest.Pyt
         """,
         extra={"fixtures/fx.yaml": _FIXTURE_ROUTED},
     )
-    result, serial = _run(pytester, "--fixture=fx")
+    result, serial = _run(pytester, "--fixture-definition=fx")
     result.assert_outcomes(passed=1)
     # Connected up front (the run's first connect events say so), not when the step asked.
     events = _connected_events(serial)
@@ -334,7 +338,7 @@ def test_a_fixture_own_role_is_in_the_up_front_set(pytester: pytest.Pytester) ->
             )
         },
     )
-    result, serial = _run(pytester, "--fixture=fx")
+    result, serial = _run(pytester, "--fixture-definition=fx")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert "is not the one the role declares" in _text(result)
     assert not (pytester.path / "ran.txt").exists()
@@ -393,7 +397,7 @@ def test_pins_alone_does_not_take_every_role(pytester: pytest.Pytester) -> None:
             )
         },
     )
-    result, _ = _run(pytester, "--fixture=fx")
+    result, _ = _run(pytester, "--fixture-definition=fx")
     result.assert_outcomes(passed=1)
     assert (pytester.path / "connected_dmm.txt").exists()
     assert not (pytester.path / "connected_psu.txt").exists()
@@ -539,7 +543,9 @@ def test_a_test_that_looks_a_shared_role_up_by_name_is_refused_before_any_site_s
             )
         },
     )
-    result = run_pytest(pytester, "--station=bench", "--fixture=two", "-p", "no:randomly")
+    result = run_pytest(
+        pytester, "--station-definition=bench", "--fixture-definition=two", "-p", "no:randomly"
+    )
     assert result.ret == 4
     text = result.stdout.str()
     assert "the sites share the instruments psu" in text
@@ -621,7 +627,9 @@ def test_an_inherited_role_error_names_the_base_file(pytester: pytest.Pytester) 
         """,
         extra={"stations/bench_a.yaml": "base: bench\nhostname: nowhere.example\n"},
     )
-    result = run_pytest(pytester, "--station=bench_a", f"--uut-serial-number={uuid.uuid4().hex}")
+    result = run_pytest(
+        pytester, "--station-definition=bench_a", f"--uut-serial-number={uuid.uuid4().hex}"
+    )
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     text = _text(result)
     assert "bench.yaml" in text and "bench_a.yaml" not in text  # the base declares the role
@@ -648,7 +656,7 @@ def test_a_fixture_role_error_names_the_fixture_file(pytester: pytest.Pytester) 
             )
         },
     )
-    result, _ = _run(pytester, "--fixture=fx")
+    result, _ = _run(pytester, "--fixture-definition=fx")
     text = _text(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert "fx.yaml" in text and "instruments.jig" in text

@@ -91,7 +91,7 @@ and `testerkit-parts` (spec lookup) for the resolution order.
 | Symptom | Cause |
 |---|---|
 | a role fails to connect (`instruments["dmm"]`, `instrument("dmm")`, or before step 1) | the run stops: a lookup by name errors the step that asked, later steps do not start, and the run message names the role, its address and why (a `ConfigError`); a role every step takes up front stops the run before step 1 |
-| `--mock-instruments` set, but `psu`/`dmm` return an empty dict / are missing | no `station_config` resolved (no `--station`, no `stations/*.yaml`) — `--mock-instruments` swaps drivers for roles a station already declares; it does not invent roles |
+| `--mock-instruments` set, but `psu`/`dmm` return an empty dict / are missing | no `station_config` resolved (no `--station-definition`, no `stations/*.yaml`) — `--mock-instruments` swaps drivers for roles a station already declares; it does not invent roles |
 | a mocked call returns `None` instead of raising | a typo'd `mock_config:` key — the mock is built as `Mock(object, **mock_config)`; any attribute not in `mock_config` and not on `object` resolves to a no-op returning `None` |
 | `isinstance(dmm, MyDriverClass)` is `False` on a mocked instrument | same cause — the mock is `Mock(object, ...)`, not `Mock(MyDriverClass, ...)`; it doesn't inherit from the real driver |
 | `is not the one the role declares` (`IdentityMismatch`) | the instrument at the role's resource reports a different model or serial number than the role's definition `model:` or `serial_number:` — stops the run in every phase |

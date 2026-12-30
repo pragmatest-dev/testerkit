@@ -249,8 +249,8 @@ def test_two_roles_of_one_definition_with_nothing_to_tell_them_apart_is_an_error
 
 
 def test_station_names_the_station_as_pytest_does(project, connected):
-    assert _check("--station", "bench").output == _check("bench").output
-    assert "two stations named" in _check("bench", "--station", "other").output
+    assert _check("--station-definition", "bench").output == _check("bench").output
+    assert "two stations named" in _check("bench", "--station-definition", "other").output
 
 
 def test_an_unquoted_serial_is_not_suggested_back_as_the_number_read(project, connected):
@@ -274,3 +274,10 @@ def test_the_old_serial_option_gives_the_new_one():
 
     assert result.exit_code == 2
     assert "--station-serial is now --station-serial-number" in result.output
+
+
+def test_the_old_station_option_gives_the_new_one():
+    result = _check("--station", "bench")
+
+    assert result.exit_code == 2
+    assert "--station is now --station-definition" in result.output

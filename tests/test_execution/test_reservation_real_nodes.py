@@ -156,7 +156,7 @@ def test_tests_of_one_class_are_still_one_class_step(
     serial = "class-grouping-" + pytester.path.name
     result = run_pytest(
         pytester,
-        "--station=bench",
+        "--station-definition=bench",
         "--mock-instruments",
         f"--uut-serial-number={serial}",
         "tests/test_rail.py",
@@ -207,7 +207,7 @@ def test_two_classes_that_keep_and_take_in_opposite_orders_are_refused_before_an
     (pytester.path / "tests" / "test_opposite.py").write_text(OPPOSITE)
     result = run_pytest(
         pytester,
-        "--station=bench",
+        "--station-definition=bench",
         "--mock-instruments",
         f"--uut-serial-number=opposite-{pytester.path.name}",
         "tests/test_opposite.py",
@@ -258,8 +258,8 @@ def test_a_loop_that_only_appears_across_sites_is_refused_before_the_run(
     (pytester.path / "fixtures" / "two.yaml").write_text(TWO_SITES)
     result = run_pytest(
         pytester,
-        "--station=bench",
-        "--fixture=two",
+        "--station-definition=bench",
+        "--fixture-definition=two",
         "--mock-instruments",
         f"--uut-serial-numbers=a-{pytester.path.name},b-{pytester.path.name}",
         "tests/test_across.py",

@@ -84,7 +84,9 @@ class TestTemplatesAreNotSelectable:
         _station(project, "family", "name: Family\n")
         _station(project, "bench_a", "name: A\nbase: family\nhostname: elsewhere\n")
         config = self._config(project)
-        config.getoption = lambda name, default=None: "family" if name == "--station" else default
+        config.getoption = (
+            lambda name, default=None: "family" if name == "--station-definition" else default
+        )
 
         with pytest.raises(ConfigError) as info:
             select_station(config)
@@ -96,9 +98,11 @@ class TestTemplatesAreNotSelectable:
         _station(project, "family", "name: Family\n")
         real = _station(project, "bench_a", "name: A\nbase: family\nhostname: elsewhere\n")
         config = self._config(project)
-        config.getoption = lambda name, default=None: "bench_a" if name == "--station" else default
+        config.getoption = (
+            lambda name, default=None: "bench_a" if name == "--station-definition" else default
+        )
 
-        assert select_station(config) == (real, "--station")
+        assert select_station(config) == (real, "--station-definition")
 
     def test_a_base_station_with_only_a_location_is_selectable(self, project: Path) -> None:
         family = _station(project, "family", "name: Family\nlocation: Lab A\n")

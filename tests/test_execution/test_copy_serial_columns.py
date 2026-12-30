@@ -85,7 +85,7 @@ def test_the_fixture_copy_serial_is_a_run_column(
     result, session_id = _run(
         pytester,
         monkeypatch,
-        "--fixture=jig",
+        "--fixture-definition=jig",
         "--fixture-serial-number=FX-07",
         "--mock-instruments",
     )
@@ -121,7 +121,7 @@ def test_an_active_fixtures_reported_serial_fills_the_column_with_no_flag(
         _TEST.replace("def test_one(context, measure)", "def test_one(context, measure, jig)")
     )
 
-    result, session_id = _run(pytester, monkeypatch, "--fixture=jig")
+    result, session_id = _run(pytester, monkeypatch, "--fixture-definition=jig")
 
     result.assert_outcomes(passed=1)
     run = _stored_run(session_id)

@@ -86,7 +86,7 @@ def _run(
     )
     args = ["-p", "no:cacheprovider", f"--uut-serial-number=s-{uuid.uuid4().hex[:8]}"]
     if with_part:
-        args.append("--fixture=bench")
+        args.append("--fixture-definition=bench")
     return pytester.runpytest(*args)
 
 

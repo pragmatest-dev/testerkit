@@ -184,7 +184,11 @@ def test_tip_prints_once_in_a_multi_site_session(pytester: pytest.Pytester) -> N
         yaml.safe_dump({"name": "Test Station", "instruments": {}})
     )
     result = run_pytest(
-        pytester, "--fixture=fixture.yaml", "--station=station.yaml", "--mock-instruments", "-v"
+        pytester,
+        "--fixture-definition=fixture.yaml",
+        "--station-definition=station.yaml",
+        "--mock-instruments",
+        "-v",
     )
     assert result.ret == 0, result.stdout.str() + result.stderr.str()
     assert "site[1]: PASS" in result.stdout.str()

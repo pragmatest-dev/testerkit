@@ -1231,7 +1231,12 @@ _PYTEST_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     ),
     "Station and fixture": (
         "runs/run-selection",
-        ("--fixture", "--fixture-serial-number", "--station", "--station-serial-number"),
+        (
+            "--fixture-definition",
+            "--fixture-serial-number",
+            "--station-definition",
+            "--station-serial-number",
+        ),
     ),
     "Sequence and profile": (
         "runs/run-selection",

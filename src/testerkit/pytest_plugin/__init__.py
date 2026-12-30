@@ -227,12 +227,12 @@ def _require_fixture_and_instruments(
         raise pytest.UsageError(
             f"The '{feature}' fixture needs a fixture and none was selected. "
             "A run picks the only fixture that fits the part and station; "
-            "otherwise pass --fixture <id> or set default_fixture in testerkit.yaml."
+            "otherwise pass --fixture-definition <id> or set default_fixture in testerkit.yaml."
         )
     if not instruments:
         raise pytest.UsageError(
             f"The '{feature}' fixture requires instruments. "
-            "Provide --station <path> or create a stations/*.yaml file."
+            "Provide --station-definition <path> or create a stations/*.yaml file."
         )
 
 
@@ -650,7 +650,7 @@ def _testerkit_mock_instruments(request) -> bool:
 
 @pytest.fixture(scope="session")
 def station_config(_testerkit_station_config) -> StationDefinition | None:
-    """Load station configuration resolved from ``--station``.
+    """Load station configuration resolved from ``--station-definition``.
 
     Also publishes the result to the active-station ContextVar so
     ``context.station`` can read it without taking the fixture as an
@@ -678,7 +678,7 @@ def _station_config_for(pytest_config: pytest.Config) -> StationDefinition | Non
 
 @pytest.fixture(scope="session")
 def fixture_config(_testerkit_fixture_config) -> FixtureDefinition | None:
-    """Load fixture configuration resolved from ``--fixture``.
+    """Load fixture configuration resolved from ``--fixture-definition``.
 
     Flattens ``sites[site_index]`` into a flat ``connections`` dict
     using the RESOLVED site_index (``get_current_site_index()`` — fed

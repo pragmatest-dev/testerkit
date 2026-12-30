@@ -149,7 +149,7 @@ test('Rerun Failed uses the failed run\'s unit, profile and station', async () =
   await project.rerunFailed(runs[0]);
   assert.equal(state.shown[0].options.value, 'A');
   assert.deepEqual(state.tasks[0].execution.args, ['-m', 'pytest', '--mock-instruments', '--uut-serial-number', 'A', '--test-profile', 'dev',
-    '--station', 'bench_02', 'sequences/rail.yaml::a', 'sequences/rail.yaml::c']);
+    '--station-definition', 'bench_02', 'sequences/rail.yaml::a', 'sequences/rail.yaml::c']);
 });
 
 test('without a serial number nothing runs', async () => {
@@ -216,7 +216,7 @@ test('a fixture with several sites asks for each unit, and a rerun tests one at 
   await project.rerunFailed(runs[0]);
   let { args } = state.tasks[1].execution;
   assert.deepEqual(args.slice(3, 7), ['--uut-serial-number', 'B', '--site', '1']);
-  assert.equal(args[args.indexOf('--fixture') + 1], 'dual', 'the run\'s fixture, not today\'s default');
+  assert.equal(args[args.indexOf('--fixture-definition') + 1], 'dual', 'the run\'s fixture, not today\'s default');
   project.defaults.default_fixture = 'dual';
   ran('B', 'failed', [step('a', 'failed')], { fixture_definition: 'single' });
   state.answers = ['B'];

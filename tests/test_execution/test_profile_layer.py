@@ -62,7 +62,7 @@ def _project(pytester: pytest.Pytester, profile: str, **sequences: str) -> Path:
     return path
 
 
-ARGS = ("--test-profile=p", "--station=bench", "--mock-instruments")
+ARGS = ("--test-profile=p", "--station-definition=bench", "--mock-instruments")
 
 
 def _collect(pytester: pytest.Pytester) -> str:

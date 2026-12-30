@@ -144,9 +144,9 @@ def test_every_launch_field_becomes_its_flag(
         "--uut-part-number=PN-100",
         "--uut-revision=B",
         "--uut-lot-number=LOT-7",
-        "--station=bench",
+        "--station-definition=bench",
         "--station-serial-number=ST-1",
-        "--fixture=fx",
+        "--fixture-definition=fx",
         "--fixture-serial-number=FX-1",
         "--sequence=buck",
         "--test-profile=prod",
@@ -216,7 +216,7 @@ def test_post_runs_with_the_launch_field_names_reaches_the_runner_argv(
     assert cmd_tail(captured) == [
         "--uut-serial-number=SN9",
         "--uut-part-number=PN-100",
-        "--station=bench",
+        "--station-definition=bench",
         "--operator=ann",
         "--mock-instruments",
     ]

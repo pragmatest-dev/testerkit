@@ -110,7 +110,7 @@ def validate_phase_wiring(
                     f"{owner}: {listed}"
                 ),
                 fix=(
-                    f"choose one of those stations (--station <id>), or add "
+                    f"choose one of those stations (--station-definition <id>), or add "
                     f"{station_chain[0]!r} to {owner}'s `stations:`"
                 ),
             )

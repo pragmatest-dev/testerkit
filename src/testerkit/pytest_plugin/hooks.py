@@ -415,7 +415,7 @@ from testerkit.pytest_plugin.unused_limits import (
     watch_step_limits,
 )
 from testerkit.pytest_plugin.vscode import report_final_attempts
-from testerkit.renamed import SERIAL_OPTIONS, check_renamed_variables
+from testerkit.renamed import OPTIONS, check_renamed_variables
 from testerkit.store import (
     check_definition_ids,
     check_fixture_fit,
@@ -799,7 +799,7 @@ def pytest_configure(config):
         raise pytest.UsageError("--part is now --uut-part-number (the run column name)")
     if config.getoption("--auto-confirm"):
         raise pytest.UsageError("--auto-confirm is now --use-auto-answers")
-    for old, new in SERIAL_OPTIONS.items():
+    for old, new in OPTIONS.items():
         if config.getoption(old) is not None:
             raise pytest.UsageError(f"{old} is now {new}")
     with _config_errors_as_usage():
@@ -1575,7 +1575,7 @@ def _check_station_wiring(config) -> None:
                     f"{profile.stations}"
                 ),
                 fix=(
-                    "add a station definition, pass --station <id>, or give a listed "
+                    "add a station definition, pass --station-definition <id>, or give a listed "
                     "station a `hostname:` that matches this machine"
                 ),
             )
@@ -3002,7 +3002,7 @@ def pytest_addoption(parser):
         help="UUT lot/batch number (mirrors TESTERKIT_UUT_LOT_NUMBER env var)",
     )
     group.addoption(
-        "--station",
+        "--station-definition",
         default=None,
         help="Station ID or YAML path. Bare id looks up "
         "``stations/<id>.yaml``; a value with ``/`` or ``.yaml``/"
@@ -3015,8 +3015,8 @@ def pytest_addoption(parser):
         "--station-serial-number",
         default=None,
         help="Serial number of the station copy to run on. Names the copy's asset record and "
-        "so the station definition it belongs to; with --station, it must be a copy of that "
-        "station. A serial no asset has is an error.",
+        "so the station definition it belongs to; with --station-definition, it must be a copy "
+        "of that station. A serial no asset has is an error.",
     )
     group.addoption(
         "--sequence",
@@ -3043,7 +3043,7 @@ def pytest_addoption(parser):
         "platform data dir)",
     )
     group.addoption("--part", default=None, help=argparse.SUPPRESS)
-    for old in SERIAL_OPTIONS:
+    for old in OPTIONS:
         group.addoption(old, default=None, help=argparse.SUPPRESS)
     group.addoption(
         "--auto-confirm", action="store_true", dest="old_auto_confirm", help=argparse.SUPPRESS
@@ -3076,7 +3076,7 @@ def pytest_addoption(parser):
         "and a profile's or testerkit.yaml's `mock_instruments: true`).",
     )
     group.addoption(
-        "--fixture",
+        "--fixture-definition",
         default=None,
         help="Fixture ID or YAML path. Bare id looks up "
         "``fixtures/<id>.yaml``; a value with ``/`` or ``.yaml``/"

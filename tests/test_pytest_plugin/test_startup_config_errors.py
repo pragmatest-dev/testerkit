@@ -172,7 +172,7 @@ def test_default_station_naming_no_file_is_a_usage_error(pytester: pytest.Pytest
 def test_station_flag_naming_no_file_is_a_usage_error(pytester: pytest.Pytester) -> None:
     _station_project(pytester)
 
-    result = pytester.runpytest("--station=nope")
+    result = pytester.runpytest("--station-definition=nope")
 
     output = _assert_clean_usage_error(result)
     assert "nope" in output
@@ -184,7 +184,7 @@ def test_fixture_stations_mismatch_stops_the_run_once(pytester: pytest.Pytester)
     (pytester.path / "fixtures").mkdir()
     (pytester.path / "fixtures" / "fix.yaml").write_text("parts: [prod]\nstations: [nope]\n")
 
-    result = pytester.runpytest("--fixture=fix")
+    result = pytester.runpytest("--fixture-definition=fix")
 
     output = _assert_clean_usage_error(result)
     assert "lists station `nope`, but no station definition has that id" in output
@@ -203,7 +203,7 @@ def test_multi_site_fixture_stations_mismatch_stops_the_run(pytester: pytest.Pyt
         + _SITE.format(name="r")
     )
 
-    result = pytester.runpytest("--fixture=fix", "--site=0")
+    result = pytester.runpytest("--fixture-definition=fix", "--site=0")
 
     output = _assert_clean_usage_error(result)
     assert "lists station `nope`, but no station definition has that id" in output
@@ -221,6 +221,6 @@ def test_station_chain_is_read_from_the_station_files_own_project(
     (other / "mid.yaml").write_text("name: Mid\nbase: family\n")
     (other / "leaf.yaml").write_text("name: Leaf\nbase: mid\n")
 
-    result = pytester.runpytest(f"--station={other / 'leaf.yaml'}", "--test-profile=p")
+    result = pytester.runpytest(f"--station-definition={other / 'leaf.yaml'}", "--test-profile=p")
 
     assert result.ret == pytest.ExitCode.OK, result.stdout.str()

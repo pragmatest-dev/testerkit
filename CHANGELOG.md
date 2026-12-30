@@ -13,7 +13,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 ### Changed
 
 - **Breaking:** the list of condition names in `testerkit.yaml` is `condition_names:`, not `dimensions:` (Y352). The old key is an error. Rename it.
-- **Breaking:** a serial number is `-serial-number` in every option of `pytest` and `testerkit` and in every environment variable (Y353). An old option is an error, and so is an old variable that is set. Change it in your scripts, `addopts` and CI:
+- **Breaking:** options of `pytest` and `testerkit` and environment variables say which thing they name: a serial number is `-serial-number` (Y353), and a station, fixture or part file is `-definition` (Y354). An old option is an error, and so is an old variable that is set. Change it in your scripts, `addopts` and CI:
 
   | Old | New |
   |---|---|
@@ -21,6 +21,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   | `--uut-serials` | `--uut-serial-numbers` |
   | `--fixture-serial` | `--fixture-serial-number` |
   | `--station-serial` | `--station-serial-number` |
+  | `--station` | `--station-definition` |
+  | `--fixture` | `--fixture-definition` |
+  | `testerkit fixture check --part` | `testerkit fixture check --part-definition` |
   | `TESTERKIT_UUT_SERIAL` | `TESTERKIT_UUT_SERIAL_NUMBER` |
   | `TESTERKIT_UUT_SERIAL_SITE_<index>` | `TESTERKIT_UUT_SERIAL_NUMBER_SITE_<index>` |
   | `TESTERKIT_FIXTURE_SERIAL` | `TESTERKIT_FIXTURE_SERIAL_NUMBER` |

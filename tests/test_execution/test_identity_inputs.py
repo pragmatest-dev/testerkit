@@ -679,7 +679,7 @@ def test_an_active_fixture_connects_once_and_the_tests_use_that_connection(
         "def test_a(instruments):\n    assert 'jig' in instruments\n"
         "def test_b(instruments):\n    assert 'jig' in instruments\n",
     )
-    result = run_pytest(pytester, "--test-phase=production", "--fixture=jig")
+    result = run_pytest(pytester, "--test-phase=production", "--fixture-definition=jig")
     result.assert_outcomes(passed=2)
     assert (pytester.path / "jig.txt").read_text().splitlines() == ["construct", "disconnect"]
 
@@ -689,7 +689,10 @@ def test_an_active_fixture_is_disconnected_when_the_session_start_stops(
 ) -> None:
     _jig_project(pytester, "def test_a():\n    pass\n")
     result = run_pytest(
-        pytester, "--test-phase=production", "--fixture=jig", "--fixture-serial-number=OTHER"
+        pytester,
+        "--test-phase=production",
+        "--fixture-definition=jig",
+        "--fixture-serial-number=OTHER",
     )
     assert result.ret != 0
     assert (pytester.path / "jig.txt").read_text().splitlines() == ["construct", "disconnect"]
@@ -699,7 +702,7 @@ def test_an_active_fixture_nobody_asked_for_a_serial_still_connects_once(
     pytester: pytest.Pytester,
 ) -> None:
     _jig_project(pytester, "def test_a(instruments):\n    assert 'jig' in instruments\n")
-    result = run_pytest(pytester, "--fixture=jig")  # development: no serial required
+    result = run_pytest(pytester, "--fixture-definition=jig")  # development: no serial required
     result.assert_outcomes(passed=1)
     assert (pytester.path / "jig.txt").read_text().splitlines() == ["construct", "disconnect"]
 
@@ -730,7 +733,7 @@ def test_a_site_connects_its_unit_through_its_own_uut_resource_name(
         "name: Duo\nsites:\n  - name: a\n    uut_resource_name: COM3\n"
         "  - name: b\n    uut_resource_name: COM4\nuut_resource_name: COM1\n"
     )
-    result = run_pytest(pytester, "--fixture=duo", "--site=b", "-W", "ignore")
+    result = run_pytest(pytester, "--fixture-definition=duo", "--site=b", "-W", "ignore")
     result.assert_outcomes(passed=1)
     assert (pytester.path / "resource.txt").read_text().splitlines() == ["COM4"]
 
@@ -739,7 +742,7 @@ def test_a_given_fixture_serial_is_checked_against_a_reported_one_in_any_phase(
     pytester: pytest.Pytester,
 ) -> None:
     _jig_project(pytester, "def test_a():\n    pass\n", serialized=False)
-    result = run_pytest(pytester, "--fixture=jig", "--fixture-serial-number=FX-B")
+    result = run_pytest(pytester, "--fixture-definition=jig", "--fixture-serial-number=FX-B")
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
     assert "JIG-7" in text and "FX-B" in text
@@ -828,7 +831,7 @@ def test_each_site_of_a_multi_site_fixture_is_asked_for_its_own_serial(
     )
     (pytester.path / "fixtures").mkdir()
     (pytester.path / "fixtures" / "duo.yaml").write_text(_DUO)
-    result = run_pytest(pytester, "--test-phase=production", "--fixture=duo")
+    result = run_pytest(pytester, "--test-phase=production", "--fixture-definition=duo")
     assert result.ret == 0, "\n".join(result.outlines + result.errlines)
     for serial in (first, second):
         assert read_back(serial, want=1)[0].uut_serial_number == serial
@@ -847,7 +850,10 @@ def test_a_serialized_fixture_is_asked_for_its_serial_and_it_is_recorded(
     (pytester.path / "fixtures").mkdir()
     (pytester.path / "fixtures" / "clip.yaml").write_text("name: Clip\nserialized: true\n")
     result = run_pytest(
-        pytester, "--test-phase=production", "--fixture=clip", f"--uut-serial-number={unit_serial}"
+        pytester,
+        "--test-phase=production",
+        "--fixture-definition=clip",
+        f"--uut-serial-number={unit_serial}",
     )
     result.assert_outcomes(passed=1)
     assert read_back(unit_serial, want=1)[0].fixture_serial_number == fixture_serial
@@ -863,7 +869,7 @@ def test_a_workers_typed_serial_that_differs_from_its_units_stops_that_site(
     monkeypatch.setenv("_TESTERKIT_SITE_COUNT", "2")
     monkeypatch.setenv("_TESTERKIT_MOCK_INSTRUMENTS", "0")  # as the orchestrator passes it
     monkeypatch.setenv("TESTERKIT_UUT_SERIAL_NUMBER", f"TYPED-{uuid.uuid4().hex[:8]}")
-    result = run_pytest(pytester, "--fixture=duo", "--test-phase=production")
+    result = run_pytest(pytester, "--fixture-definition=duo", "--test-phase=production")
     assert result.ret != 0
     text = "\n".join(result.outlines + result.errlines)
     assert f"reports serial '{serial}'" in text and "TYPED-" in text

@@ -45,8 +45,8 @@ A field that says what was tested, where and by whom has the name of the column 
 | `uut_serial_number` | `--uut-serial-number` |
 | `uut_part_number`, `uut_revision`, `uut_lot_number` | `--uut-part-number`, `--uut-revision`, `--uut-lot-number` |
 | `uut_serial_numbers`, `site` | `--uut-serial-numbers`, `--site` |
-| `station_definition`, `station_serial_number` | `--station`, `--station-serial-number` |
-| `fixture_definition`, `fixture_serial_number` | `--fixture`, `--fixture-serial-number` |
+| `station_definition`, `station_serial_number` | `--station-definition`, `--station-serial-number` |
+| `fixture_definition`, `fixture_serial_number` | `--fixture-definition`, `--fixture-serial-number` |
 | `operator_id` | `--operator` |
 | `sequence`, `no_sequence` | `--sequence`, `--no-sequence` |
 | `test_profile`, `no_test_profile` | `--test-profile`, `--no-test-profile` |

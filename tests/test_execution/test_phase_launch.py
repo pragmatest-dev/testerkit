@@ -154,7 +154,12 @@ def test_every_problem_known_at_launch_is_listed_together(pytester: pytest.Pytes
         "  - name: other\n    test: test_rail.py::test_ripple\n",
     )
     result, text = _rehearse(
-        pytester, "--sequence=seq", "--station=bench", "--use-auto-answers", "-k", "volts"
+        pytester,
+        "--sequence=seq",
+        "--station-definition=bench",
+        "--use-auto-answers",
+        "-k",
+        "volts",
     )
     _refused(
         result,
@@ -168,7 +173,7 @@ def test_every_problem_known_at_launch_is_listed_together(pytester: pytest.Pytes
         "requirement 'measurements_linked_to_spec' (testerkit.yaml:4): no part is selected",
         "requirement 'bands_covered' (testerkit.yaml:5): no part is selected",
     )
-    result, text = _rehearse(pytester, "--station=bench", "--mock-instruments")
+    result, text = _rehearse(pytester, "--station-definition=bench", "--mock-instruments")
     _refused(result, text, "mock instruments are on (--mock-instruments")
 
 
@@ -178,12 +183,12 @@ def test_every_problem_known_at_launch_is_listed_together(pytester: pytest.Pytes
         ("", (), "no unit serial was supplied, and requirement 'unit_serial_recorded'"),
         (
             "fixture_serial_recorded: true",
-            ("--fixture=jig", "--uut-serial-number=A1"),
+            ("--fixture-definition=jig", "--uut-serial-number=A1"),
             "requirement 'fixture_serial_recorded' (testerkit.yaml:4)",
         ),
         (
             "bands_covered: true",
-            ("--station=bench", "--uut-serial-number=A1"),
+            ("--station-definition=bench", "--uut-serial-number=A1"),
             "dmm dc_voltage_input voltage: unspecified",
         ),
     ],
@@ -221,7 +226,9 @@ def test_a_rehearsal_is_judged_as_its_phase_and_saved_as_one(
     _project(pytester, "measurements_linked_to_spec: true;instruments_in_calibration: true")
     _write(pytester, "parts/board.yaml", _GAP_PART)
     serial = uuid.uuid4().hex
-    result, text = _rehearse(pytester, "--station=bench", f"--uut-serial-number={serial}", "-q")
+    result, text = _rehearse(
+        pytester, "--station-definition=bench", f"--uut-serial-number={serial}", "-q"
+    )
     result.assert_outcomes(failed=2)
     assert "has no limit, and phase 'production'" in text
     assert "'scratch' name neither a characteristic nor a uut_pin" in text
@@ -276,7 +283,10 @@ def test_every_site_of_a_rehearsal_is_held_to_the_phase(pytester: pytest.Pyteste
     first, second = uuid.uuid4().hex, uuid.uuid4().hex
     _write(pytester, "test_rail.py", _TESTS + "\ndef test_dmm(dmm):\n    pass\n")
     _, text = _rehearse(
-        pytester, "--station=bench", "--fixture=duo", f"--uut-serial-numbers=a={first},b={second}"
+        pytester,
+        "--station-definition=bench",
+        "--fixture-definition=duo",
+        f"--uut-serial-numbers=a={first},b={second}",
     )
     assert "testerkit: Rehearsal of production" in text
     for serial in (first, second):
@@ -293,11 +303,15 @@ def test_a_rehearsal_checks_calibration_when_it_connects(
     """Calibration is only known once the instrument answers, so it stops the run there."""
     _project(pytester, "instruments_in_calibration: true", cal_due=_PAST)
     _write(pytester, "test_rail.py", "def test_dmm(dmm):\n    pass\n")
-    args = ["--station=bench", f"--uut-serial-number={uuid.uuid4().hex}"]
+    args = ["--station-definition=bench", f"--uut-serial-number={uuid.uuid4().hex}"]
     if fixture:
         _write(pytester, "fixtures/duo.yaml", "name: Duo\nsites:\n  - name: a\n  - name: b\n")
         serials = f"a={uuid.uuid4().hex},b={uuid.uuid4().hex}"
-        args = ["--station=bench", "--fixture=duo", f"--uut-serial-numbers={serials}"]
+        args = [
+            "--station-definition=bench",
+            "--fixture-definition=duo",
+            f"--uut-serial-numbers={serials}",
+        ]
     result, text = _rehearse(pytester, *args)
     assert result.ret != 0, text
     assert "dmm: calibration past due" in text
@@ -305,7 +319,7 @@ def test_a_rehearsal_checks_calibration_when_it_connects(
     assert "outcomes.Exit" not in text
 
 
-@pytest.mark.parametrize("chosen", [True, False], ids=["--fixture", "only-fixture"])
+@pytest.mark.parametrize("chosen", [True, False], ids=["--fixture-definition", "only-fixture"])
 def test_workers_are_refused_with_a_fixture_of_several_sites(
     pytester: pytest.Pytester, chosen: bool
 ) -> None:
@@ -314,8 +328,13 @@ def test_workers_are_refused_with_a_fixture_of_several_sites(
     _write(pytester, "fixtures/duo.yaml", "name: Duo\nsites:\n  - name: a\n  - name: b\n")
     # ``pins`` asks for wiring, so the only fixture there is gets chosen.
     _write(pytester, "test_rail.py", "def test_wired(pins):\n    pass\n")
-    args = ["--station=bench", "-n", "2", f"--uut-serial-numbers=a={uuid.uuid4().hex},b=B"]
-    result = run_pytest(pytester, *args, *(["--fixture=duo"] if chosen else []))
+    args = [
+        "--station-definition=bench",
+        "-n",
+        "2",
+        f"--uut-serial-numbers=a={uuid.uuid4().hex},b=B",
+    ]
+    result = run_pytest(pytester, *args, *(["--fixture-definition=duo"] if chosen else []))
     text = "\n".join(result.outlines + result.errlines)
     _refused(result, text, "fixture 'duo' has several sites", "`-n 2`", "--site")
 
@@ -357,7 +376,9 @@ def test_a_rehearsal_asks_which_fixture_as_its_phase_does(pytester: pytest.Pytes
     for name in ("left", "right"):
         _write(pytester, f"fixtures/{name}.yaml", f"name: {name}\n")
     _write(pytester, "test_rail.py", "def test_x(pins):\n    pass\n")
-    result, text = _rehearse(pytester, "--station=bench", "--uut-serial-number=A1", crashes=True)
+    result, text = _rehearse(
+        pytester, "--station-definition=bench", "--uut-serial-number=A1", crashes=True
+    )
     assert "asked: 'Which fixture is on the bench?'" in text, text
 
 
@@ -399,7 +420,7 @@ def test_every_loaded_file_is_checked_before_anything_is_asked(pytester: pytest.
     station = pytester.path / "stations" / "bench.yaml"
     station.write_text(station.read_text().replace("    driver: drivers.Dmm\n", ""))
 
-    result, text = _rehearse(pytester, "--station=bench", "--uut-serial-number=A1")
+    result, text = _rehearse(pytester, "--station-definition=bench", "--uut-serial-number=A1")
 
     _refused(
         result,
@@ -493,7 +514,7 @@ def test_every_sites_serial_is_checked_before_any_site_starts(pytester: pytest.P
     sites = "".join(f"  - name: {name}\n" for name in ("a", "b", "c"))
     _write(pytester, "fixtures/trio.yaml", f"name: Trio\nsites:\n{sites}")
 
-    result, text = _rehearse(pytester, "--fixture=trio", "--uut-serial-numbers=a=A9,b= ")
+    result, text = _rehearse(pytester, "--fixture-definition=trio", "--uut-serial-numbers=a=A9,b= ")
 
     _refused(result, text, "the serial of site b is empty", "names no serial for site c")
     assert "Traceback" not in text and "INTERNALERROR" not in text, text

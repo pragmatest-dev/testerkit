@@ -590,6 +590,9 @@ def _check_dead_names(label: str, path: Path) -> list[Problem]:
     text = path.read_text()
     problems = []
     for what, pattern in DEAD_NAMES.items():
+        # The agent briefs under .claude/ are the owner's to change.
+        if label.startswith(".claude/") and what.startswith("renamed station"):
+            continue
         for match in pattern.finditer(text):
             line = text.count("\n", 0, match.start()) + 1
             problems.append(Problem(f"{label}:{line}", "dead-name", f"{what}: {match.group(0)!r}"))

@@ -43,7 +43,7 @@ def _write(root: Path) -> None:
 
 def test_listing_the_tests_refuses_a_name_both_define(pytester: pytest.Pytester) -> None:
     _write(pytester.path)
-    result = run_pytest(pytester, "--collect-only", "--station=bench")
+    result = run_pytest(pytester, "--collect-only", "--station-definition=bench")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     text = "\n".join([*result.outlines, *result.errlines])
     assert "`dmm` is a fixture in" in text
@@ -53,7 +53,7 @@ def test_listing_the_tests_refuses_a_name_both_define(pytester: pytest.Pytester)
 
 def test_the_refusal_reaches_the_user_under_xdist(pytester: pytest.Pytester) -> None:
     _write(pytester.path)
-    result = run_pytest(pytester, "-n", "2", "--station=bench")
+    result = run_pytest(pytester, "-n", "2", "--station-definition=bench")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     text = "\n".join([*result.outlines, *result.errlines])
     assert text.count("`dmm` is a fixture in") == 1
@@ -116,7 +116,7 @@ def _write_test_file(root: Path, body: str) -> None:
 
 def test_a_fixture_in_a_test_file_or_class_is_refused(pytester: pytest.Pytester) -> None:
     _write_test_file(pytester.path, _STAND_INS)
-    result = run_pytest(pytester, "--collect-only", "--station=bench")
+    result = run_pytest(pytester, "--collect-only", "--station-definition=bench")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     text = "\n".join([*result.outlines, *result.errlines])
     assert "`dmm` is a fixture in" in text
@@ -136,7 +136,10 @@ def test_validate_reads_test_files(tmp_path: Path) -> None:
 
 def test_a_wrapper_with_its_own_name_and_a_run_without_station(pytester: pytest.Pytester) -> None:
     _write_test_file(pytester.path, _OWN_NAME)
-    assert run_pytest(pytester, "--collect-only", "--station=bench").ret == pytest.ExitCode.OK
+    assert (
+        run_pytest(pytester, "--collect-only", "--station-definition=bench").ret
+        == pytest.ExitCode.OK
+    )
     (pytester.path / "stations" / "bench.yaml").unlink()
     (pytester.path / "test_x.py").write_text(_STAND_INS)
     assert run_pytest(pytester, "--collect-only").ret == pytest.ExitCode.OK
@@ -171,7 +174,7 @@ def test_a_wrapper_gets_the_role_the_step_points_it_at(pytester: pytest.Pytester
         "import pytest\n\n@pytest.fixture\ndef my_dmm(dmm):\n    return dmm\n\n"
         "def test_x(my_dmm, instrument):\n    assert my_dmm is instrument('other')\n"
     )
-    result = run_pytest(pytester, "--station=bench", "--sequence=s")
+    result = run_pytest(pytester, "--station-definition=bench", "--sequence=s")
     result.assert_outcomes(passed=1)
 
 

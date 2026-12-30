@@ -312,8 +312,8 @@ class Bench:
         env.pop("PYTEST_XDIST_WORKER", None)
         arguments = [
             "--sequence=main", *args,
-            f"--fixture={self.path / 'fixture.yaml'}",
-            f"--station={self.path / 'station.yaml'}",
+            f"--fixture-definition={self.path / 'fixture.yaml'}",
+            f"--station-definition={self.path / 'station.yaml'}",
             f"{'--uut-serial-numbers' if sites > 1 else '--uut-serial-number'}={serials}",
             f"--data-dir={resolve_data_dir()}",
             *([] if cache else ["-p", "no:cacheprovider"]), "-p", "no:randomly",

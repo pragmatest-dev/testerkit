@@ -68,7 +68,7 @@ class TestSelectionLinesInHeader:
         else:
             monkeypatch.delenv("_TESTERKIT_SITE_INDEX", raising=False)
         clear_selection_lines()
-        add_selection_line("station", "bench_01", "--station")
+        add_selection_line("station", "bench_01", "--station-definition")
         config = SimpleNamespace(
             stash=pytest.Stash(),
             getoption=lambda name, default=None: default,
@@ -83,16 +83,16 @@ class TestSelectionLinesInHeader:
     def test_orchestrator_prints_the_line(self, tmp_path: Path, monkeypatch) -> None:
         lines = self._header(monkeypatch, tmp_path, worker=False)
 
-        assert "station:  bench_01   (--station)" in lines
+        assert "station:  bench_01   (--station-definition)" in lines
 
     def test_site_worker_does_not_print_the_line(self, tmp_path: Path, monkeypatch) -> None:
         lines = self._header(monkeypatch, tmp_path, worker=True)
 
-        assert "station:  bench_01   (--station)" not in lines
+        assert "station:  bench_01   (--station-definition)" not in lines
 
 
 class TestSelectStation:
-    """Station order (Y96): --station, hostname, default_station, the only one, error, none."""
+    """Station order (Y96): the option, hostname, default_station, the only one, error, none."""
 
     @pytest.fixture
     def project(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -101,10 +101,12 @@ class TestSelectStation:
         return tmp_path
 
     @staticmethod
-    def _config(root: Path, station: str | None = None) -> SimpleNamespace:
+    def _config(root: Path, station_definition: str | None = None) -> SimpleNamespace:
         return SimpleNamespace(
             stash=pytest.Stash(),
-            getoption=lambda name, default=None: station if name == "--station" else default,
+            getoption=lambda name, default=None: station_definition
+            if name == "--station-definition"
+            else default,
             rootpath=root,
             invocation_params=SimpleNamespace(dir=root),
         )
@@ -121,9 +123,9 @@ class TestSelectStation:
         wanted = self._station(project, "b")
         (project / "testerkit.yaml").write_text("name: p\ndefault_station: a\n")
 
-        choice = select_station(self._config(project, station="b"))
+        choice = select_station(self._config(project, station_definition="b"))
 
-        assert choice == (wanted, "--station")
+        assert choice == (wanted, "--station-definition")
 
     def test_hostname_match_beats_default_station(self, project: Path) -> None:
         matched = self._station(project, "a", "name: A\nhostname: this-host\n")
@@ -159,7 +161,7 @@ class TestSelectStation:
 
         text = str(info.value)
         assert "a, b" in text
-        assert "pass --station <id>, or set default_station in testerkit.yaml" in text
+        assert "pass --station-definition <id>, or set default_station in testerkit.yaml" in text
 
     def test_no_station_files_means_no_station(self, project: Path) -> None:
         assert select_station(self._config(project)) is None
@@ -232,7 +234,7 @@ class TestSelectStation:
         self._station(project, "starter")
 
         with pytest.raises(ConfigError) as info:
-            select_station(self._config(project, station="nope"))
+            select_station(self._config(project, station_definition="nope"))
 
         assert "nope" in str(info.value)
         assert "starter" in str(info.value)

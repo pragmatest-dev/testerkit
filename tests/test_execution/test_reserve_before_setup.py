@@ -107,8 +107,8 @@ class Project:
             [
                 sys.executable, "-m", "pytest",
                 *([str(self.path / test_file)] if test_file else []), *args,
-                f"--fixture={self.path / fixture}",
-                f"--station={self.path / 'station.yaml'}",
+                f"--fixture-definition={self.path / fixture}",
+                f"--station-definition={self.path / 'station.yaml'}",
                 f"{flag}={','.join(serials)}",
                 f"--data-dir={resolve_data_dir()}",
                 "-p", "no:cacheprovider", "-p", "no:randomly",

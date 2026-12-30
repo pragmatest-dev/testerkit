@@ -329,8 +329,8 @@ def _launch(
         [
             sys.executable, *launcher, str(project.path / "test_body.py"),
             "-v" if verbose else "-q",
-            f"--fixture={project.path / 'fixture.yaml'}",
-            f"--station={project.path / 'station.yaml'}",
+            f"--fixture-definition={project.path / 'fixture.yaml'}",
+            f"--station-definition={project.path / 'station.yaml'}",
             f"--uut-serial-number=SN-{project.tag}-0" if single
             else f"--uut-serial-numbers=SN-{project.tag}-0,SN-{project.tag}-1",
             f"--data-dir={resolve_data_dir()}",
@@ -966,8 +966,8 @@ class TestWithoutSigquit:
         python_path = os.pathsep.join([str(project.path), os.environ.get("PYTHONPATH", "")])
         return subprocess.run(
             [sys.executable, "-c", code, str(project.path / "test_body.py"),
-             f"--fixture={project.path / 'fixture.yaml'}",
-             f"--station={project.path / 'station.yaml'}",
+             f"--fixture-definition={project.path / 'fixture.yaml'}",
+             f"--station-definition={project.path / 'station.yaml'}",
              f"--data-dir={resolve_data_dir()}", "-p", "no:cacheprovider", *args],
             cwd=project.path, capture_output=True, text=True, timeout=120,
             env={**os.environ, "PYTHONPATH": python_path},
@@ -1770,8 +1770,8 @@ def test_one_ctrl_typed_in_a_terminal_counts_once(project: Project, wrapper: lis
     launch = wrapper or [sys.executable, "-m"]
     command = [
         *launch, "pytest", str(project.path / "test_body.py"), "-v",
-        f"--fixture={project.path / 'fixture.yaml'}",
-        f"--station={project.path / 'station.yaml'}",
+        f"--fixture-definition={project.path / 'fixture.yaml'}",
+        f"--station-definition={project.path / 'station.yaml'}",
         f"--uut-serial-numbers=SN-{project.tag}-0,SN-{project.tag}-1",
         f"--data-dir={resolve_data_dir()}",
         "-p", "no:cacheprovider", "-p", "no:randomly",

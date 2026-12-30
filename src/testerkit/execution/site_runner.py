@@ -757,8 +757,8 @@ def _build_child_cmd(config) -> list[str]:
     from testerkit.pytest_plugin.helpers import select_fixture
 
     choice = select_fixture(config)
-    if choice is not None and not config.getoption("--fixture"):
-        filtered.append(f"--fixture={choice[0]}")
+    if choice is not None and not config.getoption("--fixture-definition"):
+        filtered.append(f"--fixture-definition={choice[0]}")
 
     filtered.extend(_resolved_flags(config, filtered))
     return [sys.executable, "-m", "pytest"] + filtered

@@ -22,9 +22,9 @@ See [Run selection](../runs/run-selection.md).
 
 | Option | Type | Default | Environment variable | Meaning |
 |---|---|---|---|---|
-| <a id="--fixture"></a>`--fixture` | text |  |  | Fixture ID or YAML path. |
+| <a id="--fixture-definition"></a>`--fixture-definition` | text |  |  | Fixture ID or YAML path. |
 | <a id="--fixture-serial-number"></a>`--fixture-serial-number` | text |  | `TESTERKIT_FIXTURE_SERIAL_NUMBER` | Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL_NUMBER). |
-| <a id="--station"></a>`--station` | text |  |  | Station ID or YAML path. |
+| <a id="--station-definition"></a>`--station-definition` | text |  |  | Station ID or YAML path. |
 | <a id="--station-serial-number"></a>`--station-serial-number` | text |  |  | Serial number of the station copy to run on. |
 
 ## Sequence and profile

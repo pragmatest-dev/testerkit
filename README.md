@@ -53,7 +53,7 @@ testerkit discover                 # scan for real instruments
 testerkit station setup            # scan and assign roles interactively
 testerkit new-test output_voltage  # scaffold a new test
 pytest --mock-instruments       # develop without hardware
-pytest --station=my_bench       # run against real instruments
+pytest --station-definition=my_bench       # run against real instruments
 testerkit runs                     # see results
 ```
 

@@ -738,7 +738,9 @@ class TestCallRoles:
         (pytester.path / "stations").mkdir()
         (pytester.path / "stations" / "bench.yaml").write_text(STATION)
         pytester.makeconftest(CONFTEST)
-        result = run_pytest(pytester, "--sequence", "buck", "--station=bench", "--mock-instruments")
+        result = run_pytest(
+            pytester, "--sequence", "buck", "--station-definition=bench", "--mock-instruments"
+        )
         result.assert_outcomes(passed=1)
 
     def test_a_call_cannot_map_a_role_the_callee_does_not_declare(
@@ -872,7 +874,9 @@ class TestParamsInLimits:
         (pytester.path / "stations").mkdir()
         (pytester.path / "stations" / "bench.yaml").write_text(STATION)
         pytester.makeconftest(CONFTEST)
-        result = run_pytest(pytester, "--sequence", "buck", "--station=bench", "--mock-instruments")
+        result = run_pytest(
+            pytester, "--sequence", "buck", "--station-definition=bench", "--mock-instruments"
+        )
         result.assert_outcomes(passed=1)
 
 

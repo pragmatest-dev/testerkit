@@ -66,9 +66,9 @@ A definition with a [base](../configuration/base-definitions.md) is `committed` 
 
 | Choice | Options |
 |---|---|
-| station | `--station`, `--station-serial-number` |
+| station | `--station-definition`, `--station-serial-number` |
 | part | `--uut-part-number`, `--uut-revision` |
-| test fixture | `--fixture`, `--fixture-serial-number` |
+| test fixture | `--fixture-definition`, `--fixture-serial-number` |
 | sequence | `--sequence`, `--no-sequence` |
 | profile and phase | `--test-profile`, `--no-test-profile`, `--test-phase` |
 | mock instruments | `--mock-instruments`, `--no-mock-instruments` |

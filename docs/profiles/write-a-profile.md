@@ -92,12 +92,12 @@ stations: [bench]
 `bench` is the station in `stations/bench.yaml`. The list doesn't choose a station; it only checks the one the run uses. Without the list, any station is allowed. On another station, the run doesn't start:
 
 ```bash
-pytest -v --test-profile lab --station bench_2
+pytest -v --test-profile lab --station-definition bench_2
 ```
 
 ```text
 ERROR: stations: station 'bench_2' is not in the `stations:` list of the profile: ['bench']
-  Fix: choose one of those stations (--station <id>), or add 'bench_2' to the profile's `stations:`
+  Fix: choose one of those stations (--station-definition <id>), or add 'bench_2' to the profile's `stations:`
 ```
 
 A station file that takes its settings from a listed station, with `base:`, is allowed too.

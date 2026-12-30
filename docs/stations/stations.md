@@ -43,7 +43,7 @@ The [reference](../reference/station-file.md) lists every setting.
 
 A run uses one station. The first of these that applies chooses it:
 
-1. `--station bench_01` or `--station-serial-number BENCH-0002` on the command line
+1. `--station-definition bench_01` or `--station-serial-number BENCH-0002` on the command line
 2. the computer's name, when a station file or a [station asset](#second-bench) has it as `hostname`
 3. `default_station` in `testerkit.yaml`
 4. the only station file, not counting [a base without bench details](../configuration/base-definitions.md)
@@ -60,7 +60,7 @@ When there are several and nothing chooses, the run doesn't start, so that addin
 
 ```text
 ERROR: station: 2 station definitions found (bench_01, bench_02) and nothing selects one
-  Fix: pass --station <id>, or set default_station in testerkit.yaml
+  Fix: pass --station-definition <id>, or set default_station in testerkit.yaml
 ```
 
 **A chosen station isn't always the bench you sit at.** On a computer that no file names, rules 3 and 4 still choose a station, and the run connects to that station's addresses. Give every bench a `hostname` before you run a test that turns on an output.

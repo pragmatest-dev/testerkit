@@ -39,7 +39,7 @@ If the wire goes through a switch, add a [route](routes.md).
 ## Check
 
 ```bash
-testerkit fixture check buck_3v3_bench --part buck_3v3
+testerkit fixture check buck_3v3_bench --part-definition buck_3v3
 ```
 
 ```text
@@ -50,7 +50,7 @@ fixture: buck_3v3_bench
 
 "Passive" means that the test fixture has no instruments of its own. If it has some, the command also connects to them and disconnects, as a run does. This operates the hardware only if your driver does so in `connect()` or `disconnect()`.
 
-The station is the one that a run would choose. To check another one, add `--station`. With `uut_pin: TP_OUT`, a pin that the part doesn't have, the check says:
+The station is the one that a run would choose. To check another one, add `--station-definition`. With `uut_pin: TP_OUT`, a pin that the part doesn't have, the check says:
 
 ```text
 fixture 'buck_3v3_bench' connection 'vout_measure': `uut_pin: TP_OUT` is not a pin of part 'buck_3v3' (its pins: TP_GND, TP_VIN, TP_VOUT)
@@ -61,7 +61,7 @@ A run makes the same check when it starts.
 
 **The wiring is checked only in the files.** The check doesn't find a wire at the wrong pin. For that, write a test that measures a known value before any supply is switched on, such as the resistance between two pins of a known good board, and put it first in your [sequence](../sequences/sequences.md).
 
-To use the fixture in every run, add `default_fixture: buck_3v3_bench` to `testerkit.yaml`. For one run, use `pytest --fixture buck_3v3_bench`.
+To use the fixture in every run, add `default_fixture: buck_3v3_bench` to `testerkit.yaml`. For one run, use `pytest --fixture-definition buck_3v3_bench`.
 
 ## Fixture serial
 

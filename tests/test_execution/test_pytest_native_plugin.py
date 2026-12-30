@@ -698,10 +698,10 @@ def test_header_names_the_only_station_definition(pytester: pytest.Pytester) -> 
 def test_header_names_the_station_flag(pytester: pytest.Pytester) -> None:
     _station_project(pytester, "a", "b")
 
-    result = pytester.runpytest("-v", "--mock-instruments", "--station", "b")
+    result = pytester.runpytest("-v", "--mock-instruments", "--station-definition", "b")
 
     result.assert_outcomes(passed=1)
-    result.stdout.fnmatch_lines(["station:  b   (--station)"])
+    result.stdout.fnmatch_lines(["station:  b   (--station-definition)"])
 
 
 def test_header_names_default_station(pytester: pytest.Pytester) -> None:
@@ -739,7 +739,9 @@ def test_two_station_files_and_no_selector_stop_the_run_listing_both(
 
     assert result.ret != 0
     result.stderr.fnmatch_lines(["*a, b*"])
-    result.stderr.fnmatch_lines(["*pass --station <id>, or set default_station in testerkit.yaml*"])
+    result.stderr.fnmatch_lines(
+        ["*pass --station-definition <id>, or set default_station in testerkit.yaml*"]
+    )
 
 
 def test_zero_station_files_runs_with_no_station_line(pytester: pytest.Pytester) -> None:

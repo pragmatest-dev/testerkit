@@ -795,7 +795,8 @@ def _ask_interactively(config: PromptConfig, recent: list[str]) -> Any:
                 "nothing would answer it"
             ),
             fix=(
-                f"{use_switch}pass the answer up front (an identity flag, --fixture), or give "
+                f"{use_switch}pass the answer up front (an identity flag, "
+                f"--fixture-definition), or give "
                 f"the prompt a timeout_seconds{refused}"
             ),
         )

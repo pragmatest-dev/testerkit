@@ -64,7 +64,7 @@ Serials in `addopts`, pytest's setting for default options, are saved like typed
 ## Run
 
 ```bash
-pytest --fixture two_up --uut-serial-numbers left=SN001,right=SN002 --mock-instruments
+pytest --fixture-definition two_up --uut-serial-numbers left=SN001,right=SN002 --mock-instruments
 ```
 
 `--mock-instruments` replaces the instruments with [mocks](../stations/mocks.md), which return the values in your [station file](../stations/run-without-hardware.md#mock-values). Leave it out to measure the real boards. To see that your test passes the channel on, give the mock a different value for each:
@@ -80,7 +80,7 @@ dmm:
 
 A test without the channel then stops with `EmptyReading`.
 
-To test one board alone, name its site: `pytest --fixture two_up --site right --uut-serial-number SN002`. One site takes `--uut-serial-number`, without a site name.
+To test one board alone, name its site: `pytest --fixture-definition two_up --site right --uut-serial-number SN002`. One site takes `--uut-serial-number`, without a site name.
 
 ## Terminal output
 

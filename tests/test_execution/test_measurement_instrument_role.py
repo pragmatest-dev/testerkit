@@ -118,8 +118,8 @@ def test_fixture_connection_measurement_reads_back_instrument_role(
     result = run_pytest(
         pytester,
         f"--uut-serial-number=SN-{uuid4().hex[:8]}",
-        "--fixture=fixtures/mini.yaml",
-        "--station=station",
+        "--fixture-definition=fixtures/mini.yaml",
+        "--station-definition=station",
         "--mock-instruments",
         "-q",
     )

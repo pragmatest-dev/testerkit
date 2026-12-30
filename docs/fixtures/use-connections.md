@@ -62,7 +62,7 @@ def test_output_voltage(psu, context, verify):
         psu.disable_output()
 ```
 
-Run it with `pytest --sequence output`. The example's `testerkit.yaml` names the fixture. If yours doesn't, [add `--fixture`](fixtures.md#fixture-need).
+Run it with `pytest --sequence output`. The example's `testerkit.yaml` names the fixture. If yours doesn't, [add `--fixture-definition`](fixtures.md#fixture-need).
 
 The measurement now has `uut_pin` `TP_VOUT`, `fixture_connection` `vout_measure`, `instrument_role` `dmm` and `instrument_channel` `1`. `testerkit show <run id> -f json` writes a file that contains them.
 
@@ -139,7 +139,7 @@ If no fixture was chosen for the run, the message is:
 
 ```text
 ConfigError: fixture: this test iterates `context.connections` for rail_3v3 but no fixture is selected
-  Fix: pass --fixture <id> or set default_fixture in testerkit.yaml, or have the test take the `pins` or `connections` fixture so the fixture that fits is chosen
+  Fix: pass --fixture-definition <id> or set default_fixture in testerkit.yaml, or have the test take the `pins` or `connections` fixture so the fixture that fits is chosen
 ```
 
 "The `pins` or `connections` fixture" is the argument `pins` or `connections`. "The fixture that fits" is the test fixture.

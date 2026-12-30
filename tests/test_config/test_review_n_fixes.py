@@ -247,14 +247,14 @@ class TestRunsFindDefinitionsInSubfolders:
 
         station = _write(tmp_path, "stations/lab/bench.yaml", "name: bench\n")
 
-        assert find_station_file(self._config(tmp_path, station="bench")) == station
+        assert find_station_file(self._config(tmp_path, station_definition="bench")) == station
 
     def test_fixture_id_finds_a_file_in_a_subfolder(self, tmp_path):
         from testerkit.pytest_plugin.helpers import find_fixture_file
 
         fixture = _write(tmp_path, "fixtures/line/rig.yaml", "name: rig\n")
 
-        assert find_fixture_file(self._config(tmp_path, fixture="rig")) == fixture
+        assert find_fixture_file(self._config(tmp_path, fixture_definition="rig")) == fixture
 
     def test_two_files_with_one_id_are_a_load_error(self, tmp_path):
         from testerkit.pytest_plugin.helpers import find_station_file
@@ -263,14 +263,16 @@ class TestRunsFindDefinitionsInSubfolders:
         _write(tmp_path, "stations/lab/bench.yaml", "name: bench\n")
 
         with pytest.raises(ConfigError, match="also defined in"):
-            find_station_file(self._config(tmp_path, station="bench"))
+            find_station_file(self._config(tmp_path, station_definition="bench"))
 
     def test_a_path_stays_a_path(self, tmp_path):
         from testerkit.pytest_plugin.helpers import find_station_file
 
         explicit = _write(tmp_path, "elsewhere/x.yaml", "name: x\n")
 
-        assert find_station_file(self._config(tmp_path, station=str(explicit))) == explicit
+        assert (
+            find_station_file(self._config(tmp_path, station_definition=str(explicit))) == explicit
+        )
 
 
 class TestBaseInSubfolders:

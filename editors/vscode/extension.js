@@ -562,8 +562,8 @@ class Project {
       args.push('--no-test-profile');
       if (chosen) args.push('--sequence', chosen);
     }
-    if (station) args.push('--station', station);
-    if (fixture) args.push('--fixture', fixture);
+    if (station) args.push('--station-definition', station);
+    if (fixture) args.push('--fixture-definition', fixture);
     // Nobody was asked for this unit, so the run must not count, whatever phase the environment sets.
     if (quiet) args.push('--test-phase', 'development');
     else if (phase && phase !== (ofProfile && this.profile(profile)?.test_phase)) args.push('--test-phase', phase);

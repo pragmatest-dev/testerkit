@@ -62,7 +62,7 @@ def test_context_station_none_in_bringup(pytester: pytest.Pytester) -> None:
 
 
 def test_context_station_resolves_when_loaded(pytester: pytest.Pytester) -> None:
-    """With ``--station``, ``context.station`` exposes the model."""
+    """With ``--station-definition``, ``context.station`` exposes the model."""
     pytester.makeini(_INI)
     (pytester.path / "stations").mkdir()
     (pytester.path / "stations" / "alpha.yaml").write_text(
@@ -84,7 +84,9 @@ def test_context_station_resolves_when_loaded(pytester: pytest.Pytester) -> None
             """
         )
     )
-    result = pytester.runpytest("-v", "--uut-serial-number=test", "--station=stations/alpha.yaml")
+    result = pytester.runpytest(
+        "-v", "--uut-serial-number=test", "--station-definition=stations/alpha.yaml"
+    )
     result.assert_outcomes(passed=1)
 
 

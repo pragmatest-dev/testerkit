@@ -205,9 +205,9 @@ class TestInitProject:
         assert not (project / "stations").exists()
         assert not (project / "parts").exists()
         assert not (project / "fixtures").exists()
-        # pyproject.toml has no --station addopts
+        # pyproject.toml has no --station-definition addopts
         pyproject = (project / "pyproject.toml").read_text()
-        assert "--station=" not in pyproject
+        assert "--station-definition=" not in pyproject
 
     def test_tier_bench_equivalent_to_starter(self, tmp_path):
         """--tier bench produces the same scaffold as --starter."""
@@ -236,7 +236,7 @@ class TestInitProject:
         assert 'addopts = "-v --mock-instruments"' in pyproject
         # Lets TesterKit see that an assert passed without pytest's private settings cache.
         assert "enable_assertion_pass_hook = true" in pyproject
-        assert "--station" not in pyproject
+        assert "--station-definition" not in pyproject
         assert "--uut-serial-number" not in pyproject
 
     def test_bench_part_pins_use_designator_and_type(self, tmp_path):
