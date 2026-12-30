@@ -1045,7 +1045,7 @@ def _fetch_pareto_data(
         return (
             rows,
             "Failing parts",
-            "Top 15 ``uut_part_number`` buckets with the most failed/errored runs.",
+            "Top 15 uut_part_number buckets with the most failed/errored runs.",
             "part",
             nothing_to_rank,
         )
