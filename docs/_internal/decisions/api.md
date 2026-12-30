@@ -62,7 +62,7 @@ the timing is agreed with Cloud. The options of `testerkit forward` are not cove
 `started_at`. So a reading's `timestamp`, also called `measurement_timestamp`, becomes `measured_at`
 everywhere, a channel's `first_seen` becomes `first_seen_at`, and the `last_attempt` of a run that couldn't be
 saved becomes `last_attempted_at`. Not covered: whole days (`since`, `until`, `day`, calibration dates),
-`value_timestamp`, the column for a value that is itself a date, and `t0` of a `Waveform`. *Why:* the owner
+`value_timestamp` (now `value_datetime`, Y369), the column for a value that is itself a date, and `t0` of a `Waveform`. *Why:* the owner
 wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open. *Not built
 yet: #316, once the timing is agreed with Cloud.*
 
