@@ -123,6 +123,17 @@ is shared, also at one pin, and a meter comes before a readback. *Considered:* k
 example 06 asks 5 V and 0.05 A at `TP_VIN`, and a supply with one output was reported as missing the
 voltage. *Owner: yes, 2026-12-30.*
 
+**Y399 – In the match, the part's `temperature` and `humidity` are never compared with an instrument's
+surroundings.** The part's are the unit's (in a chamber); what an instrument states under `conditions` or a
+band's `when` is around the instrument. The match lists the instrument's range under `unchecked`, one line
+per signal, also when the part gives 25 °C or none. A temperature that is measured, sourced or set (a signal
+or `controls`) is compared, and so is every other name (Y22, Y168). *Follows from the decision:* all values
+of a signal are compared in one temperature range, the widest whose bands cover them; bands of two ranges are
+never mixed, since the instrument stands in one place; humidity the same. *Considered:* two names, such as
+`ambient_temperature` for the instrument's; not chosen, because every instrument file would have to use it
+and a forgotten one gives the wrong result again. *Known limit:* an instrument put in the chamber too is only
+covered by that line. *Owner: yes, 2026-12-30.*
+
 **Y123 – A wiring check is an ordinary step.** *Why (owner):* "anyone can write a step and not rely on
 magic".
 
