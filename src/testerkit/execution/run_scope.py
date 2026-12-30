@@ -39,6 +39,7 @@ from testerkit.data.models import (
     escalate_outcome,
 )
 from testerkit.execution._state import (
+    characteristic_of_the_call,
     characteristic_taken_as_given,
     get_active_characteristic,
     get_active_connection,
@@ -66,6 +67,7 @@ from testerkit.execution.sidecar import check_one_unit as check_one_unit_of
 from testerkit.execution.sidecar import (
     resolve_characteristic_limit,
     resolve_limit,
+    unknown_characteristic_error,
 )
 from testerkit.models.test_config import Limit, coerce_limit, numeric_nominal
 
@@ -1485,6 +1487,9 @@ class RunScope:
     ) -> Measurement:
         """Record one measurement row.
 
+        The row saves one characteristic: the limit's, else the one the call names, else the
+        one the measurement is named after, else the one the loop or the test's marker names.
+
         Default ``outcome=Outcome.DONE`` — recorder semantic ("ran, no
         judgment"). :func:`testerkit.execution.verify.verify` resolves
         the limit upfront, computes the post-judgment outcome, and
@@ -1543,6 +1548,14 @@ class RunScope:
                     resolved_limit = limit_in_unit(resolved_limit, unit)
             except ConfigError as exc:
                 resolved_limit, refused = None, exc
+        spec = get_active_part_context()
+        if refused is None and spec is not None:
+            of_the_limit = None if resolved_limit is None else resolved_limit.characteristic
+            for char_id in (of_the_limit, characteristic_of_the_call()):
+                if char_id and char_id not in spec.part.characteristics:
+                    refused = unknown_characteristic_error(spec.part, char_id, field=name)
+                    resolved_limit = None
+                    break
         if refused is not None:
             outcome = Outcome.ERRORED
 
@@ -1597,7 +1610,10 @@ class RunScope:
             limit_high=limit_high,
             limit_nominal=nom,
             limit_comparator=cmp_str,
-            characteristic=meas_char_id or trace.get("characteristic"),
+            characteristic=meas_char_id
+            or (None if refused else characteristic_of_the_call())
+            or trace.get("characteristic")
+            or (None if spec is None or refused else _characteristic_of_the_reading()),
             spec_ref=meas_spec_ref or trace.get("spec_ref"),
             uut_pin=trace.get("uut_pin"),
             instrument_role=trace.get("instrument_role"),

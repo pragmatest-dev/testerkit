@@ -12,6 +12,7 @@ from pydantic import (
     ConfigDict,
     Field,
     ModelWrapValidatorHandler,
+    StrictBool,
     ValidationError,
     field_validator,
     model_validator,
@@ -360,7 +361,7 @@ class MultiSiteConfig(BaseModel):
     )
 
 
-Requirement = Literal[
+PolicyName = Literal[
     "require_limits",
     "require_uut_serial_number",
     "require_inputs",
@@ -378,7 +379,7 @@ Requirement = Literal[
 DEVELOPMENT = "development"
 
 # What every other phase requires unless a setting turns it off.
-DEFAULT_ON: tuple[Requirement, ...] = (
+DEFAULT_ON: tuple[PolicyName, ...] = (
     "require_limits",
     "require_uut_serial_number",
     "require_inputs",
@@ -389,7 +390,7 @@ DEFAULT_ON: tuple[Requirement, ...] = (
 )
 
 
-def defaults_for(phase: str) -> tuple[Requirement, ...]:
+def defaults_for(phase: str) -> tuple[PolicyName, ...]:
     """The policies on in *phase* when nothing is written: none in ``development``, and
     :data:`DEFAULT_ON` in every other phase. The one place the two sets differ."""
     return () if phase == DEVELOPMENT else DEFAULT_ON
@@ -410,48 +411,48 @@ class PhasePolicy(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    require_limits: bool | None = Field(
+    require_limits: StrictBool | None = Field(
         default=None,
         description="Each `verify` must have a limit; without one the step ends with an error.",
     )
-    require_uut_serial_number: bool | None = Field(
+    require_uut_serial_number: StrictBool | None = Field(
         default=None, description="The run must have the serial number of the unit."
     )
-    require_inputs: bool | None = Field(
+    require_inputs: StrictBool | None = Field(
         default=None, description="Each of the `required_inputs` must have a value."
     )
-    require_committed_files: bool | None = Field(
+    require_committed_files: StrictBool | None = Field(
         default=None, description="The files that the run uses must be committed to git."
     )
-    require_all_steps: bool | None = Field(
+    require_all_steps: StrictBool | None = Field(
         default=None, description="The run must contain all steps of its sequence."
     )
-    require_real_hardware: bool | None = Field(
+    require_real_hardware: StrictBool | None = Field(
         default=None,
         description="The run must use real instruments: no mock instruments and no `mocks:`.",
     )
-    require_operator_answers: bool | None = Field(
+    require_operator_answers: StrictBool | None = Field(
         default=None,
         description="A person must answer the run's prompts: auto answers are refused.",
     )
-    require_fixture_serial_number: bool | None = Field(
+    require_fixture_serial_number: StrictBool | None = Field(
         default=None,
         description=(
             "The run must have the serial number of the fixture, when the fixture is `serialized`."
         ),
     )
-    require_calibration: bool | None = Field(
+    require_calibration: StrictBool | None = Field(
         default=None,
         description=(
             "The calibration of each real instrument must not have expired, or the run "
             "doesn't start."
         ),
     )
-    require_characteristics: bool | None = Field(
+    require_characteristics: StrictBool | None = Field(
         default=None,
         description=("Each reading must name a characteristic of the part, or the step fails."),
     )
-    require_band_coverage: bool | None = Field(
+    require_band_coverage: StrictBool | None = Field(
         default=None,
         description="The instruments must state their accuracy for all conditions of the part.",
     )
@@ -463,8 +464,14 @@ class PhasePolicy(BaseModel):
             return {}
         if not isinstance(data, dict):
             return data
-        known = get_args(Requirement)
-        for key in data:
+        known = get_args(PolicyName)
+        for key, value in data.items():
+            if key in known and value is None:
+                raise ConfigError(
+                    field=str(key),
+                    problem=f"`{key}:` has no value",
+                    fix=f"write `{key}: true` or `{key}: false`, or leave it out",
+                )
             if key in POLICIES:
                 new = POLICIES[key]
                 more = (
@@ -493,7 +500,7 @@ class PhasePolicy(BaseModel):
                 )
         return data
 
-    def setting(self, name: Requirement, phase: str) -> bool:
+    def setting(self, name: PolicyName, phase: str) -> bool:
         """Whether *phase* with these settings requires *name*."""
         written = getattr(self, name)
         if written is not None:
@@ -502,15 +509,16 @@ class PhasePolicy(BaseModel):
 
     def complete(self, phase: str) -> PhasePolicy:
         """These settings with every default filled in, as a run of *phase* records them."""
-        return PhasePolicy(**{name: self.setting(name, phase) for name in get_args(Requirement)})
+        return PhasePolicy(**{name: self.setting(name, phase) for name in get_args(PolicyName)})
 
 
 def _require_conversion(phase: str, names: Any) -> ConfigError:
     """The error for a ``require:`` list, saying what to write in its place."""
     written = [names] if isinstance(names, str) else names
     named = [str(n) for n in written] if isinstance(written, list) else []
+    pin_was_enough = "require_characteristics" in [POLICIES.get(n) for n in named]
     named = [POLICIES.get(n, n) for n in named]
-    listed = [n for n in named if n in get_args(Requirement)]
+    listed = [n for n in named if n in get_args(PolicyName)]
     unknown = [n for n in named if n not in listed]
     # The list replaced the defaults, so a default it left out is written off.
     listable = ("require_limits", "require_uut_serial_number", "require_inputs")
@@ -522,7 +530,13 @@ def _require_conversion(phase: str, names: Any) -> ConfigError:
         problem="`require:` is no longer a key; a phase has one yes/no setting per policy",
         fix=f"write instead, under phases.{phase}:\n"
         + "\n".join(f"    {x}" for x in lines)
-        + "".join(f"\nand leave out {n!r}, which is not a policy" for n in unknown),
+        + "".join(f"\nand leave out {n!r}, which is not a policy" for n in unknown)
+        + (
+            "\nA pin alone no longer meets require_characteristics: each reading names a "
+            "characteristic"
+            if pin_was_enough
+            else ""
+        ),
     )
 
 

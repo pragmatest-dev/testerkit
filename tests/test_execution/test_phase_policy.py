@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
+import uuid
 from pathlib import Path
 
 import pytest
@@ -9,8 +12,8 @@ import pytest
 from testerkit.config_errors import ConfigError
 from testerkit.execution.phase_policy import (
     banner_lines,
-    requirement_in_force,
-    requirements_for,
+    policies_for,
+    policy_in_force,
     turned_off,
     unlisted_phase_line,
 )
@@ -29,7 +32,7 @@ def _project(tmp_path: Path, text: str) -> tuple[ProjectConfig, Path]:
 
 
 def _names(phase: str, project: ProjectConfig, path: Path | None = None) -> list[str]:
-    return [r.name for r in requirements_for(phase, project, path)]
+    return [r.name for r in policies_for(phase, project, path)]
 
 
 _DEFAULTS = [
@@ -52,7 +55,7 @@ class TestDefaults:
         assert _names(phase, ProjectConfig(name="p")) == _DEFAULTS
 
     def test_a_default_says_built_in(self) -> None:
-        (first, *_) = requirements_for("production", ProjectConfig(name="p"))
+        (first, *_) = policies_for("production", ProjectConfig(name="p"))
         assert first.line is None
         assert first.source == "built in"
 
@@ -82,10 +85,10 @@ class TestWrittenSettings:
         project, path = _project(
             tmp_path, "name: p\nphases:\n  production:\n    require_limits: true\n"
         )
-        hit = requirement_in_force("require_limits", "production", project, path)
+        hit = policy_in_force("require_limits", "production", project, path)
         assert hit is not None and hit.line == 4
         assert hit.source == "testerkit.yaml:4"
-        assert requirement_in_force("require_band_coverage", "production", project, path) is None
+        assert policy_in_force("require_band_coverage", "production", project, path) is None
 
     def test_complete_fills_every_default(self) -> None:
         project = ProjectConfig(
@@ -219,3 +222,45 @@ class TestHeader:
                 "*testerkit: requires require_uut_serial_number (testerkit.yaml:4)*",
             ]
         )
+
+
+class TestOneReading:
+    """A setting is read one way, or the file does not load."""
+
+    def test_a_quoted_value_is_refused(self, tmp_path: Path) -> None:
+        with pytest.raises(ConfigError, match="require_limits"):
+            _project(tmp_path, 'name: p\nphases:\n  production:\n    require_limits: "false"\n')
+
+    def test_a_key_with_no_value_asks_for_one(self, tmp_path: Path) -> None:
+        with pytest.raises(ConfigError) as caught:
+            _project(tmp_path, "name: p\nphases:\n  production:\n    require_calibration:\n")
+        assert "require_calibration: true" in str(caught.value)
+        assert "require_calibration: false" in str(caught.value)
+
+    def test_the_old_link_policy_says_a_pin_is_no_longer_enough(self, tmp_path: Path) -> None:
+        with pytest.raises(ConfigError) as caught:
+            _project(
+                tmp_path,
+                "name: p\nphases:\n  production:\n    require: [measurements_linked_to_spec]\n",
+            )
+        assert "A pin alone no longer meets require_characteristics" in str(caught.value)
+
+
+@pytest.mark.parametrize("args", [("-q",), ("--no-header",), ("-n", "2")])
+def test_an_unlisted_phase_is_said_without_the_header(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, args: tuple[str, ...]
+) -> None:
+    monkeypatch.delenv("TESTERKIT_TEST_PHASE", raising=False)
+    pytester.makefile(".yaml", testerkit="name: p\n")
+    pytester.makepyfile("def test_x():\n    pass\n")
+    # The default policies ask for committed files.
+    monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    (pytester.path / ".gitignore").write_text("__pycache__/\n.pytest_cache/\n")
+    git = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
+    for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
+        subprocess.run([*git, *command], cwd=pytester.path, env=env, check=True)
+    serial = f"--uut-serial-number={uuid.uuid4().hex}"
+    result = pytester.runpytest_subprocess(*args, "--test-phase=fct", serial)
+    result.assert_outcomes(passed=1)
+    assert "phase 'fct' is not in testerkit.yaml" in result.stdout.str()

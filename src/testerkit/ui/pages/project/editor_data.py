@@ -21,8 +21,8 @@ from testerkit.models.project import (
     DEVELOPMENT,
     MultiSiteConfig,
     PhasePolicy,
+    PolicyName,
     ProjectConfig,
-    Requirement,
 )
 from testerkit.ui.editor.changes import FileEditor, in_view
 from testerkit.ui.editor.hidden import ADDRESSES, NOT_SHOWN, hidden_for
@@ -33,7 +33,7 @@ from testerkit.ui.pages.sequences import question
 ID = "testerkit"
 _TYPE_IT_ALL = "Type the whole address, password included: the dots stand for what is hidden."
 
-WORDS: dict[Requirement, str] = {
+WORDS: dict[PolicyName, str] = {
     "require_limits": "Each verify has a limit",
     "require_uut_serial_number": "The unit has a serial number",
     "require_inputs": "Each required input has a value",
@@ -49,9 +49,9 @@ WORDS: dict[Requirement, str] = {
 """A requirement in a few words; one without them shows its field's description."""
 
 
-def requirements() -> list[tuple[Requirement, str]]:
+def requirements() -> list[tuple[PolicyName, str]]:
     """Every requirement of the model with its words, those on by default first."""
-    rest = [name for name in get_args(Requirement) if name not in DEFAULT_ON]
+    rest = [name for name in get_args(PolicyName) if name not in DEFAULT_ON]
     return [
         (name, WORDS.get(name) or PhasePolicy.model_fields[name].description or name)
         for name in (*DEFAULT_ON, *rest)
@@ -113,16 +113,17 @@ class Project:
         declared = [str(name) for name in as_map(self.content.get("phases"))]
         return [DEVELOPMENT, *(name for name in declared if name != DEVELOPMENT)]
 
-    def written(self, phase: str, name: Requirement) -> bool | None:
+    def written(self, phase: str, name: PolicyName) -> bool | None:
         return as_map(as_map(self.content.get("phases")).get(phase)).get(name)
 
     @staticmethod
-    def holds_usually(phase: str, name: Requirement) -> bool:
+    def holds_usually(phase: str, name: PolicyName) -> bool:
         return PhasePolicy().setting(name, phase)
 
-    def holds(self, phase: str, name: Requirement) -> bool:
+    def holds(self, phase: str, name: PolicyName) -> bool:
         written = self.written(phase, name)
-        return self.holds_usually(phase, name) if written is None else bool(written)
+        # A value that is not true or false does not load; the model says so.
+        return written if isinstance(written, bool) else self.holds_usually(phase, name)
 
     def users(self, phase: str) -> list[str]:
         """The profiles that name the phase."""
@@ -232,7 +233,7 @@ class Editor(FileEditor):
             raise Refused("Change this one in the file: its name holds a password.")
         return name
 
-    def tick(self, phase: str, name: Requirement) -> None:
+    def tick(self, phase: str, name: PolicyName) -> None:
         """Turn a requirement the other way; back at the usual, the file says nothing."""
         project = Project(self.ws)
         now = not project.holds(self._phase(phase), name)

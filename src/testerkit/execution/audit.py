@@ -9,11 +9,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from testerkit.execution.phase_policy import RequirementInForce
+from testerkit.execution.phase_policy import PolicyInForce
 
 
 def audit_traceability(
-    logger_inst: Any, *, requirement: RequirementInForce | None, spec_active: bool
+    logger_inst: Any, *, requirement: PolicyInForce | None, spec_active: bool
 ) -> None:
     """Check the current step's measurements are linked to the part.
 

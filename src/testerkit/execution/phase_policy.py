@@ -21,21 +21,21 @@ from testerkit.models.names_and_units import get_project_root
 from testerkit.models.project import (
     DEVELOPMENT,
     PhasePolicy,
+    PolicyName,
     ProjectConfig,
-    Requirement,
     defaults_for,
 )
 from testerkit.store import load_project_config, read_yaml_line
 
 
-class RequirementInForce(BaseModel):
+class PolicyInForce(BaseModel):
     """One requirement a run is held to, and where it came from.
 
     ``line`` is the line of its entry in ``file`` (``testerkit.yaml``); both are ``None``
     for a built-in requirement.
     """
 
-    name: Requirement
+    name: PolicyName
     file: Path | None = None
     line: int | None = None
 
@@ -91,17 +91,17 @@ class PhaseRules(BaseModel):
     requested: str | None = None
     phase: str = DEVELOPMENT
     run_rehearsal: bool = False
-    requirements: list[RequirementInForce] = []
+    requirements: list[PolicyInForce] = []
     committed: bool = True
 
-    def requirement(self, name: Requirement) -> RequirementInForce | None:
+    def requirement(self, name: PolicyName) -> PolicyInForce | None:
         """The in-force entry for *name*, or ``None`` when the rules do not require it."""
         return next((r for r in self.requirements if r.name == name), None)
 
 
-def requirements_for(
+def policies_for(
     phase: str, project: ProjectConfig, file: Path | None = None
-) -> list[RequirementInForce]:
+) -> list[PolicyInForce]:
     """The requirements in force for *phase*, each with the line that turned it on.
 
     *file* is the ``testerkit.yaml`` the policy was read from (default: the project in
@@ -110,15 +110,15 @@ def requirements_for(
     policy = policy_for(phase, project)
     if phase in project.phases:
         file = file if file is not None else project_file()
-    in_force: list[RequirementInForce] = []
-    for name in get_args(Requirement):
+    in_force: list[PolicyInForce] = []
+    for name in get_args(PolicyName):
         if not policy.setting(name, phase):
             continue
         if getattr(policy, name) is None:
-            in_force.append(RequirementInForce(name=name))
+            in_force.append(PolicyInForce(name=name))
             continue
         line = read_yaml_line(file, ["phases", phase, name]) if file else None
-        in_force.append(RequirementInForce(name=name, file=file, line=line))
+        in_force.append(PolicyInForce(name=name, file=file, line=line))
     return in_force
 
 
@@ -135,27 +135,27 @@ def unlisted_phase_line(phase: str, project: ProjectConfig) -> str | None:
     return f"phase {phase!r} is not in testerkit.yaml: default policies apply{near}"
 
 
-def requirement_in_force(
-    name: Requirement, phase: str, project: ProjectConfig, file: Path | None = None
-) -> RequirementInForce | None:
+def policy_in_force(
+    name: PolicyName, phase: str, project: ProjectConfig, file: Path | None = None
+) -> PolicyInForce | None:
     """The in-force entry for *name* in *phase*, or ``None`` when the phase does not require it."""
-    for requirement in requirements_for(phase, project, file):
+    for requirement in policies_for(phase, project, file):
         if requirement.name == name:
             return requirement
     return None
 
 
-def run_requirement(run_scope: Any, name: Requirement) -> RequirementInForce | None:
+def run_requirement(run_scope: Any, name: PolicyName) -> PolicyInForce | None:
     """The requirement *name* as *run_scope*'s run is held to it: by the decision made at
     launch, else (a run no launch check covered) by the run's phase."""
     rules: PhaseRules | None = run_scope.phase_rules
     if rules is not None:
         return rules.requirement(name)
     phase = run_scope.test_run.test_phase or DEVELOPMENT
-    return requirement_in_force(name, phase, active_project())
+    return policy_in_force(name, phase, active_project())
 
 
-def enforce_band_coverage(match: MatchResult, requirement: RequirementInForce) -> None:
+def enforce_band_coverage(match: MatchResult, requirement: PolicyInForce) -> None:
     """Stop the run on a band gap; warn on a point the bands can't be checked at (Y207)."""
     for text in match.unchecked:
         warn(text, ConfigWarning, stacklevel=2)
@@ -171,7 +171,7 @@ def enforce_band_coverage(match: MatchResult, requirement: RequirementInForce) -
 
 
 def enforce_calibration(
-    records: Mapping[str, InstrumentRecord], requirement: RequirementInForce, phase: str
+    records: Mapping[str, InstrumentRecord], requirement: PolicyInForce, phase: str
 ) -> None:
     """Stop the run when a connected role is not known to be in calibration.
 
@@ -202,7 +202,7 @@ _ALLOWED = {
 }
 
 
-def turned_off(phase: str, project: ProjectConfig) -> list[Requirement]:
+def turned_off(phase: str, project: ProjectConfig) -> list[PolicyName]:
     """Requirements *phase* would have by default that a setting turns off."""
     policy = policy_for(phase, project)
     return [name for name in defaults_for(phase) if not policy.setting(name, phase)]
@@ -215,7 +215,7 @@ def banner_lines(phase: str, project: ProjectConfig, file: Path | None = None) -
     lines = [f"testerkit: {unlisted}"] if unlisted else []
     lines.extend(
         f"testerkit: requires {requirement.name} ({requirement.source})"
-        for requirement in requirements_for(phase, project, file)
+        for requirement in policies_for(phase, project, file)
     )
     lines.extend(
         f"testerkit: {name} is off for {phase!r} (phases.{phase}.{name}){_ALLOWED.get(name, '')}"

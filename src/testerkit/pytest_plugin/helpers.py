@@ -41,9 +41,9 @@ from testerkit.execution.inline import (
 )
 from testerkit.execution.phase_policy import (
     PhaseRules,
-    RequirementInForce,
+    PolicyInForce,
+    policies_for,
     rehearsal_line,
-    requirements_for,
 )
 from testerkit.execution.profile_steps import check_needs_no_sequence
 from testerkit.execution.profiles import (
@@ -1324,7 +1324,7 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
         requested=requested,
         phase=phase,
         run_rehearsal=run_rehearsal,
-        requirements=requirements_for(phase, project, file),
+        requirements=policies_for(phase, project, file),
     )
 
 
@@ -1446,7 +1446,7 @@ def ask_identity(
     message: str,
     *,
     given_by: str,
-    requirement: RequirementInForce | None = None,
+    requirement: PolicyInForce | None = None,
     choices: list[str] | None = None,
     field: str | None = None,
 ) -> str | None:

@@ -21,7 +21,7 @@ This is one measurement of a production run that checks a 3.3 V supply rail:
 
 The details of the instrument are saved once in the run, under its role.
 
-You don't write these fields in the test. The pin, the role and the channel come from the connection the test measured through, and the characteristic comes from the limit. A measurement taken without a connection or a part file has empty fields. The [policy](../profiles/policies.md) `require_characteristics` fails a test whose measurement names no characteristic.
+You don't write these fields in the test. The pin, the role and the channel come from the connection the test measured through, and the characteristic comes from the limit, or else from what the test names: `characteristic=`, the marker or a loop. A measurement taken without a connection or a part file has empty fields. The [policy](../profiles/policies.md) `require_characteristics` fails a test whose measurement names no characteristic.
 
 ## Unit
 

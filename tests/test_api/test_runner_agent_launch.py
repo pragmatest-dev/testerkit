@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from testerkit.api.models import LaunchRequest
+from testerkit.api.models import LaunchRequest, RunStatus
 from testerkit.api.runner import TestRunner
 from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
@@ -213,3 +213,39 @@ def test_an_agents_words_reach_its_run_and_not_the_next_operators(
     monkeypatch.setenv(VALUE_SOURCES_ENV, _ENVS[0][VALUE_SOURCES_ENV])  # as inside that run
     _start(project, uut_serial_number="SN002")
     assert VALUE_SOURCES_ENV not in _ENVS[1]
+
+
+class _Refused:
+    """A launch that pytest refuses before its run opens."""
+
+    returncode = pytest.ExitCode.USAGE_ERROR
+
+    def __init__(self) -> None:
+        self.stdout = asyncio.StreamReader()
+        self.stdout.feed_data(b"ERROR: policy 'require_real_hardware': mocks are on\n")
+        self.stdout.feed_eof()
+
+    async def wait(self) -> int:
+        return self.returncode
+
+
+def test_the_status_gives_the_refusal_and_the_warning(
+    tmp_path: Path, launched: list[tuple[str, ...]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refused(*cmd: str, **kwargs: Any) -> _Refused:
+        return _Refused()
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", refused)
+    project = _project(tmp_path)
+
+    async def go() -> tuple[str | None, RunStatus | None]:
+        runner = TestRunner(data_dir=resolve_data_dir())
+        started = await runner.start(LaunchRequest(test_phase="fct"), project)
+        await asyncio.gather(*(r.task for r in runner.runs.values() if r.task))
+        return started.warning, runner.get_status(started.run_id)
+
+    warning, status = asyncio.run(go())
+    assert warning is not None and "phase 'fct' is not in testerkit.yaml" in warning
+    assert status is not None and status.warning == warning
+    assert status.message is not None
+    assert "policy 'require_real_hardware': mocks are on" in status.message

@@ -45,7 +45,7 @@ TIER_CHOICES = ("bringup", "bench", "factory")
 # The factory tier's phase policy: the requirements written for a production run, through the
 # store with a comment on each. (The scaffold runs on mocks, so a production run does not
 # start until real instruments and git are in play.)
-_FACTORY_REQUIREMENTS = PhasePolicy(
+_FACTORY_POLICIES = PhasePolicy(
     require_uut_serial_number=True,
     require_fixture_serial_number=True,
     require_calibration=True,
@@ -313,7 +313,7 @@ Run with --mock-instruments for hardware-free testing:
             )
         if tier == "factory":
             proj_data["phases"] = {
-                "production": _FACTORY_REQUIREMENTS,
+                "production": _FACTORY_POLICIES,
                 "validation": PhasePolicy(),
                 "characterization": PhasePolicy(),
             }

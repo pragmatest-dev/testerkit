@@ -14,7 +14,7 @@ import pytest
 
 from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.execution.phase_policy import (
-    RequirementInForce,
+    PolicyInForce,
     enforce_calibration,
     project_file,
 )
@@ -88,14 +88,12 @@ class TestProblems:
 
 
 class TestEnforce:
-    _REQUIREMENT = RequirementInForce(name="require_calibration")
+    _REQUIREMENT = PolicyInForce(name="require_calibration")
 
     def test_every_failing_role_is_listed_with_its_reason_and_the_requirement(self) -> None:
         from pathlib import Path
 
-        requirement = RequirementInForce(
-            name="require_calibration", file=Path("testerkit.yaml"), line=6
-        )
+        requirement = PolicyInForce(name="require_calibration", file=Path("testerkit.yaml"), line=6)
         records = {
             "dmm": _record("dmm"),
             "psu": _record("psu", due=_PAST),

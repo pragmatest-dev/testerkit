@@ -29,7 +29,9 @@ from testerkit.execution.inline import (
     write_inline_files,
 )
 from testerkit.execution.lifeline import Lifeline
+from testerkit.execution.phase_policy import unlisted_phase_line
 from testerkit.execution.profiles import (
+    launch_rules_phase,
     required_input_key_to_cli_flag,
 )
 from testerkit.execution.value_sources import VALUE_SOURCES_ENV, encode_value_sources
@@ -200,6 +202,7 @@ class RunInfo:
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     ended_at: datetime | None = None
     message: str | None = None  # why the launch ended without a run
+    warning: str | None = None  # about the launch's settings, said at its start
     inline_env: dict[str, str] = field(default_factory=dict)  # E1: paths of the inline files
     record: RunStatus | None = None  # the ended record, kept: an ended run never changes
     lifeline: Lifeline | None = None  # the pipe that stops the run's process
@@ -265,7 +268,16 @@ class TestRunner:
         _check_inputs(request, project)
         if request.inline_sequence is not None:
             check_inline_sequence(request.inline_sequence)
+        phase = (
+            request.test_phase
+            or (request.inline_profile.test_phase if request.inline_profile else None)
+            or launch_rules_phase(
+                project, request.test_profile or "", False, no_profile=request.no_test_profile
+            )
+        )
+        warning = unlisted_phase_line(phase, project)
         run_info = RunInfo(
+            warning=warning,
             run_id=run_id,
             request=request,
             project_root=project_root,
@@ -284,7 +296,9 @@ class TestRunner:
         # can be garbage-collected mid-run, and the MCP server's loop has no other holder.
         run_info.task = asyncio.create_task(self._run_tests(run_info))
 
-        return RunLaunchResponse(run_id=run_id, status=RUNNING, live_url=live_url(run_id))
+        return RunLaunchResponse(
+            run_id=run_id, status=RUNNING, live_url=live_url(run_id), warning=warning
+        )
 
     async def _run_tests(self, run_info: RunInfo) -> None:
         """Run pytest in the project; a launch that cannot be carried out ends with its
@@ -414,7 +428,9 @@ class TestRunner:
         pipe.close()
         run_info.returncode = proc.returncode
         run_info.status = "ended"
-        run_info.message = _launch_ended_message(proc.returncode)
+        run_info.message = _usage_error_in(
+            proc.returncode, run_info.output_lines
+        ) or _launch_ended_message(proc.returncode)
         run_info.ended_at = datetime.now(UTC)
         run_info.progress_pct = 100
 
@@ -456,6 +472,7 @@ class TestRunner:
             run_id=info.run_id,
             status=info.status,
             message=info.message,
+            warning=info.warning,
             started_at=info.started_at,
             ended_at=info.ended_at,
             progress_pct=info.progress_pct,

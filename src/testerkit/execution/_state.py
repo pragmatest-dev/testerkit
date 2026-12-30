@@ -504,6 +504,11 @@ def reset_active_characteristic(token: Token[tuple[str | None, bool]]) -> None:
     _active_characteristic_var.reset(token)
 
 
+_call_characteristic_var: ContextVar[str | None] = ContextVar(
+    "testerkit_call_characteristic", default=None
+)
+
+
 @contextmanager
 def pushed_active_characteristic(value: str | None) -> Iterator[None]:
     """Context-managed push/pop of the active characteristic.
@@ -518,10 +523,17 @@ def pushed_active_characteristic(value: str | None) -> Iterator[None]:
             reset_active_characteristic(token)
     """
     token = push_active_characteristic(value)
+    named = _call_characteristic_var.set(value)
     try:
         yield
     finally:
+        _call_characteristic_var.reset(named)
         reset_active_characteristic(token)
+
+
+def characteristic_of_the_call() -> str | None:
+    """The characteristic the running call names with ``characteristic=``."""
+    return _call_characteristic_var.get()
 
 
 def get_active_profile() -> ProfileConfig | None:

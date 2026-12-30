@@ -94,7 +94,7 @@ $ curl http://localhost:8000/api/runs/6d6aa35b-f963-4b43-b0c8-afddb1fb3380/statu
 `status` is `running`, then `ended`. Whether the unit passed is in `outcome`.
 
 - **Some mistakes are refused at once,** with the reason in the answer and no `run_id`: a misspelled field, an unknown required input, or a `station_definition` whose file has another computer's `hostname`.
-- **Others end the launch before a run starts,** such as an unknown profile. The status is then `ended` without an outcome, and its message usually gives only pytest's exit code. For a launch from the browser or over HTTP, the reason is at the top of its live page. For a launch by an AI tool, start the same choices with `pytest` to see it.
+- **Others end the launch before a run starts,** such as an unknown profile. The status is then `ended` without an outcome, and its message gives the reason that pytest printed, when it printed one. Else it gives only pytest's exit code. A phase that [`testerkit.yaml`](../configuration/projects.md) doesn't list gives a `warning` in the start's answer and in the status.
 - **Questions appear in the browser.** If the phase requires a serial number and you sent none, the launch [waits for the answer](answer-a-prompt.md).
 - **With several sites,** the `run_id` stands for the whole launch, and its status sums them up. Each site has its own run.
 

@@ -19,7 +19,7 @@ from testerkit import store
 from testerkit.config_errors import ConfigError
 from testerkit.editing import EditorProblem, Workspace
 from testerkit.execution.redaction import HIDDEN, hide_userinfo
-from testerkit.models.project import DEFAULT_ON, PhasePolicy, ProjectConfig, Requirement
+from testerkit.models.project import DEFAULT_ON, PhasePolicy, PolicyName, ProjectConfig
 from testerkit.ui.editor.controls import _seen
 from testerkit.ui.editor.page import EditorPage, open_page
 from testerkit.ui.editor.values import Refused
@@ -86,15 +86,15 @@ def test_values_change_only_their_lines(tmp_path: Path) -> None:
 
 def test_every_requirement_has_its_words() -> None:
     listed = [name for name, _ in data.requirements()]
-    assert sorted(listed) == sorted(get_args(Requirement))
+    assert sorted(listed) == sorted(get_args(PolicyName))
     assert listed[: len(DEFAULT_ON)] == list(DEFAULT_ON)
-    assert set(data.WORDS) <= set(get_args(Requirement))
+    assert set(data.WORDS) <= set(get_args(PolicyName))
 
 
 def test_ticks_keep_only_what_differs(tmp_path: Path) -> None:
     ws = _project(tmp_path)
     for phase in ("development", "production"):
-        for name in get_args(Requirement):
+        for name in get_args(PolicyName):
             _ed(ws).tick(phase, name)
             found = data.Project(ws)
             assert found.holds(phase, name) != found.holds_usually(phase, name) or (
@@ -270,7 +270,7 @@ def test_random_edits_load_or_are_refused(tmp_path: Path) -> None:
                 ws.undo()
             elif what == "tick":
                 assert found
-                ed.tick(pick.choice(found.phases), pick.choice(get_args(Requirement)))
+                ed.tick(pick.choice(found.phases), pick.choice(get_args(PolicyName)))
             elif what == "phase":
                 assert found
                 name = pick.choice(found.phases)

@@ -105,7 +105,7 @@ from testerkit.execution.identity import (
     resolve_serial,
 )
 from testerkit.execution.phase_policy import (
-    RequirementInForce,
+    PolicyInForce,
     banner_lines,
     project_file,
     run_requirement,
@@ -1397,7 +1397,7 @@ def _hold_if_ending(config: pytest.Config, key: pytest.StashKey[Any]) -> None:
         threading.Event().wait()
 
 
-def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce | None) -> None:
+def _resolve_fixture_serial(config: pytest.Config, required: PolicyInForce | None) -> None:
     """Decide the fixture serial of a ``serialized: true`` fixture whose phase requires it:
     what an active fixture's own driver reports (connected here, before the fixture-serial
     prompt), else a prompt."""
@@ -1435,7 +1435,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
 
 def _resolve_unit_serial(
     config: pytest.Config,
-    required: RequirementInForce | None,
+    required: PolicyInForce | None,
     reported: ReportedIdentity,
     *,
     orchestrator: bool,
@@ -1861,8 +1861,8 @@ def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> Non
         return
     # An xdist controller opens no run of its own; its workers' runs are this launch's.
     if config.stash.get(RAN_KEY, False) or config.pluginmanager.hasplugin("dsession"):
-        # ``-q`` shows no header, so what the header says of an unlisted phase comes here.
-        if config.option.verbose < 0:
+        # Without the header, what it says of an unlisted phase comes here.
+        if config.option.verbose < 0 or config.option.no_header:
             project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
             if unlisted := unlisted_phase_line(phase_rules(config).phase, project):
                 terminalreporter.write_line(f"testerkit: {unlisted}")
@@ -4222,8 +4222,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
     bare-assert visibility gap — ``assert v > 0`` failures escalate the
     step to FAILED even when no measurement was recorded). On a passing
     test, also runs :func:`_audit_traceability`: when the stamped phase requires
-    ``require_characteristics``, every measurement must name a characteristic or a
-    uut_pin.
+    ``require_characteristics``, every measurement must name a characteristic.
     """
     logger_inst = get_current_run_scope()
     func = getattr(item, "function", None)

@@ -26,7 +26,7 @@ from testerkit.execution.identity import (
     resolve_fixture_serial,
     resolve_serial,
 )
-from testerkit.execution.phase_policy import RequirementInForce
+from testerkit.execution.phase_policy import PolicyInForce
 from testerkit.execution.site_runner import _resolved_flags
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.pytest_plugin.helpers import given_fixture_serial
@@ -35,7 +35,7 @@ from tests.test_execution.test_sequence_run import INI, read_back
 
 pytest_plugins = ["pytester"]
 
-_REQUIRED = RequirementInForce(name="require_uut_serial_number")
+_REQUIRED = PolicyInForce(name="require_uut_serial_number")
 
 
 @pytest.fixture(autouse=True)
@@ -86,7 +86,7 @@ class TestResolveSerial:
     def test_required_and_still_unknown_stops_naming_requirement_flag_and_env(
         self, answer: str | None
     ) -> None:
-        required = RequirementInForce(name="require_uut_serial_number")
+        required = PolicyInForce(name="require_uut_serial_number")
         with pytest.raises(ConfigError) as caught:
             resolve_serial(given=None, reported=None, required=required, prompt=lambda: answer)
         text = str(caught.value)
@@ -96,7 +96,7 @@ class TestResolveSerial:
 
 class TestFixtureSerial:
     def test_asked_only_when_serialized_and_required(self) -> None:
-        required = RequirementInForce(name="require_fixture_serial_number")
+        required = PolicyInForce(name="require_fixture_serial_number")
         assert (
             resolve_fixture_serial(
                 given=None, required=required, serialized=True, prompt=lambda: "F1"
@@ -118,7 +118,7 @@ class TestFixtureSerial:
         )
 
     def test_required_and_unknown_stops(self) -> None:
-        required = RequirementInForce(name="require_fixture_serial_number")
+        required = PolicyInForce(name="require_fixture_serial_number")
         with pytest.raises(ConfigError, match="require_fixture_serial_number"):
             resolve_fixture_serial(
                 given=None, required=required, serialized=True, prompt=lambda: ""
@@ -572,7 +572,7 @@ class TestFixtureReportedSerial:
     _FIXTURE = FixtureDefinition(
         id="jig", driver=f"{__name__}.FixtureDriver", resource_name="R", serialized=True
     )
-    _REQUIRED = RequirementInForce(name="require_fixture_serial_number")
+    _REQUIRED = PolicyInForce(name="require_fixture_serial_number")
 
     def test_the_driver_is_connected_read_and_left_connected(self) -> None:
         FixtureDriver.last_disconnected = False

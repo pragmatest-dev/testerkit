@@ -16,7 +16,7 @@ from typing import Any, Literal
 from pydantic import BaseModel
 
 from testerkit.config_errors import ConfigError, warn
-from testerkit.execution.phase_policy import RequirementInForce
+from testerkit.execution.phase_policy import PolicyInForce
 from testerkit.instruments.lifecycle import (
     get_instrument_info,
     load_and_connect,
@@ -137,7 +137,7 @@ def resolve_serial(
     *,
     given: str | None,
     reported: str | None,
-    required: RequirementInForce | None,
+    required: PolicyInForce | None,
     prompt: Callable[[], str | None],
     flag: str = "--uut-serial-number",
     env_var: str | None = "TESTERKIT_UUT_SERIAL_NUMBER",
@@ -217,7 +217,7 @@ def resolve_fixture_serial(
     *,
     given: str | None,
     reported: str | None = None,
-    required: RequirementInForce | None,
+    required: PolicyInForce | None,
     serialized: bool,
     prompt: Callable[[], str | None],
 ) -> str | None:

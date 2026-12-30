@@ -21,7 +21,7 @@ from testerkit.api.app import create_app
 from testerkit.cli import main
 from testerkit.data import events
 from testerkit.mcp.server import create_mcp_server
-from testerkit.models.project import Requirement
+from testerkit.models.project import PolicyName
 from tests.dead_names import RENAMED_NAMES
 
 _REPO = Path(__file__).resolve().parent.parent
@@ -197,7 +197,7 @@ def _code(path: Path) -> str:
 
 
 def test_every_policy_name_starts_with_require() -> None:
-    assert [name for name in get_args(Requirement) if not name.startswith("require_")] == []
+    assert [name for name in get_args(PolicyName) if not name.startswith("require_")] == []
 
 
 def test_no_renamed_name_comes_back() -> None:

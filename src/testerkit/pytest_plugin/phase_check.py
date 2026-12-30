@@ -18,13 +18,13 @@ from testerkit.config_errors import ConfigError, ConfigWarning, warn
 from testerkit.execution import _git
 from testerkit.execution._state import get_active_profile, get_active_profile_name
 from testerkit.execution.inline import inline_profile_path, load_inline_bodies
-from testerkit.execution.phase_policy import RequirementInForce
+from testerkit.execution.phase_policy import PolicyInForce
 from testerkit.execution.sequence import load_called
 from testerkit.execution.site_runner import is_orchestrator_mode
 from testerkit.execution.sites import resolve_fixture_sites, site_label
 from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
 from testerkit.matching.service import band_findings
-from testerkit.models.project import Requirement
+from testerkit.models.project import PolicyName
 from testerkit.models.sequence import CallStep
 from testerkit.prompts.core import auto_answers_active
 from testerkit.pytest_plugin.helpers import (
@@ -72,7 +72,7 @@ def check_launch(
 
     problems = _serial_problems(config)
 
-    def require(name: Requirement, problem: str, fix: str) -> None:
+    def require(name: PolicyName, problem: str, fix: str) -> None:
         requirement = rules.requirement(name)
         if requirement is not None:
             problems.append(
@@ -243,7 +243,7 @@ def _steps_left_out(config: pytest.Config, left_out: Sequence[str]) -> str:
     return ", ".join(dict.fromkeys(left_out))
 
 
-def _band_problems(config: pytest.Config, part_file: Path, bands: RequirementInForce) -> list[str]:
+def _band_problems(config: pytest.Config, part_file: Path, bands: PolicyInForce) -> list[str]:
     station = load_run_station(config)
     if station is None:
         return []
