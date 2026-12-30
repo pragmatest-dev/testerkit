@@ -179,6 +179,8 @@ TESTS = textwrap.dedent(
                 self.assertEqual(1, 2)
             if how == "errored":
                 raise RuntimeError("boom")
+            if how == "skipped":
+                self.skipTest("no load fitted")
 
         def test_pair(self, sub="passed", body="passed", down="passed"):
             self.down = down
@@ -462,6 +464,16 @@ def test_a_failed_subtest_is_retried(pytester: pytest.Pytester) -> None:
     step = _step("a", "test_second_time", "TestLoops", ", retry: {max_retries: 1}")
     _, _, rows = _run(pytester, step, want=2)
     assert sorted((r.step_retry, r.outcome) for r in rows) == [(0, "failed"), (1, "done")]
+
+
+@pytest.mark.parametrize("sub", ["passed", "failed", "errored"])
+def test_method_skip_after_subtest(pytester: pytest.Pytester, sub: str) -> None:
+    params = f", params: {{sub: {sub}, body: skipped}}"
+    step = _step("a", "test_pair", "TestPairs", params + ", retry: {max_retries: 1}")
+    expected = ["skipped"] if sub == "passed" else [sub, sub]
+    result, _, rows = _run(pytester, step, want=len(expected))
+    assert sorted((r.step_retry, r.outcome) for r in rows) == list(enumerate(expected))
+    assert result.parseoutcomes().get("rerun", 0) == len(expected) - 1
 
 
 @pytest.mark.parametrize(
