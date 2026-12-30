@@ -1146,68 +1146,130 @@ def _offer(r: int, channel: _Channel, output: bool, meter: _Table, single: _Tabl
 
 
 class _Choice(NamedTuple):
-    """Channels for one place: which kind, and whether as an output or as a meter."""
+    """The channels of one place: the outputs wired to it, and how many meters read it."""
 
-    channels: tuple[tuple[int, bool], ...]
-    picks: dict[int, int]  # requirement -> position in ``channels``
+    outputs: tuple[int, ...]  # a kind for each output
+    meters: tuple[tuple[int, int], ...]  # (kind, how many channels of it)
+    picks: tuple[tuple[int, bool, int], ...]  # (requirement, by an output, kind)
     cost: int
+    metered: int  # requirements that a meter reads
 
 
 def _choices(
     requirements: list[int], kinds: list[list[_Channel]], meter: _Table, single: _Table
 ) -> list[_Choice]:
-    """Every way to serve the requirements of one place, each channel serving at least one.
-    Channels of one kind are alike, so a place never takes two of them."""
-    options = [
-        (kind, output)
+    """Every way to serve the requirements of one place that can matter. An output serves
+    at least one requirement as a source or readback, and then reads what else it can there;
+    a place never takes two outputs of one kind, which are alike."""
+    sources = [
+        kind
         for kind, channels in enumerate(kinds)
-        for output in (False, True)
-        if any(channels[0] in (single if output else meter).get(r, {}) for r in requirements)
+        if any(channels[0] in single.get(r, {}) for r in requirements)
     ]
-    choices = []
-    # Most channels first: of equal ways, the first found stays, so serving beats skipping.
-    for size in reversed(range(min(len(requirements), len(options)) + 1)):
-        for chosen in itertools.combinations(options, size):
-            if len({kind for kind, _ in chosen}) < size:
-                continue
-            picks: dict[int, int] = {}
-            cost = 0
+    found: dict[tuple[tuple[int, ...], tuple[tuple[int, int], ...]], _Choice] = {}
+    # Most outputs and served requirements first: of equal ways, the first found stays.
+    for size in reversed(range(min(len(requirements), len(sources)) + 1)):
+        for outputs in itertools.combinations(sources, size):
+            # (meter requirements per kind, outputs that source) -> (missing, cost, picks)
+            partial: dict[
+                tuple[tuple[int, ...], frozenset[int]],
+                tuple[tuple[int, int], tuple[tuple[int, bool, int], ...]],
+            ] = {((0,) * len(kinds), frozenset()): ((0, 0), ())}
             for r in requirements:
-                found = [
-                    (offer[0], position)
-                    for position, (kind, output) in enumerate(chosen)
-                    if (offer := _offer(r, kinds[kind][0], output, meter, single))
+                by_output = min(
+                    (
+                        (offer[0], kind)
+                        for kind in outputs
+                        if (offer := _offer(r, kinds[kind][0], True, meter, single))
+                    ),
+                    default=None,
+                )
+                # A meter only where it costs less than an output that is already there.
+                ways: list[tuple[int, bool, int]] = [
+                    (cost, False, kind)
+                    for kind, channels in enumerate(kinds)
+                    if (offer := meter.get(r, {}).get(channels[0]))
+                    and (by_output is None or offer[0] < by_output[0])
+                    for cost in [offer[0]]
                 ]
-                if found:
-                    best, picks[r] = min(found)
-                    cost += best
-            if len(set(picks.values())) == size:
-                choices.append(_Choice(chosen, picks, cost))
-    return choices
+                if by_output:
+                    ways.insert(0, (by_output[0], True, by_output[1]))
+                following: dict = {}
+                for (counts, sourcing), ((missing, total), picks) in partial.items():
+                    for cost, output, kind in [*ways, (0, False, -1)]:
+                        after, used = counts, sourcing
+                        if kind >= 0 and output:
+                            if kinds[kind][0] in single.get(r, {}):
+                                used = sourcing | {kind}
+                        elif kind >= 0:
+                            after = (*counts[:kind], counts[kind] + 1, *counts[kind + 1 :])
+                        score = (missing + (kind < 0), total + cost)
+                        key = (after, used)
+                        if key not in following or score < following[key][0]:
+                            pick = ((r, output, kind),) if kind >= 0 else ()
+                            following[key] = (score, picks + pick)
+                partial = following
+            for (counts, sourcing), ((_, cost), picks) in partial.items():
+                if len(sourcing) < size:
+                    continue
+                metered = sum(counts)
+                used_kinds = [kind for kind, count in enumerate(counts) if count]
+                spreads = [
+                    reversed(range(1, min(counts[kind], len(kinds[kind])) + 1))
+                    for kind in used_kinds
+                ]
+                for spread in itertools.product(*spreads):
+                    meters = tuple(zip(used_kinds, spread))
+                    choice = _Choice(outputs, meters, picks, cost, metered)
+                    held = found.get((outputs, meters))
+                    if held is None or (-len(picks), cost, metered) < (
+                        -len(held.picks),
+                        held.cost,
+                        held.metered,
+                    ):
+                        found[outputs, meters] = choice
+    return list(found.values())
 
 
 _Used = tuple[tuple[int, int], ...]  # per kind: channels used as output, as meter
 
 
 def _takes(
-    used: _Used, choice: _Choice, sizes: list[int]
-) -> Iterator[tuple[_Used, tuple[bool, ...]]]:
-    """``(channels used afterwards, which of the chosen channels are fresh)`` for each way to
-    take the channels of *choice*. An output is always a fresh channel; a meter is a fresh one
-    or one that already measures elsewhere."""
-    ways: list[list[tuple[int, int, int, bool]]] = []
-    for kind, output in choice.channels:
+    used: _Used, choice: _Choice, sizes: list[int], only_meters: set[int]
+) -> Iterator[tuple[_Used, dict[int, int]]]:
+    """``(channels used afterwards, fresh meters per kind)`` for each way to take the channels
+    of *choice*. An output is always a fresh channel; a meter is a fresh one or one that
+    already measures elsewhere. A channel of a kind in *only_meters* is never wanted as an
+    output, so a free one always goes before one that measures elsewhere."""
+    wanted: dict[int, list[int]] = {}  # kind -> [outputs, meters]
+    for kind in choice.outputs:
+        wanted.setdefault(kind, [0, 0])[0] += 1
+    for kind, count in choice.meters:
+        wanted.setdefault(kind, [0, 0])[1] = count
+    ways: list[list[tuple[int, int, int, int]]] = []
+    for kind, (output, count) in wanted.items():
         outputs, meters = used[kind]
-        free = sizes[kind] - outputs - meters
-        way = [(kind, outputs + output, meters + (not output), True)] if free else []
-        if meters and not output:
-            way.append((kind, outputs, meters, False))
-        ways.append(way)
+        free = sizes[kind] - outputs - meters - output
+        if free < 0:
+            return
+        most = min(count, free)
+        least = most if kind in only_meters else 0
+        ways.append(
+            [
+                (kind, outputs + output, meters + fresh, fresh)
+                for fresh in reversed(range(least, most + 1))
+                if count - fresh <= meters
+            ]
+        )
     for taken in itertools.product(*ways):
         after = list(used)
         for kind, outputs, meters, _ in taken:
             after[kind] = (outputs, meters)
-        yield tuple(after), tuple(fresh for *_, fresh in taken)
+        yield tuple(after), {kind: fresh for kind, *_, fresh in taken}
+
+
+# (requirements not covered, cost, outputs at places, requirements metered, meters at places)
+_Score = tuple[int, int, int, int, int]
 
 
 def _assign(
@@ -1220,8 +1282,9 @@ def _assign(
     A channel either measures, at any number of places, or is the output of one place,
     where it serves everything asked there. Covers as many requirements as possible, then
     uses as few readbacks, then has the fewest band gaps and unchecked points, then uses as
-    few channels at each place as it can, then moves a meter as little as possible. Neither
-    names nor the order of the files change these counts; among equal choices, names decide.
+    few outputs at each place as it can and reads there with them, then shares a meter as
+    little as possible, and then moves it as little as possible. Neither names nor the order
+    of the files change these counts; among equal choices, names decide.
     """
     meter: _Table = {}
     single: _Table = {}
@@ -1247,36 +1310,40 @@ def _assign(
         alike.setdefault(offered, []).append(channel)
     kinds = list(alike.values())
     sizes = [len(channels) for channels in kinds]
+    sourcing = {channel for found in single.values() for channel in found}
+    only_meters = {kind for kind, channels in enumerate(kinds) if channels[0] not in sourcing}
 
     places: dict[_Place, list[int]] = {}
     for r in sorted(range(len(required)), key=lambda r: required[r].characteristic_name):
         places.setdefault(_place(required[r]), []).append(r)
 
-    # Place by place, the best way to reach each count of used channels. The score is
-    # (requirements not covered, cost, channels at places), lowest first.
+    # Place by place, the best way to reach each count of used channels.
     start: _Used = ((0, 0),) * len(kinds)
-    states: dict[_Used, tuple[tuple[int, int, int], Any]] = {start: ((0, 0, 0), None)}
+    states: dict[_Used, tuple[_Score, Any]] = {start: ((0, 0, 0, 0, 0), None)}
     for requirements in places.values():
         choices = _choices(requirements, kinds, meter, single)
-        following: dict[_Used, tuple[tuple[int, int, int], Any]] = {}
-        for used, ((uncovered, cost, hookups), steps) in states.items():
+        following: dict[_Used, tuple[_Score, Any]] = {}
+        for used, ((uncovered, cost, outputs, metered, visits), steps) in states.items():
             for choice in choices:
                 score = (
                     uncovered + len(requirements) - len(choice.picks),
                     cost + choice.cost,
-                    hookups + len(choice.channels),
+                    outputs + len(choice.outputs),
+                    metered + choice.metered,
+                    visits + sum(count for _, count in choice.meters),
                 )
-                for after, fresh in _takes(used, choice, sizes):
+                for after, fresh in _takes(used, choice, sizes, only_meters):
                     if after not in following or score < following[after][0]:
                         following[after] = (score, (steps, choice, fresh))
         states = following
 
-    def moves(used: _Used) -> int:
-        return states[used][0][2] - sum(outputs + meters for outputs, meters in used)
+    def rank(used: _Used) -> tuple[int, ...]:
+        *first, visits = states[used][0]
+        meters = sum(count for _, count in used)
+        return (*first, -meters, visits - meters)  # least shared, then least moved
 
-    best = min(states, key=lambda used: (*states[used][0][:2], states[used][0][2], moves(used)))
-    steps = states[best][1]
-    path: list[tuple[_Choice, tuple[bool, ...]]] = []
+    steps = states[min(states, key=rank)][1]
+    path: list[tuple[_Choice, dict[int, int]]] = []
     while steps:
         steps, choice, fresh = steps
         path.append((choice, fresh))
@@ -1287,19 +1354,22 @@ def _assign(
     measuring: list[list[_Channel]] = [[] for _ in kinds]
     load: dict[_Channel, int] = {}
     for choice, fresh in reversed(path):
-        channels = []
-        for (kind, output), new in zip(choice.channels, fresh):
-            if new:
-                channel = kinds[kind][taken[kind]]
-                taken[kind] += 1
-                if not output:
-                    measuring[kind].append(channel)
-            else:
-                channel = min(measuring[kind], key=lambda ch: load[ch])
-            load[channel] = load.get(channel, 0) + 1
-            channels.append(channel)
-        for r, position in choice.picks.items():
-            offer = _offer(r, channels[position], choice.channels[position][1], meter, single)
+        wired: dict[int, _Channel] = {}
+        for kind in choice.outputs:
+            wired[kind] = kinds[kind][taken[kind]]
+            taken[kind] += 1
+        reading: dict[int, list[_Channel]] = {}
+        for kind, count in choice.meters:
+            added = kinds[kind][taken[kind] : taken[kind] + fresh[kind]]
+            taken[kind] += fresh[kind]
+            again = sorted(measuring[kind], key=lambda ch: load.get(ch, 0))[: count - len(added)]
+            measuring[kind] += added
+            reading[kind] = added + again
+        for r, output, kind in choice.picks:
+            channel = wired[kind] if output else min(reading[kind], key=lambda ch: load.get(ch, 0))
+            if not output:
+                load[channel] = load.get(channel, 0) + 1
+            offer = _offer(r, channel, output, meter, single)
             assert offer is not None  # alike channels offer the same requirements
             pairs[r] = (offer[2], fits[r, offer[2]])
     return pairs

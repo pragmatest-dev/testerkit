@@ -116,9 +116,10 @@ operator manually move a test probe". Counting a meter once made the usual bench
 station shows that a switch exists; only the fixture shows what is wired to it. *Not built yet: #138, #162.
 Amended by Y397.*
 
-**Y397 – One instrument channel serves everything asked of one pin:** it supplies the voltage, delivers
-the current and reads both back. Pins of one `net` are one pin. Different pins each need their own output;
-a measuring channel is shared across pins as before. *Considered:* keeping one job per output. *Why:*
+**Y397 – A channel that sources serves everything asked of its pin:** it supplies the voltage, delivers
+the current and reads both back, and an SMU channel measures there too. Pins of one `net` are one pin.
+Different pins each need their own output. Meters are unchanged (Y313): a free meter is used before one
+is shared, also at one pin, and a meter comes before a readback. *Considered:* keeping one job per output. *Why:*
 example 06 asks 5 V and 0.05 A at `TP_VIN`, and a supply with one output was reported as missing the
 voltage. *Owner: yes, 2026-12-30.*
 

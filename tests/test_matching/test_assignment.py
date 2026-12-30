@@ -168,7 +168,7 @@ def test_one_meter_serves_two_rails_and_says_how(switches: list[str], how: str) 
 
 
 def test_two_meters_are_both_used_before_one_is_shared() -> None:
-    part = _part(a=_volts(5), b=_volts(5) | {"pin": "W"})
+    part = _part(a=_volts(5), b=_volts(5))
 
     result = _match(part, _instrument("dmm_2"), _instrument("dmm_1"))
 
@@ -210,7 +210,7 @@ def test_the_order_in_the_files_does_not_change_the_result(
 ) -> None:
     written = {
         "a": _volts(5),
-        "b": _volts(500) | {"pin": "W"},
+        "b": _volts(500),
         "vin": _volts(5) | {"direction": "input"},
     }
 
@@ -340,18 +340,33 @@ def test_the_part_file_says_which_pins_are_one(second: dict, compatible: bool) -
     assert _match(part, _instrument("psu", 30, "output", "1")).compatible is compatible
 
 
-def test_two_readings_of_one_pin_use_one_meter() -> None:
-    part = _part(a=_volts(5), b=_volts(5))
+def test_a_supply_serves_its_pin_and_the_meter_reads_the_other() -> None:
+    part = _part(
+        vin=_volts(5) | {"direction": "input"}, iin=_amps(), rail=_volts(3.3) | {"pin": "W"}
+    )
 
-    result = _match(part, _instrument("dmm_2"), _instrument("dmm_1"))
+    result = _match(part, *_supply("1"), _instrument("dmm"))
 
-    assert _served(result) == {"a": "dmm_1", "b": "dmm_1"}
+    assert _served(result) == {"vin": "psu", "iin": "psu", "rail": "dmm"}
+    assert _channels(result)["vin"] == _channels(result)["iin"] == "1"
     assert result.notes == []
 
 
-def test_a_source_that_measures_does_both_at_one_pin() -> None:
+def test_of_readings_that_must_share_a_meter_those_of_one_pin_do() -> None:
+    part = _part(a=_volts(5), b=_volts(5) | {"pin": "W"}, c=_volts(5))
+
+    result = _match(part, _instrument("dmm_2"), _instrument("dmm_1"))
+
+    assert _served(result) == {"a": "dmm_1", "b": "dmm_2", "c": "dmm_1"}
+    assert result.notes == []
+
+
+@pytest.mark.parametrize("meters", [[], ["dmm"]], ids=["alone", "with-a-free-meter"])
+def test_a_source_that_measures_does_both_at_one_pin(meters: list[str]) -> None:
     part = _part(rail=_volts(3.3), vin=_volts(5) | {"direction": "input"})
     source = _instrument("smu", direction="output", channel="1")
     sense = _instrument("smu", channel="1")
 
-    assert _match(part, source, sense).compatible
+    result = _match(part, source, sense, *[_instrument(role) for role in meters])
+
+    assert _served(result) == {"rail": "smu", "vin": "smu"}
