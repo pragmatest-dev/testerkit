@@ -790,12 +790,12 @@ def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
     column — it rides in the ingest URL.
 
     ``value`` typing: a scalar/array channel already has a native ``value``
-    column — passed through unchanged. A struct channel (no ``value`` column; its
+    column — passed through unchanged. A record channel (its
     fields spread across top-level columns) folds its non-envelope fields into
     one JSON-encoded ``value`` string, exactly as ``ChannelIndex`` encodes them
     at rest, so the server's ``decode_value_column`` round-trips it.
     """
-    from testerkit.data.channels.models import encode_value
+    from testerkit.data.channels.models import encode_value, is_record_segment
 
     table = segment.table
     n = table.num_rows
@@ -804,7 +804,7 @@ def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
     def _col(name, typ):  # noqa: ANN001, ANN202 — pa arrays, local helper
         return table.column(name) if name in names else pa.array([None] * n, type=typ)
 
-    if "value" in names:
+    if not is_record_segment(table.schema):
         value_col = table.column("value")
     else:
         rows = table.to_pylist()

@@ -737,7 +737,8 @@ def _infer_schema(value: object) -> pa.Schema:
 
     if isinstance(value, dict):
         for k, v in value.items():
-            fields.append(pa.field(k, _infer_field_type(v)))
+            # An empty value says nothing about the field's type: a later one gives it.
+            fields.append(pa.field(k, pa.null() if v is None else _infer_field_type(v)))
     elif isinstance(value, (list, tuple)) or hasattr(value, "tolist"):
         # Array channel — leaf type is inferred from first element /
         # numpy dtype (item 14: no more hardcoded float64 erasure).
@@ -760,6 +761,27 @@ def _infer_schema(value: object) -> pa.Schema:
     fields.append(pa.field("session_id", pa.utf8()))
     fields.append(pa.field("sample_offset", pa.int64()))
     return pa.schema(fields)
+
+
+def _with_record_fields(schema: pa.Schema, value: dict) -> pa.Schema:
+    """The schema of a record channel with the fields of ``value`` too: a new field is added, and
+    one that has only been empty takes its type. The other fields keep theirs."""
+    for field in _infer_schema(value):
+        index = schema.get_field_index(field.name)
+        if index < 0:
+            schema = schema.insert(schema.get_field_index("driver_method"), field)
+        elif pa.types.is_null(schema.field(index).type):
+            schema = schema.set(index, field)
+    return schema
+
+
+def is_record_segment(schema: pa.Schema) -> bool:
+    """Whether a segment holds records, whose columns are their fields. One of them can be
+    called ``value``."""
+    descriptor = (schema.metadata or {}).get(b"testerkit.channel_descriptor")
+    if descriptor:
+        return json.loads(descriptor).get("value_type") == "dict"
+    return "value" not in schema.names
 
 
 # Legacy schemas — kept for reading old files and as empty-result

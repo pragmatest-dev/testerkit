@@ -68,4 +68,6 @@ The [kind](../data/channels.md#sample-kinds) of the signal decides the type of `
 | list | `value`: a list of one of these types, and `sample_interval_seconds` |
 | dict | no `value`; one column for each named value |
 
+A record with a new field starts a new file with one more column, and the files before it don't change. A field that a record left out is null. A field that has only been empty so far has the Arrow type `null`.
+
 The first sample fixes the type for the session, with one exception: when the first float arrives in a signal of integers, the files that follow hold `double`. One session can then have `int64` files followed by `double` files.

@@ -49,6 +49,7 @@ from testerkit.data.channels.models import (
     _plain,
     _prototype,
     _value_type_for,
+    _with_record_fields,
     batch_row_to_sample,
     encode_value,
     parse_channel_kind,
@@ -486,11 +487,12 @@ class ChannelStore:
         value_type: str,
     ) -> _ChannelWriter:
         """Return the channel's segment writer, creating it with ``schema`` on first
-        use, or continuing it with ``schema`` when its integers become floats.
+        use, or continuing it with ``schema`` when its integers become floats or a
+        record has a new field.
         ``_register`` must have run first — the segment schema carries the
         registry descriptor as Arrow metadata."""
         writer = self._writers.get(key)
-        if writer is not None and writer.value_type == value_type:
+        if writer is not None and writer.value_type == value_type and writer.schema.equals(schema):
             return writer
         channel_id = key.channel_id
         schema = schema.with_metadata(
@@ -1042,18 +1044,30 @@ class ChannelStore:
                     )
                 value_type = self._widened(writer, value_type)
 
-                names = [name for name in rows[0] if name not in _ENVELOPE]
-                columns = {name: [r[name] for r in rows] for name in names}
-                if writer:
+                # Records can differ in their fields: the columns are every field of the block.
+                names = list(dict.fromkeys(n for r in rows for n in r if n not in _ENVELOPE))
+                columns = {name: [r.get(name) for r in rows] for name in names}
+                if writer and not (value_type == "dict" == writer.value_type):
                     schema = self._schema_for(writer, value_type)
                 else:
                     prototype = {name: _prototype(c) for name, c in columns.items()}
                     if "sample_interval_seconds" in prototype:
                         prototype["sample_interval_seconds"] = 0.0
-                    schema = _infer_schema(prototype)
+                    schema = (
+                        _with_record_fields(writer.schema, prototype)
+                        if writer
+                        else _infer_schema(prototype)
+                    )
                 if writer is None or writer.can_take(value_type):
-                    for name in set(names) & set(schema.names):
-                        columns[name] = _as_type(columns[name], pa.list_(schema.field(name).type))
+                    for name in [n for n in names if n in schema.names]:
+                        try:
+                            columns[name] = _as_type(
+                                columns[name], pa.list_(schema.field(name).type)
+                            )
+                        except ValueError as exc:
+                            if value_type != "dict":
+                                raise
+                            raise ValueError(f"field '{name}': {exc}") from exc
                     for i, (row, sample) in enumerate(zip(rows, samples, strict=True)):
                         stored = {name: columns[name][i] for name in names}
                         row.update(stored)
@@ -1087,7 +1101,8 @@ class ChannelStore:
                 sample.site_index = key.site_index
             writer.append_batch(
                 pa.record_batch(
-                    {col: [r[col] for r in rows] for col in writer.schema.names},
+                    # A field that a record left out is empty.
+                    {col: [r.get(col) for r in rows] for col in writer.schema.names},
                     schema=writer.schema,
                 )
             )

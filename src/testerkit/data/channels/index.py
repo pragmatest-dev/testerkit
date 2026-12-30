@@ -46,6 +46,7 @@ from testerkit.data.channels.models import (
     _int_to_float,
     channel_kind,
     encode_value,
+    is_record_segment,
     parse_channel_kind,
     wiring_tag,
 )
@@ -705,12 +706,13 @@ class ChannelIndex:
 
         ``channel_id`` comes from the filename (segments don't store it);
         ``session_id`` from the row column. Scalar/array rows carry a
-        ``value`` column; dict/struct rows fold their non-envelope columns
+        ``value`` column; records fold their non-envelope columns
         back into one JSON object.
         """
         out: list[dict[str, Any]] = []
+        record = is_record_segment(table.schema)
         for r in table.to_pylist():
-            if "value" in r:
+            if not record:
                 payload = r["value"]
             else:
                 payload = {k: v for k, v in r.items() if k not in cls._INDEX_ENVELOPE}

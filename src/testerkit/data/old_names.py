@@ -396,9 +396,12 @@ def upgrade_channel_table(table: pa.Table) -> pa.Table:
 
     For a schema alone, pass ``schema.empty_table()``. A ``site`` that is a site's name, in the
     metadata or the column, is left as it is: the name does not say which index the site has.
+    A file written by this release is returned as it is: a record's own field can have an old name.
     """
     names = table.column_names
     metadata = dict(table.schema.metadata or {})
+    if metadata.get(b"schema_version") == CURRENT_SCHEMA_VERSION[SchemaStore.CHANNELS].encode():
+        return table
     saved_metadata = dict(metadata)
     column_type = table.schema.field("value").type if "value" in names else None
 
