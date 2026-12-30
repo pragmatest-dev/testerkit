@@ -184,3 +184,11 @@ second reading of one name.
 **Y349 – Not every export format has to be lossless (2026-12-28).** HDF5 and MDF4 keep every vector and the
 last of repeated readings in a vector, and the export says so. A reading that only an earlier attempt took is
 kept. CSV, JSON, STDF and TDMS hold them all.
+
+**Y367 – A channel sample names the driver method it came from: `driver_method` (2026-12-29).** It replaces
+`source_method` in channel files and in the event that starts a channel. It holds the method or attribute the
+test really used, such as `measure_current` or `set_current`, where a setting was saved as `current` before.
+It is empty when the test's own code recorded the sample, so `observe`, `stream` and `remote` are no longer
+told apart. Runs keep `source_method`, which says who gave a value. Files saved before stay readable. *Why:*
+one name had two meanings, and which call was made is a fact, while whether it was a reading or a setting is
+judged by the method's name. *Part of #231. Built with the other saved names, in one change agreed with Cloud.*
