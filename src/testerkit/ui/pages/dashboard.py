@@ -175,9 +175,6 @@ def _render_recent_runs(runs: list) -> None:
     if runs:
         prompt_count_by_run = get_prompt_counts_by_run()
 
-        # Station column shows ``station_hostname`` (the machine an
-        # operator recognizes), not the internal slug. Universal
-        # rule — see feedback_operator_facing_identifiers.md.
         columns = [
             {"name": "uut", "label": "UUT", "field": "uut_serial_number", "align": "left"},
             {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
@@ -188,7 +185,7 @@ def _render_recent_runs(runs: list) -> None:
                 "align": "left",
                 "style": "white-space: normal; min-width: 7rem",  # a rehearsal wraps on a phone
             },
-            {"name": "station", "label": "Station", "field": "station_hostname", "align": "left"},
+            {"name": "station", "label": "Station", "field": "station", "align": "left"},
             {"name": "started", "label": "Started", "field": "started_at", "align": "left"},
         ]
         rows = []
@@ -203,7 +200,7 @@ def _render_recent_runs(runs: list) -> None:
                 {
                     "full_run_id": run_id,
                     "uut_serial_number": r.uut_serial_number or "",
-                    "station_hostname": r.station_hostname or "",
+                    "station": r.station_label,
                     "started_at": format_datetime(r.started_at),
                     "phase": phase_label(r.test_phase, r.run_rehearsal),
                     "outcome": status,

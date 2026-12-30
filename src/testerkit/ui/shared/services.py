@@ -1467,6 +1467,7 @@ def _run_row_to_summary(row: Any) -> RunSummary:
         part_definition=row.part_definition,
         station_definition=row.station_definition,
         station_name=row.station_name,
+        station_serial_number=row.station_serial_number,
         station_hostname=row.station_hostname,
         fixture_definition=row.fixture_definition,
         test_phase=row.test_phase,
