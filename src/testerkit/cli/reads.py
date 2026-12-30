@@ -26,7 +26,6 @@ from testerkit.cli._time import (
     utc_or_variable,
 )
 from testerkit.cli.root import main
-from testerkit.cli.runs import _wait_for_index
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.measurement_text import number_text
@@ -36,21 +35,6 @@ from testerkit.models.config_problem import is_problem
 
 # A required one of these is the command's argument; every other parameter is an option.
 _ARGUMENTS = frozenset({"run_id", "channel_id", "type", "id"})
-
-# Commands that read the runs index: a new index lists runs only as it reads their files, so
-# an unfinished one would answer from part of the data.
-_READS_RUN_INDEX = frozenset(
-    {
-        "steps",
-        "history",
-        "input-sets",
-        "input-set-cells",
-        "input-set-days",
-        "input-set-values",
-        "measurement-identities",
-        "station-day-label",
-    }
-)
 
 # The one option that is an instant. The others named ``since``/``until`` are station calendar
 # days and pass through as given.
@@ -282,11 +266,6 @@ def _read(
         from testerkit.mcp import tools
 
         folder = resolve_data_dir(data_dir)
-        if name in _READS_RUN_INDEX:
-            from testerkit.analysis.runs_query import RunsQuery
-
-            with RunsQuery(_data_dir=folder) as query:
-                _wait_for_index(query)
         read = getattr(tools, f"{function.__name__}_tool")
         return read(**arguments, data_dir=folder)
     except FlightPermanentError as exc:

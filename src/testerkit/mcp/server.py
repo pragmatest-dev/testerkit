@@ -99,6 +99,7 @@ from testerkit.api.params import (
 )
 from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
+from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
 from testerkit.data.models import Outcome
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.reads import READ_TOOLS
@@ -112,7 +113,12 @@ from testerkit.mcp.tools import (
     schema_tool,
     testerkit_tool,
 )
-from testerkit.models.config_problem import RequestNotValidResponse, is_problem, problem
+from testerkit.models.config_problem import (
+    IndexNotReadyResponse,
+    RequestNotValidResponse,
+    is_problem,
+    problem,
+)
 from testerkit.models.project import ProfileConfig
 from testerkit.schema_export import SCHEMA_MAP
 
@@ -174,14 +180,20 @@ def _arguments_problem(tool: str, error: ValidationError) -> dict[str, Any]:
 
 
 class _DefinitionProblems(Middleware):
-    """A definition file a tool needs that does not load (a ``testerkit.yaml`` that names the
+    """Also: a tool waits a short time for an index that is being built, and then says so.
+
+    A definition file a tool needs that does not load (a ``testerkit.yaml`` that names the
     data folder, say), or an argument it cannot take, is the HTTP routes' 422 problem object,
     whichever tool it is."""
 
     async def on_call_tool(self, context: MiddlewareContext, call_next: Any) -> Any:
         try:
-            return await call_next(context)
+            with using(SERVER):
+                return await call_next(context)
         except Exception as error:
+            if isinstance(error.__cause__, IndexNotReadyError):
+                unready = IndexNotReadyResponse.from_error(error.__cause__)
+                return _ToolError(structured_content=unready.body())
             # FastMCP wraps what a tool raised; the definition error is its cause.
             if isinstance(error.__cause__, ConfigError):
                 return _ToolError(structured_content=definition_problem(error.__cause__))

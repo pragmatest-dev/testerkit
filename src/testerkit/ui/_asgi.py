@@ -48,6 +48,7 @@ _log(f"[ASGI] +{(time.perf_counter() - _start) * 1000:.0f}ms - testerkit.ui.app 
 
 from testerkit.api.app import create_api_router, register_problem_handlers  # noqa: E402
 from testerkit.api.serve_stop import wait_for_runs_on_stop  # noqa: E402
+from testerkit.data.index_wait import SCREEN, set_default_policy  # noqa: E402
 
 _log(f"[ASGI] +{(time.perf_counter() - _start) * 1000:.0f}ms - api router imported")
 
@@ -59,6 +60,7 @@ core.app.on_startup(wait_for_runs_on_stop)
 from testerkit.models.names_and_units import project_folder  # noqa: E402
 from testerkit.ui.custom import load_project_pages  # noqa: E402
 
+set_default_policy(SCREEN)  # a page shows what has been read; an API request sets its own wait
 load_project_pages(project_folder() or Path.cwd())
 
 # Configure NiceGUI the same way ui.run() would

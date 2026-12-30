@@ -124,6 +124,24 @@ Index services stopped. Index will rebuild on next query.
 
 This doesn't change your data. The next command that reads it takes longer.
 
+An index that is being built answers nothing until it has read every file, so a list never comes back with a part of the data. This also holds after `testerkit data index build --rebuild`, and for the new index that an [upgrade](../deployment/upgrades.md) makes.
+
+A runs, events or channels service that starts with an index it built before answers while it reads the files written since. The files service answers once it has read them.
+
+A test run does not wait: it takes answers to its [prompts](../runs/answer-a-prompt.md) and follows new events while an index is built. A file that an index can't read is left out, and the service's log names it.
+
+| What asks | While the index is built |
+|---|---|
+| A command | waits, and shows on the error output the files read, the total and the seconds. `--json` output stays clean. |
+| Python | waits, and gives one warning. |
+| The HTTP API | waits up to 10 seconds, then answers `503` with `Retry-After` and both counts. |
+| The MCP tools | wait up to 10 seconds, then answer with an error that has both counts. |
+| The operator UI | does not wait: lists show what has been read, with a notice in the header. The page of a run or a channel that is not read yet says so, with both counts, and loads again when the index is built. |
+
+A command and Python give up after 60 seconds in which no further file was read, or when the service stops. A command then ends with exit code 1, and Python raises `IndexNotReadyError`, with the files read and the total as `files_read` and `files_total`. Neither limits the whole wait, so a large store can finish. The data is not affected. If the count does not move, run `testerkit service stop` with the store's name, such as `testerkit service stop runs`: the service starts again and goes on.
+
+A program that must not wait can ask first. `index_built()` is on `RunsQuery` and `EventStore`, and `testerkit.channels.index_built()` and `testerkit.files.index_built()` answer for the other two stores.
+
 ## Related pages
 
 - [Background services](background-services.md): the programs that keep the indexes.

@@ -1175,13 +1175,17 @@ def _build_runs_index(runs_dir: Path, fp12: str, discard_runs: bool, schema_vers
     from testerkit.data import runs_duckdb_manager
     from testerkit.data._flight_query import _get_pooled_client
     from testerkit.data._runs_prune import RUNS_SCAN_ACTION
+    from testerkit.data.index_wait import SCREEN, read_status, using, wait_until_built
     from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 
     disk_count = len(all_run_files(runs_dir))
     started = time.monotonic()
     client = _flight_client_for_runs(runs_dir, "testerkit data index build")
-    initial_reconciled, initial_ok = _ingest_counts(client)
+    with using(SCREEN):  # what is read by now, without waiting: the new files count from here
+        initial_reconciled, initial_ok = _ingest_counts(client)
     already_warm = initial_reconciled >= disk_count
+    # Shows how far a new index is.
+    wait_until_built(lambda: read_status(client.get_client()), "runs")
 
     # The service reads every date folder, so a run copied into an older one is indexed too,
     # and answers when it is done: however long the history, there is nothing to guess.

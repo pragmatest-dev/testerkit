@@ -71,6 +71,7 @@ from testerkit.data.channels.models import (
     parse_channel_kind,
 )
 from testerkit.data.data_dir import project_data_dir
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import Outcome, ensure_utc
 from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.execution.sequence import missing_test_warnings
@@ -2008,6 +2009,8 @@ def recent_channel_streams(
                     kind=d.kind,
                 )
                 rows = table.to_pylist()
+            except IndexNotReadyError:
+                raise
             except (OSError, ValueError, RuntimeError):
                 rows = []
 
@@ -2117,6 +2120,8 @@ def channels_liveness_query(
                     )
                 for e in es.events(event_type="session.ended", since=floor):
                     ended.add(str(e.get("session_id")))
+    except IndexNotReadyError:
+        raise
     except Exception:  # noqa: BLE001
         pass
 
