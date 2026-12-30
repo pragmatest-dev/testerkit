@@ -242,5 +242,12 @@ always an error. Older events stay readable. *Built with the one change of the s
 `never_ran`, "Never Ran" and the count "Not Run". The saved outcome stays empty. The reason below it no longer
 repeats "not started:". *Why:* the owner found `never_ran` and `not_run` "a little obtuse"; the step has no
 start time, whether the run was stopped, an earlier step ended it or `-k` left the test out. `skipped` stays
-the word for a step skipped on purpose. The filter "Didn't run" shows both kinds and keeps its name. *Part of
-#249.*
+the word for a step skipped on purpose. The filter "Didn't run" shows both kinds and keeps its name.
+
+**Y379 – A step still to come has no status on the run's page while the run is going (2026-12-30).** In place of
+"Waiting"; a screen reader gets a hidden "Not started". When the run has ended, the step is "Not Started"
+(Y378). `testerkit show`, reports and JSON say `not_started` during the run as well, and the page's count of
+such steps is "Not Started". *Why (owner):* a status on each of them is "a noisy status signal". A program
+needs a word, because an empty place could look like an error, and that word is hard to change later; the
+page is easy to change. "Waiting" stays the word for an operator's answer or an instrument in use.
+*Considered:* a faint "Not started" on the page.
