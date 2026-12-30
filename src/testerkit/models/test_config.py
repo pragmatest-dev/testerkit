@@ -1360,8 +1360,9 @@ class MeasurementLimitConfig(BaseModel):
       * **Characteristic policy** — ``characteristic: <id>`` plus
         ``tolerance_pct`` / ``tolerance_abs`` (and no ``nominal``) derives a
         window from the characteristic's nominal at the active vector params.
-        An entry stating no ``low`` / ``high`` / ``nominal`` uses the
-        characteristic too when it is the test's only one. A one-sided
+        An entry stating no ``low`` / ``high`` / ``nominal`` and no ``characteristic``
+        is about the characteristic its measurement is named after, else about the
+        test's only one (listed, or the loop's). A one-sided
         ``comparator`` takes its bound from the spec.
       * **Banded** — ``bands: [...]`` is a list of nested
         :class:`MeasurementLimitConfig` entries, each with its own

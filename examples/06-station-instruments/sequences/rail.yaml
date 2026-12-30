@@ -1,30 +1,28 @@
 # Spec-driven limits + bench wiring.
 #
-# - ``characteristic + tolerance_pct`` reads the band from
+# - a limit named after a characteristic reads its value from
 #   parts/buck_3v3.yaml (introduced in stage 5).
-# - ``characteristics: [rail_3v3]`` declares which spec a step
-#   binds to; auto-derives connections from the loaded fixture.
+# - ``characteristics: [rail_3v3]`` says which pins the step's loop
+#   visits; the fixture says what is wired to them.
 # - ``v_overvoltage`` keeps a raw band so the OVP fault-injection
 #   demo has something to fail against.
 
 # Sequence-level limits: every step inherits them.
 limits:
   v_overvoltage: {low: 4.0, high: 5.0, unit: V}    # raw band; OVP demo
+  rail_3v3: {tolerance_pct: 2}                     # of the characteristic of the same name
+  idle_current: {tolerance_pct: 20}
 
 steps:
   - name: rail_within_spec
     test: tests/test_rail.py::test_rail_within_spec
     characteristics: [rail_3v3]
-    limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
 
   - name: rail_holds_across_input
     test: tests/test_rail.py::test_rail_holds_across_input
     sweeps:
       - {vin: [3.3, 5.0, 5.5]}
     characteristics: [rail_3v3]
-    limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
 
   # States none of these: the test's own markers (characteristics, connections, limits) apply.
   - name: rail_inline_markers
@@ -49,11 +47,7 @@ steps:
   - name: idle_current
     test: tests/test_rail.py::TestIdle::test_idle_current
     characteristics: [idle_current]
-    limits:
-      i_idle: {characteristic: idle_current, tolerance_pct: 20}
 
   - name: no_load_voltage
     test: tests/test_rail.py::TestIdle::test_no_load_voltage
     characteristics: [rail_3v3]
-    limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}

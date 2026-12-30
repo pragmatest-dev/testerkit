@@ -101,7 +101,7 @@ In `testerkit.yaml`, change `mock_instruments: true` to `mock_instruments: false
 `dmm` now connects before the test and disconnects after it. Run `pytest -v` with the meter's leads touching each other:
 
 ```text
-E       testerkit.execution.verify.LimitFailure: v_rail = 0.0002 V fails limit 3.2 ≤ v_rail ≤ 3.4 V
+E       testerkit.execution.verify.LimitFailure: rail_3v3 = 0.0002 V fails limit 3.2 ≤ rail_3v3 ≤ 3.4 V
 ```
 
 This failure is what you want to see: the meter answered, with a reading near 0 V. If the meter doesn't answer, the test stops with an error instead, and no reading is saved. Now power your board from its own supply, connect the meter to its 3.3 V rail, and run again. For another voltage, change the limit in `tests/test_example.py`.
@@ -165,9 +165,9 @@ pytest -v
 ```text
 Measurements:
   i_in: 0 A [passed]  limit <= 0.1
-  v_rail: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=4.5
-  v_rail: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=5
-  v_rail: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=5.5
+  rail_3v3: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=4.5
+  rail_3v3: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=5
+  rail_3v3: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=5.5
 ```
 
 Watch the supply. Its output comes on for each test, and must be off at the end. To stop a run, press Ctrl-C once: `supply` still switches the output off. [Other ways to stop](../../runs/stop-a-run.md) can leave it on. `rail` fails because there is no rail. `input_current` passes at 0 A, because its limit has only a high end. If an instrument stops answering, the steps after the error are skipped; a failed reading stops nothing.
@@ -183,9 +183,9 @@ The readings are now the board's:
 ```text
 Measurements:
   i_in: 0.0521 A [passed]  limit <= 0.1
-  v_rail: 3.311 V [passed]  limit 3.135 to 3.465  at vin=4.5
-  v_rail: 3.312 V [passed]  limit 3.135 to 3.465  at vin=5
-  v_rail: 3.313 V [passed]  limit 3.135 to 3.465  at vin=5.5
+  rail_3v3: 3.311 V [passed]  limit 3.135 to 3.465  at vin=4.5
+  rail_3v3: 3.312 V [passed]  limit 3.135 to 3.465  at vin=5
+  rail_3v3: 3.313 V [passed]  limit 3.135 to 3.465  at vin=5.5
 ```
 
 ## Production run

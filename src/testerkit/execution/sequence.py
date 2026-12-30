@@ -38,6 +38,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
 from testerkit.execution.limits import band_gap_error
 from testerkit.execution.sidecar import (
+    bare_tolerance,
     bare_tolerance_error,
     callable_read,
     characteristics_read,
@@ -1518,6 +1519,7 @@ def _check_bare_tolerance(
     effective: EffectiveStep,
     code: CodeLayers,
     set_by_profile: Collection[str],
+    parts: Iterable[PartDefinition],
 ) -> Iterator[StepWarning]:
     """Warn about a limit of the file that states only a tolerance, where a run would refuse
     it: the test names it, and nothing names or can bind a characteristic.
@@ -1526,21 +1528,22 @@ def _check_bare_tolerance(
     limits = effective.entry.limits
     if not isinstance(step, TestStepConfig) or step.skip:
         return
-    if effective.entry.characteristics or code.characteristics:
-        return
-    if any(limit is not None and limit.characteristic for limit in limits.values()):
+    listed = effective.entry.characteristics or code.characteristics
+    if len(listed) == 1:
         return
     try:
         read = getattr(func, "tk_source", None)  # a test that was read, not imported
         source = read() if read else inspect.getsource(inspect.unwrap(func))
-        arguments = inspect.signature(func).parameters
     except (OSError, TypeError, ValueError):
         return
-    if "characteristic" in source or "connections" in arguments:
+    if "characteristic" in source or "connections" in source:
         return
+    on_parts = {name for part in parts for name in part.characteristics}
     for name in sorted({*step.limits, *sequence.limits} - set(set_by_profile)):
         limit = limits.get(name)
-        if limit is None or not any(map(_bare_tolerance, (limit, *limit.bands))):
+        if name in on_parts:  # it takes the characteristic of its own name
+            continue
+        if limit is None or not any(map(bare_tolerance, (limit, *limit.bands))):
             continue
         if f'"{name}"' not in source and f"'{name}'" not in source:
             continue
@@ -1551,13 +1554,6 @@ def _check_bare_tolerance(
             "`characteristic:`; the run errors where the step judges it",
             fix=error.fix or "",
         )
-
-
-def _bare_tolerance(limit: MeasurementLimitConfig) -> bool:
-    """Whether the limit, or the band, states a tolerance and nothing to be a tolerance of."""
-    stated = (limit.low, limit.high, limit.nominal, limit.callable, limit.characteristic)
-    tolerance = limit.tolerance_pct is not None or limit.tolerance_abs is not None
-    return tolerance and all(value is None for value in stated)
 
 
 def _takes_verify_warning(name: str) -> StepWarning:
@@ -1787,7 +1783,9 @@ def check_sequence(
                 if func is not None and not code.partial:
                     set_by_profile = (profiled_limits or {}).get(step.name) or ()
                     found = list(
-                        _check_bare_tolerance(sequence, step, func, effective, code, set_by_profile)
+                        _check_bare_tolerance(
+                            sequence, step, func, effective, code, set_by_profile, parts
+                        )
                     )
                     unfilled.extend(found)
                     notes.extend(w.line() for w in found)

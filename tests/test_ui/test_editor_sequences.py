@@ -6,12 +6,12 @@ The projects here are temporary and hold no run history, so no daemon starts.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import cast
 
 import pytest
 from nicegui import ui
 from nicegui.testing.user_simulation import user_simulation
 
+from testerkit.config_errors import ConfigError
 from testerkit.editing import SetValue, Workspace
 from testerkit.execution._state import (
     pushed_active_characteristic,
@@ -30,7 +30,6 @@ from testerkit.models.sequence import (
 )
 from testerkit.models.test_config import Limit
 from testerkit.parts.context import PartContext
-from testerkit.pytest_plugin import autouse
 from testerkit.store import load_part, load_sequence
 from testerkit.ui.editor import session
 from testerkit.ui.pages.sequences import editor
@@ -441,9 +440,7 @@ def _as_the_run(root: Path, whole: str = "") -> Workspace:
 
 
 @pytest.mark.parametrize("whole", ["", "limits: {v_rail: {low: 1, high: 2, unit: V}}\n"])
-def test_a_limit_is_what_the_run_judges_by(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, whole: str
-) -> None:
+def test_a_limit_is_what_the_run_judges_by(tmp_path: Path, whole: str) -> None:
     ws = _as_the_run(tmp_path, whole)
     rows = _rows(ws)
     path = tmp_path / "sequences/seq.yaml"
@@ -454,9 +451,7 @@ def test_a_limit_is_what_the_run_judges_by(
         _, code = load(step)
         effective, _, _ = plan_step(sequence, step, code, {}, path, parts=[part])
         limits = effective.entry.limits
-        stated = effective.entry.characteristics or code.characteristics
-        monkeypatch.setattr(autouse, "_extract_characteristic_marker_ids", lambda _: stated)
-        chars = autouse._scope_characteristics(cast(pytest.Item, None), limits)
+        chars = effective.entry.characteristics or code.characteristics
         for measure in rows[step.name].measures:
             limit = None
             if measure.name not in effective.removed_limits:
@@ -468,6 +463,10 @@ def test_a_limit_is_what_the_run_judges_by(
                             limit = _resolve(measure.name)
                     else:
                         limit = _resolve(measure.name)
+                except ConfigError:
+                    # A tolerance under another name never takes a sibling limit's
+                    # characteristic (Y393): the run errors, and the page shows no numbers.
+                    assert (step.name, measure.name) == ("other_spec", "v_low")
                 finally:
                     set_active_limits({})
                     set_active_part_context(None)

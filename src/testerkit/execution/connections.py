@@ -23,11 +23,13 @@ from testerkit.config_errors import ConfigError
 from testerkit.execution._state import (
     get_active_characteristic,
     get_active_connection,
-    get_named_characteristic,
+    get_active_limits,
+    get_active_part_context,
     mark_connection_used,
     push_active_characteristic,
     push_active_connection,
 )
+from testerkit.execution.sidecar import limit_characteristics, unknown_characteristic_error
 from testerkit.models.test_config import FixtureConnection, FixtureDefinition
 
 if TYPE_CHECKING:
@@ -187,8 +189,11 @@ class ConnectionIterator:
         characteristics: Sequence[str] = (),
         resolve: Callable[[FixtureConnection], Any] | None = None,
         fixture: Callable[[], FixtureDefinition | None] | None = None,
+        listed_connections: bool = False,
     ) -> None:
         self._connections = connections
+        # The step or test lists `connections:`, which narrow what a characteristic leads to.
+        self._listed_connections = listed_connections
         # Characteristics in scope while no fixture is selected: iterating would loop
         # zero times and look like a pass, so iteration is an error instead.
         self._no_fixture_for = list(no_fixture_for or ())
@@ -232,16 +237,34 @@ class ConnectionIterator:
             raise ConfigError(
                 field="connections",
                 problem="this loop has no connection to visit, so its checks would be skipped: "
-                + (
-                    f"none is in this step for {', '.join(self._characteristics)}"
-                    if self._characteristics
-                    else "the step lists no `characteristics:` or `connections:` that select one"
-                ),
-                fix="check the name; list it in the step's `characteristics:`, or give it a limit; "
-                "state its `pin:` or `pins:` in the part; and connect that pin in the fixture, "
-                "with a matching `function:`",
+                + self._why_none(),
+                fix=self._how_to_get_one(),
             )
         return self._loop()
+
+    def _why_none(self) -> str:
+        if not self._characteristics:
+            return "the step lists no `characteristics:` or `connections:` that select one"
+        where = "of the step's `connections:`" if self._listed_connections else "of the fixture"
+        return f"no connection {where} is at {', '.join(self._characteristics)}"
+
+    def _how_to_get_one(self) -> str:
+        if not self._characteristics:
+            name = _the_characteristic_of_the_limits() or "<name>"
+            return (
+                f"add `characteristics: [{name}]` to the step (on a test, "
+                f'`@pytest.mark.testerkit_characteristics("{name}")`), or loop over '
+                f'`context.connections.for_characteristic("{name}")`'
+            )
+        listed = (
+            "; and list that connection in the step's `connections:`"
+            if self._listed_connections
+            else ""
+        )
+        return (
+            "state its `pin:` or `pins:` in the part, and connect that pin in the fixture, "
+            f"with a matching `function:`{listed}"
+        )
 
     def _loop(self) -> Iterator[Connection]:
         """One loop. Each ``for`` has its own, so it starts at the first connection."""
@@ -298,37 +321,78 @@ class ConnectionIterator:
     def for_characteristic(self, char_id: str) -> ConnectionIterator:
         """Return the connections ``char_id`` is measured at.
 
-        A connection shared with other characteristics is included. With
-        none, starting a loop is a ``ConfigError``. Each pass of a loop
-        pushes the active-char ContextVar to ``char_id``, so ``verify``
+        The step need not list it: the part and the fixture say where it is, and
+        ``connections:``, where listed, narrow that. A connection shared with
+        other characteristics is included. With none, starting a loop is a
+        ``ConfigError``, and a name the part lacks is one at once. Each pass of a
+        loop pushes the active-char ContextVar to ``char_id``, so ``verify``
         stamps the right ``characteristic``.
         """
         subset = [
             conn for conn in self._connections if char_id in self._conn_to_chars.get(conn.name, ())
         ]
+        no_fixture_for = self._no_fixture_for
+        if not subset and char_id not in self._characteristics:
+            subset, no_fixture_for = self._connections_at(char_id)
         return ConnectionIterator(
             subset,
             {c.name: [char_id] for c in subset},
-            no_fixture_for=self._no_fixture_for,
+            no_fixture_for=no_fixture_for,
             characteristics=[char_id],
             resolve=self._resolve,
             fixture=self._fixture,
+            listed_connections=self._listed_connections,
         )
+
+    def _connections_at(self, char_id: str) -> tuple[list[FixtureConnection], list[str]]:
+        """The connections of a characteristic the step does not list, and it again where no
+        fixture is selected to find them in."""
+        spec = get_active_part_context()
+        if spec is None:
+            raise ConfigError(
+                field="part",
+                problem=f"`for_characteristic({char_id!r})` needs a part and none is selected",
+                fix="add a file to parts/, or pass --uut-part-number <number>",
+            )
+        if char_id not in spec.part.characteristics:
+            raise unknown_characteristic_error(spec.part, char_id)
+        if self._listed_connections:
+            pins = {char_id: list(spec.part.characteristics[char_id].resolved_pins)}
+            at = _connections_to_chars_map(self._connections, pins, spec)
+            return [c for c in self._connections if c.name in at], []
+        fixture = self._fixture() if self._fixture is not None else None
+        if fixture is None:
+            return [], [char_id]
+        return _resolve_chars_to_connections([char_id], spec, fixture)[0], []
 
     def cleanup(self) -> None:
         """On teardown, end what a loop that was kept and not finished still holds active."""
         _activate(self._before)
 
 
-def _active() -> tuple[FixtureConnection | None, str | None, str | None]:
-    """The active connection and characteristic, and the characteristic the test named."""
-    return get_active_connection(), get_active_characteristic(), get_named_characteristic()
+def _the_characteristic_of_the_limits() -> str | None:
+    """The one characteristic of the part that the test's limits are about, if one alone."""
+    spec = get_active_part_context()
+    if spec is None:
+        return None
+    found = {
+        char_id
+        for name, cfg in get_active_limits().items()
+        for char_id in limit_characteristics(name, cfg)
+        if char_id in spec.part.characteristics
+    }
+    return found.pop() if len(found) == 1 else None
 
 
-def _activate(state: tuple[FixtureConnection | None, str | None, str | None]) -> None:
-    connection, characteristic, named = state
+def _active() -> tuple[FixtureConnection | None, str | None]:
+    """The active connection and characteristic."""
+    return get_active_connection(), get_active_characteristic()
+
+
+def _activate(state: tuple[FixtureConnection | None, str | None]) -> None:
+    connection, characteristic = state
     push_active_connection(connection)
-    push_active_characteristic(characteristic, of_a_limit=named != characteristic)
+    push_active_characteristic(characteristic)
 
 
 def _per_char_pins(characteristics: Sequence[str], spec_ctx: Any) -> dict[str, list[str]]:

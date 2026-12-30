@@ -12,6 +12,29 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** a limit only judges; it no longer decides which pins a loop visits (Y393). A limit that names a characteristic adds no connection to the test and reserves no instrument, and a limit with only a tolerance no longer takes the characteristic of another limit. A step or test whose loop got its pins from a limit now lists the characteristic (`characteristics:` or `testerkit_characteristics`), or loops over `context.connections.for_characteristic("rail_3v3")`, which needs no list.
+
+  Before:
+
+  ```yaml
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    limits:
+      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+  ```
+
+  After, with the measurement named after its characteristic:
+
+  ```yaml
+  - name: rail
+    test: tests/test_rail.py::test_rail
+    characteristics: [rail_3v3]
+    limits:
+      rail_3v3: {tolerance_pct: 2}
+  ```
+
+  A limit with only a tolerance under a characteristic's name is about that characteristic, also outside a loop and at the top of a sequence. A step may list fewer characteristics than its limits name; before, that was an error. A band that states only a tolerance takes no characteristic from the fields beside `bands`: name it in the band.
+
 - **Breaking:** each policy of a phase is named `require_` and the thing required (Y270, Y382, [#285](https://github.com/pragmatest-dev/testerkit/issues/285)). An old name in `testerkit.yaml` is an error that gives the new one. Messages call each of these a policy.
 
   | Old | New |

@@ -114,7 +114,7 @@ def test_operator_choice_inline(measure, prompt, psu, dmm):
     chosen = prompt("pick_fixture")
     assert chosen == "bench_01"          # CI answers with the sequence form's auto answer below
     psu.set_voltage(5.0)
-    measure("v_rail", dmm.measure_dc_voltage())  # no limit → DONE
+    measure("rail_3v3", dmm.measure_dc_voltage())  # no limit → DONE
 ```
 
 Sequence form (same effect; the ``operator_choice`` step):

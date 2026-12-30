@@ -83,7 +83,7 @@ A step seldom lists connections. It lists [characteristics](../parts/characteris
 characteristic rail_3v3  →  pin TP_VOUT  →  connection vout_measure  →  dmm, channel 1
 ```
 
-If both the characteristic and the connection have a `function`, they have to agree. A characteristic with several pins gives one connection for each wired pin. A [limit that names a characteristic](../limits/spec-limits.md) has the same effect as listing it.
+If both the characteristic and the connection have a `function`, they have to agree. A characteristic with several pins gives one connection for each wired pin. A test can name the characteristic itself, with `for_characteristic`, without the step listing it. A [limit](../limits/spec-limits.md) only judges: it adds no connection, also when it names a characteristic.
 
 A step can also name connections itself, with `connections: [vout_measure]`. That works without a part file. If the step lists characteristics too, a connection at another pin is an error.
 
@@ -91,7 +91,7 @@ A step can also name connections itself, with `connections: [vout_measure]`. Tha
 
 **Every loop visits all of them,** also the second one in a test. After a loop, also one left with `break`, the connection that was active before it is active again. This holds for loops inside each other.
 
-A step that lists `connections` or `characteristics`, with a test that passes and uses none of their connections, gives a warning. The outcome is unchanged. A loop, a lookup by pin or name, and `connection=` count as using one. A limit that names a characteristic lists nothing, so it never gives this warning. [Use connections in a test](use-connections.md) shows the messages.
+A step that lists `connections` or `characteristics`, with a test that passes and uses none of their connections, gives a warning. The outcome is unchanged. A loop, a lookup by pin or name, and `connection=` count as using one. [Use connections in a test](use-connections.md) shows the messages.
 
 ## Pins in results
 
@@ -110,7 +110,7 @@ reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
 verify("v_rail", reading, limit={"low": 3.2, "high": 3.4}, connection=vout)
 ```
 
-In a loop, the loop's connection is used unless the call names another. **Outside a loop and without `connection=`, these fields are empty,** also when the reading came from `pins`. The exception is a measurement with the same name as a characteristic: it gets that characteristic's connection, whatever the test really measured. Choose another name, such as `v_rail` for `rail_3v3`.
+In a loop, the loop's connection is used unless the call names another. **Outside a loop and without `connection=`, these fields are empty,** also when the reading came from `pins`. The exception is a measurement with the same name as a characteristic: it gets that characteristic's connection, whatever the test really measured. Where the reading is taken somewhere else, measure in a loop or name the connection.
 
 TesterKit saves what the file says. It can't tell if a wire is in the wrong place.
 

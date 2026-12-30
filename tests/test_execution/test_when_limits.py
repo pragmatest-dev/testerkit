@@ -333,10 +333,9 @@ def test_band_with_tolerance_pct_and_characteristic(pytester: pytest.Pytester) -
             """
             limits:
                 v_rail:
-                  characteristic: rail_3v3
                   bands:
-                    - {when: {input_voltage: 5.0}, tolerance_pct: 2}
-                    - {when: {input_voltage: 3.3}, tolerance_pct: 5}
+                    - {when: {input_voltage: 5.0}, characteristic: rail_3v3, tolerance_pct: 2}
+                    - {when: {input_voltage: 3.3}, characteristic: rail_3v3, tolerance_pct: 5}
 """
         ),
     )

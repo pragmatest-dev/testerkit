@@ -2,7 +2,7 @@
 
 The part is a first-class artifact: characteristics declare each
 parameter's nominal value once (`rail_3v3 = 3.3 V`), and the
-sequence's step limits reference the characteristic plus a tolerance. The resolver
+sequence's limits are named after the characteristic and add a tolerance. The resolver
 reads the band from the part at measurement time.
 
 The bench is still the conftest from stages 2-4. This chapter shows
@@ -15,9 +15,10 @@ fixture YAML, no connection iteration. Stage 6 introduces those.
 - Added `parts/buck_3v3.yaml` — characteristics (`rail_3v3`,
   `input_voltage`, `idle_current`) + the UUT pin map.
 - Replaced raw `low: / high:` limits in `sequences/rail.yaml` with
-  `characteristic: rail_3v3, tolerance_pct: 2`.
-- One step, `rail_inline_marker`, states no limits, so the test's own
-  `testerkit_limits` marker (also a `characteristic` limit) applies.
+  `rail_3v3: {tolerance_pct: 2}` at the top of the sequence, one definition for
+  every step that measures `rail_3v3`.
+- One test, `test_rail_inline_marker`, carries the same limit in a
+  `testerkit_limits` marker.
 - Same `conftest.py` from stages 2-4 — `psu` / `dmm` fixtures are
   still hand-written and mocked under `--mock-instruments`.
 
@@ -33,7 +34,7 @@ uv run pytest -v
 
 ## Why reference the part spec
 
-Pointing each test at a part characteristic gives every measurement
+Naming each measurement after a part characteristic gives every measurement
 row two things it couldn't have with absolute `low/high` numbers:
 
 1. **Single source of truth for the value.** Change `rail_3v3`'s

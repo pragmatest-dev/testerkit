@@ -1,7 +1,7 @@
 # Per-step spec-driven limits.
 #
-# Each limit names a characteristic from parts/buck_3v3.yaml and a
-# tolerance. The resolver reads the band off the part at
+# Each limit is named after a characteristic of parts/buck_3v3.yaml and
+# states a tolerance. The resolver reads the band off the part at
 # measurement time — change rail_3v3's nominal in the part YAML
 # and every step recomputes its limit band.
 #
@@ -9,29 +9,26 @@
 # come from conftest.py. Chapter 6 introduces both, and the
 # corresponding ``context.connections`` iteration that goes with them.
 
+# One definition for every step that measures the name. A measurement named after a
+# characteristic is judged against it.
+limits:
+  rail_3v3: {tolerance_pct: 2}
+  idle_current: {tolerance_pct: 20}
+
 steps:
   - name: rail_within_spec
     test: tests/test_rail.py::test_rail_within_spec
-    limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
 
   - name: rail_holds_across_input
     test: tests/test_rail.py::test_rail_holds_across_input
     sweeps:
       - {vin: [3.3, 5.0, 5.5]}
-    limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
 
-  # States no limits: the test's own testerkit_limits marker applies.
   - name: rail_inline_marker
     test: tests/test_rail.py::test_rail_inline_marker
 
   - name: idle_current
     test: tests/test_rail.py::TestIdle::test_idle_current
-    limits:
-      i_idle: {characteristic: idle_current, tolerance_pct: 20}
 
   - name: no_load_voltage
     test: tests/test_rail.py::TestIdle::test_no_load_voltage
-    limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}

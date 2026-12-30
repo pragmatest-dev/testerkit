@@ -126,41 +126,6 @@ def _extract_characteristic_marker_ids(node: pytest.Item) -> list[str]:
         raise pytest.UsageError(str(exc)) from exc
 
 
-def _scope_characteristics(
-    node: pytest.Item, limits: dict[str, MeasurementLimitConfig]
-) -> list[str]:
-    """Resolve the chars in scope for a test.
-
-    Marker present → its list IS the scope. Per-limit ``characteristic:``
-    values must be in the marker's list (else ``UsageError``).
-    Marker absent → scope is the union of per-limit ``characteristic:``
-    values (in first-seen order; an empty list when no limit names a
-    char).
-    """
-    marker_ids = _extract_characteristic_marker_ids(node)
-    limit_chars: list[str] = []
-    seen: set[str] = set()
-    for cfg in limits.values():
-        char = cfg.characteristic
-        if char is None or char in seen:
-            continue
-        limit_chars.append(char)
-        seen.add(char)
-
-    if marker_ids:
-        # Cross-check: per-limit chars must be in the marker's list.
-        marker_set = set(marker_ids)
-        unlisted = [c for c in limit_chars if c not in marker_set]
-        if unlisted:
-            raise pytest.UsageError(
-                f"testerkit_limits references characteristic(s) {unlisted!r} not "
-                f"declared in testerkit_characteristics({marker_ids!r}). Add them "
-                "to the marker or correct the limit's characteristic field."
-            )
-        return list(marker_ids)
-    return limit_chars
-
-
 def limits_of(
     item: pytest.Item, layers: dict[str, list[MeasurementLimitConfig | None]] | None = None
 ) -> tuple[dict[str, MeasurementLimitConfig], set[str]]:
@@ -205,7 +170,7 @@ def characteristic_connections(
     test runs; none when they can't be resolved, which the step itself reports."""
     spec = item.config.stash.get(_SPEC_KEY, None)
     try:
-        characteristics = _scope_characteristics(item, limits_of(item)[0])
+        characteristics = _extract_characteristic_marker_ids(item)
         if not characteristics:
             return []
         if spec is None:
@@ -341,13 +306,11 @@ def _testerkit_push_limits(
     resolution to a concrete :class:`Limit` happens at measurement
     time via :func:`sidecar.resolve_limit`.
 
-    Active-char ambient default: when scope is **exactly one char**,
-    that char is pushed onto the active-char ContextVar for the
-    duration of the test, so existing single-char tests work without
-    having to enter ``for_characteristic(...)`` explicitly. Multi-char
-    scopes (``len(chars) >= 2``) leave the ambient None — those tests
-    must use ``ctx.connections.for_characteristic(...)`` or
-    ``verify(..., characteristic=...)`` to bind a char per measurement.
+    A step that lists exactly one characteristic has it active for the whole
+    test; with more, ``ctx.connections.for_characteristic(...)`` or
+    ``verify(..., characteristic=...)`` says which one a measurement is of.
+    A limit only judges: the characteristic it names adds nothing to the
+    test's pins (Y393).
     """
     layers: dict[str, list[MeasurementLimitConfig | None]] = {}
     merged, removed = limits_of(request.node, layers)
@@ -358,16 +321,12 @@ def _testerkit_push_limits(
     set_limit_layers({name: tuple(stated) for name, stated in layers.items()})
     set_removed_limits(frozenset(removed))
     set_file_limits(request.node.stash.get(FILE_LIMITS, frozenset()))
-    chars = _scope_characteristics(request.node, merged)
+    chars = _extract_characteristic_marker_ids(request.node)
     set_active_test_characteristics(chars)
-    # When scope is exactly one char, push it as the ambient active char
-    # so verify() picks it up without needing an explicit iteration block.
-    # Multi-char scopes leave active-char None until the iterator pushes
-    # a per-connection / per-for_characteristic value.
+    # One listed characteristic is active for the whole test.
     ambient_token = None
     if len(chars) == 1:
-        of_a_limit = not _extract_characteristic_marker_ids(request.node)
-        ambient_token = push_active_characteristic(chars[0], of_a_limit=of_a_limit)
+        ambient_token = push_active_characteristic(chars[0])
     try:
         yield
     finally:
@@ -432,6 +391,7 @@ def _testerkit_resolve_connections(
         characteristics=test_chars,
         resolve=resolve,
         fixture=lambda: safe_get_session_fixture(request, "_testerkit_fixture_config"),
+        listed_connections=conn_marker is not None,
     )
     ctx.connections = iterator
 
@@ -448,20 +408,15 @@ def _testerkit_resolve_connections(
 def _warn_unused_connections(
     item: pytest.Item, connections: list[FixtureConnection], used: set[str]
 ) -> None:
-    """A listed connection that nothing used is said, and changes no outcome (Y296). A limit
-    that names a characteristic lists nothing."""
+    """A listed connection that nothing used is said, and changes no outcome (Y296)."""
     if not connections or used & {connection.name for connection in connections}:
         return
     if next(iter(field_markers(item, "testerkit_connections")), None) is not None:
         names = ", ".join(connection.name for connection in connections)
         said = f"connections: [{names}], but the test used none of them"
     else:
-        listed = _extract_characteristic_marker_ids(item)
-        if not listed:
-            return
-        said = (
-            f"characteristics: [{', '.join(listed)}], but the test used none of their connections"
-        )
+        listed = ", ".join(_extract_characteristic_marker_ids(item))
+        said = f"characteristics: [{listed}], but the test used none of their connections"
     show_config_warning(f"{item.nodeid}: The step lists {said}.")
 
 

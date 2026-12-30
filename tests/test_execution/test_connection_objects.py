@@ -88,6 +88,13 @@ TESTS = """
         assert held(request)
 
 
+    def test_reserved_for_a_characteristic_nothing_lists(context, request):
+        assert not held(request)
+        for connection in context.connections.for_characteristic("rail"):
+            connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        assert held(request)
+
+
     @pytest.mark.testerkit_characteristics("rail")
     def test_reserved_before_the_test(context, request):
         assert held(request)
@@ -220,7 +227,7 @@ def test_connection_objects(pytester: pytest.Pytester) -> None:
         pytester, textwrap.dedent(TESTS), "--station-definition=bench", "--fixture-definition=board"
     )
 
-    result.assert_outcomes(passed=15)
+    result.assert_outcomes(passed=16)
     out = result.stdout.str()
     wrong = "VOUT is wired to channel 2 of dmm, but measure_dc_voltage used channel 1."
     assert out.count(wrong) == 3  # the looked-up instrument, and the role in two loops

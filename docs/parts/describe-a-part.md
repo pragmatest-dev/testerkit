@@ -116,9 +116,9 @@ Then [link a limit](../limits/derive-limits.md) to each characteristic and run t
 
 ```text
 Measurements:
-  v_rail: 3.31 V [passed]  limit 3.234 to 3.366  at temperature=25
-  v_rail: 3.31 V [passed]  limit 3.201 to 3.399  at temperature=85
-  i_idle: 0.042 A [passed]  limit <= 0.06
+  rail_3v3: 3.31 V [passed]  limit 3.234 to 3.366  at temperature=25
+  rail_3v3: 3.31 V [passed]  limit 3.201 to 3.399  at temperature=85
+  idle_current: 0.042 A [passed]  limit <= 0.06
 ```
 
 **The sweep only states the temperature; it doesn't heat the board.** On a bench, the test has to set the chamber and wait until the board has reached the temperature, as in [Vary a limit](../limits/vary-a-limit.md). Otherwise the limit for 85 °C is applied to a cold board.

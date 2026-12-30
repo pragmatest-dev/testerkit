@@ -316,4 +316,4 @@ def test_an_unknown_characteristic_errors_only_its_step(pytester: pytest.Pyteste
 
     assert count == 1, validated
     assert "characteristic 'rail_33' is not on part 'psu'" in validated
-    result.assert_outcomes(errors=1, skipped=1)  # the step errors, and the run stops after it
+    result.assert_outcomes(failed=1, skipped=1)  # the step errors, and the run stops after it

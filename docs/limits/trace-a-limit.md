@@ -10,7 +10,7 @@ sequence: rail   # sequences/rail.yaml
 steps:
   rail_within_spec:
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 1}
+      rail_3v3: {tolerance_pct: 1}
 ```
 
 ## Saved limit
@@ -19,7 +19,7 @@ Each judged reading is saved with its limit. Print the run with `testerkit show 
 
 ```text
 Measurements:
-  v_rail: 3.31 V [passed]  limit 3.267 to 3.333
+  rail_3v3: 3.31 V [passed]  limit 3.267 to 3.333
 ```
 
 The [run page](../operator-ui/run-page.md) shows the same on its Measurements tab, with the name of the step. Here it is `rail_within_spec`.
@@ -28,7 +28,7 @@ The saved limit has the final numbers. It doesn't say which file they came from.
 
 ## Order of places
 
-If several places state a limit for `v_rail`, one applies. Look in this order, and stop at the first that has one:
+If several places state a limit for `rail_3v3`, one applies. Look in this order, and stop at the first that has one:
 
 1. the profile, under the step
 2. the step in the sequence
@@ -44,8 +44,8 @@ A profile states limits only under a step, not for all steps at once. [Setting p
 For a run with a profile, you don't have to search the files. The [Profiles screen](../operator-ui/profiles.md) lists the sequence's steps, each limit with the place that states it:
 
 ```text
-rail_within_spec   v_rail (profile): +/-1% from rail_3v3
-no_load_voltage    v_rail (step): +/-2% from rail_3v3
+rail_within_spec   rail_3v3 (profile): +/-1% from rail_3v3
+no_load_voltage    rail_3v3 (step): +/-2% from rail_3v3
 ```
 
 `no_load_voltage` is another step that measures the rail. `testerkit profile show tight --json` prints the same; the field `origin` names the place.

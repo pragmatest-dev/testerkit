@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import subprocess
 import uuid
 from pathlib import Path
 
@@ -20,7 +18,7 @@ from testerkit.execution.phase_policy import (
 from testerkit.models.project import PhasePolicy, ProjectConfig
 from testerkit.renamed import POLICIES
 from testerkit.store import load_project
-from tests.test_execution.inner_run import run_pytest
+from tests.test_execution.inner_run import INI, run_pytest
 
 pytest_plugins = ["pytester"]
 
@@ -253,14 +251,14 @@ def test_an_unlisted_phase_is_said_without_the_header(
     monkeypatch.delenv("TESTERKIT_TEST_PHASE", raising=False)
     pytester.makefile(".yaml", testerkit="name: p\n")
     pytester.makepyfile("def test_x():\n    pass\n")
-    # The default policies ask for committed files.
+    # The default policies ask for committed files, which is not what this test is about; the
+    # workers of ``-n`` read the conftest too.
+    pytester.makeconftest(
+        "import testerkit.execution._git as git\ngit.commit_problems = lambda *args, **kwargs: []\n"
+    )
+    pytester.makeini(INI)
     monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    (pytester.path / ".gitignore").write_text("__pycache__/\n.pytest_cache/\n")
-    git = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t"]
-    for command in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "x"]):
-        subprocess.run([*git, *command], cwd=pytester.path, env=env, check=True)
     serial = f"--uut-serial-number={uuid.uuid4().hex}"
-    result = pytester.runpytest_subprocess(*args, "--test-phase=fct", serial)
+    result = run_pytest(pytester, *args, "--test-phase=fct", serial)
     result.assert_outcomes(passed=1)
     assert "phase 'fct' is not in testerkit.yaml" in result.stdout.str()

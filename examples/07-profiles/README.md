@@ -8,13 +8,14 @@ a few of its steps.
 ## Diff from stage 6
 
 - Added `sequences/rail.yaml` — the four rail checks as steps, with the sweep over
-  `vin` and a default `v_rail` limit (±2 %).
+  `vin` and one default limit for each measurement: `rail_3v3` (±2 %) and
+  `idle_current` (±20 %), named after the part's characteristics.
 - Added `profiles/development.yaml` — runs `rail`, loose (±5 %) limits on the two
   rail steps.
 - Added `profiles/production.yaml` — runs `rail`, tight (±1 %) limits and the
   `buck_3v3_bench` fixture.
 - Added `profiles/characterization.yaml` — runs `rail` with a wider `vin` sweep
-  and the `v_rail` limit removed.
+  and the `rail_3v3` limit removed.
 - `testerkit.yaml` sets `default_sequence: rail` and `default_profile: development`.
 
 ## Run it
@@ -51,7 +52,7 @@ phase, fixture, stations, and the step settings it overrides. One profile file
 shows what "production" means differently from "development".
 
 A profile's `steps:` are keyed by step name. An entry changes only the fields it
-writes; a limit entry replaces that limit whole, and `v_rail: null` removes it.
+writes; a limit entry replaces that limit whole, and `rail_3v3: null` removes it.
 A key that names no step of the sequence is an error at start-up.
 
 A profile does not extend another one. A setting shared by every scenario goes

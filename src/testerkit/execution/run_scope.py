@@ -52,7 +52,6 @@ from testerkit.execution._state import (
     get_current_step,
     get_current_vector,
     get_limit_layers,
-    get_named_characteristic,
     get_removed_limits,
     names_its_connection,
     note_measured,
@@ -329,7 +328,7 @@ def check_one_unit(name: str, unit: str | None, value: Any, resolved: Limit) -> 
 def _characteristic_of_the_reading() -> str | None:
     """The characteristic whose unit the reading is in: the named one, and with ``connection=``
     only when the call itself names it or it is measured at that connection."""
-    named = get_named_characteristic()
+    named = get_active_characteristic()
     if not names_its_connection():
         return named
     given = characteristic_taken_as_given()

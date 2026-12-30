@@ -44,7 +44,7 @@ steps:
   - name: rail_within_spec
     test: tests/test_rail.py::test_rail_within_spec
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+      rail_3v3: {tolerance_pct: 2}
 ```
 
 **The example's own tests leave the supply on.** Add the fixture `powered_psu` from [Set a limit](set-a-limit.md#safe-exit) to `conftest.py`: it sets a current limit, waits for the rail and switches the supply off. Then replace the test file, and keep only the step above in the sequence:
@@ -53,7 +53,7 @@ steps:
 # tests/test_rail.py
 def test_rail_within_spec(verify, powered_psu, dmm) -> None:
     """Check the 3.3 V rail with 5 V at the input."""
-    verify("v_rail", dmm.measure_dc_voltage())
+    verify("rail_3v3", dmm.measure_dc_voltage())
 ```
 
 The step's limit replaces a `limit=` in the `verify` call, so the number in the test no longer applies. A limit that depends on an earlier reading comes from a [limit function](limit-functions.md#earlier-readings), not from a calculation in the call.
@@ -69,10 +69,10 @@ Without a sequence, write the same link above the test. It also applies to a ste
 import pytest
 
 
-@pytest.mark.testerkit_limits(v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2})
+@pytest.mark.testerkit_limits(rail_3v3={"tolerance_pct": 2})
 def test_rail_within_spec(verify, powered_psu, dmm) -> None:
     """Check the 3.3 V rail with 5 V at the input."""
-    verify("v_rail", dmm.measure_dc_voltage())
+    verify("rail_3v3", dmm.measure_dc_voltage())
 ```
 
 ## Check
@@ -81,18 +81,18 @@ Run `pytest --sequence rail` (for a marker without a sequence, `pytest`), copy t
 
 ```text
 Measurements:
-  v_rail: 3.31 V [passed]  limit 3.234 to 3.366
+  rail_3v3: 3.31 V [passed]  limit 3.234 to 3.366
 ```
 
 To see that it follows the part, change `nominal` to 3.35 and run again: the limit is now 3.283 to 3.417. Then change it back.
 
-**`testerkit validate` finds a misspelled name.** With `characteristic: rail_33`, it says, among other things:
+**`testerkit validate` finds a misspelled name.** With `characteristic: rail_33` in the limit, it says, among other things:
 
 ```text
 characteristic 'rail_33' is not on part 'buck_3v3'
 ```
 
-A run doesn't check this beforehand: the step is errored before its test starts.
+A run doesn't check this beforehand: the step is errored when the reading is judged.
 
 ## Related pages
 

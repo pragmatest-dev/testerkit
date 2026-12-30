@@ -82,7 +82,7 @@ connections.
 **Y293 – A test can start from an instrument, a UUT pin, a wire or a spec, and the last three give the
 same object.** `dmm` gives the instrument itself, from the user's own pytest fixture or the station.
 `pins["VOUT"]`, `connections["vout_measure"]` and a loop over `connections` give a connection, with its
-`instrument` and `instrument_channel`. A name works without listing it in a step. A pin with two
+`instrument` and `instrument_channel`. A name works without listing it in a step, and so does `for_characteristic("rail_3v3")` (Y393). A pin with two
 connections is an error that lists them. `pins.channel()` goes away. The test passes the channel to the
 driver; TesterKit never fills it in, and warns where it can see that the driver used another channel than
 the wired one. *Why (owner):* "They're all different ways of thinking about the test and require different
@@ -99,7 +99,7 @@ connection looked up last would save the wrong pin as soon as a test looks up tw
 
 **Y296 – A listed connection that the test never uses gives a warning; the outcome is unchanged.** It
 counts for `connections:` and `characteristics:` on a step or a marker. A loop, a lookup by pin or name,
-and `connection=` count as using it. A limit linked to the part asks for no connection (Y139). *Why:* the
+and `connection=` count as using it. A limit linked to the part asks for no connection (Y139) and lists none (Y393). *Why:* the
 error came after the readings were taken and judged, adding a fixture file broke working tests, and
 people wrote empty loops to avoid it. Same rule as an unused limit (Y288). Accepted: a test that reads
 one of a characteristic's eight pins with the instrument itself gets no message.

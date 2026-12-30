@@ -709,7 +709,8 @@ def _create_starter_files(path: Path) -> list[str]:
             "# (matches a pin in the active part YAML) and an instrument_role\n"
             "# (matches a key in the active station's instruments: dict).\n"
             "#\n"
-            "# Tests iterate ``context.connections`` and read each connection's\n"
+            "# Tests loop over ``context.connections.for_characteristic(...)`` and read\n"
+            "# each connection's\n"
             "# instrument at its channel:\n"
             "#   connection.instrument.measure_dc_voltage(connection.instrument_channel)\n\n"
         )
@@ -762,7 +763,7 @@ def test_output_voltage(context, psu, verify, vin: float) -> None:
     """Drive the input rail to ``vin``; confirm the 3.3 V output holds within spec."""
     psu.set_voltage(vin)
     psu.enable_output()
-    for connection in context.connections:
+    for connection in context.connections.for_characteristic("output_voltage"):
         reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
         verify("output_voltage", float(reading))
 '''
