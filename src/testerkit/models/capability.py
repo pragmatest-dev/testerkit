@@ -282,8 +282,15 @@ class ResolutionSpec(BaseModel):
         return self
 
 
-# Between the pins in a text such as "9, 10", "9 10" or "9;10".
-_PIN_SEPARATORS = re.compile(r"[,;\s]+")
+def _pins_in(text: str) -> list[str]:
+    """The pins in a text such as "9, 10", "9;10" or "9 10". A label has spaces too, such as
+    "chassis ground": a space separates only numbers."""
+    pins: list[str] = []
+    for part in re.split(r"[,;]", text):
+        words = part.split()
+        pins += words if all(word.isdigit() for word in words) else [part.strip()]
+    return [pin for pin in pins if pin]
+
 
 # The pins of one terminal: a list in Python; a file may also write one pin on its own.
 _PIN = {"anyOf": [{"type": "integer"}, {"type": "string"}]}
@@ -366,10 +373,7 @@ class ChannelTopology(BaseModel):
                     "without quotes as true or false)",
                 )
             listed = [
-                part
-                for pin in found
-                for part in (_PIN_SEPARATORS.split(pin) if isinstance(pin, str) else [pin])
-                if part != ""
+                part for pin in found for part in (_pins_in(pin) if isinstance(pin, str) else [pin])
             ]
             if listed == found:
                 continue

@@ -469,10 +469,10 @@ class TestChannelTopology:
         from testerkit.models.capability import ChannelTopology
 
         found = ChannelTopology.model_validate(
-            {"connector_pins": {"hi": 3, "lo": [9, 10], "shield": "shell"}}
+            {"connector_pins": {"hi": 3, "lo": [9, 10], "shield": "chassis ground"}}
         )
 
-        assert found.connector_pins == {"hi": [3], "lo": [9, 10], "shield": ["shell"]}
+        assert found.connector_pins == {"hi": [3], "lo": [9, 10], "shield": ["chassis ground"]}
 
     @pytest.mark.parametrize("written", ["9, 10", ["9, 10"]])
     def test_several_pins_in_one_text_are_an_error_with_the_list(self, written):
