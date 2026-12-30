@@ -557,6 +557,7 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         # Station
         "station_definition": test_run.station_definition,
         "station_name": test_run.station_name,
+        "station_serial_number": test_run.station_serial_number,
         "station_location": test_run.station_location,
         "station_hostname": test_run.station_hostname,
         "station_utc_offset_minutes": test_run.station_utc_offset_minutes,

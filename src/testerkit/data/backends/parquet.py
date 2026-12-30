@@ -1318,6 +1318,7 @@ def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
         part_revision=first.get("part_revision"),
         station_definition=first.get("station_definition"),
         station_name=first.get("station_name"),
+        station_serial_number=first.get("station_serial_number"),
         station_location=first.get("station_location"),
         station_hostname=first.get("station_hostname"),
         station_utc_offset_minutes=first.get("station_utc_offset_minutes"),

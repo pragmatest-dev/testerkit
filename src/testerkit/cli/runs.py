@@ -410,7 +410,7 @@ def show(
 
     click.echo(f"Test Run: {data.run_id}")
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
-    click.echo(f"  Station: {data.station_definition}")
+    click.echo(f"  Station: {data.station}")
     click.echo(f"  Outcome: {data.outcome or 'running'}")
     click.echo(f"  Phase: {data.test_phase or ''}")
     if data.run_rehearsal and data.test_phase:
