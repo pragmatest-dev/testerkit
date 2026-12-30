@@ -132,7 +132,7 @@ def unlisted_phase_line(phase: str, project: ProjectConfig) -> str | None:
         return None
     hint = did_you_mean(phase, [DEVELOPMENT, *project.phases])
     near = f" (did you mean {hint!r}?)" if hint else ""
-    return f"phase {phase!r} is not in testerkit.yaml: default rules apply{near}"
+    return f"phase {phase!r} is not in testerkit.yaml: default policies apply{near}"
 
 
 def requirement_in_force(

@@ -60,7 +60,7 @@ An empty answer refuses the start. So does a missing number on a build server, w
 
 Questions about part number, revision and required inputs do offer earlier answers.
 
-The [policy](../profiles/policies.md) `require_uut_serial_number`, a setting of the phase, makes the number required. Turn it off for units without serial numbers. Turned on for `development`, which never asks, it refuses a start without a number.
+The [policy](../profiles/policies.md) `require_uut_serial_number`, a setting of the phase, makes the number required. Turn it off for units without serial numbers. `development` has it off; turned on there, it asks or refuses in the same way.
 
 ## Missing serial
 

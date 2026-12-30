@@ -187,7 +187,7 @@ def test_a_phase_that_is_not_listed_is_warned_of_and_not_refused(tmp_path: Path)
     assert result.problems == []
     (warning,) = result.warnings
     assert warning.field == "test_phase"
-    assert warning.problem == "phase 'ghost' is not in testerkit.yaml: default rules apply"
+    assert warning.problem == "phase 'ghost' is not in testerkit.yaml: default policies apply"
 
 
 # Reading is enough: running this file would raise.

@@ -117,7 +117,7 @@ A profile that doesn't load is reported once, for its own file. The sequences an
 
 A mistake that the sequence has without the profile is reported once, for the sequence. Its profiles then show `not counted: the sequence has a problem`. If you check only the profile, the profile fails with the sequence's message.
 
-The command also checks that the profile's `test_phase` is declared, and that its `fixture` and each of its `stations` has a file.
+The command also checks that the profile's `fixture` and each of its `stations` has a file. It warns when `testerkit.yaml` doesn't list the profile's `test_phase`.
 
 For a profile without a `sequence:`, the command reads the project's test files and doesn't run them. A name under `steps:` that matches no test, or two tests, is a mistake, and so is a sweep of a name the test has no argument for. Reading doesn't show every test: a file that isn't valid Python, imports a test, or has a test class with a base class is read only in part. In a project with such a file, a name that matches no test is a `note:`, and the profile passes.
 

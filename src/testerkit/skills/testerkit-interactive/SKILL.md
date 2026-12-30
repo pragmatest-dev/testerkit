@@ -60,8 +60,8 @@ asked, a confirm is pressed Continue, and every other prompt answers with its
 on a test step (or the top of the sequence, for every step including prompt steps), or
 `@pytest.mark.testerkit_auto_answers(<prompt>=v)` on a test. A prompt with no
 auto answer is a `ConfigError`; the first choice or the limit's nominal is never
-supplied. Auto answers are for `development` only: a run in
-any other phase does not start with it.
+supplied. A phase with `require_operator_answers` (every
+phase but `development` by default) does not start with auto answers on.
 
 **Session-level prompts are a different thing.** `required_inputs:` in
 `testerkit.yaml` asks once, at session start, before any test runs — for a

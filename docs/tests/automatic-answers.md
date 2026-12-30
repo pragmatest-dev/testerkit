@@ -96,24 +96,10 @@ The saved data marks it as `auto_answer`. `show` prints it like any other answer
 
 ## Allowed phases
 
-A [phase](../profiles/phases.md) is the stage of testing the product is in. `development` is the default. With auto answers on, a run in any other phase, such as `production`, doesn't start, and no setting allows it. The message includes:
+A [phase](../profiles/phases.md) is the stage of testing the product is in. With auto answers on, a run doesn't start in a phase that has the policy [`require_operator_answers`](../profiles/policies.md#operator-answers). That is every phase but `development`, the default, unless you turn the policy off or on. The message includes:
 
 ```text
-  - auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers
-```
-
-A [rehearsal](../profiles/rehearsals.md), which applies all of another phase's policies, is refused too.
-
-## Agent answers
-
-An [AI agent](../ai-agents/agent-runs.md) that starts a run with TesterKit's tools for agents can use auto answers only when [mock instruments](../stations/mocks.md) are switched on for the whole run. Otherwise the run doesn't start.
-
-With auto answers off, an agent can answer a run's open prompts:
-
-- **An answer a person gave it** is accepted with mock and real instruments, and is saved as `agent_relayed`.
-- **An answer it chose itself** is accepted only when mock instruments are switched on for the whole run, and is saved as `agent`. Otherwise the prompt stays open.
-
-## Related pages
+  - ## Related pages
 
 - [Prompts](prompts.md): the types of prompt and who can answer.
 - [CI](../deployment/ci.md): tests on a CI server.

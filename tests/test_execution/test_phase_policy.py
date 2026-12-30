@@ -106,11 +106,11 @@ class TestPhaseNames:
     def test_an_unlisted_name_gets_the_default_policies(self) -> None:
         project = ProjectConfig(name="p", phases={"production": PhasePolicy()})
         assert unlisted_phase_line("prodcution", project) == (
-            "phase 'prodcution' is not in testerkit.yaml: default rules apply "
+            "phase 'prodcution' is not in testerkit.yaml: default policies apply "
             "(did you mean 'production'?)"
         )
         assert unlisted_phase_line("fct", project) == (
-            "phase 'fct' is not in testerkit.yaml: default rules apply"
+            "phase 'fct' is not in testerkit.yaml: default policies apply"
         )
         assert _names("fct", project) == _DEFAULTS
 

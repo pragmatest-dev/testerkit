@@ -164,15 +164,16 @@ steps left out).
 
 | Policy named | What happened | Fix |
 |---|---|---|
-| `require_uut_serial_number` / `require_fixture_serial_number` | run stopped before step 1: no serial from the unit's driver (or, for a `serialized: true` fixture, the fixture's own driver), `--uut-serial-number` / `--fixture-serial-number`, their `TESTERKIT_*` variables, or a prompt (`development` never prompts) | give the serial; a serial the unit reports must match one given |
+| `require_uut_serial_number` / `require_fixture_serial_number` | run stopped before step 1: no serial from the unit's driver (or, for a `serialized: true` fixture, the fixture's own driver), `--uut-serial-number` / `--fixture-serial-number`, their `TESTERKIT_*` variables, or a prompt | give the serial; a serial the unit reports must match one given |
+| `require_real_hardware` | run stopped before step 1: mock instruments, `mock: true` on a role the run uses, or `mocks:` | run on real instruments, or turn the policy off in a phase made for running without hardware |
+| `require_operator_answers` | run stopped before step 1: auto answers are on, or an AI agent chose a value itself (named in the message); at a prompt the agent's own answer is not taken | ask the operator, and pass the value as `relayed` |
 | `require_calibration` | session stopped before the first step, or at the step that calls `instrument("<role>")`, listing each real instrument with its reason: no calibration record (a date the instrument reports itself is not one), past due, reported date differs from the record, or no identity | `testerkit asset cal <asset> --due YYYY-MM-DD`, pin `serial_number` on the role, or turn the policy off in the phase |
 | `require_characteristics` | a test failed at its end: a measurement names no `characteristic`; a pin alone is not enough (only with a part in use) | give it a limit with `characteristic:`, or mark the test with `testerkit_characteristics` |
 | `require_limits` | a step is `ERRORED` (a configuration mistake, not a failed unit; yield views count it with failures today, and yield definitions belong to the planned metrics redesign): `verify('<name>', ...)` found no limit | give it a limit, or `<name>: null` under `limits:` to record it unjudged, or use `measure` |
 
 Without the policy, every calibration finding (no record, no identity, past
-due, conflicting date) and a `verify` with no limit are warnings (the value is recorded `DONE`). The policy is
-`phases:` in `testerkit.yaml`; a written list replaces the phase's built-in
-one. See `testerkit docs show profiles/policies`.
+due, conflicting date) and a `verify` with no limit are warnings (the value is recorded `DONE`). Policies are yes/no
+settings under `phases:` in `testerkit.yaml`; one left out keeps its default. See `testerkit docs show profiles/policies`.
 
 ## Best-practice defaults
 

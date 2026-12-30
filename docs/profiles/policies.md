@@ -22,7 +22,7 @@ phases:
 
 A phase you add starts with these on. `development` starts with none.
 
-Each entry begins with what must be true of the run. If a value is missing that you can be asked for, the run waits for your answer. With an empty answer, or when the `CI` environment variable is set, it doesn't start. `development` never asks for serial numbers: if you turn on a policy that needs one, give the number when you start the run.
+Each entry begins with what must be true of the run. If a value is missing that you can be asked for, the run waits for your answer. With an empty answer, or when the `CI` environment variable is set, it doesn't start. A policy that you turn on for `development` asks in the same way.
 
 ### Unit serial number
 
@@ -63,6 +63,22 @@ Turn it off if your project doesn't use git.
 No step of the [sequence](../sequences/sequences.md), the list of tests to run, was left out when starting the run. Otherwise a unit that failed one step could be run again without it and pass. If a step is left out, the run doesn't start, and the message names the step. A step that the sequence or profile skips doesn't count.
 
 Turn it off for a phase where you run single steps.
+
+### Real hardware
+
+`require_real_hardware`
+
+The run uses real instruments, because a made-up reading says nothing about the unit. With [mock instruments](../stations/mocks.md) switched on, `mock: true` on a role the run uses, or `mocks:` on a step or a test, the run doesn't start. A mocked role that a test asks for only while it runs, with `instrument("dmm")`, stops the run at that step.
+
+Turn it off for a phase that runs without hardware, such as a check of the test code on a build server.
+
+### Operator answers
+
+`require_operator_answers`
+
+The answers are not made up. [Auto answers](../tests/automatic-answers.md) are refused, so the run doesn't start with them on. So is a value that an [AI agent](../ai-agents/agent-runs.md) chose itself: when it starts a run, the run doesn't start and the message names the value, and at a prompt its answer isn't taken and the prompt waits. An answer that the agent passes on from you is accepted.
+
+Turn it off for a phase that runs with nobody there.
 
 ## Optional policies
 
@@ -110,9 +126,31 @@ Turn it on when your instrument definitions give accuracy in bands. If no part i
 
 ## Mocks and auto answers
 
-[Mocks](../stations/mocks.md) take the place of drivers and return the values you gave them. Auto answers answer the [questions a test asks the operator](../tests/prompts.md). A made-up reading or answer says nothing about the unit.
+[Mocks](../stations/mocks.md) take the place of drivers and return the values you gave them. Auto answers answer the [questions a test asks the operator](../tests/prompts.md). Both are refused by the two policies above, which every phase has that you add, and `development` doesn't. So in `development` you can run with mocks and auto answers, and an AI agent can choose values, also with real instruments. Those values are saved as `agent`.
 
-If you ask for either one outside `development`, the run doesn't start. This isn't a policy, so you can't turn it off. A mocked instrument that a test asks for only while it runs stops the run at that step.
+To refuse an agent's own values and auto answers in `development` too:
+
+```yaml
+# testerkit.yaml (under phases:)
+phases:
+  development:
+    require_operator_answers: true
+```
+
+To run a phase of its own with mocks:
+
+```yaml
+# testerkit.yaml (under phases:)
+phases:
+  ci_check:
+    require_real_hardware: false
+```
+
+Its runs are saved as `ci_check` and count like those of any phase other than `development`. The start of the run says that mocks are allowed:
+
+```text
+testerkit: require_real_hardware is off for 'ci_check' (phases.ci_check.require_real_hardware): mocks are allowed
+```
 
 ## Related pages
 

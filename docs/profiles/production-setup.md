@@ -115,6 +115,8 @@ testerkit: requires require_uut_serial_number (built in)
 testerkit: requires require_inputs (built in)
 testerkit: requires require_committed_files (built in)
 testerkit: requires require_all_steps (built in)
+testerkit: requires require_real_hardware (built in)
+testerkit: requires require_operator_answers (built in)
 testerkit: requires require_fixture_serial_number (testerkit.yaml:14)
 testerkit: requires require_calibration (testerkit.yaml:15)
 
@@ -154,7 +156,7 @@ policy 'require_calibration' (testerkit.yaml:15): instruments are not in calibra
   dmm: calibration past due (2026-06-01)
 ```
 
-"Requirement" in the message means a policy. Correct the cause, commit the change and rehearse again. A failure in a rehearsal [doesn't count in production's first-pass yield](rehearsals.md#saved-phase).
+Correct the cause, commit the change and rehearse again. A failure in a rehearsal [doesn't count in production's first-pass yield](rehearsals.md#saved-phase).
 
 When the rehearsal passes, leave out `--rehearse` and give each unit's own serial number. The runs are then saved as `production`.
 

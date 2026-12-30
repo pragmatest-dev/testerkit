@@ -84,7 +84,8 @@ See [Run a test](../runs/run-a-test.md).
 | `testerkit: WARNING: on this Python an interruption (Ctrl-C, a step timeout) can skip a `finally` / `with` …` | Python 3.13 |
 | `testerkit: phase '<phase>'` | every run that is not a rehearsal |
 | `testerkit: Rehearsal of <phase>` | `--rehearse` |
-| `testerkit: requires <requirement> (<source>)` | once for each requirement in force |
-| `testerkit: <requirement> is off for '<phase>' (phases.<phase>.<requirement>)` | once for each default the project turns off |
+| `testerkit: phase '<phase>' is not in testerkit.yaml: default policies apply …` | `testerkit.yaml` doesn't list the phase; with `-q` it comes at the end |
+| `testerkit: requires <policy> (<source>)` | once for each policy in force |
+| `testerkit: <policy> is off for '<phase>' (phases.<phase>.<policy>) …` | once for each default the project turns off |
 | `Running without a sequence. Available: <ids> — use pytest --sequence <name>` | the run has no sequence |
 <!-- GENERATED:pytest-options:end -->

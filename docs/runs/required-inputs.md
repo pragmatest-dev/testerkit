@@ -84,7 +84,7 @@ A value you give at the start isn't asked for. TesterKit uses the first source t
 2. the environment variable: `TESTERKIT_` and the name in capitals, here `TESTERKIT_WORK_ORDER`
 3. the question, if the phase requires the value
 
-On a build server, which sets the variable `CI`, nobody can answer. A missing value that the phase requires then refuses the start. The message calls the policy a requirement:
+On a build server, which sets the variable `CI`, nobody can answer. A missing value that the phase requires then refuses the start. The message names the policy:
 
 ```text
 ERROR: policy 'require_inputs' (built in): required input 'work_order' was not supplied (CI is set, so nothing would answer its prompt)

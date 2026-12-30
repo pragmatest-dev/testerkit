@@ -69,7 +69,8 @@ test's own code → sequence → step → profile → CLI flags
 ```
 
 The profile is the last file layer. Outside `development` a run with mocks or
-auto answers on, or uncommitted test files, does not start.
+auto answers on, or uncommitted test files, does not start by default
+(`require_real_hardware`, `require_operator_answers`, `require_committed_files`).
 
 ## What a phase requires is not in the profile
 
@@ -79,8 +80,8 @@ loosen it. Any phase name runs with the default policies; listing it there chang
 them, and each policy
 is a yes/no setting (`phases.production.require_calibration: true`); one
 left out keeps its default. A run is saved in the phase it asked for, or it does
-not start. `--test-phase development` runs a profile's settings without the rules;
-`--rehearse` runs with the rules and saves the run in its phase with `run_rehearsal: true`,
+not start. `--test-phase development` runs a profile's settings without the policies;
+`--rehearse` runs with the policies and saves the run in its phase with `run_rehearsal: true`,
 which does not count; a reader outside TesterKit must check `run_rehearsal`. See
 `testerkit docs show profiles/policies`.
 

@@ -44,7 +44,7 @@ pytest -v --test-profile line --uut-serial-number PB-0001 --rehearse
 |---|---|---|---|
 | Limits, steps and settings | the profile's | the profile's | the profile's |
 | Production's policies | enforced | enforced | not used |
-| [Mocks and auto answers](policies.md#mocks-and-auto-answers) | refused | refused | allowed |
+| [Mocks and auto answers](policies.md#mocks-and-auto-answers) | as production's policies say: refused by default | the same | allowed |
 | Saved as | `production` | `production`, marked as a rehearsal | `development` |
 | Counts | yes | no | no |
 | Use it to | test the unit | check that everything is ready | work on the tests, or run without a bench |
@@ -58,6 +58,8 @@ testerkit: requires require_uut_serial_number (built in)
 testerkit: requires require_inputs (built in)
 testerkit: requires require_committed_files (built in)
 testerkit: requires require_all_steps (built in)
+testerkit: requires require_real_hardware (built in)
+testerkit: requires require_operator_answers (built in)
 testerkit: requires require_calibration (testerkit.yaml:7)
 ```
 
