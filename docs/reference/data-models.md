@@ -91,7 +91,7 @@ A test step with its instruments and measurements.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="duration_s"></a>`duration_s` | float or None |  | Duration in seconds. |
+| <a id="duration_seconds"></a>`duration_seconds` | float or None |  | Duration in seconds. |
 | <a id="stepview-ended_at"></a>`ended_at` | datetime or None |  | When the step ended, in UTC. |
 | <a id="instruments"></a>`instruments` | list[[InstrumentView](#instrumentview)] | `[]` | Instruments that the step used. |
 | <a id="measurements"></a>`measurements` | list[[MeasurementView](#measurementview)] | `[]` | Measurements of the step. |
@@ -103,6 +103,7 @@ A test step with its instruments and measurements.
 | <a id="step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
 | <a id="step_retry"></a>`step_retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
+| <a id="step_target"></a>`step_target` | str or None |  | What the step runs, such as a test function with its file. |
 | <a id="vector_outer_index"></a>`vector_outer_index` | int or None |  | Number of the enclosing step's vector, when that step is repeated with several values. |
 
 ### `RunWarning`
@@ -154,9 +155,9 @@ A single measurement.
 | <a id="limit_high"></a>`limit_high` | float or None |  | Highest value that passes. |
 | <a id="limit_low"></a>`limit_low` | float or None |  | Lowest value that passes. |
 | <a id="limit_nominal"></a>`limit_nominal` | float or None |  | Expected value. |
+| <a id="measured_at"></a>`measured_at` | datetime or None |  | When the value was read, in UTC. |
 | <a id="measurement_name"></a>`measurement_name` | str | required | Name of the measurement. |
 | <a id="measurement_outcome"></a>`measurement_outcome` | str or None |  | Result of the measurement; `done` means that no limit was checked. |
-| <a id="measurement_timestamp"></a>`measurement_timestamp` | datetime or None |  | When the value was read, in UTC. |
 | <a id="measurement_unit"></a>`measurement_unit` | str or None |  | Unit of the value. |
 | <a id="measurement_value"></a>`measurement_value` | float or None |  | Value that was read. |
 | <a id="outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test recorded without judging them, by name. |
@@ -175,7 +176,7 @@ One row from the `steps` table — full denormalized run + step context.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| <a id="steprow-duration_s"></a>`duration_s` | float or None |  | Duration in seconds. |
+| <a id="steprow-duration_seconds"></a>`duration_seconds` | float or None |  | Duration in seconds. |
 | <a id="steprow-ended_at"></a>`ended_at` | datetime or None |  | When it ended, in UTC; empty until then. |
 | <a id="steprow-file_path"></a>`file_path` | str or None |  | Path of the run's file. |
 | <a id="steprow-inputs"></a>`inputs` | dict[str, Any] | `{}` | Conditions and other inputs, by name. |
@@ -196,7 +197,7 @@ One row from the `steps` table — full denormalized run + step context.
 | <a id="steprow-step_path"></a>`step_path` | str or None |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
 | <a id="steprow-step_retry"></a>`step_retry` | int or None |  | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="steprow-step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
-| <a id="step_target"></a>`step_target` | str or None |  | What the step runs: a test function, a sequence or the text of a prompt. |
+| <a id="steprow-step_target"></a>`step_target` | str or None |  | What the step runs: a test function, a sequence or the text of a prompt. |
 | <a id="step_type"></a>`step_type` | str or None |  | Kind of step: `test`, `action`, `prompt` or `sequence`. |
 | <a id="steprow-uut_serial_number"></a>`uut_serial_number` | str or None |  | Serial number of the unit. |
 | <a id="steprow-vector_index"></a>`vector_index` | int or None |  | Number of the vector within the step, counted from 0; empty for the step itself. |
@@ -239,9 +240,9 @@ See [Measurements](../tests/measurements.md).
 | <a id="measurementrow-limit_high"></a>`limit_high` | float or None |  | Highest value that passes. |
 | <a id="measurementrow-limit_low"></a>`limit_low` | float or None |  | Lowest value that passes. |
 | <a id="measurementrow-limit_nominal"></a>`limit_nominal` | float or None |  | Expected value. |
+| <a id="measurementrow-measured_at"></a>`measured_at` | datetime or None |  | When the value was read, in UTC. |
 | <a id="measurementrow-measurement_name"></a>`measurement_name` | str or None |  | Name of the measurement. |
 | <a id="measurementrow-measurement_outcome"></a>`measurement_outcome` | str or None |  | Result of the measurement; `done` means that no limit was checked. |
-| <a id="measurementrow-measurement_timestamp"></a>`measurement_timestamp` | datetime or None |  | When the value was read, in UTC. |
 | <a id="measurementrow-measurement_unit"></a>`measurement_unit` | str or None |  | Unit of the value. |
 | <a id="measurementrow-measurement_value"></a>`measurement_value` | float or None |  | Value that was read. |
 | <a id="measurementrow-operator_id"></a>`operator_id` | str or None |  | Who ran the test, such as a login name or badge number. |
@@ -280,6 +281,7 @@ See [Measurements](../tests/measurements.md).
 | <a id="measurementrow-step_retry"></a>`step_retry` | int or None |  | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="measurementrow-step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
 | <a id="step_started_at"></a>`step_started_at` | datetime or None |  | When the step started, in UTC. |
+| <a id="measurementrow-step_target"></a>`step_target` | str or None |  | What the step runs, such as a test function with its file. |
 | <a id="measurementrow-test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
 | <a id="measurementrow-testerkit_version"></a>`testerkit_version` | str or None |  | Version of TesterKit. |
 | <a id="measurementrow-uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`; in a run that an AI agent started, a number that the agent sent is `agent` or `agent_relayed` instead of `entered`. |

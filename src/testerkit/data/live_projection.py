@@ -33,10 +33,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from testerkit.data.backends._event_accumulator import (
     EventAccumulator,
+    Node,
     _vector_key,
-)
-from testerkit.data.backends._event_accumulator import (
-    _step_key as _acc_step_key,
 )
 from testerkit.data.backends.parquet import (
     _build_run_row_from_acc,
@@ -45,7 +43,7 @@ from testerkit.data.backends.parquet import (
 )
 from testerkit.data.events import (
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     RunEnded,
     RunStarted,
     StepEnded,
@@ -87,7 +85,7 @@ GHOST: PartKey = ("", -2)
 """The never-ran (planned but not executed) step rows — not tied to one step path."""
 
 _Rank = tuple[int, str, int]
-_StepKey = tuple[str, int, int | None]
+_StepKey = tuple[str, str, int, int | None]
 _EntryKey = tuple[tuple[str, Any], ...]
 
 
@@ -111,6 +109,7 @@ class PartitionedAccumulator(EventAccumulator):
         self._meas_by_pos: dict[tuple[str, int | None, int | None], list[tuple[int, Any]]] = {}
         self._pos_by_bucket: dict[tuple[str, int], set[tuple[int | None, int]]] = {}
         self._looped_pos: dict[str, set[tuple[int | None, int]]] = {}
+        self._executed: set[tuple[Node, int | None, int]] = set()
         self._unlooped_pos: dict[str, set[tuple[int | None, int | None]]] = {}
         self._obs_by_pos: dict[tuple[str, int | None], list[Any]] = {}
         self._event_seq = 0
@@ -135,12 +134,12 @@ class PartitionedAccumulator(EventAccumulator):
             self._dirty_ghosts = True
             self._dirty_parts.update((p, None) for p in self._known_paths)
         elif isinstance(event, (StepStarted, StepEnded)):
-            self._index_step_event(_acc_step_key(event)[0], event)
+            self._index_step_event(event.step_path or event.step_name or "", event)
         elif isinstance(event, (VectorStarted, VectorEnded)):
             self._index_vector_event(event)
         elif isinstance(event, MeasurementRecorded):
             self._index_measurement(event)
-        elif isinstance(event, Observation):
+        elif isinstance(event, OutputRecorded):
             if event.level == "run":  # the run record's, not its emitting step's
                 self._dirty_run = True
                 return
@@ -159,7 +158,9 @@ class PartitionedAccumulator(EventAccumulator):
         self._dirty_ghosts = True
 
     def _index_vector_event(self, event: Any) -> None:
-        path, voi, vi, _ = _vector_key(event)
+        node, voi, vi, _ = _vector_key(self.node_of(event), event)
+        path = node[0]
+        self._executed.add((node, voi, vi))
         bucket = self._bucket_of(vi)
         self._known_paths.add(path)
         self._vec_events_by_part.setdefault((path, bucket), []).append(event)
@@ -216,6 +217,8 @@ class PartitionedAccumulator(EventAccumulator):
         # rows must agree with the run row on it.
         sub._run_ended = self._run_ended
         sub._markers_by_step = self._markers_by_step
+        sub._shared_paths = self._shared_paths
+        sub._target_at = self._target_at
         return sub
 
     def partition(self, path: str, bucket: int | None) -> EventAccumulator:
@@ -231,7 +234,7 @@ class PartitionedAccumulator(EventAccumulator):
             sub.on_event(event)
         if bucket is None:
             positions = self._unlooped_pos.get(path, set())
-            step_vois = {k[2] for k in self._step_starts if k[0] == path}
+            step_vois = {k[2] for k in self._step_starts if k[0][0] == path}
             for vi in {None} | step_vois:
                 for event in self._obs_by_pos.get((path, vi), ()):
                     sub.on_event(event)
@@ -281,9 +284,7 @@ class PartitionedAccumulator(EventAccumulator):
                 sub.on_event(event)
         sub._collected_items = self._collected_items
         sub._run_ended = self._run_ended
-        executed = {
-            (path, voi, vi) for path, positions in self._looped_pos.items() for voi, vi in positions
-        }
+        executed = self._executed
         out: dict[PartKey, list[dict[str, Any]]] = {}
         for entry in sub.vector_placeholders(executed):
             part = (entry["step_path"], self._bucket_of(entry["vector_index"]))
@@ -329,7 +330,12 @@ class _PartRows(BaseModel):
 
 
 def _step_key(row: StepRow | VectorRow) -> _StepKey:
-    return (row.step_path or "", row.step_retry or 0, row.vector_outer_index)
+    return (
+        row.step_path or "",
+        row.step_target or "",
+        row.step_retry or 0,
+        row.vector_outer_index,
+    )
 
 
 def _freeze(value: Any) -> Any:
@@ -378,6 +384,7 @@ class LiveRunProjection:
         self._ghost_count = 0
         self._ghost_survivors: list[StepRow] = []
         self._run: RunRow | None = None
+        self._shared_paths: set[str] = set()
         self.header: LiveHeader | None = None
         self.docs: dict[str, LiveDoc] = {}
         self.hashes: dict[str, str] = {}
@@ -397,6 +404,7 @@ class LiveRunProjection:
                 f"live projection needs a PartitionedAccumulator, got {type(acc).__name__}"
             )
         assert acc.vector_bucket_width == self._width, "accumulator / projection width differ"
+        self._shared_paths = acc._shared_paths
         parts, ghosts_dirty, run_dirty = acc.take_dirty_parts()
         ghost = acc.ghost_entries() if ghosts_dirty else self._ghost
         ghost_changed = ghost != self._ghost
@@ -641,6 +649,7 @@ class LiveRunProjection:
                     outputs=rows.outputs,
                 ),
                 vector_bucket_width=self._width,
+                shared_paths=self._shared_paths,
             )
             self._docs[part] = docset.docs
             self._hashes[part] = {r: content_hash(d) for r, d in docset.docs.items()}
@@ -682,7 +691,7 @@ class LiveRunProjection:
                 row = row.model_copy(
                     update={"measurement_count": (row.measurement_count or 0) + extra}
                 )
-            doc = step_doc(row)
+            doc = step_doc(row, shared_paths=self._shared_paths)
             if estimate_doc_size(self._run.run_id, doc) > HARD_DOC_BYTES:
                 truncated = True
             else:

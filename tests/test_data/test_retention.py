@@ -345,7 +345,7 @@ class TestEventsForwardAwareRetention:
         n = len(offsets)
         data: dict[str, list[Any]] = {name: [None] * n for name in EVENT_WAL_SCHEMA.names}
         data["id"] = [f"e{i}" for i in offsets]
-        data["event_type"] = ["test.measurement"] * n
+        data["event_type"] = ["measurement.recorded"] * n
         data["session_id"] = ["s1"] * n
         data["writer_key"] = [writer_key] * n
         data["event_offset"] = offsets

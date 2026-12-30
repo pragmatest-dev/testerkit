@@ -573,13 +573,13 @@ class SiteRunner:
             if self._stops or self._quits:
                 return results  # stopped: no site lifecycle events, as before
 
-            # Emit SiteCompleted events after all workers finish
+            # Emit SiteEnded events after all workers finish
             if event_log is not None:
-                from testerkit.data.events import SiteCompleted
+                from testerkit.data.events import SiteEnded
 
                 for site_index, result in results.items():
                     event_log.emit(
-                        SiteCompleted(
+                        SiteEnded(
                             session_id=self._session_id,
                             site_index=site_index,
                             site_name=next(
@@ -587,7 +587,7 @@ class SiteRunner:
                                 None,
                             ),
                             outcome=result.outcome,
-                            error_message=(
+                            message=(
                                 f"exit code {result.returncode}"
                                 if result.outcome != "passed"
                                 else None

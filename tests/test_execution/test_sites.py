@@ -211,6 +211,11 @@ class TestFixtureConfigValidation:
                 ],
             )
 
+    def test_a_bare_dash_says_what_to_write(self):
+        said = r"sites\[1\]: the entry is empty\n  Fix: write `- \{\}`"
+        with pytest.raises(ValueError, match=said):
+            FixtureDefinition.model_validate({"id": "bare", "sites": [{}, None]})
+
     def test_distinct_site_names_ok(self):
         fc = FixtureDefinition(
             id="ok",

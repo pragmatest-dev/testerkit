@@ -36,6 +36,7 @@ from testerkit.data.exporters._helpers import (
     LastReadings,
     PlainStepOutputs,
     StepEnds,
+    group_paths,
     number_vectors,
     vector_values,
 )
@@ -187,10 +188,10 @@ class Hdf5Subscriber(EventSubscriber):
 
             # Create step groups
             step_h5: dict[int, h5py.Group] = {}
+            paths = group_paths(self._step_starts)
             for idx in sorted(self._step_starts):
                 ss = self._step_starts[idx]
-                path = ss.step_path if ss.step_path else ss.step_name
-                grp = steps_grp.require_group(path)
+                grp = steps_grp.require_group(paths[idx])
                 grp.attrs["name"] = ss.step_name
                 grp.attrs["step_index"] = idx
                 grp.attrs["started_at"] = ss.occurred_at.isoformat()

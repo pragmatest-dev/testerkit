@@ -69,6 +69,7 @@ from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data._json_numbers import SPELLED, Number
+from testerkit.data.old_names import upgrade_run_table
 from testerkit.data.run_counts import counts_sql
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
@@ -143,7 +144,7 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("python_version", "STRING"),
     ("testerkit_version", "STRING"),
     ("env_fingerprint", "STRING"),
-    ("duration_s", "FLOAT64"),
+    ("duration_seconds", "FLOAT64"),
 )
 
 
@@ -212,7 +213,7 @@ RUNS_SLIM_COLUMNS: tuple[tuple[str, str], ...] = tuple(
 def runs_slim_select(source_sql: str) -> str:
     """Column subset of `runs_select` — docs/48 D19 (drops every column not
     grouped or filtered by yield/retest/trend; env, station/part naming
-    detail, git/environment traceability, and `duration_s` all stay on the
+    detail, git/environment traceability, and `duration_seconds` all stay on the
     full `runs` header / `run_rows`, recomputed at read time from
     `started_at`/`ended_at` the same way `metrics_service.py` and the bench
     already do)."""
@@ -245,6 +246,7 @@ _MEASUREMENTS_SLIM_NAMES: tuple[str, ...] = (
     "run_rehearsal",
     "step_path",
     "step_name",
+    "step_target",
     "step_retry",
     "step_outcome",
     "vector_index",
@@ -255,7 +257,7 @@ _MEASUREMENTS_SLIM_NAMES: tuple[str, ...] = (
     "measurement_value",
     "measurement_outcome",
     "measurement_unit",
-    "measurement_timestamp",
+    "measured_at",
     "limit_low",
     "limit_high",
     "limit_nominal",
@@ -290,10 +292,10 @@ MEASUREMENT_INPUT_ENTRY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("name", "STRING"),
     ("value_type", "STRING"),
     ("value_int", "INTEGER"),
-    ("value_double", "FLOAT64"),
+    ("value_float", "FLOAT64"),
     ("value_bool", "BOOL"),
-    ("value_text", "STRING"),
-    ("value_timestamp", "TIMESTAMP"),
+    ("value_str", "STRING"),
+    ("value_datetime", "TIMESTAMP"),
     ("value_json", "STRING"),
     ("unit", "STRING"),
     ("uut_pin", "STRING"),
@@ -323,6 +325,7 @@ MEASUREMENTS_SLIM_COLUMNS: tuple[tuple[str, ColumnType], ...] = tuple(
 _SLIM_CARRIER_KEY: tuple[str, ...] = (
     "run_id",
     "step_path",
+    "step_target",
     "step_retry",
     "vector_index",
     "vector_outer_index",
@@ -383,6 +386,7 @@ def _measurements_with_nested_inputs(
         LEFT JOIN ({_measurement_input_entries_select(source_sql, key)}) AS io
             ON io.run_id = ms.run_id
            AND io.step_path = ms.step_path
+           AND io.step_target IS NOT DISTINCT FROM ms.step_target
            AND io.step_retry = ms.step_retry
            AND io.vector_index IS NOT DISTINCT FROM ms.vector_index
            AND io.vector_outer_index IS NOT DISTINCT FROM ms.vector_outer_index{extra}"""
@@ -426,7 +430,7 @@ def measurements_slim_select(source_sql: str) -> str:
 # filters`'s (part/station/phase) and yield/retest's (serial, run outcome)
 # own filter/group columns, ALL already present on `STEPS_COLUMNS` (denorm-
 # alized run context every step row already carries) — none missing here.
-# `step_name`, `vector_outer_index`, `step_index`, `duration_s`,
+# `step_name`, `vector_outer_index`, `step_index`, `duration_seconds`,
 # `measurement_count`, `markers` are still excluded: no metric groups,
 # filters, or joins on them.
 _STEPS_SLIM_NAMES: tuple[str, ...] = (
@@ -459,7 +463,7 @@ STEPS_SLIM_COLUMNS: tuple[tuple[str, str], ...] = tuple(
 def steps_slim_select(source_sql: str) -> str:
     """Column subset of `measurement_projection.steps_projection_select` —
     docs/48 D19 (coordinator correction). Drops `step_name`,
-    `vector_outer_index`, `step_index`, `duration_s`, `measurement_count`,
+    `vector_outer_index`, `step_index`, `duration_seconds`, `measurement_count`,
     `markers` — none of which time loss or RTY group, filter, or join by.
     KEEPS `step_retry` (RTY needs each step's first attempt, `step_retry ==
     0`) and the run-context columns the step metrics filter/group by
@@ -557,17 +561,23 @@ def measurements_at_rest_select(source_sql: str) -> str:
 STEPS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_path", "STRING"),
     ("step_name", "STRING"),
+    ("step_target", "STRING"),
 )
 
 
 def steps_catalog_select(source_sql: str) -> str:
-    """Distinct (step_path, step_name) — serves the step catalog / `/tests`."""
-    return f"SELECT DISTINCT step_path, step_name FROM ({mp.steps_projection_select(source_sql)})"
+    """Distinct (step_path, step_name, step_target) — serves the step catalog / `/tests`.
+    `step_target` is set for runs without a sequence (:func:`mp.identity_target_expr`)."""
+    return (
+        f"SELECT DISTINCT step_path, step_name, {mp.identity_target_expr()} AS step_target "
+        f"FROM ({mp.steps_projection_select(source_sql)})"
+    )
 
 
 MEASUREMENTS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_path", "STRING"),
     ("step_name", "STRING"),
+    ("step_target", "STRING"),
     ("measurement_name", "STRING"),
     ("characteristic", "STRING"),
     ("uut_pin", "STRING"),
@@ -576,15 +586,17 @@ MEASUREMENTS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
 
 
 def measurements_catalog_select(source_sql: str) -> str:
-    """Distinct (step_path, step_name, measurement_name, characteristic,
+    """Distinct (step_path, step_name, step_target, measurement_name, characteristic,
     uut_pin, measurement_unit) — serves `/measurements/series`; the measurement
-    identity is step + name + characteristic ID + pin (docs/48 D28).
+    identity is step + name + characteristic ID + pin (docs/48 D28), a step being its path
+    and, without a sequence, its `step_target` (:func:`mp.identity_target_expr`).
     `/measurements/names` is a further DISTINCT over `measurement_name` on top
     of this (plan-ingest-derivation.md §1.2: "names = distinct over series"),
     not a separate catalog here."""
     return (
-        "SELECT DISTINCT step_path, step_name, measurement_name, characteristic, "
-        f"uut_pin, measurement_unit FROM ({mp.measurements_projection_select(source_sql)})"
+        f"SELECT DISTINCT step_path, step_name, {mp.identity_target_expr()} AS step_target, "
+        "measurement_name, characteristic, uut_pin, measurement_unit "
+        f"FROM ({mp.measurements_projection_select(source_sql)})"
     )
 
 
@@ -655,6 +667,7 @@ def runs_catalog_select(source_sql: str) -> str:
 INPUTS_MEASUREMENTS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("input_name", "STRING"),
     ("step_path", "STRING"),
+    ("step_target", "STRING"),
     ("measurement_name", "STRING"),
     ("characteristic", "STRING"),
     ("uut_pin", "STRING"),
@@ -677,12 +690,14 @@ def inputs_measurements_catalog_select(inputs_src: str, measurements_src: str) -
     column/filter needed, docs/44 §1: the source IS inputs."""
     return f"""
         SELECT DISTINCT L.name AS input_name, M.step_path AS step_path,
+            {mp.identity_target_expr("M.")} AS step_target,
             M.measurement_name AS measurement_name,
             M.characteristic AS characteristic, M.uut_pin AS uut_pin
         FROM ({inputs_src}) AS L
         JOIN ({measurements_src}) AS M
             ON L.run_id = M.run_id
            AND L.step_path = M.step_path
+           AND L.step_target IS NOT DISTINCT FROM M.step_target
            AND L.step_retry = M.step_retry
            AND COALESCE(L.vector_index, -1) = COALESCE(M.vector_index, -1)
            AND COALESCE(L.vector_outer_index, -1) = COALESCE(M.vector_outer_index, -1)"""
@@ -696,9 +711,12 @@ def inputs_measurements_catalog_select(inputs_src: str, measurements_src: str) -
 
 Dialect = Literal["duckdb", "bigquery"]
 
-# The measurement identity: step + name + characteristic ID + pin (docs/48 D28).
+# The measurement identity: step + name + characteristic ID + pin (docs/48 D28). A step is its
+# path and, without a sequence, its target (`mp.identity_target_expr`): tests of one name in
+# different files are different steps.
 _IDENTITY_COLUMNS: tuple[str, ...] = (
     "step_path",
+    "step_target",
     "measurement_name",
     "characteristic",
     "uut_pin",
@@ -727,6 +745,7 @@ MEASUREMENTS_RUN_SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("run_id", "STRING"),
     ("day", "DATE"),
     ("step_path", "STRING"),
+    ("step_target", "STRING"),
     ("measurement_name", "STRING"),
     ("characteristic", "STRING"),
     ("uut_pin", "STRING"),
@@ -764,6 +783,7 @@ _RUN_KEY: tuple[str, ...] = ("run_id", *_DAY_KEY)
 
 INPUT_SETS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_path", "STRING"),
+    ("step_target", "STRING"),
     ("measurement_name", "STRING"),
     ("characteristic", "STRING"),
     ("uut_pin", "STRING"),
@@ -773,6 +793,7 @@ INPUT_SETS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
 
 MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("step_path", "STRING"),
+    ("step_target", "STRING"),
     ("measurement_name", "STRING"),
     ("characteristic", "STRING"),
     ("uut_pin", "STRING"),
@@ -801,14 +822,14 @@ def input_set_text_expr(inputs: str) -> str:
         f"CAST(to_json(list_sort(list_transform({inputs}, lambda e: {{"
         "'name': e.name, 'uut_pin': e.uut_pin, 'value_type': e.value_type, "
         "'value_int': e.value_int, "
-        "'value_double': CASE "
-        "WHEN e.value_double IS NULL OR isfinite(e.value_double) "
-        "THEN to_json(CAST(e.value_double AS DOUBLE) + 0.0) "
-        "WHEN isnan(e.value_double) THEN to_json('NaN') "
-        "WHEN e.value_double > 0 THEN to_json('Infinity') "
+        "'value_float': CASE "
+        "WHEN e.value_float IS NULL OR isfinite(e.value_float) "
+        "THEN to_json(CAST(e.value_float AS DOUBLE) + 0.0) "
+        "WHEN isnan(e.value_float) THEN to_json('NaN') "
+        "WHEN e.value_float > 0 THEN to_json('Infinity') "
         "ELSE to_json('-Infinity') END, "
-        "'value_bool': e.value_bool, 'value_text': e.value_text, "
-        "'value_timestamp': strftime(timezone('UTC', e.value_timestamp), "
+        "'value_bool': e.value_bool, 'value_str': e.value_str, "
+        "'value_datetime': strftime(timezone('UTC', e.value_datetime), "
         "'%Y-%m-%dT%H:%M:%S.%fZ'), "
         "'value_json': e.value_json, 'unit': e.unit}))) AS VARCHAR)"
     )
@@ -816,8 +837,25 @@ def input_set_text_expr(inputs: str) -> str:
 
 def input_set_code_expr(text_expr: str) -> str:
     """The short code of an input set: the first 16 hex digits of the MD5 of its canonical
-    text. The summary carries the code; the input-sets catalog holds the full set."""
-    return f"substr(md5({text_expr}), 1, 16)"
+    text (:func:`input_set_text_expr`). The summary carries the code; the input-sets catalog
+    holds the full set.
+
+    A code is saved in bookmarks and links, so the same conditions keep the code that 0.7 gave
+    them: the text is hashed with the field names and `value_type` words of 0.7. This is the one
+    place that writes them; change nothing here without changing every saved code."""
+    old = text_expr
+    for name, old_name in (
+        ("value_float", "value_double"),
+        ("value_str", "value_text"),
+        ("value_datetime", "value_timestamp"),
+    ):
+        # Only a key is followed by a bare quote and colon; inside a string the quote is escaped.
+        old = f"""replace({old}, '"{name}":', '"{old_name}":')"""
+    scalar = """'"value_type":"(float|int|bool|str|datetime)"'"""
+    old = f"""regexp_replace({old}, {scalar}, '"value_type":"scalar:\\1"', 'g')"""
+    of_one_type = """'"value_type":"list\\[[^"]*"'"""
+    old = f"""regexp_replace({old}, {of_one_type}, '"value_type":"list"', 'g')"""
+    return f"substr(md5({old}), 1, 16)"
 
 
 def station_local_expr(started_at: str, offset_minutes: str, dialect: Dialect = "duckdb") -> str:
@@ -867,8 +905,9 @@ def with_input_set(rows_sql: str) -> str:
 
 
 def vector_attempts_select(source_sql: str) -> str:
-    """One run's vector records (`run_id, step_path, step_retry, vector_outer_index,
-    vector_index, vector_retry`) over its Parquet: the attempts the summary ranks against."""
+    """One run's vector records (`run_id, step_path, step_target, step_retry,
+    vector_outer_index, vector_index, vector_retry`) over its Parquet: the attempts the summary
+    ranks against."""
     return f"SELECT * FROM ({mp.vectors_projection_select(source_sql)})"
 
 
@@ -886,15 +925,16 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
     key = ", ".join(_RUN_KEY)
     return f"""
         WITH best AS (
-            SELECT run_id, step_path, vector_outer_index, vector_index,
+            SELECT run_id, step_path, step_target, vector_outer_index, vector_index,
                 MAX({_attempt_rank()}) AS best
             FROM ({vectors_sql})
-            GROUP BY run_id, step_path, vector_outer_index, vector_index
+            GROUP BY run_id, step_path, step_target, vector_outer_index, vector_index
         ),
         ranked AS (
             SELECT r.run_id,
                 {station_day_expr("r.run_started_at", "r.station_utc_offset_minutes")} AS day,
-                r.step_path, r.measurement_name, r.characteristic, r.uut_pin,
+                r.step_path, {mp.identity_target_expr("r.")} AS step_target,
+                r.measurement_name, r.characteristic, r.uut_pin,
                 r.input_set_code,
                 r.uut_part_number, r.station_hostname, r.test_phase, r.run_rehearsal, r.sequence_id,
                 r.measurement_outcome,
@@ -907,6 +947,7 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
             FROM ({rows_sql}) AS r
             LEFT JOIN best AS b
                 ON b.run_id = r.run_id AND b.step_path = r.step_path
+               AND b.step_target IS NOT DISTINCT FROM r.step_target
                AND b.vector_outer_index IS NOT DISTINCT FROM r.vector_outer_index
                AND b.vector_index IS NOT DISTINCT FROM r.vector_index
         ),
@@ -937,8 +978,8 @@ def input_sets_catalog_over(rows_sql: str) -> str:
     text and `input_set_code` (see :func:`with_input_set`): for each measurement identity, the
     short code and the full canonical set. A count-free set union."""
     return f"""
-        SELECT DISTINCT step_path, measurement_name, characteristic, uut_pin,
-            input_set_code, input_set
+        SELECT DISTINCT step_path, {mp.identity_target_expr()} AS step_target,
+            measurement_name, characteristic, uut_pin, input_set_code, input_set
         FROM ({rows_sql})"""
 
 
@@ -952,7 +993,8 @@ def measurement_combinations_catalog_over(rows_sql: str) -> str:
     """Distinct (measurement identity, part, station) over measurement rows that carry those
     columns (the projection or any shape built on it). Count-free."""
     return (
-        "SELECT DISTINCT step_path, measurement_name, characteristic, uut_pin, "
+        f"SELECT DISTINCT step_path, {mp.identity_target_expr()} AS step_target, "
+        "measurement_name, characteristic, uut_pin, "
         f"uut_part_number, station_hostname FROM ({rows_sql})"
     )
 
@@ -1183,6 +1225,13 @@ class InputSetCellsRequest(BaseModel):
     step_path: str = Field(
         description="Path of the step that has the measurement, such as `rail/check`."
     )
+    step_target: str | None = Field(
+        default=None,
+        description=(
+            "Only the test of this file and function, as a row's `step_target` names it; "
+            "left out, every test of the step."
+        ),
+    )
     measurement_name: str = Field(description="Name of the measurement.")
     characteristic: str | None = Field(
         default=None,
@@ -1348,6 +1397,13 @@ class MeasurementIdentity(BaseModel):
     step_path: str = Field(
         description="Path of the step that has the measurement, such as `rail/check`."
     )
+    step_target: str | None = Field(
+        default=None,
+        description=(
+            "Only the test of this file and function, as a row's `step_target` names it; "
+            "left out, every test of the step."
+        ),
+    )
     measurement_name: str = Field(description="Name of the measurement.")
     characteristic: str | None = Field(
         default=None,
@@ -1363,14 +1419,24 @@ def input_sets_for_identity_select(identity: MeasurementIdentity, source_table: 
     `input_sets_catalog` view)."""
     table = _table_ref(source_table, "duckdb", what="source_table")
     return f"""
-        SELECT step_path, measurement_name, characteristic, uut_pin, input_set_code, input_set
+        SELECT step_path, step_target, measurement_name, characteristic, uut_pin,
+            input_set_code, input_set
         FROM {table}
         WHERE step_path = {_string_literal(identity.step_path, "duckdb")}
           AND measurement_name = {_string_literal(identity.measurement_name, "duckdb")}
           AND characteristic IS NOT DISTINCT FROM
               {_nullable_literal(identity.characteristic, "duckdb")}
           AND uut_pin IS NOT DISTINCT FROM {_nullable_literal(identity.uut_pin, "duckdb")}
-        ORDER BY input_set_code"""
+          {_target_clause(identity.step_target, "duckdb")}
+        ORDER BY step_target, input_set_code"""
+
+
+def _target_clause(step_target: str | None, dialect: Dialect) -> str:
+    """The clause that keeps one test's rows, over a shape whose `step_target` is the identity
+    one; nothing when the request names no target."""
+    if step_target is None:
+        return ""
+    return f"AND step_target = {_string_literal(step_target, dialect)}"
 
 
 def local_measurement_combinations_select(
@@ -1388,7 +1454,7 @@ def local_measurement_combinations_select(
     return (
         "SELECT * FROM ("
         + measurement_combinations_catalog_over(rows)
-        + f"){where} ORDER BY step_path, measurement_name, characteristic, uut_pin, "
+        + f"){where} ORDER BY step_path, step_target, measurement_name, characteristic, uut_pin, "
         "uut_part_number, station_hostname"
     )
 
@@ -1408,6 +1474,8 @@ def _cells_source(
     ]
     if org_id is not None:
         where.append(f"org_id = {_string_literal(org_id, dialect)}")
+    if request.step_target is not None:
+        where.append(f"step_target = {_string_literal(request.step_target, dialect)}")
     if request.until is not None:
         where.append(f"day <= {_date_literal(request.until)}")
     for column in ("uut_part_number", "station_hostname"):
@@ -1453,7 +1521,8 @@ def input_set_days_select(
 ) -> str:
     """The per-day query: the day rows `input_set_cells_select` folds, unfolded, ordered by
     day (the same filters as the cells query, `org_id` included)."""
-    order = "day, input_set_code, uut_part_number, station_hostname, test_phase, sequence_id"
+    order = "day, step_target, input_set_code, uut_part_number, station_hostname, test_phase"
+    order += ", sequence_id"
     order += ", attempt"
     order += ", measurement_outcome, limit_low, limit_high, limit_comparator"
     return f"SELECT * FROM {_cells_source(request, source_table, dialect, org_id)} ORDER BY {order}"
@@ -1550,6 +1619,8 @@ class InputSetValuesRequest(InputSetCellsRequest):
             )
             if getattr(cell, name) != getattr(self, name)
         ]
+        if self.step_target is not None and cell.step_target != self.step_target:
+            mismatched.append("step_target")
         if mismatched:
             raise ValueError(f"cell disagrees with the request on {mismatched}")
         return self
@@ -1579,7 +1650,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
 
 
 _PICKED_CARRIER = (
-    "run_id, file_path, step_path, step_retry, vector_outer_index, vector_index, "
+    "run_id, file_path, step_path, step_target, step_retry, vector_outer_index, vector_index, "
     "vector_retry, ordinal"
 )
 
@@ -1606,13 +1677,14 @@ _MEASUREMENT_ROW_COLUMNS = """
             r.git_commit, r.git_branch, r.git_remote,
             r.python_version, r.testerkit_version, r.env_fingerprint,
             st.step_name, m.step_index, m.step_path, m.step_retry, st.step_section,
+            m.step_target,
             CAST(st.outcome AS VARCHAR) AS step_outcome,
             st.started_at AS step_started_at, st.ended_at AS step_ended_at,
             m.vector_index, m.vector_outer_index, m.vector_retry,
             CAST(ve.outcome AS VARCHAR) AS vector_outcome,
             m.ordinal, m."index",
             m.measurement_name, m.measurement_value, m.measurement_outcome,
-            m.measurement_unit, m.measurement_timestamp,
+            m.measurement_unit, m.measured_at,
             m.limit_low, m.limit_high, m.limit_nominal, m.limit_comparator,
             m.characteristic, m.spec_ref, m.uut_pin, m.fixture_connection,
             m.instrument_role, m.instrument_channel"""
@@ -1624,9 +1696,10 @@ def _input_set_picked_ctes(request: InputSetValuesRequest, with_run_id: str | No
     attempts unless `request.include_retried`), read from the materialized tables only. `best`
     ranks attempts over just the runs and step that hold the set, not the whole index.
     Rehearsals are left out, except the run `with_run_id` names."""
-    key = "run_id, step_path, vector_outer_index, vector_index"
+    key = "run_id, step_path, step_target, vector_outer_index, vector_index"
     on_point = (
         "b.run_id = mm.run_id AND b.step_path = mm.step_path "
+        "AND b.step_target IS NOT DISTINCT FROM mm.step_target "
         "AND b.vector_outer_index IS NOT DISTINCT FROM mm.vector_outer_index "
         "AND b.vector_index IS NOT DISTINCT FROM mm.vector_index"
     )
@@ -1644,6 +1717,11 @@ def _input_set_picked_ctes(request: InputSetValuesRequest, with_run_id: str | No
         f"{day_expr} >= {_date_literal(request.since)}",
         counted,
     ]
+    if request.step_target is not None:
+        where.append(
+            f"{mp.identity_target_expr('mm.', 'r.')} = "
+            f"{_string_literal(request.step_target, 'duckdb')}"
+        )
     if request.until is not None:
         where.append(f"{day_expr} <= {_date_literal(request.until)}")
     if request.day is not None:
@@ -1652,6 +1730,7 @@ def _input_set_picked_ctes(request: InputSetValuesRequest, with_run_id: str | No
     if cell is not None:
         # every key field of the cell, exactly and NULL-safe
         for column, value in (
+            (mp.identity_target_expr("mm.", "r."), cell.step_target),
             ("r.uut_part_number", cell.uut_part_number),
             ("r.station_hostname", cell.station_hostname),
             ("r.test_phase", cell.test_phase),
@@ -1737,10 +1816,12 @@ def local_input_set_values_select(
         LEFT JOIN runs_materialized AS r ON r.run_id = m.run_id
         LEFT JOIN steps_materialized AS st
             ON st.run_id = m.run_id AND st.step_path = m.step_path
+            AND st.step_target_key = COALESCE(m.step_target, '')
             AND st.step_retry = m.step_retry
             AND st.vector_outer_index_key = COALESCE(m.vector_outer_index, -1)
         LEFT JOIN vectors_materialized AS ve
             ON ve.run_id = m.run_id AND ve.step_path = m.step_path
+            AND ve.step_target_key = COALESCE(m.step_target, '')
             AND ve.step_retry = m.step_retry
             AND ve.vector_outer_index_key = COALESCE(m.vector_outer_index, -1)
             AND ve.vector_index = m.vector_index AND ve.vector_retry = m.vector_retry
@@ -1759,6 +1840,7 @@ def local_input_set_include_types_select(
         for c in (
             "run_id",
             "step_path",
+            "step_target",
             "step_retry",
             "vector_outer_index",
             "vector_index",
@@ -1784,7 +1866,7 @@ def local_measurement_rows_select(*, measurements: str, runs: str) -> str:
     return f"""
         SELECT m.run_id, r.started_at AS run_started_at, r.station_utc_offset_minutes,
             r.uut_part_number, r.station_hostname, r.test_phase, r.run_rehearsal, r.sequence_id,
-            m.step_path, m.step_index, m.step_retry,
+            m.step_path, m.step_target, m.step_index, m.step_retry,
             m.vector_index, m.vector_outer_index, m.vector_retry,
             m.measurement_name, m.measurement_value, m.measurement_outcome,
             m.measurement_unit, m.limit_low, m.limit_high, m.limit_comparator,
@@ -1798,7 +1880,8 @@ def local_vector_attempts_select(*, vectors: str) -> str:
     """The run's vector records over the local index's own table (`vectors_materialized`):
     the attempts :func:`measurements_run_summary_over` ranks against."""
     return (
-        "SELECT run_id, step_path, step_retry, vector_outer_index, vector_index, vector_retry "
+        "SELECT run_id, step_path, step_target, step_retry, vector_outer_index, vector_index, "
+        "vector_retry "
         f"FROM {vectors}"
     )
 
@@ -1864,7 +1947,7 @@ class RunRow(BaseModel):
     python_version: str | None = None
     testerkit_version: str | None = None
     env_fingerprint: str | None = None
-    duration_s: float | None = None
+    duration_seconds: float | None = None
 
 
 class RunSlimRow(BaseModel):
@@ -1936,7 +2019,7 @@ class StepRow(BaseModel):
     message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
-    duration_s: float | None = None
+    duration_seconds: float | None = None
     measurement_count: int | None = None
     markers: str | None = None
     step_type: str | None = None
@@ -2013,11 +2096,12 @@ class VectorRow(BaseModel):
     vector_retry: int | None = None
     step_index: int | None = None
     step_name: str | None = None
+    step_target: str | None = None
     outcome: str | None = None
     message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
-    duration_s: float | None = None
+    duration_seconds: float | None = None
     measurement_count: int | None = None
 
 
@@ -2139,6 +2223,10 @@ class MeasurementRow(BaseModel):
             "list) or `cleanup`; empty without a sequence."
         ),
     )
+    step_target: str | None = Field(
+        default=None,
+        description="What the step runs, such as a test function with its file.",
+    )
     step_outcome: str | None = Field(default=None, description="Result of the step.")
     step_started_at: datetime | None = Field(
         default=None, description="When the step started, in UTC."
@@ -2179,7 +2267,7 @@ class MeasurementRow(BaseModel):
         description="Result of the measurement; `done` means that no limit was checked.",
     )
     measurement_unit: str | None = Field(default=None, description="Unit of the value.")
-    measurement_timestamp: datetime | None = Field(
+    measured_at: datetime | None = Field(
         default=None, description="When the value was read, in UTC."
     )
     limit_low: Number | None = Field(default=None, description="Lowest value that passes.")
@@ -2249,6 +2337,7 @@ class InputRow(BaseModel):
     file_path: str | None = None
     step_index: int | None = None
     step_path: str | None = None
+    step_target: str | None = None
     step_retry: int | None = None
     vector_index: int | None = None
     vector_outer_index: int | None = None
@@ -2258,10 +2347,10 @@ class InputRow(BaseModel):
     name: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: Number | None = None
+    value_float: Number | None = None
     value_bool: bool | None = None
-    value_text: str | None = None
-    value_timestamp: datetime | None = None
+    value_str: str | None = None
+    value_datetime: datetime | None = None
     value_json: str | None = None
     unit: str | None = None
     uut_pin: str | None = None
@@ -2278,6 +2367,7 @@ class OutputRow(BaseModel):
     file_path: str | None = None
     step_index: int | None = None
     step_path: str | None = None
+    step_target: str | None = None
     step_retry: int | None = None
     vector_index: int | None = None
     vector_outer_index: int | None = None
@@ -2287,10 +2377,10 @@ class OutputRow(BaseModel):
     name: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: Number | None = None
+    value_float: Number | None = None
     value_bool: bool | None = None
-    value_text: str | None = None
-    value_timestamp: datetime | None = None
+    value_str: str | None = None
+    value_datetime: datetime | None = None
     value_json: str | None = None
     unit: str | None = None
     uut_pin: str | None = None
@@ -2312,10 +2402,10 @@ class MeasurementInputEntry(BaseModel):
     name: str | None = None
     value_type: str | None = None
     value_int: int | None = None
-    value_double: float | None = None
+    value_float: float | None = None
     value_bool: bool | None = None
-    value_text: str | None = None
-    value_timestamp: datetime | None = None
+    value_str: str | None = None
+    value_datetime: datetime | None = None
     value_json: str | None = None
     unit: str | None = None
     uut_pin: str | None = None
@@ -2342,6 +2432,7 @@ class MeasurementSlimRow(BaseModel):
     run_rehearsal: bool | None = None
     step_path: str | None = None
     step_name: str | None = None
+    step_target: str | None = None
     step_retry: int | None = None
     step_outcome: str | None = None
     vector_index: int | None = None
@@ -2352,7 +2443,7 @@ class MeasurementSlimRow(BaseModel):
     measurement_value: float | None = None
     measurement_outcome: str | None = None
     measurement_unit: str | None = None
-    measurement_timestamp: datetime | None = None
+    measured_at: datetime | None = None
     limit_low: float | None = None
     limit_high: float | None = None
     limit_nominal: float | None = None
@@ -2413,7 +2504,7 @@ class RunAtRestRow(BaseModel):
     python_version: str | None = None
     testerkit_version: str | None = None
     env_fingerprint: str | None = None
-    duration_s: float | None = None
+    duration_seconds: float | None = None
 
 
 class StepAtRestRow(BaseModel):
@@ -2464,7 +2555,7 @@ class StepAtRestRow(BaseModel):
     message: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
-    duration_s: float | None = None
+    duration_seconds: float | None = None
     measurement_count: int | None = None
     markers: str | None = None
     step_type: str | None = None
@@ -2519,6 +2610,7 @@ class MeasurementAtRestRow(BaseModel):
     step_retry: int | None = None
     step_name: str | None = None
     step_section: str | None = None
+    step_target: str | None = None
     step_outcome: str | None = None
     step_started_at: datetime | None = None
     step_ended_at: datetime | None = None
@@ -2532,7 +2624,7 @@ class MeasurementAtRestRow(BaseModel):
     measurement_value: float | None = None
     measurement_outcome: str | None = None
     measurement_unit: str | None = None
-    measurement_timestamp: datetime | None = None
+    measured_at: datetime | None = None
     limit_low: float | None = None
     limit_high: float | None = None
     limit_nominal: float | None = None
@@ -2557,6 +2649,7 @@ class StepsCatalogRow(BaseModel):
 
     step_path: str | None = None
     step_name: str | None = None
+    step_target: str | None = None
 
 
 class MeasurementsCatalogRow(BaseModel):
@@ -2564,6 +2657,7 @@ class MeasurementsCatalogRow(BaseModel):
 
     step_path: str | None = None
     step_name: str | None = None
+    step_target: str | None = None
     measurement_name: str | None = None
     characteristic: str | None = None
     uut_pin: str | None = None
@@ -2609,6 +2703,7 @@ class InputsMeasurementsCatalogRow(BaseModel):
 
     input_name: str | None = None
     step_path: str | None = None
+    step_target: str | None = None
     measurement_name: str | None = None
     characteristic: str | None = None
     uut_pin: str | None = None
@@ -2621,6 +2716,7 @@ class InputSetsCatalogRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     step_path: str | None = None
+    step_target: str | None = None
     measurement_name: str | None = None
     characteristic: str | None = None
     uut_pin: str | None = None
@@ -2635,6 +2731,7 @@ class MeasurementCombinationsCatalogRow(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     step_path: str | None = None
+    step_target: str | None = None
     measurement_name: str | None = None
     characteristic: str | None = None
     uut_pin: str | None = None
@@ -2664,6 +2761,7 @@ class MeasurementDaySummaryRow(BaseModel):
 
     day: date
     step_path: str | None = None
+    step_target: str | None = None
     measurement_name: str | None = None
     characteristic: str | None = None
     uut_pin: str | None = None
@@ -2695,6 +2793,7 @@ class MeasurementRunSummaryRow(BaseModel):
     run_id: str
     day: date
     step_path: str | None = None
+    step_target: str | None = None
     measurement_name: str | None = None
     characteristic: str | None = None
     uut_pin: str | None = None
@@ -2726,6 +2825,10 @@ class InputSetCell(BaseModel):
 
     step_path: str | None = Field(
         default=None, description="Path of the step that has the measurement, such as `rail/check`."
+    )
+    step_target: str | None = Field(
+        default=None,
+        description="What the step runs, such as a test function with its file.",
     )
     measurement_name: str | None = Field(default=None, description="Name of the measurement.")
     characteristic: str | None = Field(
@@ -2999,7 +3102,9 @@ class DerivedRun(BaseModel):
 def pad_additive_columns(table: pa.Table) -> pa.Table:
     """`table` with every additive run column it lacks (`ADDITIVE_RUN_COLUMNS`) added as a typed
     NULL column. A run Parquet written before such a column existed reads as "not recorded"
-    (a run with no offset is on its UTC day) instead of failing the projections."""
+    (a run with no offset is on its UTC day) instead of failing the projections. A file of an
+    earlier format gets the current names (`upgrade_run_table`)."""
+    table = upgrade_run_table(table)
     for name in ADDITIVE_RUN_COLUMNS:
         if name not in table.column_names:
             arrow_type = _SCHEMA_DICT[name]

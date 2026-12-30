@@ -96,9 +96,9 @@ def test_channel_wire_table_scalar_passthrough(tmp_path: Path) -> None:
         "received_at",
         "sampled_at",
         "value",
-        "source_method",
+        "driver_method",
         "session_id",
-        "sample_interval",
+        "sample_interval_seconds",
         "sample_offset",
     }
     assert wire.column("value").to_pylist() == [3.3]  # native float, not JSON-wrapped
@@ -124,15 +124,15 @@ def test_channel_wire_table_struct_value_is_json_encoded(tmp_path: Path) -> None
 
 def test_channel_wire_table_array_passthrough(tmp_path: Path) -> None:
     store = ChannelStore(tmp_path, uuid4())
-    store.write("scope.waveform", [1.0, 2.0, 3.0], sample_interval=0.001)
+    store.write("scope.waveform", [1.0, 2.0, 3.0], sample_interval_seconds=0.001)
     store.close()
     seg = read_closed_channel_segments(tmp_path / "channels", sent=set())[0]
 
     wire = forward_cmd._channel_wire_table(seg)
     # array channel: native list `value` passed through unchanged (one row per
-    # capture), sample_interval preserved.
+    # capture), sample_interval_seconds preserved.
     assert wire.column("value").to_pylist() == [[1.0, 2.0, 3.0]]
-    assert wire.column("sample_interval").to_pylist() == [0.001]
+    assert wire.column("sample_interval_seconds").to_pylist() == [0.001]
 
 
 # --------------------------------------------------------------------------- #

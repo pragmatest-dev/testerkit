@@ -1794,6 +1794,7 @@ def query_channel_streams(
                     instrument_role=key.instrument_role,
                     instrument_channel=key.instrument_channel,
                     uut_pin=key.uut_pin,
+                    site_index=key.site_index,
                     site=key.site,
                     data=table.to_pylist(),
                 )
@@ -1861,7 +1862,7 @@ def channels_query(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
-    site: str | None = None,
+    site_index: int | Literal[""] | None = None,
     kind: str | None = None,
     *,
     data_dir: Path | None = None,
@@ -1876,7 +1877,7 @@ def channels_query(
     matches, the result is ``{"channel_id": name, "data": [...]}``; when more
     than one matches, it is ``{"channel_id": name, "streams": [{"instrument_role",
     "instrument_channel", "uut_pin", "data": [...]}, ...]}``, one entry per wiring (a stream
-    of a multi-site launch also carries its ``"site"``).
+    of a multi-site launch also carries its ``"site_index"``).
 
     Args:
         channel_id: Channel to query.
@@ -1890,10 +1891,10 @@ def channels_query(
         instrument_role: Only the stream read by this instrument role.
         instrument_channel: Only the stream read on this instrument channel.
         uut_pin: Only the stream wired to this UUT pin; ``""`` for streams with no pin.
-        site: Only the stream written by this site of a multi-site launch; ``""`` for
-            streams outside one.
-        kind: Only the samples of one kind: ``number``, ``bool``, ``text``, ``array`` or
-            ``record``.
+        site_index: Only the stream written by the site with this number of a multi-site
+            launch; ``""`` for streams outside one.
+        kind: Only the samples of one kind: ``number``, ``bool``, ``text``, ``list`` or
+            ``dict``.
         data_dir: Explicit results directory (takes precedence).
     """
     try:
@@ -1912,7 +1913,7 @@ def channels_query(
                 instrument_role=instrument_role,
                 instrument_channel=instrument_channel,
                 uut_pin=uut_pin,
-                site=site,
+                site_index=site_index,
             ),
             kind,
             data_dir=data_dir,
@@ -2109,7 +2110,7 @@ def channels_liveness_query(
     closed: set[tuple[str, str]] = set()
     ended: set[str] = set()
     # Only endings since the earliest listed channel first appeared matter.
-    firsts = [r["first_seen"] for r in registry if r.get("first_seen")]
+    firsts = [r["first_seen_at"] for r in registry if r.get("first_seen_at")]
     try:
         if firsts:
             floor = min(firsts)
@@ -2133,7 +2134,7 @@ def channels_liveness_query(
         rows.append(
             {
                 **r,
-                "first_seen": str(r["first_seen"]) if r.get("first_seen") else None,
+                "first_seen_at": str(r["first_seen_at"]) if r.get("first_seen_at") else None,
                 "last_updated": str(r["last_updated"]) if r.get("last_updated") else None,
                 "liveness": live,
             }
@@ -2238,7 +2239,7 @@ def channels_tool(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
-    site: str | None = None,
+    site_index: int | Literal[""] | None = None,
     kind: str | None = None,
     *,
     data_dir: Path | None = None,
@@ -2252,7 +2253,7 @@ def channels_tool(
         instrument_role=instrument_role,
         instrument_channel=instrument_channel,
         uut_pin=uut_pin,
-        site=site,
+        site_index=site_index,
         kind=kind,
         data_dir=data_dir or _resolve_data_dir(project),
     )
@@ -2560,6 +2561,7 @@ def input_set_cells_tool(
     until: str | None = None,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
@@ -2579,6 +2581,8 @@ def input_set_cells_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         until: Last station day of the window (default: no upper bound).
@@ -2604,6 +2608,7 @@ def input_set_cells_tool(
         request = InputSetCellsRequest.model_validate(
             {
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,
@@ -2631,6 +2636,7 @@ def input_set_days_tool(
     until: str | None = None,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
@@ -2651,6 +2657,8 @@ def input_set_days_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         until: Last station day of the window (default: no upper bound).
@@ -2677,6 +2685,7 @@ def input_set_days_tool(
         request = InputSetCellsRequest.model_validate(
             {
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,
@@ -2705,6 +2714,7 @@ def input_sets_tool(
     measurement_name: str,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     project: str | None = None,
     *,
     data_dir: Path | None = None,
@@ -2715,6 +2725,8 @@ def input_sets_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
@@ -2727,6 +2739,7 @@ def input_sets_tool(
         identity = MeasurementIdentity.model_validate(
             {
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,
@@ -2821,6 +2834,7 @@ def input_set_values_tool(
     day: str | None = None,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
@@ -2846,6 +2860,8 @@ def input_set_values_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         input_set_code: The input set's code, from ``testerkit_input_set_cells``.
@@ -2889,6 +2905,7 @@ def input_set_values_tool(
                 **(limit_set if any(v is not None for v in limit_set.values()) else {}),
                 "outcome": outcome,
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,

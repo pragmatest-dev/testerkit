@@ -1,6 +1,5 @@
 """Replay stored events through a subscriber — the post-hoc bridge.
 
-This replaces the old ``reconstruct_test_run → exporter.export()`` chain.
 Any subscriber can be fed stored events to produce its output format
 after the fact, without needing a live test session.
 

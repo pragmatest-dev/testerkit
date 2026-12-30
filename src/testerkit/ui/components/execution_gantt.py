@@ -17,6 +17,7 @@ from nicegui import ui
 
 from testerkit.analysis.steps_query import StepRow
 from testerkit.data.outcome_colors import outcome_bar
+from testerkit.ui.components.artifact_grid import step_names
 
 
 def render_execution_gantt(
@@ -31,7 +32,8 @@ def render_execution_gantt(
     lane's label is highlighted with an arrow marker.
     """
     # Group steps by site_index (one lane per site, deduplicated by step_name)
-    sites: dict[int, dict[str, dict[str, Any]]] = {}
+    sites: dict[int, dict[tuple[str, str | None], dict[str, Any]]] = {}
+    labels = step_names(steps, by="step_name")
     site_names: dict[int, str | None] = {}
     for s in steps:
         # site_index is Optional on StepRow only to tolerate the
@@ -43,13 +45,13 @@ def render_execution_gantt(
         # fan-out, not on any per-step field).
         if s.site_index is None or s.started_at is None or s.ended_at is None:
             continue
-        step_name = s.step_name or ""
+        key = (s.step_name or "", s.step_target)
         site = sites.setdefault(s.site_index, {})
         site_names.setdefault(s.site_index, s.site_name)
-        existing = site.get(step_name)
+        existing = site.get(key)
         if existing is None:
-            site[step_name] = {
-                "step_name": step_name,
+            site[key] = {
+                "step_name": labels[key],
                 "started": s.started_at,
                 "ended": s.ended_at,
                 "outcome": s.outcome,

@@ -60,6 +60,7 @@ from testerkit.data.event_log import _IPC_SCHEMA
 from testerkit.data.events import ALL_EVENTS, EVENT_CATALOG_VERSION_KEY
 from testerkit.data.files.catalog import ensure_schema, scan_sidecars
 from testerkit.data.files.models import FileArtifactMetadata
+from testerkit.data.old_names import upgrade_event_table
 from testerkit.data.schema_dispatch import dispatch, stamp_from_arrow_metadata
 from testerkit.data.schema_versions import SchemaStore
 from testerkit.data.schemas import RUN_ROW_SCHEMA
@@ -139,7 +140,8 @@ def test_runs_golden_is_0_2_and_reads_to_current_shape() -> None:
     # drift-pin guards. The reverse is NOT required: the live schema may have GAINED
     # additive nullable fields since golden was frozen (schema_versions.py's
     # "additive nullable column within an epoch" note).
-    golden = {f.name: _nested_names(f.type) for f in pf.schema_arrow}
+    upgraded = dispatch(SchemaStore.RUNS, stamp)(pf.read())
+    golden = {f.name: _nested_names(f.type) for f in upgraded.schema}
     live = {f.name: _nested_names(f.type) for f in RUN_ROW_SCHEMA}
     _assert_names_survive(golden, live, "runs")
 
@@ -180,7 +182,7 @@ def test_events_golden_carries_the_0_3_stamps() -> None:
 
 
 def test_events_golden_payload_keys_exist_on_the_live_event_models() -> None:
-    table = ipc.open_stream(pa.OSFile(str(GOLDEN_EVENTS), "rb")).read_all()
+    table = upgrade_event_table(ipc.open_stream(pa.OSFile(str(GOLDEN_EVENTS), "rb")).read_all())
     models = _event_models()
     seen: set[str] = set()
     for row in table.to_pylist():
@@ -194,9 +196,9 @@ def test_events_golden_payload_keys_exist_on_the_live_event_models() -> None:
     # A real run: the events this epoch renamed are present.
     assert {
         "run.started",
-        "test.step_started",
-        "test.measurement",
-        "fixture.instrument_connected",
+        "step.started",
+        "measurement.recorded",
+        "instrument.connected",
         "channel.started",
     } <= seen
 
@@ -213,12 +215,12 @@ def test_files_golden_is_0_2() -> None:
     assert meta.instrument_resource_name is None  # no instrument source: null, not ""
 
 
-def test_channel_golden_is_0_2() -> None:
+def test_channel_golden_0_2_is_read_under_the_current_names() -> None:
     reader = ipc.open_stream(pa.OSFile(str(GOLDEN / _CHANNEL_SEGMENT_V02), "rb"))
     stamp = stamp_from_arrow_metadata(reader.schema.metadata)
     assert stamp == "0.2"  # frozen at the 0.2 epoch
-    dispatch(SchemaStore.CHANNELS, stamp)
-    raw = json.loads(reader.schema.metadata[b"testerkit.channel_descriptor"])
+    table = dispatch(SchemaStore.CHANNELS, stamp)(reader.read_all())
+    raw = json.loads(table.schema.metadata[b"testerkit.channel_descriptor"])
     assert set(raw) <= set(ChannelDescriptor.model_fields)
     descriptor = ChannelDescriptor.model_validate(raw)
     assert descriptor.instrument_role == "dmm"

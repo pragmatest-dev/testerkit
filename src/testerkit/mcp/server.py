@@ -76,6 +76,7 @@ except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the 
 
 from testerkit.api.models import InlineSequence, PromptAnswerRequest
 from testerkit.api.params import (
+    SITE_IS_SITE_INDEX,
     HostnameFilter,
     Limit,
     LotFilter,
@@ -164,6 +165,8 @@ def _arguments_problem(tool: str, error: ValidationError) -> dict[str, Any]:
         for entry in error.errors()
         if entry["type"] == "unexpected_keyword_argument"
     ]
+    if "site" in unknown and tool == "testerkit_channels":
+        return problem(400, SITE_IS_SITE_INDEX)
     if unknown and not body:
         return problem(400, f"Unknown argument {', '.join(sorted(unknown))} for {tool}")
     fields: list[tuple[tuple[str, ...], str]] = []

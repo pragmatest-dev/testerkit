@@ -27,7 +27,7 @@ _CORPUS = Path(__file__).parent / "golden" / "derivation"
 _EXPECTED = _CORPUS / "expected.json"
 
 # Ledger columns that vary run to run (file times, attempt clocks); the rest are values.
-_VOLATILE_LEDGER = {"mtime", "last_attempt", "next_retry_at", "size"}
+_VOLATILE_LEDGER = {"mtime", "last_attempted_at", "next_retry_at", "size"}
 
 
 @pytest.fixture

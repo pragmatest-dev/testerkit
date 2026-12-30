@@ -25,11 +25,12 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
 from testerkit.data.models import Outcome
+from testerkit.data.step_names import with_file_buckets
 from testerkit.models.enums import Comparator
 
 # ---------------------------------------------------------------------------
@@ -60,7 +61,7 @@ class FieldRef(BaseModel):
         FieldRef(role="output", name="v_rail")  # FieldRole coerces from str
 
     ``value_type`` is an open string (not an enum) — it reflects the
-    stored tag (e.g. ``"scalar:float"``, ``"scalar:int"``) and is only
+    stored tag (e.g. ``"float"``, ``"int"``) and is only
     required when a (role, name) pair has mixed value_types in scope.
     """
 
@@ -229,10 +230,10 @@ class YieldRow(BaseModel):
     first_pass_total: int  # units first attempted in the dates: denominator of both yields
     first_pass_passed: int  # of those, passed on the first attempt
     final_passed: int  # of those, passed on any attempt
-    avg_duration_s: float | None = None
-    p95_duration_s: float | None = None
-    min_duration_s: float | None = None
-    max_duration_s: float | None = None
+    avg_duration_seconds: float | None = None
+    p95_duration_seconds: float | None = None
+    min_duration_seconds: float | None = None
+    max_duration_seconds: float | None = None
     # Quality metrics — rty from step records; dpmo from measurement records.
     # rty is None when no step records exist in the matching scope.
     rty: float | None = None  # Rolled Throughput Yield — product of per-step FPY
@@ -261,6 +262,7 @@ class ParetoRow(BaseModel):
     station: str
     step_path: str | None = None
     step_name: str | None = None
+    step_target: str | None = None
     measurement_name: str | None = None
     total_count: int
     fail_count: int
@@ -270,10 +272,23 @@ class ParetoRow(BaseModel):
         """Normalize to the shared failure-pareto display shape."""
         return {
             "bucket": f"{self.step_path or ''}: {self.measurement_name or ''}",
+            "step_target": self.step_target,
             "failed_count": self.fail_count,
             "total": self.total_count,
             "fail_rate_pct": self.fail_rate,
         }
+
+
+def pareto_buckets(rows: list[ParetoRow]) -> list[dict[str, Any]]:
+    """The rows in the shared failure-pareto display shape, the file added to the buckets that
+    two files share."""
+    buckets = with_file_buckets([row.to_bucket_dict() for row in rows])
+    # Two classes of one file can hold one test and reading name: those rows add the target.
+    read = [(r.part, r.station, b["bucket"]) for r, b in zip(rows, buckets, strict=True)]
+    for row, key, bucket in zip(rows, read, buckets, strict=True):
+        if read.count(key) > 1 and row.step_target:
+            bucket["bucket"] = f"{bucket['bucket']} [{row.step_target}]"
+    return buckets
 
 
 ReadingChoice = Literal["first", "last", "all"]
@@ -296,6 +311,7 @@ class PpkRow(BaseModel):
     uut_pin: str | None = None
     measurement_unit: str | None = None
     step_path: str | None = None
+    step_target: str | None = None
     conditions: str | None = None
     input_set_code: str | None = None
     readings: str = "all"
@@ -344,10 +360,10 @@ class TimeLossRow(BaseModel):
     station: str
     phase: str
     period: object  # date from DuckDB — typed as object to accept date/str
-    total_time_s: float | None = None
-    pass_time_s: float | None = None
-    fail_time_s: float | None = None
-    error_time_s: float | None = None
+    total_time_seconds: float | None = None
+    pass_time_seconds: float | None = None
+    fail_time_seconds: float | None = None
+    error_time_seconds: float | None = None
 
 
 class LimitBandRow(BaseModel):

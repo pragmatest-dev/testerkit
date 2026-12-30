@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
+from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
 from testerkit.instruments.observers.ni_modular import NiModularObserver
 
 from .conftest import make_observer
@@ -37,13 +37,13 @@ class TestNiModularConfigure:
         obs, log = make_observer(NiModularObserver, role="scope")
         obs.on_call("configure_vertical", (), {"range": 5.0}, None)
         assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentConfigure)
+        assert isinstance(log.events[0], InstrumentConfigured)
 
     def test_commit(self):
         obs, log = make_observer(NiModularObserver, role="scope")
         obs.on_call("commit", (), {}, None)
         assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentConfigure)
+        assert isinstance(log.events[0], InstrumentConfigured)
 
 
 class TestNiModularSilent:

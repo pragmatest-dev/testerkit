@@ -2,8 +2,8 @@
 
 A long active producer's samples/frames ride off-spine, so the channel + file
 producers emit a low-rate checkpoint on a cadence so the session lease renews
-instead of going silent. The channel producer emits ``ChannelCheckpoint``
-(carrying ``sample_offset``); the file sink emits ``FileCheckpoint`` (carrying
+instead of going silent. The channel producer emits ``ChannelCheckpointed``
+(carrying ``sample_offset``); the file sink emits ``FileCheckpointed`` (carrying
 ``byte_offset``). Cadence resolves from ``StreamTuning`` (default ``lease/3``,
 invariant ``< lease``).
 """
@@ -20,7 +20,7 @@ import pytest
 
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import ChannelCheckpoint, FileCheckpoint
+from testerkit.data.events import ChannelCheckpointed, FileCheckpointed
 from testerkit.data.files.store import FileStore
 from testerkit.data.files.streaming import _BaseSink
 from testerkit.models.data_options import RUN_ORPHAN_TIMEOUT_SECONDS, SessionOptions, StreamTuning
@@ -34,12 +34,12 @@ class CollectingLog(EventLog):
         self.emitted.append(event)
 
 
-def _channel_checkpoints(log: CollectingLog) -> list[ChannelCheckpoint]:
-    return [e for e in log.emitted if isinstance(e, ChannelCheckpoint)]
+def _channel_checkpoints(log: CollectingLog) -> list[ChannelCheckpointed]:
+    return [e for e in log.emitted if isinstance(e, ChannelCheckpointed)]
 
 
-def _file_checkpoints(log: CollectingLog) -> list[FileCheckpoint]:
-    return [e for e in log.emitted if isinstance(e, FileCheckpoint)]
+def _file_checkpoints(log: CollectingLog) -> list[FileCheckpointed]:
+    return [e for e in log.emitted if isinstance(e, FileCheckpointed)]
 
 
 # --------------------------------------------------------------------------- #
@@ -76,7 +76,7 @@ def test_lease_below_run_timeout_rejected():
 
 
 # --------------------------------------------------------------------------- #
-# Channel producer — ChannelCheckpoint                                        #
+# Channel producer — ChannelCheckpointed                                        #
 # --------------------------------------------------------------------------- #
 
 
@@ -132,7 +132,7 @@ def test_channel_no_checkpoint_without_cadence(tmp_path: Path):
 
 
 # --------------------------------------------------------------------------- #
-# File producer — FileCheckpoint                                              #
+# File producer — FileCheckpointed                                              #
 # --------------------------------------------------------------------------- #
 
 

@@ -46,11 +46,15 @@ from testerkit.data.channels.models import (
     _int_to_float,
     channel_kind,
     encode_value,
+    is_record_segment,
     parse_channel_kind,
     wiring_tag,
 )
 from testerkit.data.channels.window import decode_value_column, dedup_on_sample_offset, m4_table
 from testerkit.data.index_wait import IndexBuild
+
+# Importing it also registers the reading of 0.7 segments.
+from testerkit.data.old_names import record_columns
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
     SchemaVersionRefused,
@@ -104,7 +108,7 @@ def _replaces(desc: ChannelDescriptor, served: ChannelDescriptor | None) -> bool
     became floats."""
     return (
         served is None
-        or desc.first_seen > served.first_seen
+        or desc.first_seen_at > served.first_seen_at
         or (
             desc.session_id == served.session_id
             and _int_to_float(served.value_type, desc.value_type)
@@ -197,9 +201,9 @@ class ChannelIndex:
         {
             "received_at",
             "sampled_at",
-            "source_method",
+            "driver_method",
             "session_id",
-            "sample_interval",
+            "sample_interval_seconds",
             "sample_offset",
         }
     )
@@ -210,8 +214,8 @@ class ChannelIndex:
             ("session_id", pa.utf8()),
             ("received_at", pa.timestamp("us", tz="UTC")),
             ("sampled_at", pa.timestamp("us", tz="UTC")),
-            ("source_method", pa.utf8()),
-            ("sample_interval", pa.float64()),
+            ("driver_method", pa.utf8()),
+            ("sample_interval_seconds", pa.float64()),
             ("value", pa.utf8()),
             ("sample_offset", pa.int64()),
             # The sample's stream tag (``""`` = unwired) — internal to the derived
@@ -228,8 +232,8 @@ class ChannelIndex:
         ("session_id", "VARCHAR"),
         ("received_at", "TIMESTAMPTZ"),
         ("sampled_at", "TIMESTAMPTZ"),
-        ("source_method", "VARCHAR"),
-        ("sample_interval", "DOUBLE"),
+        ("driver_method", "VARCHAR"),
+        ("sample_interval_seconds", "DOUBLE"),
         ("value", "VARCHAR"),
         ("sample_offset", "BIGINT"),
         ("wiring", "VARCHAR"),
@@ -243,15 +247,15 @@ class ChannelIndex:
 
     _REGISTRY_COLUMNS = (
         "channel_id, session_id, hostname, value_type, instrument_role, "
-        "instrument_resource_name, instrument_channel, uut_pin, site, unit, "
-        "first_seen, last_updated"
+        "instrument_resource_name, instrument_channel, uut_pin, site_index, site, unit, "
+        "first_seen_at, last_updated"
     )
     # The registry stores an absent instrument channel / pin as ``''`` (part of the
     # primary key); reads give it back as NULL.
     _REGISTRY_SELECT = (
         "channel_id, session_id, hostname, value_type, instrument_role, "
         "instrument_resource_name, NULLIF(instrument_channel, '') AS instrument_channel, "
-        "NULLIF(uut_pin, '') AS uut_pin, site, unit, first_seen, last_updated"
+        "NULLIF(uut_pin, '') AS uut_pin, site_index, site, unit, first_seen_at, last_updated"
     )
 
     def __init__(self, channels_dir: Path) -> None:
@@ -411,13 +415,16 @@ class ChannelIndex:
                 instrument_resource_name VARCHAR,
                 instrument_channel VARCHAR NOT NULL DEFAULT '',
                 uut_pin VARCHAR NOT NULL DEFAULT '',
+                site_index BIGINT,
                 site VARCHAR NOT NULL DEFAULT '',
+                -- the stream's site as one text, never NULL, so it can be in the key
+                site_label VARCHAR NOT NULL DEFAULT '',
                 unit VARCHAR,
                 attributes VARCHAR,
-                first_seen TIMESTAMPTZ,
+                first_seen_at TIMESTAMPTZ,
                 last_updated TIMESTAMPTZ,
                 PRIMARY KEY (
-                    channel_id, instrument_role, instrument_channel, uut_pin, site, session_id
+                    channel_id, instrument_role, instrument_channel, uut_pin, site_label, session_id
                 )
             )
             """
@@ -585,13 +592,13 @@ class ChannelIndex:
         rows = self._cursor().execute(
             f"SELECT {', '.join(cols)}, attributes FROM channel_registry "
             "QUALIFY row_number() OVER (PARTITION BY channel_id, instrument_role, "
-            "instrument_channel, uut_pin, site, value_type ORDER BY first_seen DESC) = 1"
+            "instrument_channel, uut_pin, site_label, value_type ORDER BY first_seen_at DESC) = 1"
         )
         for *values, attributes in rows.fetchall():
             fields = dict(zip(cols, values, strict=True)) | json.loads(attributes)
             for name in ("instrument_channel", "uut_pin"):
                 fields[name] = fields[name] or None
-            fields["first_seen"] = _to_utc(fields["first_seen"])
+            fields["first_seen_at"] = _to_utc(fields["first_seen_at"])
             self._list_descriptor(ChannelDescriptor(**fields))
 
     def _list_descriptor(self, desc: ChannelDescriptor) -> None:
@@ -640,15 +647,15 @@ class ChannelIndex:
                 """
                 INSERT INTO channel_registry
                     (channel_id, session_id, hostname, value_type, instrument_role,
-                     instrument_resource_name, instrument_channel, uut_pin, site, unit,
-                     attributes, first_seen, last_updated)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                     instrument_resource_name, instrument_channel, uut_pin, site_index, site,
+                     site_label, unit, attributes, first_seen_at, last_updated)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
                 ON CONFLICT (
-                    channel_id, instrument_role, instrument_channel, uut_pin, site, session_id
+                    channel_id, instrument_role, instrument_channel, uut_pin, site_label, session_id
                 )
                 DO UPDATE SET value_type = excluded.value_type
-                WHERE channel_registry.value_type LIKE '%:int'
-                  AND excluded.value_type = replace(channel_registry.value_type, ':int', ':float')
+                WHERE channel_registry.value_type IN ('int', 'list[int]')
+                  AND excluded.value_type = replace(channel_registry.value_type, 'int', 'float')
                 """,
                 [
                     desc.channel_id,
@@ -659,10 +666,12 @@ class ChannelIndex:
                     desc.instrument_resource_name,
                     desc.instrument_channel or "",
                     desc.uut_pin or "",
+                    desc.site_index,
                     desc.site,
+                    desc.stream_key.site_label,
                     desc.unit,
                     desc.model_dump_json(include={"attributes"}),
-                    desc.first_seen,
+                    desc.first_seen_at,
                 ],
             )
 
@@ -677,9 +686,18 @@ class ChannelIndex:
                 SET last_updated = CASE
                     WHEN last_updated IS NULL OR ? > last_updated THEN ? ELSE last_updated END
                 WHERE channel_id = ? AND instrument_role = ? AND instrument_channel = ?
-                    AND uut_pin = ? AND site = ? AND session_id = ?
+                    AND uut_pin = ? AND site_label = ? AND session_id = ?
                 """,
-                [ts, ts, *key, session_id],
+                [
+                    ts,
+                    ts,
+                    key.channel_id,
+                    key.instrument_role,
+                    key.instrument_channel,
+                    key.uut_pin,
+                    key.site_label,
+                    session_id,
+                ],
             )
 
     def query_registry(self) -> pa.Table:
@@ -713,23 +731,24 @@ class ChannelIndex:
 
         ``channel_id`` comes from the filename (segments don't store it);
         ``session_id`` from the row column. Scalar/array rows carry a
-        ``value`` column; dict/struct rows fold their non-envelope columns
+        ``value`` column; records fold their non-envelope columns
         back into one JSON object.
         """
         out: list[dict[str, Any]] = []
+        record = is_record_segment(table.schema)
+        columns = record_columns(table.schema, cls._INDEX_ENVELOPE)
+        method = columns.method if record else "driver_method"
+        interval = columns.interval if record else "sample_interval_seconds"
         for r in table.to_pylist():
-            if "value" in r:
-                payload = r["value"]
-            else:
-                payload = {k: v for k, v in r.items() if k not in cls._INDEX_ENVELOPE}
+            payload = {name: r[name] for name in columns.fields} if record else r["value"]
             out.append(
                 {
                     "channel_id": channel_id,
                     "session_id": r.get("session_id"),
                     "received_at": r.get("received_at"),
                     "sampled_at": r.get("sampled_at"),
-                    "source_method": r.get("source_method") or "",
-                    "sample_interval": r.get("sample_interval"),
+                    "driver_method": r.get(method) or "",
+                    "sample_interval_seconds": r.get(interval) if interval else None,
                     "value": encode_value(payload),
                     # Carry the segment's sample_offset into the index so a scanned row
                     # dedups against the same sample in the live overlay (else the
@@ -822,8 +841,8 @@ class ChannelIndex:
             "session_id": sample.session_id,
             "received_at": sample.received_at,
             "sampled_at": sample.sampled_at,
-            "source_method": sample.source_method or "",
-            "sample_interval": sample.sample_interval,
+            "driver_method": sample.driver_method or "",
+            "sample_interval_seconds": sample.sample_interval_seconds,
             "value": encode_value(sample.value),
             "sample_offset": sample.sample_offset,
             SAMPLE_WIRING_COL: wiring,
@@ -884,10 +903,12 @@ class ChannelIndex:
         if chosen is not None or (wiring is not None and not wiring.is_any):
             reg_sql = (
                 "SELECT DISTINCT session_id, value_type, instrument_role, instrument_channel, "
-                "uut_pin, site FROM channel_registry WHERE channel_id = ?"
+                "uut_pin, site_label FROM channel_registry WHERE channel_id = ?"
             )
             reg_params: list[Any] = [channel_id]
             for col, val in (wiring or WiringFilter()).to_query_params().items():
+                if col == "site" or (col == "site_index" and not val):
+                    col = "site_label"
                 reg_sql += f" AND {col} = ?"
                 reg_params.append(val)
             wanted: set[str] = set()
@@ -904,8 +925,8 @@ class ChannelIndex:
             stream_params = [sorted(wanted)]
             if not wanted:
                 empty = cur.sql(
-                    "SELECT received_at, sampled_at, value, source_method, "
-                    "session_id, sample_interval, sample_offset"
+                    "SELECT received_at, sampled_at, value, driver_method, "
+                    "session_id, sample_interval_seconds, sample_offset"
                     f"{', ' + SAMPLE_WIRING_COL if keep_wiring else ''} FROM channel_index LIMIT 0"
                 )
                 return decode_value_column(empty.to_arrow_reader().read_all())
@@ -913,8 +934,8 @@ class ChannelIndex:
         # lands in the overlay (push) and/or channel_index (segment scan), and the
         # runtime fold can put it in both (deduped at the call site below).
         sql = [
-            "SELECT received_at, sampled_at, value, source_method, "
-            f"session_id, sample_interval, sample_offset, {SAMPLE_WIRING_COL} FROM ("
+            "SELECT received_at, sampled_at, value, driver_method, "
+            f"session_id, sample_interval_seconds, sample_offset, {SAMPLE_WIRING_COL} FROM ("
             "SELECT * FROM channel_index UNION ALL SELECT * FROM live.channel_live"
             ") WHERE channel_id = ?"
         ]

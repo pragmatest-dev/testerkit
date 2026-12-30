@@ -121,6 +121,7 @@ def make_channel_uri(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
+    site_index: int | None = None,
     site: str | None = None,
 ) -> str:
     """Build a ``channel://`` URI for a channel data reference.
@@ -131,8 +132,9 @@ def make_channel_uri(
     sample_offset is appended after it. ``instrument_role``, ``instrument_channel`` and
     ``uut_pin`` name the stream's wiring (the same query parameters as
     :class:`~testerkit.data.channels.models.WiringFilter`); a field the stream has none of
-    is left out. ``site`` names the producing site of a multi-site launch; it is left out
-    for every other stream. A sample link (with ``sample_offset``) always lists all three
+    is left out. ``site_index`` is the number of the producing site of a multi-site launch; it is
+    left out for every other stream. ``site`` is only for a stream that 0.7 saved for a site
+    with a name. A sample link (with ``sample_offset``) always lists all three
     wiring fields, an absent one as an empty value, so an unwired link matches the unwired
     stream exactly and resolves to one sample; a whole-channel link without wiring opens
     every wiring of the name. A sample link with no wiring field is a link written before
@@ -161,6 +163,8 @@ def make_channel_uri(
                 "uut_pin": uut_pin or "",
             }
         )
+        if site_index is not None:
+            query += f"&{urlencode({'site_index': site_index})}"
         if site:
             query += f"&{urlencode({'site': site})}"
     else:
@@ -168,6 +172,7 @@ def make_channel_uri(
             instrument_role=instrument_role or None,
             instrument_channel=instrument_channel or None,
             uut_pin=uut_pin or None,
+            site_index=site_index,
             site=site or None,
         )
         if not wiring.is_any:
@@ -185,6 +190,7 @@ def stream_uri(key: StreamKey, session_id: str, sample_offset: int | None = None
         instrument_role=key.instrument_role,
         instrument_channel=key.instrument_channel,
         uut_pin=key.uut_pin,
+        site_index=key.site_index,
         site=key.site,
     )
 
@@ -225,11 +231,15 @@ def parse_channel_uri(uri: str) -> ChannelTicket:
         # A sample link names its stream's full wiring and site: a field it leaves out is a
         # field the stream has none of. (A link with no field at all predates wiring and is
         # left open; see ``ChannelTicket.predates_wiring``.)
+        site_index = wiring.site_index
+        if site_index is None and not wiring.site:
+            site_index = ""
         wiring = WiringFilter(
             instrument_role=wiring.instrument_role or "",
             instrument_channel=wiring.instrument_channel or "",
             uut_pin=wiring.uut_pin or "",
-            site=wiring.site or "",
+            site_index=site_index,
+            site=wiring.site,
         )
     return ChannelTicket(
         channel_id=unquote(channel_id),

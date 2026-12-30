@@ -121,12 +121,12 @@ def _write_or_check(path: Path, new_content: str, *, check: bool) -> bool:
 _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
     ("Session", ["SessionStarted", "SessionEnded"]),
     ("Run", ["RunStarted", "RunEnded", "RunMaterialized", "WarningRaised"]),
-    ("Site (multi-UUT)", ["SiteStarted", "SiteCompleted", "SyncArrived", "SyncRelease"]),
+    ("Site (multi-UUT)", ["SiteStarted", "SiteEnded", "SyncArrived", "SyncReleased"]),
     (
         "Fixture",
         [
             "InstrumentConnected",
-            "IdentityVerified",
+            "InstrumentIdentityVerified",
             "InstrumentDisconnected",
         ],
     ),
@@ -138,21 +138,21 @@ _EVENT_CATEGORIES: list[tuple[str, list[str]]] = [
             "VectorStarted",
             "VectorEnded",
             "MeasurementRecorded",
-            "Observation",
+            "OutputRecorded",
             "StepsDiscovered",
         ],
     ),
     ("Route (switching)", ["RouteClosed", "RouteOpened"]),
     (
         "Instrument (proxy traffic)",
-        ["InstrumentSet", "InstrumentConfigure"],
+        ["InstrumentSet", "InstrumentConfigured"],
     ),
     (
         "Instrument (reservation)",
         ["InstrumentReserved", "InstrumentReleased"],
     ),
-    ("Channel (lifecycle)", ["ChannelStarted", "ChannelEnded", "ChannelCheckpoint"]),
-    ("File", ["FileStarted", "FileEnded", "FileCheckpoint"]),
+    ("Channel (lifecycle)", ["ChannelStarted", "ChannelEnded", "ChannelCheckpointed"]),
+    ("File", ["FileStarted", "FileEnded", "FileCheckpointed"]),
     ("Prompt", ["PromptOpened", "PromptAnswerOffered", "PromptAnswered"]),
 ]
 
@@ -1737,7 +1737,8 @@ def _schema_type(schema: dict[str, Any]) -> tuple[str, str]:
             ", ".join(dict.fromkeys(p[1] for p in parts if p[1])),
         )
     values = schema.get("enum", [schema["const"]] if "const" in schema else [])
-    allowed = ", ".join(f"`{v}`" for v in values)
+    # "" (ask for none) is told in the description; empty backticks would say nothing
+    allowed = ", ".join(f"`{v}`" for v in values if v != "")
     if "$ref" in schema:
         return "object", allowed
     if schema.get("type") == "array":

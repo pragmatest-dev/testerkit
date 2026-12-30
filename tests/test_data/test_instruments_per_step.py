@@ -71,7 +71,7 @@ class TestInstrumentsPerStep:
                 run_id=run_id,
                 role="dmm",
                 resource_name="GPIB::16",
-                waited_ms=0.0,
+                waited_seconds=0.0,
                 step_index=1,
                 step_retry=0,
             )
@@ -195,7 +195,7 @@ class TestInstrumentsPerStep:
                 run_id=run_id,
                 role="dmm",
                 resource_name="GPIB::16",
-                waited_ms=0.0,
+                waited_seconds=0.0,
                 step_index=1,
                 step_retry=0,
             )
@@ -344,7 +344,7 @@ class TestInstrumentsPerStep:
                 run_id=run_id,
                 role="dmm",
                 resource_name="mock://dmm",
-                waited_ms=0.0,
+                waited_seconds=0.0,
                 step_index=0,
                 step_retry=0,
             )

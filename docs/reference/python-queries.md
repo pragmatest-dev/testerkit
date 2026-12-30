@@ -137,7 +137,7 @@ Return the condition-point (vector) rows for a run.
 
 `StepsQuery.pareto(*, top_n: int = 10, phase: str | list[str] | None = None, part: str | list[str] | None = None, station: str | list[str] | None = None, since: str | None = None, until: str | None = None, lot: str | list[str] | None = None, profile: str | list[str] | None = None, sequence: str | list[str] | None = None) → list[dict[str, Any]]`
 
-Failure pareto of failing steps grouped by `step_path`.
+Failure pareto of failing steps grouped by `step_path`, and without a sequence by `step_target` too.
 
 #### `StepsQuery.tree_for_run`
 

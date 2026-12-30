@@ -17,7 +17,7 @@ from testerkit.ui.editor.readings import ALL
 logger = logging.getLogger(__name__)
 
 SHOWN = 140  # the newest readings a strip draws
-_SCALARS = ("scalar:int", "scalar:float", "scalar:str", "scalar:bool")
+_SCALARS = ("int", "float", "str", "bool")
 
 
 class Reading(BaseModel):
@@ -36,23 +36,27 @@ def past_readings(
     oldest first, each with what it recorded of ``conditions``.
 
     A reading names its spec, but the query gives back one such column at a time. So a
-    reading is used only where its step and measurement name have only ever meant one spec,
-    and a spec only when all its readings share one unit. A condition is given to a reading
-    only when its time and value are that reading's alone.
+    reading is used only where its test and measurement name have only ever meant one spec,
+    and a spec only when all its readings share one unit. The test is the step; where tests of
+    several files share a step path, it is the step and its file and function. A condition is
+    given to a reading only when its time and value are that reading's alone.
     """
     filters = FilterSet(string_filters={"uut_part_number": [part_number]})
     found: dict[str, list[tuple[datetime, Reading]]] = defaultdict(list)
     units: dict[str, set[str]] = defaultdict(set)
     with MeasurementsQuery() as query:
-        specs: dict[str, dict[str, set[str | None]]] = defaultdict(lambda: defaultdict(set))
+        # By name, then (step path, step_target); the target is "" for a step of a sequence.
+        specs: dict[str, dict[tuple[str, str], set[str | None]]]
+        specs = defaultdict(lambda: defaultdict(set))
         for seen in query.measurement_identities(part=part_number):
             if seen.measurement_name and seen.step_path:
-                specs[seen.measurement_name][seen.step_path].add(seen.characteristic)
+                test = (seen.step_path, seen.step_target or "")
+                specs[seen.measurement_name][test].add(seen.characteristic)
         types = _input_types(query, conditions)
         for name, steps in specs.items():
             linked = {
-                step: spec
-                for step, seen_specs in steps.items()
+                test: spec
+                for test, seen_specs in steps.items()
                 if len(seen_specs) == 1 and (spec := next(iter(seen_specs)))
             }
             if not linked:
@@ -61,7 +65,7 @@ def past_readings(
             try:
                 timed = query.parametric(
                     y=value,
-                    x="measurement_timestamp",
+                    x="measured_at",
                     group_by="step_path",
                     filters=filters,
                     limit=ALL,
@@ -79,13 +83,28 @@ def past_readings(
                 continue
             recorded = _recorded(query, value, types, filters)
             alone = Counter((str(row.x), row.y) for row in timed)
+            tests_of = Counter(path for path, _ in steps)
+            shared = {path for path, tests in tests_of.items() if tests > 1}
+            own = _columns(query, value, filters) if shared else {}
+            only = {path: target for path, target in steps if path not in shared}
             for row in united:
-                if spec := linked.get(str(row.x)):
+                path = str(row.x)
+                if path not in shared and (spec := linked.get((path, only.get(path, "")))):
                     units[spec].add(row.group)
             for row in timed:
-                spec = linked.get(row.group)
+                key = (str(row.x), row.y)
+                path, unit = row.group, None
+                if path not in shared:
+                    spec = linked.get((path, only.get(path, "")))
+                elif alone[key] == 1:  # which of the tests read it
+                    held = own.get(key, {})
+                    test = "" if held.get("sequence_id") else held.get("step_target", "")
+                    spec, unit = linked.get((path, test)), held.get("measurement_unit", "")
+                else:
+                    spec = None
                 if spec and isinstance(row.x, datetime) and math.isfinite(row.y):
-                    key = (str(row.x), row.y)
+                    if unit is not None:
+                        units[spec].add(unit)
                     at = recorded.get(key, {}) if alone[key] == 1 else {}
                     found[spec].append((row.x, Reading(value=row.y, conditions=at)))
     return {
@@ -93,6 +112,19 @@ def past_readings(
         for spec, values in found.items()
         if len(units[spec]) == 1
     }
+
+
+def _columns(
+    query: MeasurementsQuery, value: FieldRef, filters: FilterSet
+) -> dict[tuple[str, float], dict[str, str]]:
+    """By time and value of a reading of ``value``, what tells its test and unit."""
+    found: dict[tuple[str, float], dict[str, str]] = defaultdict(dict)
+    for column in ("step_target", "sequence_id", "measurement_unit"):
+        for row in query.parametric(
+            y=value, x="measured_at", group_by=column, filters=filters, limit=ALL
+        ):
+            found[str(row.x), row.y][column] = row.group
+    return found
 
 
 def _input_types(query: MeasurementsQuery, names: Collection[str]) -> dict[str, list[str]]:
@@ -120,7 +152,7 @@ def _recorded(
             rows = query.parametric(
                 y=value,
                 x=FieldRef.input(name, value_type),
-                group_by="measurement_timestamp",
+                group_by="measured_at",
                 filters=filters,
                 limit=ALL,
             )
@@ -129,7 +161,7 @@ def _recorded(
             for row in rows:
                 if not isinstance(row.x, (int, float, str)):
                     continue
-                at: float | str | bool = bool(row.x) if value_type == "scalar:bool" else row.x
+                at: float | str | bool = bool(row.x) if value_type == "bool" else row.x
                 key = (row.group, row.y)
                 if found[key].setdefault(name, at) != at:
                     torn.add((key, name))

@@ -105,14 +105,14 @@ def test_json_that_is_written_is_strict_and_reads_back() -> None:
     assert math.isnan(loads_numbers("NaN"))  # as older files hold it
 
     entries = input_set_text_expr(
-        "[{'name': 'x', 'uut_pin': NULL, 'value_type': 'scalar:float', "
-        "'value_int': NULL, 'value_double': v, 'value_bool': NULL, 'value_text': NULL, "
-        "'value_timestamp': CAST(NULL AS TIMESTAMPTZ), 'value_json': NULL, 'unit': NULL}]"
+        "[{'name': 'x', 'uut_pin': NULL, 'value_type': 'float', "
+        "'value_int': NULL, 'value_float': v, 'value_bool': NULL, 'value_str': NULL, "
+        "'value_datetime': CAST(NULL AS TIMESTAMPTZ), 'value_json': NULL, 'unit': NULL}]"
     )
     rows = duckdb.execute(
         f"SELECT {entries} FROM (VALUES ('nan'::DOUBLE), ('-inf'::DOUBLE), (1.5)) t(v)"
     ).fetchall()
-    read = [json.loads(text, parse_constant=pytest.fail)[0]["value_double"] for (text,) in rows]
+    read = [json.loads(text, parse_constant=pytest.fail)[0]["value_float"] for (text,) in rows]
     assert read == ["NaN", "-Infinity", 1.5]
 
 
@@ -128,8 +128,8 @@ def test_a_person_reads_a_stored_list_as_words_never_the_wrapping() -> None:
     table = (
         "CREATE TABLE t AS SELECT 1 AS k, 'x' AS name, 0 AS ordinal, 'list' AS value_type, "
         "? AS value_json, NULL::BOOLEAN AS value_bool, NULL::BIGINT AS value_int, "
-        "NULL::DOUBLE AS value_double, NULL::TIMESTAMP AS value_timestamp, "
-        "NULL::VARCHAR AS value_text"
+        "NULL::DOUBLE AS value_float, NULL::TIMESTAMP AS value_datetime, "
+        "NULL::VARCHAR AS value_str"
     )
     with duckdb.connect() as db:
         db.execute(table, [stored])
@@ -213,7 +213,7 @@ def test_every_answer_field_that_can_hold_a_reading_spells_nan() -> None:
         for name, field in model.model_fields.items():
             found = list(parts(field.annotation))
             pending += [p for p in found if isinstance(p, type)]
-            if name != "duration_s" and (float in found or Any in found):
+            if name != "duration_seconds" and (float in found or Any in found):
                 if SPELLED not in [*field.metadata, *(m for p in found for m in _metadata(p))]:
                     bare.append(f"{model.__name__}.{name}")
     assert not bare

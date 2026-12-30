@@ -10,7 +10,7 @@ from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends.parquet import materialize_run_to_parquet
 from testerkit.data.events import (
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     RunEnded,
     RunStarted,
     StepEnded,
@@ -63,7 +63,7 @@ def write_run(
     )
     for name, uri in links.items():
         acc.on_event(
-            Observation(
+            OutputRecorded(
                 session_id=_SESSION_ID,
                 run_id=run_id,
                 name=name,

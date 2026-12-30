@@ -134,6 +134,8 @@ def _apply_filter(table: pa.Table, predicates: dict[str, str]) -> pa.Table | Non
         if col not in table.column_names:
             return None
         values = table.column(col).to_pylist()
+        if pa.types.is_integer(table.column(col).type):  # a predicate is text; no value is ""
+            values = ["" if v is None else str(v) for v in values]
         keep = [k and v == val for k, v in zip(keep, values, strict=True)]
     matched = sum(keep)
     if matched == 0:

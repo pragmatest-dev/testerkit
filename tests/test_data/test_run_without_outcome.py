@@ -21,9 +21,9 @@ from testerkit.analysis.steps_query import StepsQuery
 from testerkit.api.schemas import load_run_view
 from testerkit.cli import main
 from testerkit.data import _runs_duckdb_daemon as daemon
-from testerkit.data.backends.parquet import ParquetBackend, reconstruct_test_run_from_file
+from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.models import UUT, Measurement, Outcome, TestRun, TestStep, TestVector
+from testerkit.data.models import UUT, Measurement, TestRun, TestStep, TestVector
 from testerkit.data.run_store import RunStore
 
 
@@ -35,7 +35,7 @@ def _save(ended: bool) -> tuple[TestRun, Path]:
     vector = TestVector(
         started_at=start,
         ended_at=end,
-        measurements=[Measurement(name="width", value=1.0, timestamp=start)],
+        measurements=[Measurement(name="width", value=1.0, measured_at=start)],
     )
     run = TestRun(
         started_at=start,
@@ -120,14 +120,6 @@ def test_every_reader_gives_the_same_outcome(
     assert {s.step_name: s.outcome for s in steps} == {"ran": stored, **unrun}
     assert {v.step_name: v.outcome for v in vectors} == {"ran": stored, "never": None}
 
-    rebuilt = reconstruct_test_run_from_file(path)
-    assert rebuilt.outcome == stored
-    assert {s.name: s.outcome for s in rebuilt.steps} == {"ran": stored, **unrun}
-    assert {s.name: v.outcome for s in rebuilt.steps for v in s.vectors} == {
-        "ran": stored,
-        "never": None,
-    }
-
     only = ("--uut-serial-number", serial)
     assert listed in _cli("runs", *only).split()
     assert json.loads(_cli("runs", "--json", *only))[0]["outcome"] == stored
@@ -140,36 +132,6 @@ def test_every_reader_gives_the_same_outcome(
         assert "cut_off: aborted" in printed
     else:
         assert "cut_off: running" in printed
-
-
-@pytest.mark.parametrize(
-    ("of_vectors", "of_step"),
-    [
-        ([], Outcome.DONE),
-        ([None], Outcome.DONE),
-        ([Outcome.SKIPPED], Outcome.SKIPPED),
-        ([Outcome.PASSED, None], Outcome.PASSED),
-        ([Outcome.FAILED, Outcome.ERRORED], Outcome.ERRORED),
-    ],
-)
-def test_an_ended_step_takes_the_worst_outcome_of_its_vectors(
-    tmp_path: Path, of_vectors: list[Outcome | None], of_step: Outcome
-) -> None:
-    now = datetime.now(UTC)
-    vectors = [
-        TestVector(index=i, outcome=outcome, started_at=now, ended_at=now)
-        for i, outcome in enumerate(of_vectors)
-    ]
-    run = TestRun(
-        started_at=now,
-        ended_at=now,
-        uut=UUT(serial="SN"),
-        station_definition="st",
-        steps=[TestStep(name="s", started_at=now, ended_at=now, vectors=vectors)],
-    )
-    path = ParquetBackend(data_dir=tmp_path).save_test_run(run)
-    [step] = reconstruct_test_run_from_file(path).steps
-    assert step.outcome == of_step
 
 
 def test_an_index_built_without_the_rule_is_not_reused(monkeypatch: pytest.MonkeyPatch) -> None:

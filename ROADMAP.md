@@ -201,6 +201,22 @@ to confirm direction.
 
 ## Backlog
 
+### The upgrade of 0.7 run files as SQL — not before 0.8.0
+
+`run_table_upgrade_sql(source_relation) -> str`, so that DuckDB renames in the scan instead of
+`upgrade_run_table` doing it in memory; the runs service and a server could both use it. Looked into
+2026-12-30, nothing tried in DuckDB:
+
+- DuckDB has no struct-field rename: `inputs`, `outputs` and `measurements` are rebuilt with
+  `list_transform` and `struct_pack`. A fixed field list is safe, the structs are the same in
+  v0.7.0 to v0.7.4.
+- No units to convert in run files.
+- The hard part is typing a `list` from `value_json` (`json_type` of the elements): a NaN or
+  infinity is wrapped (`{"$numberDouble": ...}`) or bare in older files, and mixed lists, empty
+  lists and large integers need checking.
+- If built, the SQL is the only implementation and `upgrade_run_table(table)` runs it. Test it
+  against the results of today's function on 0.7.4 files.
+
 ### Channels — streaming & liveness
 
 Open follow-ups deferred from the 2026-06 branch work. Source:

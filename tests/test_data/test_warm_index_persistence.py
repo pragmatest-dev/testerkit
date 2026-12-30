@@ -86,7 +86,7 @@ def _write_pre_removal_channel_segment(
             pa.field("received_at", pa.timestamp("us", tz="UTC"), nullable=False),
             pa.field("sampled_at", pa.timestamp("us", tz="UTC"), nullable=True),
             pa.field("value", pa.float64()),
-            pa.field("source_method", pa.utf8()),
+            pa.field("driver_method", pa.utf8()),
             pa.field("session_id", pa.utf8()),
             pa.field("machine_id", pa.utf8()),
             pa.field("sample_offset", pa.int64()),
@@ -105,7 +105,7 @@ def _write_pre_removal_channel_segment(
             "received_at": [now],
             "sampled_at": [None],
             "value": [3.3],
-            "source_method": ["legacy"],
+            "driver_method": ["legacy"],
             "session_id": [f"{session_short}-legacy-session"],
             "machine_id": ["11111111-1111-4111-8111-111111111111"],
             "sample_offset": [0],
@@ -179,7 +179,7 @@ class TestChannelsPersistentIndex:
             value=2.0,
             received_at=datetime.now(UTC),
             session_id=uuid4().hex,
-            source_method="test",
+            driver_method="test",
         )
         ix.ingest_batch(StreamKey("scope.ch1"), sample_to_batch(sample))
         assert ix.query("scope.ch1").num_rows == 2  # 1 durable + 1 overlay
@@ -248,8 +248,8 @@ class TestChannelsPersistentIndex:
                     session_id VARCHAR,
                     received_at TIMESTAMPTZ,
                     sampled_at TIMESTAMPTZ,
-                    source_method VARCHAR,
-                    sample_interval DOUBLE,
+                    driver_method VARCHAR,
+                    sample_interval_seconds DOUBLE,
                     value VARCHAR,
                     sample_offset BIGINT,
                     machine_id VARCHAR
@@ -313,8 +313,8 @@ class TestChannelsPersistentIndex:
                     session_id VARCHAR,
                     received_at TIMESTAMPTZ,
                     sampled_at TIMESTAMPTZ,
-                    source_method VARCHAR,
-                    sample_interval DOUBLE,
+                    driver_method VARCHAR,
+                    sample_interval_seconds DOUBLE,
                     value VARCHAR
                 )
                 """

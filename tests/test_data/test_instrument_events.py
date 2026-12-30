@@ -9,7 +9,7 @@ from testerkit.data.event_log import EVENT_LOG_SCHEMA_VERSION
 from testerkit.data.events import (
     EVENT_CATALOG_VERSION,
     ChannelStarted,
-    InstrumentConfigure,
+    InstrumentConfigured,
     InstrumentDisconnected,
     InstrumentReleased,
     InstrumentReserved,
@@ -27,7 +27,7 @@ class TestSerialization:
             session_id=uuid4(),
             channel_id="dmm.dc_voltage",
             instrument_role="dmm",
-            source_method="measure_dc_voltage",
+            driver_method="measure_dc_voltage",
             instrument_resource_name="GPIB0::22::INSTR",
             unit="V",
         )
@@ -35,7 +35,7 @@ class TestSerialization:
         assert data["event_type"] == "channel.started"
         assert data["channel_id"] == "dmm.dc_voltage"
         assert data["instrument_role"] == "dmm"
-        assert data["source_method"] == "measure_dc_voltage"
+        assert data["driver_method"] == "measure_dc_voltage"
         assert data["instrument_resource_name"] == "GPIB0::22::INSTR"
         assert data["unit"] == "V"
 
@@ -52,14 +52,14 @@ class TestSerialization:
         assert data["attribute"] == "voltage"
 
     def test_instrument_configure_roundtrip(self):
-        event = InstrumentConfigure(
+        event = InstrumentConfigured(
             session_id=uuid4(),
             instrument_role="dmm",
             method="configure_range",
             parameters={"auto": True, "range": 10.0},
         )
         data = json.loads(event.model_dump_json())
-        assert data["event_type"] == "instrument.configure"
+        assert data["event_type"] == "instrument.configured"
         assert data["parameters"]["auto"] is True
 
     def test_instrument_disconnected_roundtrip(self):
@@ -70,7 +70,7 @@ class TestSerialization:
             serial_number="SN1",
         )
         data = json.loads(event.model_dump_json())
-        assert data["event_type"] == "fixture.instrument_disconnected"
+        assert data["event_type"] == "instrument.disconnected"
         assert data["role"] == "dmm"
 
     def test_instrument_reserved_roundtrip(self):
@@ -78,24 +78,24 @@ class TestSerialization:
             session_id=uuid4(),
             role="dmm",
             resource_name="GPIB0::22::INSTR",
-            waited_ms=12.5,
+            waited_seconds=12.5,
         )
         data = json.loads(event.model_dump_json())
         assert data["event_type"] == "instrument.reserved"
         assert data["role"] == "dmm"
         assert "instrument_id" not in data
         assert data["resource_name"] == "GPIB0::22::INSTR"
-        assert data["waited_ms"] == 12.5
+        assert data["waited_seconds"] == 12.5
 
     def test_instrument_reserved_uncontended_waited_ms_zero(self):
         event = InstrumentReserved(
             session_id=uuid4(),
             role="psu",
             resource_name="GPIB0::5::INSTR",
-            waited_ms=0.0,
+            waited_seconds=0.0,
         )
         data = json.loads(event.model_dump_json())
-        assert data["waited_ms"] == 0.0
+        assert data["waited_seconds"] == 0.0
 
     def test_instrument_released_roundtrip(self):
         event = InstrumentReleased(
@@ -111,6 +111,6 @@ class TestSerialization:
 
 
 def test_event_schema_versions_are_baseline():
-    # Events carries two coordinates: both are at 0.2.
-    assert EVENT_LOG_SCHEMA_VERSION == "0.3"  # storage envelope
-    assert EVENT_CATALOG_VERSION == "0.3"  # payload catalog
+    # Events carries two coordinates.
+    assert EVENT_LOG_SCHEMA_VERSION == "0.4"  # storage envelope
+    assert EVENT_CATALOG_VERSION == "0.4"  # payload catalog

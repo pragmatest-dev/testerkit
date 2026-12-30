@@ -151,7 +151,7 @@ def test_refused_runs_read_only_the_record_and_hide_the_data_directory() -> None
         "reason": "not_stored",
         "error": "permission denied: [Errno 13] Permission denied",
         "refused_version": None,
-        "last_attempt": None,
+        "last_attempted_at": None,
         "run_id": "ab12cd34",
         "started_at": None,
         "uut_serial_number": "SN-7",

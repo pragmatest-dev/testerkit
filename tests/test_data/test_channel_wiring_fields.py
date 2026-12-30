@@ -16,7 +16,7 @@ from testerkit.data.backends.parquet import load_ref
 from testerkit.data.channels.models import SEGMENT_STEM_RE, StreamKey, WiringFilter, wiring_tag
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import ChannelCheckpoint, ChannelEnded, ChannelStarted
+from testerkit.data.events import ChannelCheckpointed, ChannelEnded, ChannelStarted
 from testerkit.data.live_channels import descriptor_from_registry
 from testerkit.data.ref import make_channel_uri, parse_channel_uri
 from testerkit.execution._state import push_active_connection, reset_active_connection
@@ -225,7 +225,7 @@ def test_make_channel_uri_uses_the_wiring_query_params() -> None:
     )
     ticket = parse_channel_uri(uri)
     assert ticket.wiring == WiringFilter(
-        instrument_role="dmm", instrument_channel="2", uut_pin="TP1", site=""
+        instrument_role="dmm", instrument_channel="2", uut_pin="TP1", site_index=""
     )
 
 
@@ -238,7 +238,7 @@ def test_checkpoint_uri_names_the_stream_wiring(tmp_path: Path) -> None:
         store.write("dmm.vout", 2.0, instrument_role="dmm", uut_pin="TP_B")
     finally:
         store.close()
-    uris = [e.uri for e in log.emitted if isinstance(e, ChannelCheckpoint)]
+    uris = [e.uri for e in log.emitted if isinstance(e, ChannelCheckpointed)]
     assert any("uut_pin=TP_A" in u and "instrument_role=dmm" in u for u in uris)
     assert any("uut_pin=TP_B" in u for u in uris)
 
@@ -247,7 +247,7 @@ def test_registry_row_carries_the_fields_onto_the_wire_descriptor() -> None:
     row = {
         "channel_id": "dmm.vout",
         "session_id": "s1",
-        "value_type": "scalar:float",
+        "value_type": "float",
         "hostname": "bench",
         "instrument_role": "dmm",
         "instrument_channel": "1",

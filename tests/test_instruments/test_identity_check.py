@@ -11,7 +11,7 @@ import pytest
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import IdentityVerified
+from testerkit.data.events import InstrumentIdentityVerified
 from testerkit.instruments.lifecycle import IdentityMismatch
 from testerkit.instruments.loader import check_identical_models_are_pinned
 from testerkit.instruments.pool import InstrumentPool
@@ -74,8 +74,8 @@ def _patched(monkeypatch, driver):
     monkeypatch.setattr("testerkit.instruments.pool.load_and_connect", lambda *a, **kw: driver)
 
 
-def _identity_events(log) -> list[IdentityVerified]:
-    return [e for e in log.events if isinstance(e, IdentityVerified)]
+def _identity_events(log) -> list[InstrumentIdentityVerified]:
+    return [e for e in log.events if isinstance(e, InstrumentIdentityVerified)]
 
 
 def test_matching_model_connects_and_records_one_event(project, monkeypatch):

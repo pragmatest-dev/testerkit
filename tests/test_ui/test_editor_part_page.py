@@ -415,7 +415,7 @@ class _Query:
         found = []
         for step, _, unit, minute, value in self.rows[y.name]:
             when = datetime(2030, 1, 1, 0, minute, tzinfo=UTC)
-            at = when if x == "measurement_timestamp" else step
+            at = when if x == "measured_at" else step
             found.append(
                 ParametricRow(x=at, y=value, group=step if group_by == "step_path" else unit)
             )
@@ -434,6 +434,49 @@ def test_past_readings_are_used_only_when_their_spec_is_certain(
     assert converted([2000.0], "mV", "V") == [2.0]
     assert converted([1.0], "A", "V") == []
     assert converted([1.0], "widgets", "V") == []
+
+
+class _TwoFiles(_Query):
+    """One step path and reading name from tests of two files, each with its own spec."""
+
+    #: target, spec, unit, minute, value
+    taken = [
+        ("tests/test_a.py::test_v", "rail", "V", 1, 3.31),
+        ("tests/test_b.py::test_v", "leak", "uA", 2, 5.0),
+    ]
+
+    def measurement_identities(self, *, part: str) -> list[MeasurementCombinationsCatalogRow]:
+        return [
+            MeasurementCombinationsCatalogRow(
+                step_path="test_v", step_target=target, measurement_name="v", characteristic=spec
+            )
+            for target, spec, *_ in self.taken
+        ]
+
+    def parametric(self, *, y, x: str, group_by: str, **_kwargs: object) -> list[ParametricRow]:
+        found = []
+        for target, _, unit, minute, value in self.taken:
+            when = datetime(2030, 1, 1, 0, minute, tzinfo=UTC)
+            column = {
+                "step_path": "test_v",
+                "step_target": target,
+                "sequence_id": "",
+                "measurement_unit": unit,
+            }[group_by]
+            at = when if x == "measured_at" else "test_v"
+            found.append(ParametricRow(x=at, y=value, group=column))
+        return found
+
+
+def test_past_readings_keep_tests_of_one_name_in_two_files_apart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(readings, "MeasurementsQuery", _TwoFiles)
+    found = readings.past_readings("PN")
+    assert {k: (u, [r.value for r in v]) for k, (u, v) in found.items()} == {
+        "rail": ("V", [3.31]),
+        "leak": ("uA", [5.0]),
+    }
 
 
 # -- the page ------------------------------------------------------------------

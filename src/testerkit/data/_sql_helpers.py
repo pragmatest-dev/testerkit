@@ -16,14 +16,18 @@ def sql_escape(value: str) -> str:
     return value.replace("'", "''")
 
 
-_IO_VALUE_EXPR = f"""CASE value_type
-                WHEN 'scalar:bool' THEN CASE WHEN value_bool THEN 'true' ELSE 'false' END
-                WHEN 'scalar:int' THEN COALESCE(CAST(value_int AS VARCHAR), value_text)
-                WHEN 'scalar:float' THEN CAST(value_double AS VARCHAR)
-                WHEN 'scalar:datetime' THEN CAST(value_timestamp AS VARCHAR)
-                WHEN 'list' THEN {plain_json_sql("value_json")}
-                WHEN 'dict' THEN {plain_json_sql("value_json")}
-                ELSE value_text
+def json_kind_sql(column: str) -> str:
+    """Whether *column*, a ``value_type``, names a value saved as JSON text in ``value_json``."""
+    return f"({column} = 'dict' OR starts_with({column}, 'list'))"
+
+
+_IO_VALUE_EXPR = f"""CASE
+                WHEN value_type = 'bool' THEN CASE WHEN value_bool THEN 'true' ELSE 'false' END
+                WHEN value_type = 'int' THEN COALESCE(CAST(value_int AS VARCHAR), value_str)
+                WHEN value_type = 'float' THEN CAST(value_float AS VARCHAR)
+                WHEN value_type = 'datetime' THEN CAST(value_datetime AS VARCHAR)
+                WHEN {json_kind_sql("value_type")} THEN {plain_json_sql("value_json")}
+                ELSE value_str
             END"""
 
 

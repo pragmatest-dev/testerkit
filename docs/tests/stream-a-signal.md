@@ -46,6 +46,8 @@ Measurements:
 
 For one sample at a time, the `stream` fixture is shorter: `stream("v_rail_drift", volts)`.
 
+A sample can also be a record, such as `{"volts": 3.3, "amps": 0.1}`. [Every field is saved](../data/channels.md#record-fields), also one that a later sample adds.
+
 ## Script recording
 
 A script without a test connects to the station itself:

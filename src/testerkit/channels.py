@@ -29,7 +29,7 @@ from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import pyarrow as pa
 
@@ -132,7 +132,6 @@ def write(
     return _resolve_store().write(
         full_name,
         sample,
-        source="stream",
         run_id=_resolve_run_id(),
         instrument_role=instrument_role,
         instrument_channel=instrument_channel,
@@ -192,7 +191,7 @@ def write_many(
     accepts (scalar, array, dict) and ``sampled_at`` is its hardware instant or
     ``None``. The N samples ride one message instead of N — use it for a buffer
     of readings you already have in hand. For one waveform (uniform spacing, no
-    per-point time) use :func:`write` with ``sample_interval``.
+    per-point time) use :func:`write` with ``sample_interval_seconds``.
 
     Args:
         name: Channel identifier (e.g., ``"dmm.voltage"``).
@@ -213,7 +212,6 @@ def write_many(
     return _resolve_store().write_many(
         full_name,
         samples,
-        source="stream",
         run_id=_resolve_run_id(),
         instrument_role=instrument_role,
         instrument_channel=instrument_channel,
@@ -249,7 +247,9 @@ class _ChannelSink:
     ) -> None:
         self._store = store
         self._channel_id = channel_id
-        self._key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, store.site)
+        self._key = stream_key(
+            channel_id, instrument_role, instrument_channel, uut_pin, store.site_index
+        )
         self._run_id = run_id  # captured at construction; timer flushes off-thread
         self._closed = False
         self._buf: list[Any] = []
@@ -315,7 +315,6 @@ class _ChannelSink:
         self._store.write_many(
             self._channel_id,
             batch,
-            source="stream",
             run_id=self._run_id,
             instrument_role=self._key.instrument_role,
             instrument_channel=self._key.instrument_channel,
@@ -334,6 +333,7 @@ def _channels_dir() -> Path:
     return resolve_data_dir() / "channels"
 
 
+@renamed_keywords({"site": "site_index"})
 def query(
     name: str,
     *,
@@ -346,7 +346,7 @@ def query(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
-    site: str | None = None,
+    site_index: int | Literal[""] | None = None,
     kind: str | None = None,
 ) -> pa.Table:
     """One-shot at-rest read of a channel (the pull verb).
@@ -356,12 +356,12 @@ def query(
     window with M4 for charts. Returns an Arrow table.
 
     A name read through several wirings is several streams; the name returns
-    every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site``
-    (the producing site of a multi-site launch) narrow it: ``None`` is any value, a value
-    is an exact match, ``""`` selects the streams with none of that field.
+    every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site_index``
+    (the number of the producing site of a multi-site launch) narrow it: ``None`` is any value,
+    a value is an exact match, ``""`` selects the streams with none of that field.
 
-    ``kind`` reads only the samples of one kind: ``number``, ``bool``, ``text``, ``array``
-    or ``record`` (``None`` reads every kind).
+    ``kind`` reads only the samples of one kind: ``number``, ``bool``, ``text``, ``list``
+    or ``dict`` (``None`` reads every kind).
 
     Raises:
         ValueError: ``kind`` is not one of the five.
@@ -379,7 +379,7 @@ def query(
                 instrument_role=instrument_role,
                 instrument_channel=instrument_channel,
                 uut_pin=uut_pin,
-                site=site,
+                site_index=site_index,
             ),
             kind=kind,
         )
@@ -400,6 +400,7 @@ def index_built() -> bool:
         return client.index_built()
 
 
+@renamed_keywords({"site": "site_index"})
 def latest(
     name: str,
     callback: Callable[[ChannelSample], None],
@@ -408,7 +409,7 @@ def latest(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
-    site: str | None = None,
+    site_index: int | Literal[""] | None = None,
     kind: str | None = None,
 ) -> Callable[[], None]:
     """Subscribe to the **newest sample** of a channel, conflated per stream (the gauge).
@@ -419,7 +420,7 @@ def latest(
     array/waveform (scope). Returns an unsubscribe callable.
 
     A name read through several wirings or sites is several streams; ``instrument_role``,
-    ``instrument_channel``, ``uut_pin`` and ``site`` narrow it as they do for :func:`query`
+    ``instrument_channel``, ``uut_pin`` and ``site_index`` narrow it as they do for :func:`query`
     (``None`` is any value, a value is an exact match, ``""`` selects the streams with none),
     and ``kind`` keeps the samples of one kind, also as for :func:`query`.
     """
@@ -428,7 +429,7 @@ def latest(
         instrument_role=instrument_role,
         instrument_channel=instrument_channel,
         uut_pin=uut_pin,
-        site=site,
+        site_index=site_index,
     )
     parse_channel_kind(kind)  # a wrong name fails before anything is acquired
     client = ChannelClient(flight_manager.acquire(_channels_dir()))
@@ -444,6 +445,7 @@ def latest(
     return unsub
 
 
+@renamed_keywords({"site": "site_index"})
 def live(
     name: str,
     callback: Callable[[pa.RecordBatch], None],
@@ -453,7 +455,7 @@ def live(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
-    site: str | None = None,
+    site_index: int | Literal[""] | None = None,
     kind: str | None = None,
 ) -> Callable[[], None]:
     """Subscribe to **every sample** of a channel, batched (the chart edge).
@@ -465,7 +467,7 @@ def live(
     delivers each batch as it arrives. Returns an unsubscribe callable.
 
     A name read through several wirings or sites is several streams; ``instrument_role``,
-    ``instrument_channel``, ``uut_pin`` and ``site`` narrow it as they do for :func:`query`
+    ``instrument_channel``, ``uut_pin`` and ``site_index`` narrow it as they do for :func:`query`
     (``None`` is any value, a value is an exact match, ``""`` selects the streams with none),
     and ``kind`` keeps the samples of one kind, also as for :func:`query`.
     """
@@ -474,7 +476,7 @@ def live(
         instrument_role=instrument_role,
         instrument_channel=instrument_channel,
         uut_pin=uut_pin,
-        site=site,
+        site_index=site_index,
     )
     cb, stop_throttle = _batch_delivery(full_name, callback, max_hz)
     parse_channel_kind(kind)  # a wrong name fails before anything is acquired
@@ -567,12 +569,12 @@ def _batch_delivery(
 
 
 def _history_to_wire_batch(
-    channel_id: str, table: pa.Table, site_of_wiring: dict[str, str] | None = None
+    channel_id: str, table: pa.Table, site_of_wiring: dict[str, int | None] | None = None
 ) -> pa.RecordBatch | None:
     """Reshape a ``query`` result into one live-shaped RecordBatch.
 
-    Each row carries the site of its stream, found from its wiring tag in *site_of_wiring*
-    (``""`` for a stream outside a multi-site launch), as the live tail's rows do.
+    Each row carries the site number of its stream, found from its wiring tag in
+    *site_of_wiring* (null outside a multi-site launch), as the live tail's rows do.
 
     ``query`` returns decoded values and drops ``channel_id``/``unit``;
     ``window`` delivers the history prefill in the same shape ``live`` uses so
@@ -593,13 +595,13 @@ def _history_to_wire_batch(
             "received_at": _col("received_at", None),
             "sampled_at": _col("sampled_at", None),
             "value": [encode_value(v) for v in _col("value", None)],
-            "source_method": [s or "" for s in _col("source_method", "")],
+            "driver_method": [s or "" for s in _col("driver_method", "")],
             "unit": [""] * n,
-            "sample_interval": _col("sample_interval", None),
+            "sample_interval_seconds": _col("sample_interval_seconds", None),
             "session_id": _col("session_id", None),
             "sample_offset": _col("sample_offset", -1),
             "wiring": wiring,
-            "site": [(site_of_wiring or {}).get(tag or "", "") for tag in wiring],
+            "site_index": [(site_of_wiring or {}).get(tag or "") for tag in wiring],
         },
         schema=sample_schema(),
     )
@@ -631,7 +633,7 @@ def _dedup_against_history(
     return batch.filter(pa.array(mask))
 
 
-@renamed_keywords({"dur": "duration"})
+@renamed_keywords({"dur": "duration", "site": "site_index"})
 def window(
     name: str,
     callback: Callable[[pa.RecordBatch], None],
@@ -642,7 +644,7 @@ def window(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
-    site: str | None = None,
+    site_index: int | Literal[""] | None = None,
     kind: str | None = None,
 ) -> Callable[[], None]:
     """Backfill the last ``duration`` seconds, then continue live (the chart window).
@@ -669,7 +671,7 @@ def window(
         instrument_role=instrument_role,
         instrument_channel=instrument_channel,
         uut_pin=uut_pin,
-        site=site,
+        site_index=site_index,
     )
 
     lock = threading.Lock()
@@ -716,7 +718,7 @@ def window(
                 high_water[(s, w or "")] = q
 
     site_of_wiring = {
-        d.stream_key.tag: d.site for d in client.channels() if d.channel_id == full_name
+        d.stream_key.tag: d.site_index for d in client.channels() if d.channel_id == full_name
     }
     hist_batch = _history_to_wire_batch(full_name, history, site_of_wiring)
     if hist_batch is not None:

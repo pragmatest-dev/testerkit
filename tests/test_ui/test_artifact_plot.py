@@ -50,7 +50,7 @@ def test_a_stored_xy_capture_is_drawn_with_its_own_axes(tmp_path: Path) -> None:
 
 
 def test_only_a_single_numeric_capture_of_a_channel_is_drawn() -> None:
-    plot = _capture_plot(pa.table({"value": [[1.0, 2.0]], "sample_interval": [0.5]}))
+    plot = _capture_plot(pa.table({"value": [[1.0, 2.0]], "sample_interval_seconds": [0.5]}))
     assert plot is not None
     assert (plot.x, plot.x_name) == ([0.0, 500.0], "time (ms)")
     assert _over_time([1.0, 2.0], 0.0).x_name == "sample"
@@ -62,7 +62,7 @@ def test_only_a_single_numeric_capture_of_a_channel_is_drawn() -> None:
 async def test_the_viewer_plots_a_waveform_file_and_a_channel_capture(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    capture = pa.table({"value": [[1.0, 2.0]], "sample_interval": [0.5]})
+    capture = pa.table({"value": [[1.0, 2.0]], "sample_interval_seconds": [0.5]})
     scope = ChannelDescriptor(channel_id="scope.ch1", unit="V", session_id="S")
     monkeypatch.setattr(artifact_viewer, "resolve_link_notice", lambda _uri: None)
     monkeypatch.setattr(artifact_viewer, "list_channels", lambda: [scope])

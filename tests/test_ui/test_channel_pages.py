@@ -18,7 +18,6 @@ from testerkit.data.channels.models import (
     ChannelStreamData,
     ChannelWithRecent,
     SessionStream,
-    StreamKey,
     WiringFilter,
     batch_row_to_sample,
     samples_to_batch,
@@ -53,7 +52,7 @@ def _rows(n: int) -> list[dict[str, object]]:
         {
             "received_at": f"2026-01-01T00:00:0{i}+00:00",
             "value": float(i),
-            "source_method": "m",
+            "driver_method": "m",
             "session_id": "s1",
             "sample_offset": i,
         }
@@ -91,7 +90,7 @@ class TestHelpers:
             **_stream("TP1").model_dump(), recent=ChannelRecent(latest=1.5, samples=[1.0, 2.0])
         )
         row = list_page.channel_row(stream)
-        assert row["key"] == "\x1f".join((*StreamKey("v_sense", "dmm", "", "TP1"), "number"))
+        assert row["key"] == "\x1f".join(("v_sense", "dmm", "", "TP1", "", "", "number"))
         assert row["label"] == "v_sense · TP1"
         assert list_page._stream_href(row, "S") == (
             "/channels/v_sense?instrument_role=dmm&instrument_channel=&uut_pin=TP1"
@@ -101,7 +100,7 @@ class TestHelpers:
     def test_list_has_a_row_per_kind_and_filters_by_it(self) -> None:
         rows = [
             list_page.channel_row(ChannelWithRecent(**_of_type(t).model_dump()))
-            for t in ("scalar:int", "scalar:str")
+            for t in ("int", "str")
         ]
         assert [r["kind"] for r in rows] == ["number", "text"]
         assert rows[0]["key"] != rows[1]["key"]
@@ -189,7 +188,7 @@ async def test_a_multi_stream_chart_with_no_samples_is_a_card(
         await user.should_see("No samples in any stream for the current filters.", retries=50)
 
 
-@pytest.mark.parametrize(("value_type", "value"), [("scalar:float", 7.5), ("scalar:str", "ready")])
+@pytest.mark.parametrize(("value_type", "value"), [("float", 7.5), ("str", "ready")])
 async def test_the_table_takes_live_samples_and_keeps_the_chosen_page(
     project: Path, monkeypatch: pytest.MonkeyPatch, value_type: str, value: object
 ) -> None:
@@ -241,7 +240,7 @@ async def test_the_table_takes_live_samples_and_keeps_the_chosen_page(
 async def test_a_name_of_several_kinds_is_read_one_kind_at_a_time(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    number, text = _of_type("scalar:float"), _of_type("scalar:str")
+    number, text = _of_type("float"), _of_type("str")
     kinds_queried: list[object] = []
 
     def _query(channel_id: str, **kwargs: object) -> ChannelQueryResult:
@@ -277,8 +276,8 @@ async def test_a_name_of_several_kinds_is_read_one_kind_at_a_time(
                 break
             await asyncio.sleep(0.05)
         assert kinds_queried == ["number", "text"]
-        await user.should_see("scalar:str", retries=50)  # the card follows the switch
-        await user.should_not_see("scalar:float")
+        await user.should_see("str", retries=50)  # the card follows the switch
+        await user.should_not_see("float")
         # Text has nothing to draw: the page is its table, with no chart or axis switch.
         await user.should_not_see("Chart")
         await user.should_see("Data")
@@ -288,11 +287,11 @@ async def test_a_name_of_several_kinds_is_read_one_kind_at_a_time(
         kinds_queried.clear()
 
         await user.open("/channels/v_sense?kind=float")
-        await user.should_see("one of: number, bool, text, array, record", retries=50)
+        await user.should_see("one of: number, bool, text, list, dict", retries=50)
 
         # A session that wrote one of them needs no switch.
         await user.open("/channels/v_sense?session_id=str")
-        await user.should_see("scalar:str", retries=50)
+        await user.should_see("str", retries=50)
         await user.should_not_see(kind=ui.toggle, retries=50)
         assert kinds_queried == ["text"]
 

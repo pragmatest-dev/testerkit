@@ -905,13 +905,14 @@ def test_steps_and_vectors_projection_matches_daemon_materialized(tmp_path: Path
         _bulk_insert_steps(conn, [str(parquet_path)])
         mat_steps = conn.execute(
             "SELECT run_id, step_path, step_retry, vector_outer_index, step_index, "
-            "step_name, outcome, started_at, ended_at, duration_s, measurement_count, markers "
+            "step_name, outcome, started_at, ended_at, duration_seconds, "
+            "measurement_count, markers "
             "FROM steps_materialized"
         ).fetchall()
         mat_steps_cols = [d[0] for d in conn.description]
         mat_vectors = conn.execute(
             "SELECT run_id, step_path, step_retry, vector_outer_index, vector_index, "
-            "vector_retry, outcome, started_at, ended_at, duration_s, measurement_count "
+            "vector_retry, outcome, started_at, ended_at, duration_seconds, measurement_count "
             "FROM vectors_materialized"
         ).fetchall()
         mat_vectors_cols = [d[0] for d in conn.description]
@@ -939,7 +940,7 @@ def test_steps_and_vectors_projection_matches_daemon_materialized(tmp_path: Path
         "outcome",
         "started_at",
         "ended_at",
-        "duration_s",
+        "duration_seconds",
         "measurement_count",
     ]
     mat_step_row = dict(zip(mat_steps_cols, mat_steps[0], strict=True))
@@ -968,7 +969,7 @@ def test_steps_and_vectors_projection_matches_daemon_materialized(tmp_path: Path
         "outcome",
         "started_at",
         "ended_at",
-        "duration_s",
+        "duration_seconds",
         "measurement_count",
     ]
     mat_vec_by_index = {

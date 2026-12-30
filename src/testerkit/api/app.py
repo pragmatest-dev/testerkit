@@ -45,6 +45,7 @@ from testerkit.api.models import (
     SaveRequest,
 )
 from testerkit.api.params import (
+    SITE_IS_SITE_INDEX,
     BaseUrl,
     ChannelId,
     ChannelInstrumentChannel,
@@ -52,7 +53,7 @@ from testerkit.api.params import (
     ChannelPin,
     ChannelRole,
     ChannelSession,
-    ChannelSite,
+    ChannelSiteIndex,
     DaySince,
     DayUntil,
     EventRole,
@@ -512,6 +513,8 @@ def reject_unknown_query_parameters(request: Request) -> None:
         return  # a renamed address says its new one, whatever it is asked with
     known = {param.alias for param in route.dependant.query_params}
     unknown = sorted(set(request.query_params) - known)
+    if "site" in unknown and "site_index" in known:
+        raise HTTPException(status_code=400, detail=SITE_IS_SITE_INDEX)
     if unknown:
         raise HTTPException(
             status_code=400,
@@ -1039,16 +1042,16 @@ def create_api_router() -> APIRouter:
         instrument_role: ChannelRole = None,
         instrument_channel: ChannelInstrumentChannel = None,
         uut_pin: ChannelPin = None,
-        site: ChannelSite = None,
+        site_index: ChannelSiteIndex = None,
         kind: ChannelKind = None,
     ):
         """Query channel data.
 
         A name read through several wirings is several streams; the name returns
-        every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site``
+        every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site_index``
         (the producing site of a multi-site launch) narrow it (``uut_pin=`` empty selects
-        the stream with no pin, ``site=`` empty the streams outside a multi-site launch).
-        ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``array`` or ``record``.
+        the stream with no pin, ``site_index=`` empty the streams outside a multi-site launch).
+        ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``list`` or ``dict``.
         """
         from testerkit.mcp.tools import channels_query
 
@@ -1063,7 +1066,7 @@ def create_api_router() -> APIRouter:
                 instrument_role=instrument_role,
                 instrument_channel=instrument_channel,
                 uut_pin=uut_pin,
-                site=site,
+                site_index=site_index,
                 kind=kind,
                 data_dir=data_dir,
             )
