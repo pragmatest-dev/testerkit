@@ -68,7 +68,7 @@ To use the fixture in every run, add `default_fixture: buck_3v3_bench` to `teste
 If you have several copies of the test fixture, label each with a serial number and add `serialized: true` to the fixture file. Then give the number when you start a run. It is saved with the run:
 
 ```bash
-pytest --fixture-serial FX-001
+pytest --fixture-serial-number FX-001
 ```
 
 A run without the number still starts, unless the [policy](../profiles/policies.md#fixture-serial-number) `fixture_serial_recorded` is on. To record more about a copy, such as its location, add an [asset](../stations/assets.md).

@@ -22,7 +22,7 @@ of an instrument file holds the ranges in which an accuracy holds, and one key w
 `TESTERKIT_FIXTURE_SERIAL_NUMBER`. An old one is an error that gives the new one. *Why:* the saved data, the
 filters of `testerkit` and the options for part and lot number were long already. Few people type it often: a
 phase that requires the number asks for it. A short form could be added later; taking one away would break
-scripts. *Replaces the short serial options that Y36 and Y278 allowed. Not built yet: #229.*
+scripts. *Replaces the short serial options that Y36 and Y278 allowed.*
 
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,

@@ -67,7 +67,7 @@ The columns are narrowed. `power-board` is the name of the project; the retest b
 The newer run above is the retest. To make one, start the test again with the same part number, serial number and [phase](../profiles/phases.md):
 
 ```bash
-pytest --sequence power_board --test-phase production --uut-part-number PB-100 --uut-serial SN004
+pytest --sequence power_board --test-phase production --uut-part-number PB-100 --uut-serial-number SN004
 ```
 
 With real instruments, this powers the board. Clear the fault first.

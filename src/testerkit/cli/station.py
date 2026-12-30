@@ -15,6 +15,7 @@ from testerkit.cli._setup import (
     plan_instrument_setup,
     scan,
 )
+from testerkit.cli.metrics import _renamed
 from testerkit.cli.root import main
 from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.instruments.visa_library import visa_library_problem
@@ -222,14 +223,17 @@ def _new_copy(station_id: str, host: str, copies: list[StationAsset]) -> Station
     ),
 )
 @click.option("--station", default=None, help="The station to check, as pytest's --station.")
-@click.option("--station-serial", default=None, help="Check the station copy with this serial.")
-def station_check(name: str | None, station: str | None, station_serial: str | None):
+@click.option(
+    "--station-serial-number", default=None, help="Check the station copy with this serial."
+)
+@_renamed("--station-serial", "--station-serial-number")
+def station_check(name: str | None, station: str | None, station_serial_number: str | None):
     """Connect every role as a run does, without tests, and report each one.
 
     Checks that each instrument answers, that what it reports matches the definition and
     the role's serial_number, and its calibration date (taken from the instrument's asset
     record when one matches). Exits 1 when any role fails. The station is chosen exactly as
-    a run chooses it: `--station-serial`, then NAME (or `--station`), then a station copy
+    a run chooses it: `--station-serial-number`, then NAME (or `--station`), then a station copy
     naming this machine, a station file's `hostname:`, `default_station`, then the only station. The
     first line says which station and why.
 
@@ -238,7 +242,7 @@ def station_check(name: str | None, station: str | None, station_serial: str | N
     """
     if name and station and name != station:
         raise click.UsageError(f"two stations named: {name!r} and --station {station!r}")
-    chosen, choice = load_or_exit(lambda: select_station(name or station, station_serial))
+    chosen, choice = load_or_exit(lambda: select_station(name or station, station_serial_number))
     serial = choice.copy.serial_number
     copy = f", copy {serial}" if serial else ""
     click.echo(f"station: {chosen.id}{copy} ({choice.reason})")

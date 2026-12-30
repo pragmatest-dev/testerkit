@@ -82,7 +82,7 @@ station: bench_01 (hostname bench-pc-1)
 Then start a run in the phase. `rail` is a sequence in this project, and `PB-0001` is the board's serial number:
 
 ```bash
-pytest -v --sequence rail --test-phase production --uut-serial PB-0001
+pytest -v --sequence rail --test-phase production --uut-serial-number PB-0001
 ```
 
 ```text

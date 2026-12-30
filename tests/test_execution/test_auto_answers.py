@@ -222,7 +222,7 @@ class TestSwitchAndPhase:
             "buck",
             "--test-phase=production",
             "--use-auto-answers",
-            "--uut-serial=A1",
+            "--uut-serial-number=A1",
         )
         assert result.ret == pytest.ExitCode.USAGE_ERROR
         assert "auto answers are on" in "\n".join(result.errlines)

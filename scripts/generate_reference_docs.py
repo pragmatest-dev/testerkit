@@ -1225,13 +1225,13 @@ _PYTEST_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
             "--uut-lot-number",
             "--uut-part-number",
             "--uut-revision",
-            "--uut-serial",
-            "--uut-serials",
+            "--uut-serial-number",
+            "--uut-serial-numbers",
         ),
     ),
     "Station and fixture": (
         "runs/run-selection",
-        ("--fixture", "--fixture-serial", "--station", "--station-serial"),
+        ("--fixture", "--fixture-serial-number", "--station", "--station-serial-number"),
     ),
     "Sequence and profile": (
         "runs/run-selection",

@@ -38,7 +38,7 @@ def test_a_serial_given_twice_stops_the_run_before_any_site(pytester: pytest.Pyt
     )
     pytester.makepyfile(test_a="def test_ok(): pass\n")
 
-    result = run_pytest(pytester, "--fixture=two", "--uut-serials=A-1,A-1")
+    result = run_pytest(pytester, "--fixture=two", "--uut-serial-numbers=A-1,A-1")
 
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     assert "sites left and right are both given the serial 'A-1'" in "\n".join(result.errlines)

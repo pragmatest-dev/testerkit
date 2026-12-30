@@ -75,7 +75,7 @@ def run(
     with pytest.MonkeyPatch.context() as monkeypatch:
         type_in(monkeypatch, typed)
         result = run_pytest(
-            pytester, "-s", "-v", "--sequence", "buck", f"--uut-serial={serial}", *args
+            pytester, "-s", "-v", "--sequence", "buck", f"--uut-serial-number={serial}", *args
         )
     record, rows = read_rows(serial, want=want)
     return result, record, rows

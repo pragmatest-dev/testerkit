@@ -1,6 +1,6 @@
 """``reserve:`` holds from before a sequence's ``setup:`` until after its ``cleanup:``.
 
-Pytester in-process runs; runs are found by a unique ``--uut-serial``.
+Pytester in-process runs; runs are found by a unique ``--uut-serial-number``.
 """
 
 from __future__ import annotations

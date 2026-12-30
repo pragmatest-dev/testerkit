@@ -1,7 +1,7 @@
 """A sequence file collected as pytest items: one item per step, effective config per step.
 
 Pytester subprocess runs write to the project data dir; each run is found again by a unique
-``--uut-serial`` and read back through ``RunsQuery`` / ``StepsQuery``.
+``--uut-serial-number`` and read back through ``RunsQuery`` / ``StepsQuery``.
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def run_sequence(
     pytester: pytest.Pytester, *args: str, want: int
 ) -> tuple[pytest.RunResult, RunRow, list[StepRow]]:
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, *args, "-v", f"--uut-serial={serial}")
+    result = run_pytest(pytester, *args, "-v", f"--uut-serial-number={serial}")
     run, rows = read_back(serial, want=want)
     return result, run, rows
 

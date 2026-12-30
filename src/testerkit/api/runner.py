@@ -413,8 +413,8 @@ class TestRunner:
 
         # Each field the request sets becomes the flag it is named after (Y216).
         values = {
-            "--uut-serial": req.uut_serial_number,
-            "--uut-serials": (
+            "--uut-serial-number": req.uut_serial_number,
+            "--uut-serial-numbers": (
                 ",".join(f"{site}={serial}" for site, serial in req.uut_serial_numbers.items())
                 if req.uut_serial_numbers
                 else None
@@ -424,9 +424,9 @@ class TestRunner:
             "--uut-revision": req.uut_revision,
             "--uut-lot-number": req.uut_lot_number,
             "--station": req.station_definition,
-            "--station-serial": req.station_serial_number,
+            "--station-serial-number": req.station_serial_number,
             "--fixture": req.fixture_definition,
-            "--fixture-serial": req.fixture_serial_number,
+            "--fixture-serial-number": req.fixture_serial_number,
             "--sequence": req.sequence,
             "--test-profile": req.test_profile,
             "--test-phase": req.test_phase,

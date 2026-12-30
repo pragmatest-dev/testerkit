@@ -107,7 +107,7 @@ def _launched(monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 def _args(phase: str = "production", *extra: str) -> tuple[str, ...]:
-    return (f"--test-phase={phase}", f"--uut-serial=SN-{uuid.uuid4().hex[:12]}", *extra)
+    return (f"--test-phase={phase}", f"--uut-serial-number=SN-{uuid.uuid4().hex[:12]}", *extra)
 
 
 def _open_question(session_id: str, message: str, timeout: float = 60) -> OpenPrompt:

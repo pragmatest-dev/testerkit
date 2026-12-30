@@ -1,7 +1,7 @@
 """The run's instruments, connected and checked before step 1 (Y198, Y218 (1)-(7), (42), (43)).
 
 Pytester subprocess runs write to the project data dir; each run is found again by a unique
-``--uut-serial`` and read back through ``RunsQuery`` / ``EventStore``.
+``--uut-serial-number`` and read back through ``RunsQuery`` / ``EventStore``.
 """
 
 from __future__ import annotations
@@ -139,7 +139,7 @@ def _run(
 ) -> tuple[pytest.RunResult, str]:
     serial = uuid.uuid4().hex
     result = run_pytest(
-        pytester, "--station=bench", f"--uut-serial={serial}", *args, crashes=crashes
+        pytester, "--station=bench", f"--uut-serial-number={serial}", *args, crashes=crashes
     )
     return result, serial
 
@@ -621,7 +621,7 @@ def test_an_inherited_role_error_names_the_base_file(pytester: pytest.Pytester) 
         """,
         extra={"stations/bench_a.yaml": "base: bench\nhostname: nowhere.example\n"},
     )
-    result = run_pytest(pytester, "--station=bench_a", f"--uut-serial={uuid.uuid4().hex}")
+    result = run_pytest(pytester, "--station=bench_a", f"--uut-serial-number={uuid.uuid4().hex}")
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     text = _text(result)
     assert "bench.yaml" in text and "bench_a.yaml" not in text  # the base declares the role

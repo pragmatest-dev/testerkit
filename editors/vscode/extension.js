@@ -512,7 +512,7 @@ class Project {
       validateInput: (text) => (text.trim() ? null : 'Type the serial number of the unit on the bench'),
     });
     if (!serial) return;
-    const args = ['-m', 'pytest', mock ? '--mock-instruments' : '--no-mock-instruments', '--uut-serial', serial.trim()];
+    const args = ['-m', 'pytest', mock ? '--mock-instruments' : '--no-mock-instruments', '--uut-serial-number', serial.trim()];
     if (ofProfile) args.push('--test-profile', profile);
     else {
       args.push('--no-test-profile');

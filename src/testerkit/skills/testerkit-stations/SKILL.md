@@ -130,7 +130,7 @@ there, so the file is selected on this machine. It writes no `driver:` and no
 definition: on this machine its `hostname:` selects it, and on any other machine pass
 `--station <id>`.
 
-`testerkit station check [NAME] [--station-serial S]` connects each role as a run does
+`testerkit station check [NAME] [--station-serial-number S]` connects each role as a run does
 and prints reachability, where identity and calibration came from, and the
 calibration date. It chooses the station and copy exactly as a run does and names
 them on its first line. When the station already exists and either has a copy record
@@ -143,7 +143,7 @@ An **asset** is one physical copy: `assets/<any name>.yaml` with exactly one of
 `cal_lab`, `location`) is found at connect by the serial the driver reports and the
 role's `definition:`, never by role name. A station asset (`hostname`,
 `instruments.<role>.{resource_name, serial_number}`, `location`) is a second bench of
-the same design; `--station-serial S` names it. It states a `resource_name` for every
+the same design; `--station-serial-number S` names it. It states a `resource_name` for every
 role that has one in the station file, also an identical one such as an alias, or the run,
 `testerkit.connect()`, `station check` and `validate` refuse it (not needed when both files have the same
 `hostname`). `station setup` writes the addresses it finds; add a role that the scan missed by hand. A bench instrument belongs in the
@@ -192,10 +192,10 @@ test, with the switch-off in a `finally:`.
 `uut_pin` references a pin key from the part spec — write the part
 (`testerkit-parts`) before the fixture. `parts: [..]` scopes the fixture to the
 listed parts (every `uut_pin` must exist on each); omit it for any part.
-`testerkit fixture check NAME [--station ID] [--part ID] [--fixture-serial S]` checks
+`testerkit fixture check NAME [--station ID] [--part ID] [--fixture-serial-number S]` checks
 from the files that the wiring fits. An active fixture's own roles are also connected
 and reported like `station check` (exit 1 on a failure); a passive fixture is not
-connected. `--fixture-serial` (env `TESTERKIT_FIXTURE_SERIAL`)
+connected. `--fixture-serial-number` (env `TESTERKIT_FIXTURE_SERIAL_NUMBER`)
 names the fixture copy at run time.
 
 A fixture with `driver:` / `resource_name:` / `instruments:` of its own is **active**
@@ -229,7 +229,7 @@ pytest --mock-instruments --station=bench_01
 ```
 
 A run uses one station. One station file in the project (templates not counted): pytest takes it.
-More than one: `--station <id>` (or `--station-serial <serial>`), a station asset
+More than one: `--station <id>` (or `--station-serial-number <serial>`), a station asset
 naming this machine's hostname, a `hostname:` in a station file that matches the
 machine, or `default_station:` in `testerkit.yaml` picks it, in that order. A
 station that a station asset names is not a template; `--station` on a template is an error. The pytest

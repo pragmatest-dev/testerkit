@@ -1,6 +1,6 @@
 """One layer lays a profile over its sequence: a run and ``check_sequence`` say the same.
 
-Real runs write to the project data dir; runs are found by a unique ``--uut-serial``.
+Real runs write to the project data dir; runs are found by a unique ``--uut-serial-number``.
 """
 
 from __future__ import annotations

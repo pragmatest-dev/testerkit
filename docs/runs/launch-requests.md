@@ -7,7 +7,7 @@ A launch request is the set of choices that starts a [run](runs.md) from outside
 This is one run of the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles), started in different ways. In the terminal:
 
 ```bash
-pytest --uut-serial=SN001 --test-profile=characterization --test-phase=development --mock-instruments
+pytest --uut-serial-number=SN001 --test-profile=characterization --test-phase=development --mock-instruments
 ```
 
 Over HTTP, with `testerkit serve` running in the project folder:
@@ -42,11 +42,11 @@ A field that says what was tested, where and by whom has the name of the column 
 
 | Field | Option |
 |---|---|
-| `uut_serial_number` | `--uut-serial` |
+| `uut_serial_number` | `--uut-serial-number` |
 | `uut_part_number`, `uut_revision`, `uut_lot_number` | `--uut-part-number`, `--uut-revision`, `--uut-lot-number` |
-| `uut_serial_numbers`, `site` | `--uut-serials`, `--site` |
-| `station_definition`, `station_serial_number` | `--station`, `--station-serial` |
-| `fixture_definition`, `fixture_serial_number` | `--fixture`, `--fixture-serial` |
+| `uut_serial_numbers`, `site` | `--uut-serial-numbers`, `--site` |
+| `station_definition`, `station_serial_number` | `--station`, `--station-serial-number` |
+| `fixture_definition`, `fixture_serial_number` | `--fixture`, `--fixture-serial-number` |
 | `operator_id` | `--operator` |
 | `sequence`, `no_sequence` | `--sequence`, `--no-sequence` |
 | `test_profile`, `no_test_profile` | `--test-profile`, `--no-test-profile` |

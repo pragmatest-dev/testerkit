@@ -42,7 +42,7 @@ def test_context_run_returns_active_test_run(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    result = pytester.runpytest("-v", "--uut-serial=ABC123")
+    result = pytester.runpytest("-v", "--uut-serial-number=ABC123")
     result.assert_outcomes(passed=1)
 
 
@@ -57,7 +57,7 @@ def test_context_station_none_in_bringup(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    result = pytester.runpytest("-v", "--uut-serial=test")
+    result = pytester.runpytest("-v", "--uut-serial-number=test")
     result.assert_outcomes(passed=1)
 
 
@@ -84,7 +84,7 @@ def test_context_station_resolves_when_loaded(pytester: pytest.Pytester) -> None
             """
         )
     )
-    result = pytester.runpytest("-v", "--uut-serial=test", "--station=stations/alpha.yaml")
+    result = pytester.runpytest("-v", "--uut-serial-number=test", "--station=stations/alpha.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -99,7 +99,7 @@ def test_context_part_none_when_no_yaml(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    result = pytester.runpytest("-v", "--uut-serial=test")
+    result = pytester.runpytest("-v", "--uut-serial-number=test")
     result.assert_outcomes(passed=1)
 
 
@@ -135,5 +135,5 @@ def test_context_part_resolves_when_loaded(pytester: pytest.Pytester) -> None:
             """
         )
     )
-    result = pytester.runpytest("-v", "--uut-serial=test")
+    result = pytester.runpytest("-v", "--uut-serial-number=test")
     result.assert_outcomes(passed=1)

@@ -277,7 +277,7 @@ class _Project:
             str(self.path / test),
             f"--fixture={self.path / (fixture + '.yaml')}",
             f"--station={self.path / 'station.yaml'}",
-            f"--uut-serials={serials or uuid4().hex}",
+            f"--uut-serial-numbers={serials or uuid4().hex}",
             "-p",
             "no:cacheprovider",
             "-p",

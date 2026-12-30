@@ -7,7 +7,7 @@ pytest reports whether a test passed, but doesn't save what it measured. The run
 This starts one test for the unit with serial number SN001 and shows part of its run:
 
 ```text
-$ pytest tests/test_rail.py::test_rail_within_spec --uut-serial=SN001
+$ pytest tests/test_rail.py::test_rail_within_spec --uut-serial-number=SN001
 ...
 ============================== 1 passed in 0.08s ===============================
 

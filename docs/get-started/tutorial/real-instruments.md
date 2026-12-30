@@ -175,7 +175,7 @@ Watch the supply. Its output comes on for each test, and must be off at the end.
 Then connect the supply to the board's input and the meter to its 3.3 V rail, and run again with the board's serial number:
 
 ```bash
-pytest -v --uut-serial PB-0001
+pytest -v --uut-serial-number PB-0001
 ```
 
 The readings are now the board's:
@@ -200,8 +200,8 @@ git commit -m "Power board test"
 If git asks who you are, set your name and email as it says, and repeat the commit. Rehearse, then run:
 
 ```bash
-pytest -v --test-profile production --uut-serial PB-0001 --rehearse
-pytest -v --test-profile production --uut-serial PB-0001
+pytest -v --test-profile production --uut-serial-number PB-0001 --rehearse
+pytest -v --test-profile production --uut-serial-number PB-0001
 ```
 
 Both list the policies at the start, such as `requires unit_serial_recorded`. Both are saved as `production`. The first is marked as a rehearsal, so only the second counts. If you leave out the [serial number](../../runs/unit-identity.md), the run asks for it.

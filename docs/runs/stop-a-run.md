@@ -32,7 +32,7 @@ In a `unittest.TestCase`, with a sequence or without, a stop also runs `tearDown
 Press Ctrl-C once. Here it comes during `soak`, and again during `power_off` (lines left out):
 
 ```text
-$ pytest -v --uut-serial=SN001
+$ pytest -v --uut-serial-number=SN001
 sequences/board_check.yaml::power_on PASSED                                                  [ 25%]
 sequences/board_check.yaml::soak ^CStop noted: the cleanup steps run once this step ends. Stopping again does not skip it. Ctrl-\ ends the run now and skips the rest of cleanup.
 FAILED                                                      [ 50%]

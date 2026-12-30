@@ -161,7 +161,9 @@ steps:
 """,
     )
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, "--sequence", "buck", "--collect-only", f"--uut-serial={serial}")
+    result = run_pytest(
+        pytester, "--sequence", "buck", "--collect-only", f"--uut-serial-number={serial}"
+    )
     assert result.ret == 0
     with RunsQuery() as rq:
         assert rq.list_recent(limit=1, serial=serial) == []
@@ -324,7 +326,7 @@ def test_a_call_whose_steps_a_profile_skips_is_skipped_with_no_message(
     _call_then_run_project(pytester)
     _profile(pytester, "sequence: buck\nsteps:\n  down/rail: {skip: true}\n")
     serial = uuid.uuid4().hex
-    run_pytest(pytester, "--test-profile=p", "-v", f"--uut-serial={serial}")
+    run_pytest(pytester, "--test-profile=p", "-v", f"--uut-serial-number={serial}")
     _, rows = read_back(serial, want=2)
     with StepsQuery() as sq:
         by_path = {
@@ -619,7 +621,7 @@ def test_a_plain_run_skip_marks_the_test_skipped(pytester: pytest.Pytester) -> N
     pytester.makepyfile(test_seq="def test_m():\n    pass\n\ndef test_n():\n    pass\n")
     _profile(pytester, "steps:\n  test_n: {skip: true}\n", default_profile="p")
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, f"--uut-serial={serial}")
+    result = run_pytest(pytester, f"--uut-serial-number={serial}")
     result.assert_outcomes(passed=1, skipped=1)
     _, rows = read_back(serial, want=2)
     by_name = {r.step_name: r for r in rows}
@@ -638,7 +640,7 @@ def test_a_plain_run_whose_tests_are_all_skipped_records_a_skipped_run(
         default_profile="p",
     )
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, f"--uut-serial={serial}")
+    result = run_pytest(pytester, f"--uut-serial-number={serial}")
     result.assert_outcomes(skipped=2)
     assert result.ret == 0
     run, rows = read_back(serial, want=2)
@@ -654,7 +656,7 @@ def test_a_plain_run_skip_reason_is_recorded(pytester: pytest.Pytester) -> None:
     pytester.makepyfile(test_seq="def test_m():\n    pass\n\ndef test_n():\n    pass\n")
     _profile(pytester, 'steps:\n  test_n: {skip: "flaky fixture"}\n', default_profile="p")
     serial = uuid.uuid4().hex
-    run_pytest(pytester, f"--uut-serial={serial}").assert_outcomes(passed=1, skipped=1)
+    run_pytest(pytester, f"--uut-serial-number={serial}").assert_outcomes(passed=1, skipped=1)
     _, rows = read_back(serial, want=2)
     by_name = {r.step_name: r for r in rows}
     assert by_name["test_n"].message == "skipped by profile p: flaky fixture"
@@ -679,7 +681,7 @@ def test_a_plain_runs_code_level_skip_is_recorded_with_its_reason(
         '@pytest.mark.skip(reason="no hardware")\ndef test_n():\n    pass\n'
     )
     serial = uuid.uuid4().hex
-    run_pytest(pytester, f"--uut-serial={serial}").assert_outcomes(passed=1, skipped=1)
+    run_pytest(pytester, f"--uut-serial-number={serial}").assert_outcomes(passed=1, skipped=1)
     _, rows = read_back(serial, want=2)
     by_name = {r.step_name: r for r in rows}
     assert (by_name["test_n"].outcome, by_name["test_n"].message) == ("skipped", "no hardware")

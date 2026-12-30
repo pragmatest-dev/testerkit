@@ -224,10 +224,12 @@ def _pytest_command(project: Project, fixture: str, serials: str) -> list[str]:
 def test_closing_the_terminal_stops_every_site_and_a_background_job(project: Project) -> None:
     project.write("test_body.py", _ASKS_IN_CLEANUP)
     both, alone = str(uuid4()), str(uuid4())
-    job = shlex.join(_pytest_command(project, "one_site.yaml", f"--uut-serial=SN-{project.tag}-J"))
+    job = shlex.join(
+        _pytest_command(project, "one_site.yaml", f"--uut-serial-number=SN-{project.tag}-J")
+    )
     sites = shlex.join(
         _pytest_command(
-            project, "two_sites.yaml", f"--uut-serials=SN-{project.tag}-0,SN-{project.tag}-1"
+            project, "two_sites.yaml", f"--uut-serial-numbers=SN-{project.tag}-0,SN-{project.tag}-1"
         )
     )
     # One terminal: a job in the background (it gets no signal when the terminal closes, so

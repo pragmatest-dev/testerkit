@@ -5,7 +5,7 @@ A [prompt](../tests/prompts.md) is a question that a test run shows to the opera
 The examples use the [sequence](../sequences/sequences.md) `led`, which asks for the colour of a status LED. Copy its file from [Prompts](../tests/prompts.md) into the [`04-sequence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/04-sequence), as `sequences/led.yaml`, and start it with:
 
 ```bash
-pytest --sequence led --uut-serial SN001
+pytest --sequence led --uut-serial-number SN001
 ```
 
 ## Terminal

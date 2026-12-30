@@ -11,6 +11,7 @@ from testerkit.api.config_lists import list_fixtures_response
 from testerkit.cli._check import check_roles, select_fixture, select_station
 from testerkit.cli._common import argument, load_or_exit, stop_if_changed, with_base_suffix
 from testerkit.cli._setup import confirm_plan, known_protocols, plan_instrument_setup, scan
+from testerkit.cli.metrics import _renamed
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError
 from testerkit.instruments.discovery import FixtureDiscovery
@@ -178,9 +179,12 @@ def fixture_setup(name: str, protocols: tuple[str, ...], assume_yes: bool):
 @argument("name", help="Name of the file in fixtures/ without .yaml.")
 @click.option("--station", "station_id", default=None, help="Station whose roles to check against.")
 @click.option("--part", "part_id", default=None, help="Part whose pins to check against.")
-@click.option("--fixture-serial", default=None, help="Check the fixture copy with this serial.")
+@click.option(
+    "--fixture-serial-number", default=None, help="Check the fixture copy with this serial."
+)
+@_renamed("--fixture-serial", "--fixture-serial-number")
 def fixture_check(
-    name: str, station_id: str | None, part_id: str | None, fixture_serial: str | None
+    name: str, station_id: str | None, part_id: str | None, fixture_serial_number: str | None
 ):
     """Check a fixture: its wiring fits the part and station, and its hardware is as filed.
 
@@ -194,7 +198,7 @@ def fixture_check(
     """
     failed = False
     try:
-        definition, copy = select_fixture(name, fixture_serial)
+        definition, copy = select_fixture(name, fixture_serial_number)
         if copy.asset is not None:
             definition = overlay_fixture_asset(definition, copy.asset)
         selected = get_part(part_id) if part_id else None

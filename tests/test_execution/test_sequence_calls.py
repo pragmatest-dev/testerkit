@@ -82,7 +82,7 @@ def run_all(
 ) -> tuple[pytest.RunResult, RunRow, list[StepRow], list[StepRow]]:
     """Run, then read the step rows (not-started included) and the vector rows."""
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, *args, "-v", f"--uut-serial={serial}")
+    result = run_pytest(pytester, *args, "-v", f"--uut-serial-number={serial}")
     deadline = time.monotonic() + 30.0
     rows: list[StepRow] = []
     while time.monotonic() < deadline:

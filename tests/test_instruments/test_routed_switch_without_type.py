@@ -107,7 +107,7 @@ def write_bench(
 
 def _run(pytester: pytest.Pytester, *args: str) -> pytest.RunResult:
     return run_pytest(
-        pytester, "--station=bench", "--fixture=mx", f"--uut-serial={uuid4().hex}", *args
+        pytester, "--station=bench", "--fixture=mx", f"--uut-serial-number={uuid4().hex}", *args
     )
 
 
@@ -221,7 +221,7 @@ def test_a_switch_shared_by_two_sites_is_served_as_a_switch(
             pytester,
             "--station=bench",
             "--fixture=mx",
-            f"--uut-serials={uuid4().hex},{uuid4().hex}",
+            f"--uut-serial-numbers={uuid4().hex},{uuid4().hex}",
             crashes=True,
         )
     # Opened before the server, which would serve the switch to the sites.

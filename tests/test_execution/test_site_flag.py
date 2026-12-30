@@ -101,7 +101,7 @@ def _run_pytest(
         f"--fixture={fixture_path}",
         f"--station={station_path}",
         "--mock-instruments",
-        "--uut-serial=SN42",
+        "--uut-serial-number=SN42",
         "-v",
     ]
     if site is not None:
@@ -239,7 +239,7 @@ class TestSiteFlag:
             "pytest",
             str(test_file),
             "--mock-instruments",
-            "--uut-serial=SN42",
+            "--uut-serial-number=SN42",
             "-v",
         ]
         env = {**os.environ, "_TESTERKIT_SESSION_ID": session_id}

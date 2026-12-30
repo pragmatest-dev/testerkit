@@ -42,7 +42,7 @@ PACKAGES_NAME = "packages"
 # settings, per-unit identity, internal ``_TESTERKIT_*`` names or arbitrary environment.
 ENV_ALLOWLIST: tuple[str, ...] = (
     "TESTERKIT_USE_AUTO_ANSWERS",
-    "TESTERKIT_FIXTURE_SERIAL",
+    "TESTERKIT_FIXTURE_SERIAL_NUMBER",
     "TESTERKIT_MOCK_INSTRUMENTS",
     "TESTERKIT_TEST_PHASE",
     "TESTERKIT_TEST_PROFILE",

@@ -169,7 +169,9 @@ def test_a_session_start_prompt_is_in_the_event_store_with_its_ids(
     shutil.copy(ANSWERER, pytester.path / "prompt_answerer.py")
     (pytester.path / "test_x.py").write_text('def test_x(measure):\n    measure("v", 1.0)\n')
     serial = f"SN-{uuid.uuid4().hex[:12]}"
-    result = pytester.runpytest_subprocess("--test-phase=production", f"--uut-serial={serial}")
+    result = pytester.runpytest_subprocess(
+        "--test-phase=production", f"--uut-serial-number={serial}"
+    )
     result.assert_outcomes(passed=1)
 
     opened = _events(session_id, "prompt.opened", 1)

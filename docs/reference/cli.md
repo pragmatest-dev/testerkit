@@ -180,7 +180,7 @@ Check a fixture: its wiring fits the part and station, and its hardware is as fi
 | `NAME` | `text` | Name of the file in fixtures/ without .yaml. |
 | `--station` | `text` | Station whose roles to check against. |
 | `--part` | `text` | Part whose pins to check against. |
-| `--fixture-serial` | `text` | Check the fixture copy with this serial. |
+| `--fixture-serial-number` | `text` | Check the fixture copy with this serial. |
 
 #### `testerkit fixture list`
 
@@ -347,7 +347,7 @@ Connect every role as a run does, without tests, and report each one.
 |---|---|---|
 | `NAME` | `text` | Name of the file in stations/ without .yaml; left out, the station that a run would use. |
 | `--station` | `text` | The station to check, as pytest's --station. |
-| `--station-serial` | `text` | Check the station copy with this serial. |
+| `--station-serial-number` | `text` | Check the station copy with this serial. |
 
 #### `testerkit station list`
 

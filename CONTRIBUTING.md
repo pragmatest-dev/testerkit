@@ -552,7 +552,7 @@ pytest tests/test_your_feature.py -v
 **Example chapters** (mock instruments): `examples/` holds the working chapters, `01-vanilla` through `12-parallel-sites`. `tests/test_e2e/test_examples.py` runs the chapters listed in `CHAPTERS`, each from inside its own directory. The default `pytest` run (and CI) skips `tests/test_e2e` via `addopts`, so run it explicitly:
 ```bash
 cd examples/05-part-spec
-pytest --mock-instruments --uut-serial=test -q
+pytest --mock-instruments --uut-serial-number=test -q
 ```
 The test sets `TESTERKIT_USE_AUTO_ANSWERS=1` so prompts do not block. Chapters `09-instrument-streaming` and `11-querying-data` are script examples, covered by `tests/test_e2e/test_example_scripts.py`. Run both with `uv run pytest tests/test_e2e/test_examples.py tests/test_e2e/test_example_scripts.py -o addopts="" -q`.
 

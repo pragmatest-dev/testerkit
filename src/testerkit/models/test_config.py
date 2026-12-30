@@ -1063,7 +1063,7 @@ class FixtureDefinition(BaseModel):
             if site.name is not None and site.name.strip().lstrip("-").isdigit():
                 raise ValueError(
                     f"site name {site.name!r} is numeric; names must be non-numeric so "
-                    f"--site / --uut-serials resolve index-vs-name unambiguously"
+                    f"--site / --uut-serial-numbers resolve index-vs-name unambiguously"
                 )
             if site.name is not None:
                 names.append(site.name)
@@ -1072,7 +1072,7 @@ class FixtureDefinition(BaseModel):
             raise ValueError(
                 f"FixtureDefinition has duplicate site name(s): {duplicates}. "
                 "Site names must be unique within a fixture so --site / "
-                "--uut-serials resolve unambiguously."
+                "--uut-serial-numbers resolve unambiguously."
             )
         return self
 

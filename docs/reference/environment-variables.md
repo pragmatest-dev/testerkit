@@ -13,7 +13,7 @@ A variable that switches something on or off takes `1`, `true`, `yes` or `on` fo
 | `TESTERKIT_MOCK_INSTRUMENTS` | on replaces the instruments with mocks; off uses the real ones, also when a profile or `testerkit.yaml` asks for mocks. See [Mocks](../stations/mocks.md) | `--mock-instruments` |
 | `TESTERKIT_USE_AUTO_ANSWERS` | [auto answers](../tests/automatic-answers.md) to prompts: on or off, or `stop`, which stops the run at every prompt | `--use-auto-answers` |
 | `CI` | set by most build servers. A [prompt](../tests/prompts.md#prompts-in-ci) without a time limit then fails at once, because nobody can answer it, unless auto answers are on. Empty, `0` and `false` count as not set | |
-| `TESTERKIT_FIXTURE_SERIAL` | the serial number of the [fixture](../fixtures/fixtures.md) on the bench | `--fixture-serial` |
+| `TESTERKIT_FIXTURE_SERIAL_NUMBER` | the serial number of the [fixture](../fixtures/fixtures.md) on the bench | `--fixture-serial-number` |
 | `TESTERKIT_UTC` | on makes commands print times in UTC, and read a date in `--since` or `--until` as UTC. See [Time zones](../data/time-zones.md) | `--utc` |
 
 A phase that conflicts with the one in the profile is an error, except the option `--test-phase development`.
@@ -22,14 +22,14 @@ A phase that conflicts with the one in the profile is an error, except the optio
 
 | Variable | Meaning | Option |
 |---|---|---|
-| `TESTERKIT_UUT_SERIAL` | serial number | `--uut-serial` |
+| `TESTERKIT_UUT_SERIAL_NUMBER` | serial number | `--uut-serial-number` |
 | `TESTERKIT_UUT_PART_NUMBER` | part number; read only if the project has a [part file](../parts/parts.md). The option always works | `--uut-part-number` |
 | `TESTERKIT_UUT_REVISION` | revision; read only if the project has a part file. The option always works | `--uut-revision` |
 | `TESTERKIT_UUT_LOT_NUMBER` | lot or batch number | `--uut-lot-number` |
 | `TESTERKIT_<NAME>` | an input your project requires, with its name in capitals: `work_order` is `TESTERKIT_WORK_ORDER`. See [Required inputs](../runs/required-inputs.md) | `--work-order` |
 
 ```bash
-TESTERKIT_UUT_SERIAL=SN001 pytest
+TESTERKIT_UUT_SERIAL_NUMBER=SN001 pytest
 ```
 
 [Unit identity](../runs/unit-identity.md) has the order in which TesterKit looks for each value. A variable that stays set applies to every later run in that terminal, so a serial number set this way is also given to the next unit.

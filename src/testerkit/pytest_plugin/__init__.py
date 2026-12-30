@@ -252,7 +252,7 @@ def _build_run_metadata(config: pytest.Config, get: Callable[[str], Any]) -> dic
         uut_reported=identity.reported,
         uut_serial_entered=identity.serial_entered,
         value_sources=config.stash.get(VALUE_SOURCES_KEY, {}),
-        uut_serial=config.getoption("--uut-serial"),
+        uut_serial=config.getoption("--uut-serial-number"),
         uut_part_number=config.getoption("--uut-part-number"),
         uut_revision=config.getoption("--uut-revision"),
         uut_lot_number=config.getoption("--uut-lot-number"),

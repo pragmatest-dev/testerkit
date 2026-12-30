@@ -101,7 +101,7 @@ class Project:
         """Start one pytest process (an orchestrator when the fixture has sites); *args* are
         more pytest arguments, and no *test_file* runs what they select (a sequence)."""
         out = open(self.path / f"out_{uuid4().hex[:6]}.txt", "w+")  # noqa: SIM115
-        flag = "--uut-serials" if len(serials) > 1 else "--uut-serial"
+        flag = "--uut-serial-numbers" if len(serials) > 1 else "--uut-serial-number"
         python_path = os.pathsep.join([str(self.path), os.environ.get("PYTHONPATH", "")])
         proc = subprocess.Popen(
             [

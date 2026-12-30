@@ -139,8 +139,8 @@ def resolve_serial(
     reported: str | None,
     required: RequirementInForce | None,
     prompt: Callable[[], str | None],
-    flag: str = "--uut-serial",
-    env_var: str | None = "TESTERKIT_UUT_SERIAL",
+    flag: str = "--uut-serial-number",
+    env_var: str | None = "TESTERKIT_UUT_SERIAL_NUMBER",
 ) -> SerialChoice:
     """Decide the unit serial: reported, else given, else prompted when the phase requires it.
 
@@ -228,9 +228,9 @@ def resolve_fixture_serial(
         if given and given != reported:
             raise ConfigError(
                 field="fixture_serial",
-                problem=f"the fixture reports serial {reported!r}, but --fixture-serial "
+                problem=f"the fixture reports serial {reported!r}, but --fixture-serial-number "
                 f"gave {given!r}",
-                fix="use the right fixture, or drop --fixture-serial (the fixture's own "
+                fix="use the right fixture, or drop --fixture-serial-number (the fixture's own "
                 "serial is used)",
             )
         return reported
@@ -241,7 +241,8 @@ def resolve_fixture_serial(
         raise ConfigError(
             field="fixture_serial",
             problem=f"no fixture serial was supplied, and {required.describe()} needs one",
-            fix="pass --fixture-serial <serial> or set TESTERKIT_FIXTURE_SERIAL, or set "
+            fix="pass --fixture-serial-number <serial> or set "
+            "TESTERKIT_FIXTURE_SERIAL_NUMBER, or set "
             "`fixture_serial_recorded: false` under the phase in testerkit.yaml",
         )
     return answered

@@ -331,8 +331,8 @@ def _launch(
             "-v" if verbose else "-q",
             f"--fixture={project.path / 'fixture.yaml'}",
             f"--station={project.path / 'station.yaml'}",
-            f"--uut-serial=SN-{project.tag}-0" if single
-            else f"--uut-serials=SN-{project.tag}-0,SN-{project.tag}-1",
+            f"--uut-serial-number=SN-{project.tag}-0" if single
+            else f"--uut-serial-numbers=SN-{project.tag}-0,SN-{project.tag}-1",
             f"--data-dir={resolve_data_dir()}",
             "-p", "no:cacheprovider", "-p", "no:randomly", *extra,
         ],
@@ -976,12 +976,14 @@ class TestWithoutSigquit:
     def test_a_plain_run_passes(self, project: Project) -> None:
         project.write("fixture.yaml", _FIXTURE.split("sites:")[0])
         project.write("test_body.py", _PLAIN_RUN)
-        done = self._run_without(project, f"--uut-serial=SN-{project.tag}-0")
+        done = self._run_without(project, f"--uut-serial-number=SN-{project.tag}-0")
         assert done.returncode == 0, done.stdout + done.stderr
 
     def test_a_multi_site_run_passes(self, project: Project) -> None:
         project.write("test_body.py", _PLAIN_RUN)
-        done = self._run_without(project, f"--uut-serials=SN-{project.tag}-0,SN-{project.tag}-1")
+        done = self._run_without(
+            project, f"--uut-serial-numbers=SN-{project.tag}-0,SN-{project.tag}-1"
+        )
         assert done.returncode == 0, done.stdout + done.stderr
 
 
@@ -1770,7 +1772,7 @@ def test_one_ctrl_typed_in_a_terminal_counts_once(project: Project, wrapper: lis
         *launch, "pytest", str(project.path / "test_body.py"), "-v",
         f"--fixture={project.path / 'fixture.yaml'}",
         f"--station={project.path / 'station.yaml'}",
-        f"--uut-serials=SN-{project.tag}-0,SN-{project.tag}-1",
+        f"--uut-serial-numbers=SN-{project.tag}-0,SN-{project.tag}-1",
         f"--data-dir={resolve_data_dir()}",
         "-p", "no:cacheprovider", "-p", "no:randomly",
     ]  # fmt: skip

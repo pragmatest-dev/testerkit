@@ -3,7 +3,7 @@
 A run (``pytest``), ``testerkit.connect()``, ``station check`` and ``fixture check`` all choose
 the same way, so what a check proves is what a run will do. No function reads a pytest config.
 
-Station order (Y64, ruling 3, decisions 19a/19b): ``--station-serial``, then a station asset
+Station order (Y64, ruling 3, decisions 19a/19b): ``--station-serial-number``, then a station asset
 naming this machine's hostname, then a station file's ``hostname:``, then
 ``default_station``, then the only selectable definition. An ambiguous match is an error.
 """
@@ -64,7 +64,7 @@ StationChoiceRule = Literal[
 
 _REASON_BY_RULE: dict[StationChoiceRule, str] = {
     "station": "--station",
-    "station_serial": "--station-serial",
+    "station_serial": "--station-serial-number",
     "default_station": "default_station",
     "only_station": "the only station definition",
 }
@@ -139,7 +139,7 @@ def _by_serial(
     name: str | None,
     serial: str,
 ) -> StationChoice:
-    """``--station-serial``: the copy with that serial, and the definition it belongs to."""
+    """``--station-serial-number``: the copy with that serial, and the definition it belongs to."""
     same = [a for a in _stations(assets) if same_serial(a.serial_number, serial)]
     if name:
         path = resolve(name)
@@ -152,25 +152,25 @@ def _by_serial(
         if same:
             elsewhere = ", ".join(f"{a.id} (station {a.station})" for a in same)
             raise ConfigError(
-                field="--station-serial",
+                field="--station-serial-number",
                 problem=f"serial {serial!r} belongs to {elsewhere}, not to station {path.stem!r}",
                 fix="name the station the copy belongs to",
             )
         raise ConfigError(
-            field="--station-serial",
+            field="--station-serial-number",
             problem=f"no station asset has serial {serial!r}",
             fix="add assets/<name>.yaml with `station:` and that `serial_number:`",
         )
     if len(same) > 1:
         raise ConfigError(
-            field="--station-serial",
+            field="--station-serial-number",
             problem=f"serial {serial!r} is on more than one station asset: "
             + ", ".join(f"{a.id} (station {a.station})" for a in same),
             fix="also pass --station <id>",
         )
     if not same:
         raise ConfigError(
-            field="--station-serial",
+            field="--station-serial-number",
             problem=f"no station asset has serial {serial!r}",
             fix="add assets/<name>.yaml with `station:` and that `serial_number:`",
         )
@@ -271,7 +271,7 @@ def choose_station(
 
     *files* are every station definition file; *resolve* turns an id or path into a file (or
     ``None``). *name* is ``--station`` (or ``station check NAME``), *serial* is
-    ``--station-serial``. A *name* naming no file, a template, an unknown serial or any
+    ``--station-serial-number``. A *name* naming no file, a template, an unknown serial or any
     ambiguity is a :class:`ConfigError`: an explicit choice never falls back.
 
     Order: *serial*; *name* (an asset naming this machine and the station still lays its
@@ -390,7 +390,7 @@ def choose_fixture_copy(
     if elsewhere:
         listed = ", ".join(f"{a.id} (fixture {asset_definition(a)})" for a in elsewhere)
         raise ConfigError(
-            field="--fixture-serial",
+            field="--fixture-serial-number",
             problem=f"serial {serial!r} belongs to {listed}, not to fixture {fixture_file.stem!r}",
             fix="pass the fixture the copy belongs to, or give a serial of a new copy",
         )

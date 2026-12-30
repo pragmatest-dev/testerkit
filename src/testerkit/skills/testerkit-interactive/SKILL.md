@@ -83,7 +83,7 @@ an empty answer takes none. They are kept in `.testerkit/local.yaml` (with its o
 Don't reach for this to gate a single test — that's `testerkit_prompts`.
 
 The unit serial is asked for separately, at session start, when the run's phase
-requires `unit_serial_recorded` (flag `--uut-serial`, env `TESTERKIT_UUT_SERIAL`,
+requires `unit_serial_recorded` (flag `--uut-serial-number`, env `TESTERKIT_UUT_SERIAL_NUMBER`,
 or a serial the unit's driver reports, otherwise a prompt). An auto answer never
 supplies an identity value, and the serial is never offered from a previous run.
 

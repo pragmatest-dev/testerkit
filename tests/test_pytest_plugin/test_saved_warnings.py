@@ -297,7 +297,7 @@ def test_the_parent_saves_what_it_warns_of_after_the_sites_started(
     session_id = str(uuid4())
     with pytest.MonkeyPatch.context() as env:
         env.setenv("_TESTERKIT_SESSION_ID", session_id)
-        run_pytest(pytester, "--station=bench", "--fixture=two", "--uut-serials=a,b")
+        run_pytest(pytester, "--station=bench", "--fixture=two", "--uut-serial-numbers=a,b")
     events = EventStore.get_shared().events(
         session_id=UUID(session_id), event_type="warning.raised"
     )
@@ -328,7 +328,7 @@ def _inner(pytester: pytest.Pytester, *args: str) -> str:
     session_id = str(uuid4())
     with pytest.MonkeyPatch.context() as env:
         env.setenv("_TESTERKIT_SESSION_ID", session_id)
-        result = run_pytest(pytester, f"--uut-serial={uuid4().hex}", *args)
+        result = run_pytest(pytester, f"--uut-serial-number={uuid4().hex}", *args)
     assert result.ret == pytest.ExitCode.OK, result.stdout.str()
     print(result.stdout.str())
     return session_id

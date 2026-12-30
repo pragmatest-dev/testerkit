@@ -75,7 +75,7 @@ connections:
 A profile can't name the part, so you give both. Some lines are left out:
 
 ```text
-$ pytest --test-profile=power_board --uut-part-number=PB-100 --uut-revision=B --uut-serial=PB-0001
+$ pytest --test-profile=power_board --uut-part-number=PB-100 --uut-revision=B --uut-serial-number=PB-0001
 profile:  power_board   (--test-profile)
 station:  bench_1   (the only station definition)
 part:  power_board_b   (--uut-part-number)

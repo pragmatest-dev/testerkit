@@ -166,7 +166,7 @@ class TestRunWritesItsManifest:
         proc = run_pytest(
             pytester,
             "--test-phase=production",
-            f"--uut-serial=SN-{uuid.uuid4().hex[:10]}",
+            f"--uut-serial-number=SN-{uuid.uuid4().hex[:10]}",
             "-p",
             "no:cacheprovider",
         )

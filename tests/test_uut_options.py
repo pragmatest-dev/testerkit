@@ -15,6 +15,7 @@ from uuid import uuid4
 import pytest
 
 from testerkit.analysis.runs_query import RunRow, RunsQuery
+from testerkit.renamed import SERIAL_OPTIONS
 from tests.test_execution.inner_run import run_pytest
 
 pytest_plugins = ["pytester"]
@@ -72,7 +73,7 @@ def test_uut_options_land_in_parquet(pytester_with_test, monkeypatch):
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
     result = run_pytest(
         pytester_with_test,
-        f"--uut-serial={serial}",
+        f"--uut-serial-number={serial}",
         "--uut-part-number=WIDGET-200",
         "--uut-revision=C",
         "--uut-lot-number=LOT-42",
@@ -120,6 +121,33 @@ def test_part_flag_was_removed_and_names_its_replacement(pytester_with_test):
     help_result = run_pytest(pytester_with_test, "--help")
     assert "--part " not in "\n".join(help_result.outlines)
     assert "--part=" not in "\n".join(help_result.outlines)
+
+
+@pytest.mark.parametrize(("old", "new"), list(SERIAL_OPTIONS.items()))
+def test_an_old_serial_option_gives_the_new_one(pytester, old: str, new: str) -> None:
+    result = pytester.runpytest(f"{old}=SN1")
+
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines([f"*{old} is now {new}"])
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("TESTERKIT_UUT_SERIAL", "TESTERKIT_UUT_SERIAL_NUMBER"),
+        ("TESTERKIT_UUT_SERIAL_SITE_1", "TESTERKIT_UUT_SERIAL_NUMBER_SITE_1"),
+        ("TESTERKIT_FIXTURE_SERIAL", "TESTERKIT_FIXTURE_SERIAL_NUMBER"),
+    ],
+)
+def test_an_old_serial_variable_that_is_set_stops_the_run(
+    pytester, monkeypatch, old: str, new: str
+) -> None:
+    monkeypatch.setenv(old, "SN1")
+
+    result = pytester.runpytest()
+
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines([f"*{old} is now {new}*"])
 
 
 def _add_part(pytester, name: str, part_number: str) -> None:
@@ -181,7 +209,7 @@ def test_lot_number_from_the_variable_and_the_option_wins(
 
     result = run_pytest(
         pytester_with_test,
-        f"--uut-serial=SN-{uuid4().hex[:8]}",
+        f"--uut-serial-number=SN-{uuid4().hex[:8]}",
         "--mock-instruments",
         "-s",
         *options,

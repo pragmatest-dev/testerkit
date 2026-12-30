@@ -121,7 +121,7 @@ def _start(path: Path) -> _Project:
             "-m",
             "pytest",
             "--test-phase=production",
-            f"--uut-serial=SN-{uuid.uuid4().hex[:10]}",
+            f"--uut-serial-number=SN-{uuid.uuid4().hex[:10]}",
             "-p",
             "no:cacheprovider",
         ],

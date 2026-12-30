@@ -143,7 +143,10 @@ _SCANNED_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".ini", ".toml", ".js", ".js
 # Where a renamed name is written on purpose.
 _NAMES_RENAMED_NAMES = {
     "src/testerkit/models/project.py",  # the error for the old key
+    "src/testerkit/renamed.py",  # the errors for the old serial options and variables
 }
+# A line that declares a command's old option, to refuse it.
+_REFUSES_AN_OLD_OPTION = re.compile(r"^@_renamed\(.*$", re.MULTILINE)
 
 
 def _scanned_files() -> Iterator[Path]:
@@ -160,12 +163,16 @@ def _scanned_files() -> Iterator[Path]:
             yield path
 
 
+def _code(path: Path) -> str:
+    return _REFUSES_AN_OLD_OPTION.sub("", path.read_text(encoding="utf-8"))
+
+
 def test_no_renamed_name_comes_back() -> None:
     wrong = [
         f"{relative}: {what}: {found.group(0).strip()!r}"
         for path in _scanned_files()
         if (relative := path.relative_to(_REPO).as_posix()) not in _NAMES_RENAMED_NAMES
         for what, pattern in RENAMED_NAMES.items()
-        if (found := pattern.search(path.read_text(encoding="utf-8")))
+        if (found := pattern.search(_code(path)))
     ]
     assert not wrong, "Renamed names (docs/_internal/naming.md):\n" + "\n".join(wrong)

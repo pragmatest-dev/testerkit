@@ -522,13 +522,14 @@ class ServerConfig(BaseModel):
 # with RUNS_COLUMNS and the plugin's options.
 REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     # Built-in flags in key form, with their environment variables where they have one.
-    "uut_serial": ("--uut-serial", "TESTERKIT_UUT_SERIAL"),
-    "uut_serials": ("--uut-serials", None),
+    "uut_serial": ("--uut-serial-number", "TESTERKIT_UUT_SERIAL_NUMBER"),
+    "uut_serials": ("--uut-serial-numbers", None),
+    "uut_serial_numbers": ("--uut-serial-numbers", None),
     "site": ("--site", None),
     "uut_part_number": ("--uut-part-number", "TESTERKIT_UUT_PART_NUMBER"),
     "uut_revision": ("--uut-revision", "TESTERKIT_UUT_REVISION"),
     "station": ("--station", None),
-    "station_serial": ("--station-serial", None),
+    "station_serial": ("--station-serial-number", None),
     "sequence": ("--sequence", None),
     "no_sequence": ("--no-sequence", None),
     "operator": ("--operator", None),
@@ -542,16 +543,16 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
     "rehearse": ("--rehearse", None),
     "run_rehearsal": ("--rehearse", None),
     "fixture": ("--fixture", None),
-    "fixture_serial": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
+    "fixture_serial": ("--fixture-serial-number", "TESTERKIT_FIXTURE_SERIAL_NUMBER"),
     "test_phase": ("--test-phase", "TESTERKIT_TEST_PHASE"),
     "test_profile": ("--test-profile", "TESTERKIT_TEST_PROFILE"),
     "no_test_profile": ("--no-test-profile", None),
     # Run columns a built-in flag fills under a different name (the Y216 field -> flag table).
-    "uut_serial_number": ("--uut-serial", "TESTERKIT_UUT_SERIAL"),
+    "uut_serial_number": ("--uut-serial-number", "TESTERKIT_UUT_SERIAL_NUMBER"),
     "station_definition": ("--station", None),
-    "station_serial_number": ("--station-serial", None),
+    "station_serial_number": ("--station-serial-number", None),
     "fixture_definition": ("--fixture", None),
-    "fixture_serial_number": ("--fixture-serial", "TESTERKIT_FIXTURE_SERIAL"),
+    "fixture_serial_number": ("--fixture-serial-number", "TESTERKIT_FIXTURE_SERIAL_NUMBER"),
     # Every other run column: no flag fills it.
     **{
         column: (None, None)

@@ -1,6 +1,7 @@
 """Step ``roles:`` re-point a test's role name to another station role; ``marks:`` rules (L3a-8).
 
-Pytester subprocess runs write to the project data dir; runs are found by a unique ``--uut-serial``.
+Pytester subprocess runs write to the project data dir;
+runs are found by a unique ``--uut-serial-number``.
 """
 
 from __future__ import annotations

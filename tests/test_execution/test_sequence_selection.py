@@ -297,7 +297,7 @@ def test_a_bare_run_has_an_empty_sequence_id(pytester: pytest.Pytester) -> None:
         )
     )
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, "tests/test_rail.py", f"--uut-serial={serial}")
+    result = run_pytest(pytester, "tests/test_rail.py", f"--uut-serial-number={serial}")
     result.assert_outcomes(passed=1)
     run, _ = read_back(serial, want=1)
     assert run.sequence_id is None

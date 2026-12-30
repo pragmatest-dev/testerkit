@@ -21,8 +21,8 @@ This is part of the configuration of a production run. The project checks the 3.
   ],
   "env_launch": [],
   "overrides": [
-    {"name": "--station-serial", "value": "BENCH-01-A"},
-    {"name": "--fixture-serial", "value": "FX-01"},
+    {"name": "--station-serial-number", "value": "BENCH-01-A"},
+    {"name": "--fixture-serial-number", "value": "FX-01"},
     {"name": "--test-profile", "value": "production"}
   ],
   "phase": {"requested": "production", "phase": "production"}

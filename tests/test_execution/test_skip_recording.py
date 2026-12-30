@@ -186,7 +186,9 @@ def test_a_session_that_pytest_skips_whole_saves_no_run(
     )
     (pytester.path / "tests" / "test_ok.py").write_text("def test_ok():\n    pass\n")
     serial = uuid.uuid4().hex
-    run_pytest(pytester, "tests/test_rail.py", f"--uut-serial={serial}").assert_outcomes(skipped=1)
+    run_pytest(pytester, "tests/test_rail.py", f"--uut-serial-number={serial}").assert_outcomes(
+        skipped=1
+    )
     # A later run that is in the store marks the point by which the first would be too.
     run_all_steps(pytester, "tests/test_ok.py", want=1)
     with RunsQuery() as rq:

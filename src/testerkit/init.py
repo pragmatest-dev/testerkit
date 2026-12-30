@@ -269,7 +269,7 @@ No manual fixture definitions needed here.
 
 Run with --mock-instruments for hardware-free testing:
 
-    pytest tests/ --mock-instruments --uut-serial=TEST001
+    pytest tests/ --mock-instruments --uut-serial-number=TEST001
 """
 
 # Add project-specific fixtures below if needed.

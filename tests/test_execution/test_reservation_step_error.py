@@ -70,7 +70,7 @@ def test_refused_reservation_is_a_step_error(pytester: pytest.Pytester) -> None:
     (pytester.path / "stations" / "bench.yaml").write_text(STATION)
     pytester.makeconftest(CONFTEST + REFUSE)
     serial = uuid.uuid4().hex
-    run_pytest(pytester, *ARGS, f"--uut-serial={serial}")
+    run_pytest(pytester, *ARGS, f"--uut-serial-number={serial}")
     run, rows = _run_rows(serial)
     by_name = {r.step_path: r for r in rows}
     refused = by_name["meter_a"]
@@ -128,7 +128,10 @@ def test_reservations_are_released_when_step_setup_raises(
     release_file = pytester.path / "released.txt"
     monkeypatch.setenv("RELEASE_FILE", str(release_file))
     run_pytest(
-        pytester, "--station=release", "--mock-instruments", f"--uut-serial={uuid.uuid4().hex}"
+        pytester,
+        "--station=release",
+        "--mock-instruments",
+        f"--uut-serial-number={uuid.uuid4().hex}",
     )
     assert release_file.read_text().split() == ["dmm"]
 
@@ -179,7 +182,7 @@ def test_step_reserves_roles_in_resource_order(
     order_file = pytester.path / "order.txt"
     monkeypatch.setenv("ORDER_FILE", str(order_file))
     run_pytest(
-        pytester, "--station=order", "--mock-instruments", f"--uut-serial={uuid.uuid4().hex}"
+        pytester, "--station=order", "--mock-instruments", f"--uut-serial-number={uuid.uuid4().hex}"
     )
     taken = [line.split() for line in order_file.read_text().splitlines()]
     assert [role for role, _ in taken] == ["b_second", "a_first"]
@@ -253,7 +256,7 @@ def test_every_reservation_failure_is_one_errored_step(
         pytester,
         "--station=refuse",
         "--mock-instruments",
-        f"--uut-serial={serial}",
+        f"--uut-serial-number={serial}",
         "-p",
         "no:randomly",
     )
@@ -297,7 +300,7 @@ def _failing_once(pytester: pytest.Pytester, tests: str) -> pytest.RunResult:
         pytester,
         "--station=refuse",
         "--mock-instruments",
-        f"--uut-serial={uuid.uuid4().hex}",
+        f"--uut-serial-number={uuid.uuid4().hex}",
         "-p",
         "no:randomly",
     )
@@ -388,7 +391,7 @@ def test_every_fixture_the_rerun_sets_up_is_torn_down(pytester: pytest.Pytester)
         pytester,
         "--station=refuse",
         "--mock-instruments",
-        f"--uut-serial={uuid.uuid4().hex}",
+        f"--uut-serial-number={uuid.uuid4().hex}",
         "-p",
         "no:randomly",
         "-s",

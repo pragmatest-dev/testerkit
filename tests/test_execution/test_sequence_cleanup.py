@@ -314,7 +314,7 @@ class Bench:
             "--sequence=main", *args,
             f"--fixture={self.path / 'fixture.yaml'}",
             f"--station={self.path / 'station.yaml'}",
-            f"{'--uut-serials' if sites > 1 else '--uut-serial'}={serials}",
+            f"{'--uut-serial-numbers' if sites > 1 else '--uut-serial-number'}={serials}",
             f"--data-dir={resolve_data_dir()}",
             *([] if cache else ["-p", "no:cacheprovider"]), "-p", "no:randomly",
         ]  # fmt: skip

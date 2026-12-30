@@ -131,7 +131,7 @@ def test_a_station_copy_by_serial_lays_its_resource_names_over_the_roles(project
     )
     connected["drivers"] = {"psu": _Driver(), "dmm": _Driver(serial="S2")}
 
-    result = _check("--station-serial", "02")
+    result = _check("--station-serial-number", "02")
 
     assert result.exit_code == 0, result.output
     assert connected["resources"]["psu"] == "R9"
@@ -206,7 +206,7 @@ def test_a_serial_on_two_station_assets_is_an_error_not_the_first_match(project,
     (project / "assets" / "a.yaml").write_text("station: bench\nserial_number: '02'\n")
     (project / "assets" / "b.yaml").write_text("station: other\nserial_number: '02'\n")
 
-    result = _check("--station-serial", "02")
+    result = _check("--station-serial-number", "02")
 
     assert result.exit_code == 1
     assert "more than one station asset" in result.output
@@ -214,7 +214,7 @@ def test_a_serial_on_two_station_assets_is_an_error_not_the_first_match(project,
 
 
 def test_an_unknown_serial_is_an_error_even_with_a_station_name(project, connected):
-    result = _check("bench", "--station-serial", "NEW")
+    result = _check("bench", "--station-serial-number", "NEW")
 
     assert result.exit_code == 1
     assert "no station asset has serial 'NEW'" in result.output
@@ -267,3 +267,10 @@ def test_a_command_imports_what_pytest_imports(project, connected, monkeypatch):
     (project / "pyproject.toml").write_text('[tool.pytest.ini_options]\npythonpath = ["."]\n')
     _check("bench")
     assert str(project.resolve()) in sys.path
+
+
+def test_the_old_serial_option_gives_the_new_one():
+    result = _check("--station-serial", "02")
+
+    assert result.exit_code == 2
+    assert "--station-serial is now --station-serial-number" in result.output

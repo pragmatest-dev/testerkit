@@ -53,4 +53,4 @@ def test_a_test_that_does_not_take_context_still_has_its_step_shown(
             """
         )
     )
-    pytester.runpytest("-v", "--uut-serial=SN1").assert_outcomes(passed=1)
+    pytester.runpytest("-v", "--uut-serial-number=SN1").assert_outcomes(passed=1)

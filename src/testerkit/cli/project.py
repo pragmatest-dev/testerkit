@@ -236,7 +236,7 @@ def init(
     else:
         # A bare project has no test yet.
         click.echo("  testerkit new-test first   # write a first test")
-        click.echo("  pytest tests/ --mock-instruments --uut-serial=TEST001")
+        click.echo("  pytest tests/ --mock-instruments --uut-serial-number=TEST001")
     click.echo("  testerkit serve          # open operator UI at localhost:8000")
 
 

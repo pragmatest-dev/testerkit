@@ -118,7 +118,7 @@ def two_site_run(tmp_path_factory: pytest.TempPathFactory) -> _TwoSiteRun:
                 str(tmp_path / "test_class_hold.py"),
                 f"--fixture={tmp_path / 'fixture.yaml'}",
                 f"--station={tmp_path / 'station.yaml'}",
-                f"--uut-serials=SN-{uuid4().hex[:8]}-A,SN-{uuid4().hex[:8]}-B",
+                f"--uut-serial-numbers=SN-{uuid4().hex[:8]}-A,SN-{uuid4().hex[:8]}-B",
                 "-p",
                 "no:cacheprovider",
             ],

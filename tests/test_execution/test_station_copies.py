@@ -1,6 +1,6 @@
 """Station copies (L6-5): choosing a copy, laying its asset over the definition, run columns.
 
-Order: ``--station`` / ``--station-serial``, then a station asset naming this machine's
+Order: ``--station`` / ``--station-serial-number``, then a station asset naming this machine's
 hostname, then a station file's ``hostname:``, ``default_station``, the only definition.
 """
 
@@ -73,13 +73,13 @@ def test_a_serial_alone_names_the_copy_and_its_definition(project):
     _write(project, "stations", "other", "name: Other\n")
     asset = _asset(project, "bench_02", "02")
 
-    config = _config(project, station_serial="02")
+    config = _config(project, station_serial_number="02")
     choice = select_station(config)
     assert choice is not None
     path, reason = choice
 
     assert path.stem == "bench"
-    assert reason == "--station-serial"
+    assert reason == "--station-serial-number"
     copy_asset = select_station_copy(config).asset
     assert copy_asset is not None
     assert copy_asset.id == asset.stem
@@ -92,7 +92,7 @@ def test_a_serial_of_another_station_is_an_error_naming_both(project):
     _asset(project, "bench_02", "02")
 
     with pytest.raises(ConfigError, match=r"bench_02.*station bench.*not to station 'other'"):
-        select_station(_config(project, station="other", station_serial="02"))
+        select_station(_config(project, station="other", station_serial_number="02"))
 
 
 def test_an_unknown_serial_with_a_station_is_an_error_naming_the_fix(project):
@@ -100,16 +100,18 @@ def test_an_unknown_serial_with_a_station_is_an_error_naming_the_fix(project):
     _write(project, "stations", "bench", _STATION)
 
     with pytest.raises(ConfigError, match=r"(?s)no station asset has serial 'NEW-7'.*add assets/"):
-        select_station(_config(project, station="bench", station_serial="NEW-7"))
+        select_station(_config(project, station="bench", station_serial_number="NEW-7"))
 
 
 def test_a_serial_matches_exactly_as_written(project):
     _write(project, "stations", "bench", _STATION)
     _asset(project, "bench_ab", "AB1")
 
-    assert select_station_copy(_config(project, station_serial=" AB1 ")).serial_number == "AB1"
+    assert (
+        select_station_copy(_config(project, station_serial_number=" AB1 ")).serial_number == "AB1"
+    )
     with pytest.raises(ConfigError, match="no station asset has serial 'ab1'"):
-        select_station(_config(project, station_serial="ab1"))
+        select_station(_config(project, station_serial_number="ab1"))
 
 
 def test_a_serial_with_a_template_name_is_refused_like_a_plain_station_flag(project):
@@ -118,7 +120,7 @@ def test_a_serial_with_a_template_name_is_refused_like_a_plain_station_flag(proj
     _asset(project, "bench_02", "02", station="bench")
 
     with pytest.raises(ConfigError, match="is a station template"):
-        select_station(_config(project, station="family", station_serial="02"))
+        select_station(_config(project, station="family", station_serial_number="02"))
 
 
 @pytest.mark.parametrize(
@@ -214,7 +216,7 @@ def test_an_unknown_serial_alone_is_an_error(project):
     _write(project, "stations", "bench", _STATION)
 
     with pytest.raises(ConfigError, match="no station asset has serial 'NEW-7'"):
-        select_station(_config(project, station_serial="NEW-7"))
+        select_station(_config(project, station_serial_number="NEW-7"))
 
 
 def test_a_station_asset_naming_this_hostname_selects_its_definition(project):
@@ -265,7 +267,7 @@ def test_the_asset_lays_its_facts_over_the_definition(project):
         ),
     )
 
-    station = load_chosen_station(_config(project, station_serial="02"))
+    station = load_chosen_station(_config(project, station_serial_number="02"))
 
     assert station is not None
     assert station.instruments["dmm"].resource_name == "GPIB::9::INSTR"
@@ -284,7 +286,7 @@ def test_an_asset_cannot_add_a_role(project):
     )
 
     with pytest.raises(ConfigError, match="psu"):
-        load_chosen_station(_config(project, station_serial="02"))
+        load_chosen_station(_config(project, station_serial_number="02"))
 
 
 def test_a_station_with_a_copy_is_not_a_template(project):
@@ -302,7 +304,7 @@ def test_a_station_with_a_copy_is_not_a_template(project):
 def test_run_metadata_carries_the_serial_make_and_model(project):
     _write(project, "stations", "bench", _STATION)
     _asset(project, "bench_n7", "NEW-7", extra="instruments:\n  dmm: {resource_name: DMM-N7}\n")
-    config = _config(project, station="bench", station_serial="NEW-7")
+    config = _config(project, station="bench", station_serial_number="NEW-7")
     station = load_chosen_station(config)
 
     meta = build_run_metadata(
@@ -343,7 +345,7 @@ _TWO_ROLES = (
 def _second_bench(root: Path, extra: str = "", *, station: str = _TWO_ROLES) -> SimpleNamespace:
     _write(root, "stations", "bench", station)
     _asset(root, "bench_02", "02", extra=extra)
-    return _config(root, station_serial="02")
+    return _config(root, station_serial_number="02")
 
 
 def test_a_second_bench_that_leaves_out_a_role_stops_the_run(project):
@@ -516,7 +518,7 @@ def test_a_run_from_a_subfolder_stops_when_an_address_is_missing(project, monkey
 def test_a_run_from_a_subfolder_finds_the_fixtures_asset(project, monkeypatch):
     _write(project, "fixtures", "jig", "name: Jig\n")
     _write(project, "assets", "jig_07", "fixture: jig\nserial_number: 'FX-07'\n")
-    config = _config_in_subfolder(project, fixture="jig", fixture_serial="FX-07")
+    config = _config_in_subfolder(project, fixture="jig", fixture_serial_number="FX-07")
     monkeypatch.chdir(project / "sub")
 
     copy = select_fixture_copy(config)

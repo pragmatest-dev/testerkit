@@ -47,7 +47,7 @@ def _write(pytester: pytest.Pytester, relative: str, text: str) -> None:
 def _run(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, *args: str):
     session_id = str(uuid4())
     monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
-    result = run_pytest(pytester, f"--uut-serial=SN-{uuid4().hex[:8]}", "-q", *args)
+    result = run_pytest(pytester, f"--uut-serial-number=SN-{uuid4().hex[:8]}", "-q", *args)
     return result, session_id
 
 
@@ -63,7 +63,9 @@ def test_the_station_copy_serial_is_a_run_column(
     )
     pytester.makepyfile(_TEST)
 
-    result, session_id = _run(pytester, monkeypatch, "--station-serial=ST-02", "--mock-instruments")
+    result, session_id = _run(
+        pytester, monkeypatch, "--station-serial-number=ST-02", "--mock-instruments"
+    )
 
     result.assert_outcomes(passed=1)
     run = _stored_run(session_id)
@@ -81,7 +83,11 @@ def test_the_fixture_copy_serial_is_a_run_column(
     pytester.makepyfile(_TEST)
 
     result, session_id = _run(
-        pytester, monkeypatch, "--fixture=jig", "--fixture-serial=FX-07", "--mock-instruments"
+        pytester,
+        monkeypatch,
+        "--fixture=jig",
+        "--fixture-serial-number=FX-07",
+        "--mock-instruments",
     )
 
     result.assert_outcomes(passed=1)

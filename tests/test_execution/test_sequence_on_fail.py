@@ -28,7 +28,7 @@ def run_all_steps(
 ) -> tuple[pytest.RunResult, RunRow, list[StepRow]]:
     """Run, then read every step row, including the not-started ones (no end time)."""
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, *args, "-v", f"--uut-serial={serial}")
+    result = run_pytest(pytester, *args, "-v", f"--uut-serial-number={serial}")
     return result, *read_rows(serial, want=want)
 
 

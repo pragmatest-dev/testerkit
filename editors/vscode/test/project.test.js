@@ -148,7 +148,7 @@ test('Rerun Failed uses the failed run\'s unit, profile and station', async () =
   state.answers = ['A'];
   await project.rerunFailed(runs[0]);
   assert.equal(state.shown[0].options.value, 'A');
-  assert.deepEqual(state.tasks[0].execution.args, ['-m', 'pytest', '--mock-instruments', '--uut-serial', 'A', '--test-profile', 'dev',
+  assert.deepEqual(state.tasks[0].execution.args, ['-m', 'pytest', '--mock-instruments', '--uut-serial-number', 'A', '--test-profile', 'dev',
     '--station', 'bench_02', 'sequences/rail.yaml::a', 'sequences/rail.yaml::c']);
 });
 

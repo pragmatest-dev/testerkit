@@ -44,12 +44,12 @@ from testerkit.store import (
 # override of what the project files would have picked.
 _OVERRIDE_FLAGS = (
     "--station",
-    "--station-serial",
+    "--station-serial-number",
     "--part",
     "--uut-part-number",
     "--uut-revision",
     "--fixture",
-    "--fixture-serial",
+    "--fixture-serial-number",
     "--sequence",
     "--no-sequence",
     "--test-profile",

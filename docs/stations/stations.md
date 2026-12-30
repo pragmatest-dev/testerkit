@@ -43,7 +43,7 @@ The [reference](../reference/station-file.md) lists every setting.
 
 A run uses one station. The first of these that applies chooses it:
 
-1. `--station bench_01` or `--station-serial BENCH-0002` on the command line
+1. `--station bench_01` or `--station-serial-number BENCH-0002` on the command line
 2. the computer's name, when a station file or a [station asset](#second-bench) has it as `hostname`
 3. `default_station` in `testerkit.yaml`
 4. the only station file, not counting [a base without bench details](../configuration/base-definitions.md)

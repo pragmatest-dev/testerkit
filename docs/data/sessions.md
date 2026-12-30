@@ -8,7 +8,7 @@ A [run](../runs/runs.md) is the results of testing one unit under test (UUT) onc
 
 ## Example session
 
-The [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites) tests two units at the same time. The tree shows one session of the example, started with `--uut-serials left=SN-A,right=SN-B` on the command line instead of in `pytest.ini`:
+The [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites) tests two units at the same time. The tree shows one session of the example, started with `--uut-serial-numbers left=SN-A,right=SN-B` on the command line instead of in `pytest.ini`:
 
 ```text
 Session 012b0c2e

@@ -558,7 +558,7 @@ def test_a_refused_name_is_said_plainly(tmp_path: Path) -> None:
     ws = _project(tmp_path)
     with pytest.raises(Refused) as refused:
         _ed(ws).rename_prompt("shift", "uut_serial")
-    assert "--uut-serial" in str(refused.value)
+    assert "--uut-serial-number" in str(refused.value)
     assert "validation error" not in str(refused.value)
 
 

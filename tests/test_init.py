@@ -237,7 +237,7 @@ class TestInitProject:
         # Lets TesterKit see that an assert passed without pytest's private settings cache.
         assert "enable_assertion_pass_hook = true" in pyproject
         assert "--station" not in pyproject
-        assert "--uut-serial" not in pyproject
+        assert "--uut-serial-number" not in pyproject
 
     def test_bench_part_pins_use_designator_and_type(self, tmp_path):
         """The example part has no id and its pin carries designator, net and type."""

@@ -37,7 +37,7 @@ Work that happens again and again and whose results you report, such as a correl
 The profile `line` asks for production. You can run it in different ways. `--rehearse` and `--test-phase development` are options you add to the `pytest` command:
 
 ```bash
-pytest -v --test-profile line --uut-serial PB-0001 --rehearse
+pytest -v --test-profile line --uut-serial-number PB-0001 --rehearse
 ```
 
 | | The real run | `--rehearse` | `--test-phase development` |

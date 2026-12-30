@@ -135,7 +135,7 @@ def test_two_fitting_fixtures_in_ci_fail_at_once_naming_use_auto_answers(
         "import testerkit.execution._git as git\ngit.commit_problems = lambda *a, **k: []\n"
     )
 
-    result = run_pytest(pytester, "--test-phase=production", "--uut-serial=S1")
+    result = run_pytest(pytester, "--test-phase=production", "--uut-serial-number=S1")
 
     output = _output(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR, output
@@ -159,7 +159,7 @@ def test_a_stop_at_the_fixture_question_is_reported_as_a_stop(
         "helpers.ask = _stop\n"
     )
 
-    result = run_pytest(pytester, "--test-phase=production", "--uut-serial=S1")
+    result = run_pytest(pytester, "--test-phase=production", "--uut-serial-number=S1")
 
     output = _output(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR, output
@@ -292,7 +292,7 @@ def test_headless_non_development_phase_with_two_fits_is_the_same_error(
     _project(pytester, _PINS, "bench", "bench_hv")
     pytester.runpytest_subprocess  # noqa: B018 - asking needs a tty; headless must fail alike
 
-    result = run_pytest(pytester, "--test-phase=production", "--uut-serial=S1")
+    result = run_pytest(pytester, "--test-phase=production", "--uut-serial-number=S1")
 
     output = _output(result)
     assert result.ret != pytest.ExitCode.OK

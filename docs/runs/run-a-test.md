@@ -7,7 +7,7 @@ You start a [run](runs.md) from the command line and choose what it uses. You ne
 Start in the project folder, the one with `testerkit.yaml`. Some lines are left out here and below:
 
 ```text
-$ pytest --uut-serial=SN001
+$ pytest --uut-serial-number=SN001
 profile:  development   (default_profile)
 station:  bench_01   (default_station)
 part:  buck_3v3   (the only part definition)
@@ -30,7 +30,7 @@ You can also start `pytest` in a folder inside the project, such as `tests/`. Th
 A [sequence](../sequences/sequences.md) lists the tests in order, and a [profile](../profiles/profiles.md) changes its settings for one situation. This uses the limits of the `production` profile:
 
 ```text
-$ pytest --uut-serial=SN001 --test-profile=production --test-phase=development
+$ pytest --uut-serial-number=SN001 --test-profile=production --test-phase=development
 profile:  production   (--test-profile)
 sequence:  rail   (from profile production)
 testerkit: phase 'development'
@@ -58,7 +58,7 @@ Here `fixture` is pytest's word for a value that a test function takes as an arg
 The [station](../stations/stations.md) is the file that lists the bench's instruments, and the [fixture](../fixtures/fixtures.md) is the file that says how the unit is wired to them. To name them:
 
 ```bash
-pytest --uut-serial=SN001 --station=bench_01 --fixture=buck_3v3_bench
+pytest --uut-serial-number=SN001 --station=bench_01 --fixture=buck_3v3_bench
 ```
 
 A name without a file stops the start and lists the files there are:
@@ -70,7 +70,7 @@ ERROR: --station: --station 'bench_9' matches no station definition (found: benc
 
 ## Unit
 
-`--uut-serial` records which unit you tested. In `development` you can leave it out; other phases ask for it by default. If the project describes several products, add `--uut-part-number` and, for several revisions, `--uut-revision`. [Unit identity](unit-identity.md) has the details.
+`--uut-serial-number` records which unit you tested. In `development` you can leave it out; other phases ask for it by default. If the project describes several products, add `--uut-part-number` and, for several revisions, `--uut-revision`. [Unit identity](unit-identity.md) has the details.
 
 ## Partial sequence
 

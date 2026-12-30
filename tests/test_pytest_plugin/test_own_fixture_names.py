@@ -164,7 +164,7 @@ def test_a_wrapped_wiring_fixture_still_reserves(pytester: pytest.Pytester, reso
         (folder / f"test_{form}.py").write_text(_RESERVED.format(form=form))
 
     # No ``--fixture``: it is chosen only because the tests count as taking ``pins``.
-    result = run_pytest(pytester, "--station=bench", f"--uut-serial={uuid4().hex}")
+    result = run_pytest(pytester, "--station=bench", f"--uut-serial-number={uuid4().hex}")
 
     result.assert_outcomes(passed=len(_WRAPS))
 
@@ -185,7 +185,9 @@ def test_a_lookup_that_cannot_be_seen_is_refused_before_it_reaches_anything(
         'def test_plain(request):\n    request.getfixturevalue("pins")\n'
     )
 
-    result = run_pytest(pytester, "--station=bench", "--fixture=mx", f"--uut-serial={uuid4().hex}")
+    result = run_pytest(
+        pytester, "--station=bench", "--fixture=mx", f"--uut-serial-number={uuid4().hex}"
+    )
 
     result.assert_outcomes(passed=1, errors=1)
     result.stdout.fnmatch_lines(["*take it as an argument: `def pins(pins):`*"])

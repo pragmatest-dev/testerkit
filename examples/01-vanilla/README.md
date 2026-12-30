@@ -70,7 +70,7 @@ lifts it out of `conftest.py` and into station YAML.
 
 ```bash
 cd examples/01-vanilla
-uv run pytest --uut-serial=bob -v
+uv run pytest --uut-serial-number=bob -v
 ```
 
 > **No real serial yet?** Use anything memorable — `bob`, `proto-1`,
