@@ -44,7 +44,11 @@ function item(label, options = {}) {
   const state = vscode.TreeItemCollapsibleState;
   const it = new vscode.TreeItem(label, children ? (open ? state.Expanded : state.Collapsed) : state.None);
   Object.assign(it, rest);
-  if (rest.description) it.description = rest.description.split('\n')[0];  // A row is one line; the tooltip has the rest.
+  if (rest.description?.includes('\n')) {  // A row is one line; the tooltip has the rest.
+    it.description = rest.description.split('\n')[0];
+    const more = rest.description.slice(it.description.length);
+    if (!rest.tooltip?.includes(more)) it.tooltip = [rest.tooltip, rest.description].filter(Boolean).join('\n\n');
+  }
   if (icon) it.iconPath = new vscode.ThemeIcon(icon, color && new vscode.ThemeColor(color));
   it.children = children;
   return it;
@@ -109,8 +113,9 @@ const sequenceId = (file) => path.basename(file).replace(/\.ya?ml$/, '');
 /** A step's name in a run, with its file when a test of another file has the same one. */
 function stepName(step, steps) {
   const name = step.step_path || step.step_name;
-  const shared = steps.some((s) => (s.step_path || s.step_name) === name && s.step_target !== step.step_target);
-  return shared && step.step_target ? `${name} (${step.step_target.split('::')[0]})` : name;
+  const file = (s) => (s.step_target || '').split('::')[0];
+  const shared = steps.some((s) => (s.step_path || s.step_name) === name && file(s) !== file(step));
+  return shared && file(step) ? `${name} (${file(step)})` : name;
 }
 
 /** The bad readings of an attempt that still count. A sweep's vectors share one attempt, and only the one
