@@ -233,6 +233,30 @@ def _auto_traceability(name: str) -> dict[str, Any]:
     return result
 
 
+def _characteristic_to_save(
+    name: str, of_the_limit: str | None, spec: Any, refused: ConfigError | None
+) -> tuple[str | None, ConfigError | None]:
+    """The characteristic that the row of reading *name* saves, for pytest's verbs and for
+    ``TestHarness``, and why the reading is refused.
+
+    It is the limit's, else the one the call names, else the one the reading is named after,
+    else the one the loop or the test's marker names. One that the part doesn't have refuses
+    the reading. A reading already *refused* keeps only what its name says.
+    """
+    named = characteristic_of_the_call()
+    of_its_name = None
+    if spec is not None and get_active_connection() is None and name in spec.part.characteristics:
+        of_its_name = name
+    if refused is None and spec is not None:
+        for char_id in (of_the_limit, named):
+            if char_id and char_id not in spec.part.characteristics:
+                refused = unknown_characteristic_error(spec.part, char_id, field=name)
+    if refused is not None:
+        return of_its_name, refused
+    found = of_the_limit or named or of_its_name
+    return found or (None if spec is None else _characteristic_of_the_reading()), None
+
+
 def _resolve_measurement_limit(
     name: str,
     inline_any: bool,
@@ -1548,16 +1572,14 @@ class RunScope:
                     resolved_limit = limit_in_unit(resolved_limit, unit)
             except ConfigError as exc:
                 resolved_limit, refused = None, exc
-        spec = get_active_part_context()
-        if refused is None and spec is not None:
-            of_the_limit = None if resolved_limit is None else resolved_limit.characteristic
-            for char_id in (of_the_limit, characteristic_of_the_call()):
-                if char_id and char_id not in spec.part.characteristics:
-                    refused = unknown_characteristic_error(spec.part, char_id, field=name)
-                    resolved_limit = None
-                    break
+        characteristic, refused = _characteristic_to_save(
+            name,
+            None if resolved_limit is None else resolved_limit.characteristic,
+            get_active_part_context(),
+            refused,
+        )
         if refused is not None:
-            outcome = Outcome.ERRORED
+            resolved_limit, outcome = None, Outcome.ERRORED
 
         # Ensure a step exists *before* the dedup check — otherwise the
         # check runs against stale state and ``start_step`` (auto-called
@@ -1577,7 +1599,6 @@ class RunScope:
         nom: float | None = None
         cmp_str: str | None = None
         meas_unit: str | None = None
-        meas_char_id: str | None = None
         meas_spec_ref: str | None = None
 
         if resolved_limit is not None:
@@ -1585,9 +1606,8 @@ class RunScope:
             limit_high = resolved_limit.high
             nom = numeric_nominal(resolved_limit)
             meas_unit = resolved_limit.unit
-            meas_char_id = resolved_limit.characteristic
             if limit is None:  # an explicit limit's characteristic only labels the row
-                _refuse_another_pin(name, meas_char_id)
+                _refuse_another_pin(name, resolved_limit.characteristic)
             meas_spec_ref = resolved_limit.spec_ref
             cmp_str = _stringify_comparator(resolved_limit.comparator)
 
@@ -1610,10 +1630,7 @@ class RunScope:
             limit_high=limit_high,
             limit_nominal=nom,
             limit_comparator=cmp_str,
-            characteristic=meas_char_id
-            or (None if refused else characteristic_of_the_call())
-            or trace.get("characteristic")
-            or (None if spec is None or refused else _characteristic_of_the_reading()),
+            characteristic=characteristic,
             spec_ref=meas_spec_ref or trace.get("spec_ref"),
             uut_pin=trace.get("uut_pin"),
             instrument_role=trace.get("instrument_role"),

@@ -8,6 +8,11 @@ import uuid
 
 import pytest
 
+from testerkit.config_errors import ConfigError
+from testerkit.execution.harness import TestHarness
+from testerkit.models.test_config import Limit
+from testerkit.parts.context import PartContext
+from testerkit.store import load_part
 from tests.test_execution.inner_run import Recorded, run_pytest
 from tests.test_execution.test_sequence_run import INI, read_back
 
@@ -189,4 +194,15 @@ def test_a_characteristic_the_test_names_is_saved_and_meets_it(
 def test_a_characteristic_the_part_lacks_is_an_error(pytester: pytest.Pytester, call: str) -> None:
     result = _named_run(pytester, f"def test_rail(measure):\n    {call}\n")
     result.assert_outcomes(failed=1)
-    assert "characteristic 'v_rial' is not on part" in "\n".join(result.outlines)
+    out = "\n".join(result.outlines)
+    assert "characteristic 'v_rial' is not on part" in out and "did you mean 'v_rail'?" in out
+
+
+def test_the_harness_saves_the_characteristic_as_pytest_does(pytester: pytest.Pytester) -> None:
+    _project(pytester, required=False)
+    harness = TestHarness(part_context=PartContext(load_part(pytester.path / "parts/buck.yaml")))
+    limit = {"low": 3, "high": 4, "unit": "V", "characteristic": "v_rial"}
+    with harness.run_vector(harness.vectors[0]):
+        assert harness.measure("v_rail", 3.3).characteristic == "v_rail"
+        with pytest.raises(ConfigError, match="did you mean 'v_rail'"):
+            harness.measure("a", 3.3, limit=Limit(**limit))
