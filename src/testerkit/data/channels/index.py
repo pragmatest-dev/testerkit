@@ -30,7 +30,6 @@ import pyarrow.ipc as ipc
 
 from testerkit.config_errors import warn
 from testerkit.data import _index_epoch
-from testerkit.data import old_names as _old_names  # noqa: F401  (reads 0.7 segments)
 from testerkit.data._catalog_keys import (
     CHANNEL_SAMPLE_KEY,
     SAMPLE_WIRING_COL,
@@ -51,6 +50,9 @@ from testerkit.data.channels.models import (
     wiring_tag,
 )
 from testerkit.data.channels.window import decode_value_column, dedup_on_sample_offset, m4_table
+
+# Importing it also registers the reading of 0.7 segments.
+from testerkit.data.old_names import record_columns
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
     SchemaVersionRefused,
@@ -711,19 +713,19 @@ class ChannelIndex:
         """
         out: list[dict[str, Any]] = []
         record = is_record_segment(table.schema)
+        columns = record_columns(table.schema, cls._INDEX_ENVELOPE)
+        method = columns.method if record else "driver_method"
+        interval = columns.interval if record else "sample_interval_seconds"
         for r in table.to_pylist():
-            if not record:
-                payload = r["value"]
-            else:
-                payload = {k: v for k, v in r.items() if k not in cls._INDEX_ENVELOPE}
+            payload = {name: r[name] for name in columns.fields} if record else r["value"]
             out.append(
                 {
                     "channel_id": channel_id,
                     "session_id": r.get("session_id"),
                     "received_at": r.get("received_at"),
                     "sampled_at": r.get("sampled_at"),
-                    "driver_method": r.get("driver_method") or "",
-                    "sample_interval_seconds": r.get("sample_interval_seconds"),
+                    "driver_method": r.get(method) or "",
+                    "sample_interval_seconds": r.get(interval) if interval else None,
                     "value": encode_value(payload),
                     # Carry the segment's sample_offset into the index so a scanned row
                     # dedups against the same sample in the live overlay (else the

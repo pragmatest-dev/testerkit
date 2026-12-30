@@ -133,6 +133,7 @@ from testerkit.data.live_rows import (
     LivePushResponse,
     LiveSyncState,
 )
+from testerkit.data.old_names import record_columns, without_record_fields
 from testerkit.data.retention import (
     FORWARD_LOCK_SUFFIX,
     FORWARD_TOKEN_KEY,
@@ -804,11 +805,14 @@ def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
     def _col(name, typ):  # noqa: ANN001, ANN202 — pa arrays, local helper
         return table.column(name) if name in names else pa.array([None] * n, type=typ)
 
+    method, interval = "driver_method", "sample_interval_seconds"
     if not is_record_segment(table.schema):
         value_col = table.column("value")
     else:
+        columns = record_columns(table.schema, _SEGMENT_ENVELOPE)
+        method, interval = columns.method, columns.interval
         rows = table.to_pylist()
-        payloads = [{k: v for k, v in r.items() if k not in _SEGMENT_ENVELOPE} for r in rows]
+        payloads = [{name: r[name] for name in columns.fields} for r in rows]
         value_col = pa.array([encode_value(p) for p in payloads], type=pa.utf8())
 
     wire = pa.table(
@@ -816,9 +820,9 @@ def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
             "received_at": _col("received_at", pa.timestamp("us", tz="UTC")),
             "sampled_at": _col("sampled_at", pa.timestamp("us", tz="UTC")),
             "value": value_col,
-            "driver_method": _col("driver_method", pa.utf8()),
+            "driver_method": _col(method, pa.utf8()),
             "session_id": _col("session_id", pa.utf8()),
-            "sample_interval_seconds": _col("sample_interval_seconds", pa.float64()),
+            "sample_interval_seconds": _col(interval, pa.float64()),
             "sample_offset": _col("sample_offset", pa.int64()),
         }
     )
@@ -826,7 +830,7 @@ def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
     # can read value_type/units at ingest — single-sourced with the local index.
     meta = table.schema.metadata
     if meta:
-        wire = wire.replace_schema_metadata(meta)
+        wire = wire.replace_schema_metadata(without_record_fields(meta))
     return wire
 
 

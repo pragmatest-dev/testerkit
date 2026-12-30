@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import pyarrow as pa
+import pyarrow.ipc as ipc
 import pytest
 
+from testerkit.cli.forward_cmd import _channel_wire_table
+from testerkit.data.channels.index import ChannelIndex
 from testerkit.data.old_names import upgrade_channel_record, upgrade_channel_table
+from testerkit.replication import read_closed_channel_segments
 
 
 def _segment(value_type: str, *values: tuple[str, pa.Array]) -> pa.Table:
@@ -136,3 +141,73 @@ def test_a_forwarded_numpy_text_is_a_single_value() -> None:
 
     assert _value_type(upgraded) == "str"
     assert "sample_interval_seconds" in upgraded.column_names
+
+
+def _record_segment(record: dict[str, Any]) -> pa.Table:
+    """A record as 0.7.4 saves it: the fields, then TesterKit's own ``source_method``. A field
+    called ``source_method`` also took the value of TesterKit's own."""
+    now = pa.array([datetime.now(UTC)], pa.timestamp("us", tz="UTC"))
+    columns = [("received_at", now), ("sampled_at", now)]
+    columns += [(name, pa.array([value])) for name, value in record.items()]
+    columns += [
+        ("source_method", pa.array([record.get("source_method", "observe")])),
+        ("session_id", pa.array(["0123456789abcdef"])),
+        ("sample_offset", pa.array([0])),
+    ]
+    descriptor = json.dumps({"channel_id": "c", "value_type": "struct", "site": ""})
+    return pa.Table.from_arrays(
+        [array for _, array in columns],
+        names=[name for name, _ in columns],
+        metadata={"testerkit.channel_descriptor": descriptor, "schema_version": "0.2"},
+    )
+
+
+_RECORDS = {
+    "driver_method": {"driver_method": "mine", "a": 1.0},
+    "sample_interval_seconds": {"sample_interval_seconds": "mine", "a": 1.0},
+    "all": {
+        "driver_method": "mine",
+        "sample_interval_seconds": 0.5,
+        "source_method": "s",
+        "sample_interval": 2.0,
+    },
+    "source_method_last": {"driver_method": "mine", "source_method": "s"},
+}
+
+
+def _saved(channels_dir: Path, record: dict[str, Any]) -> None:
+    path = channels_dir / "2026-12-01" / "c_01234567.arrow"
+    path.parent.mkdir(parents=True)
+    table = _record_segment(record)
+    with pa.OSFile(str(path), "wb") as sink, ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
+
+
+@pytest.mark.parametrize("record", _RECORDS.values(), ids=_RECORDS)
+def test_a_saved_record_is_read_with_every_field(tmp_path: Path, record: dict) -> None:
+    _saved(tmp_path, record)
+    index = ChannelIndex(tmp_path)
+    index.open()
+    try:
+        table = index.query(
+            "c", session_id=None, start=None, end=None, last_n=None, max_points=None
+        )
+    finally:
+        index.close()
+
+    (value,) = table.column("value").to_pylist()
+    assert (json.loads(value) if isinstance(value, str) else value) == record
+
+
+@pytest.mark.parametrize("record", _RECORDS.values(), ids=_RECORDS)
+def test_a_saved_record_is_forwarded_with_every_field(tmp_path: Path, record: dict) -> None:
+    _saved(tmp_path, record)
+
+    (segment,) = read_closed_channel_segments(tmp_path, set())
+    wire = _channel_wire_table(segment)
+
+    assert [json.loads(v) for v in wire.column("value").to_pylist()] == [record]
+    for table in (segment.table, wire, upgrade_channel_table(wire)):
+        assert len(set(table.column_names)) == len(table.column_names)
+    own = record.get("source_method", "")  # 0.7's default, "observe", is no driver method
+    assert wire.column("driver_method").to_pylist() == [own]

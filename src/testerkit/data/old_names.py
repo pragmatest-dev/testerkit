@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NamedTuple
 
 import pyarrow as pa
 
@@ -415,6 +415,38 @@ def _channel_value_type(value_type: str, column_type: pa.DataType | None) -> str
     return "list" if value_type == "array:any" else value_type
 
 
+# The fields of a 0.7 record, listed by the upgrade: they can have the names of our own columns.
+_RECORD_FIELDS = b"testerkit.record_fields"
+
+
+class RecordColumns(NamedTuple):
+    """Which columns of a record segment are its fields and which are TesterKit's own."""
+
+    fields: list[str]
+    method: str
+    interval: str | None
+
+
+def record_columns(schema: pa.Schema, envelope: frozenset[str]) -> RecordColumns:
+    """The columns of a record segment. ``envelope`` is the names of TesterKit's own columns in
+    a segment of the current format, which tells the fields of any record but one of 0.7."""
+    saved = (schema.metadata or {}).get(_RECORD_FIELDS)
+    if saved is None:
+        fields = [name for name in schema.names if name not in envelope]
+        return RecordColumns(fields, "driver_method", "sample_interval_seconds")
+    fields = json.loads(saved)
+    return RecordColumns(
+        fields,
+        "source_method" if "driver_method" in fields else "driver_method",
+        None if "sample_interval_seconds" in fields else "sample_interval_seconds",
+    )
+
+
+def without_record_fields(metadata: dict[bytes, bytes]) -> dict[bytes, bytes]:
+    """*metadata* for a table whose records are no longer in columns."""
+    return {key: value for key, value in metadata.items() if key != _RECORD_FIELDS}
+
+
 def _is_single_value_saved_as_struct(table: pa.Table) -> bool:
     """Whether a file 0.7 called ``struct`` holds single values: a NumPy number or text, such
     as ``np.float32``, was saved with the columns of an array, and no list in them.
@@ -456,6 +488,8 @@ def upgrade_channel_table(table: pa.Table) -> pa.Table:
     metadata = dict(table.schema.metadata or {})
     if metadata.get(b"schema_version") == CURRENT_SCHEMA_VERSION[SchemaStore.CHANNELS].encode():
         return table
+    if _RECORD_FIELDS in metadata:  # upgraded before
+        return table
     saved_metadata = dict(metadata)
     column_type = table.schema.field("value").type if "value" in names else None
     record = False
@@ -476,9 +510,18 @@ def upgrade_channel_table(table: pa.Table) -> pa.Table:
 
     renamed: dict[int, tuple[str, pa.Array | pa.ChunkedArray]] = {}
     method_at = _source_method_column(names)
+    own_method_twice = False
     if (at := method_at) is not None:
+        method = _CHANNEL_NAMES["source_method"]
+        if record:
+            fields = names[2:at]  # after ``received_at`` and ``sampled_at``
+            metadata[_RECORD_FIELDS] = json.dumps(fields).encode()
+            if method in fields:  # ours keeps its old name, so that no name is there twice
+                method = "source_method"
+                # A field of that name took the value of ours: ours holds nothing more.
+                own_method_twice = method in fields
         methods = [_driver_method(m) for m in table.column(at).to_pylist()]
-        renamed[at] = (_CHANNEL_NAMES["source_method"], pa.array(methods, pa.utf8()))
+        renamed[at] = (method, pa.array(methods, pa.utf8()))
     # The spacing of an array is beside ``value``. In a record it is a field, unless it comes
     # after TesterKit's own columns, as ``forward`` writes it.
     if "sample_interval" in names and "value" in names:
@@ -496,6 +539,8 @@ def upgrade_channel_table(table: pa.Table) -> pa.Table:
         return table
     for at, (new, values) in renamed.items():
         table = table.set_column(at, pa.field(new, values.type), values)
+    if own_method_twice and method_at is not None:
+        table = table.remove_column(method_at)
     return table.replace_schema_metadata(metadata or None)
 
 
