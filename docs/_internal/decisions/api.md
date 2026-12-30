@@ -126,3 +126,9 @@ code": a saved row needs the prefix (`cal_due`, `step_message`), and in a class 
 HTTP API and MCP, in place of `OK` and `FAIL`. *Why:* its counts already say `passed` and `failed`; whoever
 looked for the files that are `failed` found none. *Considered:* `valid` and `invalid`, a third pair beside the
 counts. *Part of #249.*
+
+**Y381 – `metrics summary` becomes `metrics yield` (2026-12-30),** in the command, the HTTP API
+(`/metrics/yield`) and the MCP tool (`action="yield"`). The old name is an error that gives the new one.
+*Why:* the same view is the Yield tab on the screen, and every other view has one name on all surfaces.
+`time-loss` in commands and addresses and `time_loss` as a value stay: each is the normal spelling there.
+*Decides #248.*
