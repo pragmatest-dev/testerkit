@@ -25,10 +25,12 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
 from testerkit.data.models import Outcome
+from testerkit.data.step_names import with_file_buckets
 from testerkit.models.enums import Comparator
 
 # ---------------------------------------------------------------------------
@@ -259,6 +261,7 @@ class ParetoRow(BaseModel):
     part: str
     station: str
     step_name: str | None = None
+    step_target: str | None = None
     measurement_name: str | None = None
     total_count: int
     fail_count: int
@@ -268,10 +271,23 @@ class ParetoRow(BaseModel):
         """Normalize to the shared failure-pareto display shape."""
         return {
             "bucket": f"{self.step_name or ''}: {self.measurement_name or ''}",
+            "step_target": self.step_target,
             "failed_count": self.fail_count,
             "total": self.total_count,
             "fail_rate_pct": self.fail_rate,
         }
+
+
+def pareto_buckets(rows: list[ParetoRow]) -> list[dict[str, Any]]:
+    """The rows in the shared failure-pareto display shape, the file added to the buckets that
+    two files share."""
+    buckets = with_file_buckets([row.to_bucket_dict() for row in rows])
+    # Two classes of one file can hold one test and reading name: those rows add the target.
+    read = [(r.part, r.station, b["bucket"]) for r, b in zip(rows, buckets, strict=True)]
+    for row, key, bucket in zip(rows, read, buckets, strict=True):
+        if read.count(key) > 1 and row.step_target:
+            bucket["bucket"] = f"{bucket['bucket']} [{row.step_target}]"
+    return buckets
 
 
 class PpkRow(BaseModel):

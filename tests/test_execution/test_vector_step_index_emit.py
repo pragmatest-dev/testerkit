@@ -44,15 +44,19 @@ class FakeRunScope:
         self.test_run = FakeTestRun(run_id)
         self._current_step_index = step_index
         self._step_enclosing: list[Any] = []
-        self._occurrences: dict[tuple[str, int | None, int], int] = {}
+        self._occurrences: dict[tuple[str, str | None, int | None, int], int] = {}
 
     def announce_vector(self, vector: Any) -> None:
         pass
 
     def next_vector_occurrence(
-        self, step_path: str, vector_outer_index: int | None, vector_index: int
+        self,
+        step_path: str,
+        step_target: str | None,
+        vector_outer_index: int | None,
+        vector_index: int,
     ) -> int:
-        key = (step_path, vector_outer_index, vector_index)
+        key = (step_path, step_target, vector_outer_index, vector_index)
         n = self._occurrences.get(key, 0)
         self._occurrences[key] = n + 1
         return n

@@ -43,8 +43,8 @@ Concept page: [Pareto](../analysis/pareto.md)
 | Grouped by | Failed | Total | One row for |
 |---|---|---|---|
 | `part` | `failed` and `errored` runs | runs that have ended, with or without readings | each part number |
-| `step` | `failed` and `errored` attempts | attempts of the step, in runs that have ended | each step path |
-| `measurement` | `failed` readings | readings | each part, station, step and measurement name |
+| `step` | `failed` and `errored` attempts | attempts of the step, in runs that have ended | each step path; without a sequence, each step path and file |
+| `measurement` | `failed` readings | readings | each part, station, step and measurement name; without a sequence, a step is its name and file |
 
 - **Rate:** failed / total. By step, skipped attempts are in the total.
 - **Without a value:** a run without a part number has no row by part, and a step without a path has none by step.

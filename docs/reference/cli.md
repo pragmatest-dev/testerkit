@@ -686,6 +686,7 @@ Cells of one measurement over a window of station days (each station's local cal
 | `--sequence-id` | `text` | Only this sequence. |
 | `--input-set-codes` | `text` | Only these input sets, by their input_set_code from testerkit_input_sets. |
 | `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -709,6 +710,7 @@ The cells of testerkit_input_set_cells one station day at a time, oldest first.
 | `--sequence-id` | `text` | Only this sequence. |
 | `--input-set-codes` | `text` | Input sets to follow over the days, one to ten, by their input_set_code from testerkit_input_sets. |
 | `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -739,6 +741,7 @@ Raw measurement rows of one cell, from a testerkit_input_set_cells row.
 | `--limit-high` | `float` | Only readings that were judged with this upper limit. |
 | `--limit-comparator` | `text` | Only readings that were judged with this comparator. |
 | `--cell` | `text` | One row of testerkit_input_set_cells exactly as returned, in place of the separate filters. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -754,6 +757,7 @@ The input sets seen on one measurement.
 | `--measurement-name` | `text` | Name of the measurement. |
 | `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
 | `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 

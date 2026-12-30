@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from testerkit.data.step_names import target_file
+
 # How a measurement's limit reads, by comparator. Any other (or none) is an inclusive range.
 _LIMIT_TEXT = {
     "EQ": "== {nominal}",
@@ -74,7 +76,7 @@ def conditions_text(inputs: Mapping[str, Any]) -> str:
 
 
 def _step_of(row: Any) -> tuple[Any, ...]:
-    return (row.run_id, row.step_path, row.vector_outer_index)
+    return (row.run_id, row.step_path, row.step_target, row.vector_outer_index)
 
 
 def last_attempts(steps: Sequence[Any]) -> list[Any]:
@@ -116,13 +118,28 @@ def observed_lines(step: Any, steps: list[Any], vectors: list[Any]) -> list[str]
     """
 
     def record(row: Any) -> tuple[Any, ...]:
-        return (row.step_path, row.step_retry, row.step_index, row.vector_outer_index)
+        return (
+            row.step_path,
+            row.step_target,
+            row.step_retry,
+            row.step_index,
+            row.vector_outer_index,
+        )
 
     def told(rows: list[Any]) -> set[tuple[str, str]]:
         return {(n, repr(v)) for row in rows for n, v in (row.outputs or {}).items()}
 
     inside = f"{step.step_path}/"
-    below = told([r for r in [*steps, *vectors] if (r.step_path or "").startswith(inside)])
+    # Of two classes of one name in different files, only this one's tests.
+    file = target_file(step.step_target)
+    below = told(
+        [
+            r
+            for r in [*steps, *vectors]
+            if (r.step_path or "").startswith(inside)
+            and (not file or target_file(r.step_target) in ("", file))
+        ]
+    )
 
     def lines_of(outputs: dict[str, Any], shown: set[tuple[str, str]]) -> str:
         return values_text({n: v for n, v in outputs.items() if (n, repr(v)) not in shown})

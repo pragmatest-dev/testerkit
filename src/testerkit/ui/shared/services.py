@@ -1663,7 +1663,7 @@ def get_running_sites(run_ids: list[str]) -> list[LaunchSite]:
         found = rq._query_dicts(f"SELECT * FROM runs WHERE run_id IN ({ids})")  # noqa: SLF001
     with StepsQuery() as sq:
         steps = sq._query_dicts(  # noqa: SLF001 — documented escape hatch
-            "SELECT run_id, step_name, step_path, step_type, step_index, step_retry, "
+            "SELECT run_id, step_name, step_path, step_target, step_type, step_index, step_retry, "
             f"vector_index, started_at, ended_at, outcome FROM steps WHERE run_id IN ({ids}) "
             "ORDER BY step_index, step_retry"
         )
@@ -1681,9 +1681,9 @@ def _launch_sites(runs: list[RunRow], steps: list[StepRow]) -> list[LaunchSite]:
             if s.run_id == run.run_id and s.vector_index is None and s.step_type != "sequence"
         ]
         # One row per logical step: its latest attempt (a retry is the same step).
-        latest: dict[str, Any] = {}
+        latest: dict[tuple[str, str | None], Any] = {}
         for s in sorted(own, key=lambda row: row.step_retry or 0):
-            latest[s.step_path or s.step_name or ""] = s
+            latest[s.step_path or s.step_name or "", s.step_target] = s
         logical = list(latest.values())
         running = next((s for s in logical if s.started_at and not s.ended_at), None)
         ended = [s for s in own if s.ended_at]
@@ -1741,7 +1741,7 @@ def step_counts(run_ids: list[str]) -> dict[str, int]:
         return {}
     ids = ", ".join(f"'{sql_escape(r)}'" for r in run_ids)
     sql = f"""
-        SELECT run_id, COUNT(DISTINCT (step_path, vector_outer_index)) AS steps
+        SELECT run_id, COUNT(DISTINCT (step_path, step_target, vector_outer_index)) AS steps
         FROM steps WHERE run_id IN ({ids}) GROUP BY run_id
     """
     with StepsQuery() as q:

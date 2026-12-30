@@ -32,8 +32,10 @@ from testerkit.data._sql_helpers import (
 )
 from testerkit.data.backends._row_helpers import _decode_io_maps
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.measurement_projection import identity_target_expr
 from testerkit.data.read_models import station_day_expr
 from testerkit.data.run_ids import in_run, resolve_run_id
+from testerkit.data.step_names import target_file, with_file_buckets
 
 logger = logging.getLogger(__name__)
 
@@ -61,11 +63,14 @@ def _step_io_join(alias: str, table: str, where: str) -> str:
     its last value instead of failing the query. ``step_index`` is not part of
     the grain: a call-group vector's IO rows can carry a different ``step_index``
     than its vector row."""
-    keys = "run_id, step_path, step_retry, vector_index, vector_outer_index, vector_retry"
+    keys = (
+        "run_id, step_path, step_target, step_retry, vector_index, vector_outer_index, vector_retry"
+    )
     return f"""
         LEFT JOIN ({io_map_select(table, keys, "io_map", where)}) AS {alias}
             ON {alias}.run_id = s.run_id
             AND {alias}.step_path IS NOT DISTINCT FROM s.step_path
+            AND {alias}.step_target IS NOT DISTINCT FROM s.step_target
             AND {alias}.step_retry = s.step_retry
             AND {alias}.vector_index IS NOT DISTINCT FROM s.vector_index
             AND {alias}.vector_outer_index IS NOT DISTINCT FROM s.vector_outer_index
@@ -380,7 +385,8 @@ class StepsQuery:
         profile: str | list[str] | None = None,
         sequence: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
-        """Failure pareto of failing steps grouped by ``step_path``.
+        """Failure pareto of failing steps grouped by ``step_path``, and without a sequence
+        by ``step_target`` too.
 
         Cross-run aggregate: which test step name has the most
         failures across the matching set of runs. Same semantic as
@@ -414,9 +420,11 @@ class StepsQuery:
             sequence=sequence,
         )
         where = " AND ".join([*clauses, "COALESCE(steps.step_path, '') != ''"])
-        return self._query_dicts(f"""
+        target = identity_target_expr("steps.", "runs.")
+        rows = self._query_dicts(f"""
             SELECT
                 steps.step_path AS bucket,
+                {target} AS step_target,
                 COUNT(*) FILTER (WHERE steps.outcome IN ('failed', 'errored')) AS failed_count,
                 COUNT(*) AS total,
                 CAST(
@@ -427,11 +435,12 @@ class StepsQuery:
             FROM steps
             JOIN runs USING (run_id)
             WHERE {where}
-            GROUP BY steps.step_path
+            GROUP BY steps.step_path, {target}
             HAVING failed_count > 0
-            ORDER BY failed_count DESC, total DESC
+            ORDER BY failed_count DESC, total DESC, bucket, step_target
             LIMIT {int(top_n)}
         """)
+        return with_file_buckets(rows)
 
     def _failures_lack_value(
         self,
@@ -565,31 +574,37 @@ class StepsQuery:
         0..N, sharing the step's ``step_path``) are attached onto
         ``node.vectors`` rather than becoming siblings/children (which would
         show a swept step as N+1 same-named nodes). A step record is keyed by
-        ``(step_path, step_retry, vector_outer_index)`` so a method run under
+        ``(step_path, step_target, step_retry, vector_outer_index)`` so a method run under
         each outer sweep iteration keeps its own node and gets its own vectors.
 
         ``include_incomplete`` also returns the steps and vectors that are running or have
         not started.
         """
         run_id = resolve_run_id(run_id, self._query_dicts) or run_id
-        parent_anchor: dict[str, StepNode] = {}
-        node_by_key: dict[tuple[str, int, int | None], StepNode] = {}
+        anchors: dict[str, list[StepNode]] = {}
+        node_by_key: dict[tuple[str, str | None, int, int | None], StepNode] = {}
         roots: list[StepNode] = []
         nodes: list[tuple[str, StepNode]] = []
         for row in self.list_for_run(run_id, include_incomplete=include_incomplete):
             path = row.step_path or row.step_name or ""
-            key = (path, row.step_retry or 0, row.vector_outer_index)
+            key = (path, row.step_target, row.step_retry or 0, row.vector_outer_index)
             node = StepNode(step=row)
             node_by_key[key] = node
-            # Anchor parent attachment to the first node at a path; every
-            # execution (rerun / sweep variant) keeps its own node, so reruns
+            # Every execution (rerun / sweep variant) keeps its own node, so reruns
             # are never overwritten and lost.
-            parent_anchor.setdefault(path, node)
+            anchors.setdefault(path, []).append(node)
             nodes.append((path, node))
         # A step's ``step_index`` counts at its own level, so a group's steps can sort
         # ahead of the group's own row: attach once every row has its node.
         for path, node in nodes:
-            parent = parent_anchor.get(path.rsplit("/", 1)[0]) if "/" in path else None
+            # The first node at the parent path, and of two classes of one name in different
+            # files the one of this step's file.
+            above = anchors.get(path.rsplit("/", 1)[0], []) if "/" in path else []
+            own = target_file(node.step.step_target)
+            parent = next(
+                (n for n in above if target_file(n.step.step_target) == own),
+                above[0] if above else None,
+            )
             if parent is not None:
                 parent.children.append(node)
             else:
@@ -601,7 +616,9 @@ class StepsQuery:
         # the right per-outer method record).
         for vec_row in self.list_vectors_for_run(run_id, include_incomplete=include_incomplete):
             path = vec_row.step_path or vec_row.step_name or ""
-            node = node_by_key.get((path, vec_row.step_retry or 0, vec_row.vector_outer_index))
+            node = node_by_key.get(
+                (path, vec_row.step_target, vec_row.step_retry or 0, vec_row.vector_outer_index)
+            )
             if node is not None:
                 node.vectors.append(vec_row)
         return roots

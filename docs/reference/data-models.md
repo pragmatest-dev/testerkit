@@ -103,6 +103,7 @@ A test step with its instruments and measurements.
 | <a id="step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
 | <a id="step_retry"></a>`step_retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
+| <a id="step_target"></a>`step_target` | str or None |  | What the step runs, such as a test function with its file. |
 | <a id="vector_outer_index"></a>`vector_outer_index` | int or None |  | Number of the enclosing step's vector, when that step is repeated with several values. |
 
 ### `RunWarning`
@@ -196,7 +197,7 @@ One row from the `steps` table — full denormalized run + step context.
 | <a id="steprow-step_path"></a>`step_path` | str or None |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
 | <a id="steprow-step_retry"></a>`step_retry` | int or None |  | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="steprow-step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
-| <a id="step_target"></a>`step_target` | str or None |  | What the step runs: a test function, a sequence or the text of a prompt. |
+| <a id="steprow-step_target"></a>`step_target` | str or None |  | What the step runs: a test function, a sequence or the text of a prompt. |
 | <a id="step_type"></a>`step_type` | str or None |  | Kind of step: `test`, `action`, `prompt` or `sequence`. |
 | <a id="steprow-uut_serial_number"></a>`uut_serial_number` | str or None |  | Serial number of the unit. |
 | <a id="steprow-vector_index"></a>`vector_index` | int or None |  | Number of the vector within the step, counted from 0; empty for the step itself. |
@@ -280,6 +281,7 @@ See [Measurements](../tests/measurements.md).
 | <a id="measurementrow-step_retry"></a>`step_retry` | int or None |  | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="measurementrow-step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
 | <a id="step_started_at"></a>`step_started_at` | datetime or None |  | When the step started, in UTC. |
+| <a id="measurementrow-step_target"></a>`step_target` | str or None |  | What the step runs, such as a test function with its file. |
 | <a id="measurementrow-test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
 | <a id="measurementrow-testerkit_version"></a>`testerkit_version` | str or None |  | Version of TesterKit. |
 | <a id="measurementrow-uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`; in a run that an AI agent started, a number that the agent sent is `agent` or `agent_relayed` instead of `entered`. |

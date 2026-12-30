@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** without a sequence, tests with one name in different files are now different steps. They were saved as one step, with one outcome. In the results of a run, the failures by step, the history of a reading, rolled yield and the Measurements screen, each file's test counts by itself, and a list that shows both adds the file, as in `test_voltage (tests/test_a.py)`. Grouped answers from the queries, the HTTP API and the AI tools have a new `step_target` field that names the file and function; it is empty for a step of a sequence. In your own queries, group by `step_target` as well as `step_path`. HDF5 and TDMS exports give each such test its own group, named with its file. The step records of a run's answer have `step_target` too. The input-set reads (cells, days, values and sets; HTTP, AI tools, `testerkit` commands and Python) take an optional `step_target` to read one file's test. Runs that were already saved as merged stay merged.
 - **Breaking:** saved runs, events and channels have new names, with one new version of their formats (run file `0.3`, events `0.4`, channel file `0.3`). Data saved by 0.7.x still opens, under the new names. Scripts, filters and tools that read these names must change. Other tools that read a folder with files of both versions (DuckDB and pandas by default) show the renamed fields of one of them as empty, without a warning.
 
   | Where | Old | New |

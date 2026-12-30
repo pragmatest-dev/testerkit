@@ -22,6 +22,7 @@ from testerkit.api._mime import sniff_mime
 from testerkit.data.channels.window import m4_table
 from testerkit.data.files import get_filestore
 from testerkit.data.ref import parse_channel_uri
+from testerkit.data.step_names import with_files
 from testerkit.ui.components.artifact_viewer import (
     artifact_url,
     list_artifacts,
@@ -85,6 +86,7 @@ class SavedBy(NamedTuple):
     outer: int | None
     vector: int | None
     vector_retry: int
+    target: str | None = None  # tells tests of one name in different files apart
 
     @classmethod
     def of(cls, row: dict[str, Any]) -> SavedBy:
@@ -95,21 +97,30 @@ class SavedBy(NamedTuple):
             row.get("vector_outer_index"),
             row.get("vector_index"),
             row.get("vector_retry") or 0,
+            row.get("step_target"),
         )
+
+
+def step_names(rows: list[StepRow], by: str = "step_path") -> dict[tuple[str, str | None], str]:
+    """Each step's path (or ``by``: its name), by ``(path, step_target)``, with its file where
+    two files share it."""
+    keys = list(dict.fromkeys((getattr(s, by) or s.step_name or "", s.step_target) for s in rows))
+    return dict(zip(keys, with_files(keys), strict=True))
 
 
 def step_labels(rows: list[StepRow]) -> dict[SavedBy, str]:
     """What the page calls each step execution: its path, with the inputs when the step ran
     several vectors, and the number of a retry. Files and measurements share these names."""
     keys = [SavedBy.of(s.model_dump(include=_KEY_FIELDS)) for s in rows]
-    vectors: dict[str, set[tuple[int | None, int | None]]] = {}
+    names = step_names(rows)
+    vectors: dict[tuple[str, str | None], set[tuple[int | None, int | None]]] = {}
     for key in keys:
         if key.vector is not None:
-            vectors.setdefault(key.step, set()).add((key.outer, key.vector))
+            vectors.setdefault((key.step, key.target), set()).add((key.outer, key.vector))
     labels: dict[SavedBy, str] = {}
     for key, s in zip(keys, rows, strict=True):
-        label = key.step
-        if key.vector is not None and len(vectors[key.step]) > 1:
+        label = names[key.step, key.target]
+        if key.vector is not None and len(vectors[key.step, key.target]) > 1:
             label += f" ({format_values(s.inputs) or f'vector {key.vector}'})"
         if retry := key.step_retry + key.vector_retry:
             label += f", retry {retry}"
@@ -120,6 +131,7 @@ def step_labels(rows: list[StepRow]) -> dict[SavedBy, str]:
 _KEY_FIELDS = {
     "step_path",
     "step_name",
+    "step_target",
     "step_retry",
     "vector_outer_index",
     "vector_index",

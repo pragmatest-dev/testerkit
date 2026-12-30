@@ -23,7 +23,7 @@ from testerkit.execution.phase_policy import rehearsal_line
 
 # A planned step has one entry; a step run again (under a swept class, or retried) writes a
 # StepStarted/StepEnded pair per execution, told apart by the sweep vector and the retry.
-_Execution = tuple[str, int | None, int]
+_Execution = tuple[str, str | None, int | None, int]
 
 
 class _StepEvent(BaseModel):
@@ -31,16 +31,18 @@ class _StepEvent(BaseModel):
 
     step_name: str = ""
     step_path: str = ""
+    step_target: str | None = None
     vector_outer_index: int | None = None
     retry: int = 0
 
     @property
-    def step(self) -> str:
-        return self.step_path or self.step_name
+    def step(self) -> tuple[str, str | None]:
+        """The step: two tests of one name in different files are two."""
+        return (self.step_path or self.step_name, self.step_target)
 
     @property
     def execution(self) -> _Execution:
-        return (self.step, self.vector_outer_index, self.retry)
+        return (*self.step, self.vector_outer_index, self.retry)
 
 
 def _occurred(event: dict[str, Any]) -> datetime:

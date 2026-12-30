@@ -275,6 +275,15 @@ def input_set_cells(
     include_retried: Annotated[
         bool, Field(description="Also gives the attempts that a retry replaced.")
     ] = False,
+    step_target: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Only the test of this file and function, as a row's `step_target` names it; "
+                "left out, every test of the step."
+            )
+        ),
+    ] = None,
     project: ProjectFolder = None,
 ) -> dict[str, Any]:
     """Cells of one measurement over a window of station days (each station's local
@@ -287,6 +296,7 @@ def input_set_cells(
     """
     return _tools().input_set_cells_tool(
         step_path=step_path,
+        step_target=step_target,
         measurement_name=measurement_name,
         since=since,
         until=until,
@@ -351,6 +361,15 @@ def input_set_days(
     include_retried: Annotated[
         bool, Field(description="Also gives the attempts that a retry replaced.")
     ] = False,
+    step_target: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Only the test of this file and function, as a row's `step_target` names it; "
+                "left out, every test of the step."
+            )
+        ),
+    ] = None,
     project: ProjectFolder = None,
 ) -> dict[str, Any]:
     """The cells of ``testerkit_input_set_cells`` one station day at a time, oldest first.
@@ -363,6 +382,7 @@ def input_set_days(
     """
     return _tools().input_set_days_tool(
         step_path=step_path,
+        step_target=step_target,
         measurement_name=measurement_name,
         since=since,
         until=until,
@@ -395,6 +415,15 @@ def input_sets(
         str | None,
         Field(description="Pin of the measurement; left out, only measurements without one."),
     ] = None,
+    step_target: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Only the test of this file and function, as a row's `step_target` names it; "
+                "left out, every test of the step."
+            )
+        ),
+    ] = None,
     project: ProjectFolder = None,
 ) -> dict[str, Any]:
     """The input sets seen on one measurement.
@@ -406,6 +435,7 @@ def input_sets(
     """
     return _tools().input_sets_tool(
         step_path=step_path,
+        step_target=step_target,
         measurement_name=measurement_name,
         characteristic=characteristic,
         uut_pin=uut_pin,
@@ -544,6 +574,15 @@ def input_set_values(
             )
         ),
     ] = None,
+    step_target: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Only the test of this file and function, as a row's `step_target` names it; "
+                "left out, every test of the step."
+            )
+        ),
+    ] = None,
     project: ProjectFolder = None,
 ) -> dict[str, Any]:
     """Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row.
@@ -557,6 +596,7 @@ def input_set_values(
     """
     return _tools().input_set_values_tool(
         step_path=step_path,
+        step_target=step_target,
         measurement_name=measurement_name,
         since=since,
         input_set_code=input_set_code,

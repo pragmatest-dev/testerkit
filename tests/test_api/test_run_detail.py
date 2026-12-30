@@ -45,7 +45,7 @@ _RUN_LEFT_OUT = {  # in `GET /api/runs`, except `duration_seconds` and where the
     *("testerkit_version", "uut_identity_source", "uut_lot_number", "uut_revision"),
 }
 _STEP_LEFT_OUT = {  # in `/steps`; `run_outcome` is the run's own `outcome`
-    *("markers", "measurement_count", "run_outcome", "step_target", "step_type"),
+    *("markers", "measurement_count", "run_outcome", "step_type"),
 }
 _READING_LEFT_OUT = {  # in `/measurements`; the `run_` and `step_` ones are on the parent
     *("index", "ordinal", "vector_outcome", "run_started_at", "run_ended_at"),

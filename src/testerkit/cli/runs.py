@@ -26,6 +26,7 @@ from testerkit.data.measurement_text import (
 )
 from testerkit.data.models import Outcome, station_label
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
+from testerkit.data.step_names import with_files
 from testerkit.execution.phase_policy import phase_label, rehearsal_line
 
 if TYPE_CHECKING:
@@ -432,14 +433,23 @@ def show(
         # The section (setup, main, cleanup) is shown only when the run has setup or
         # cleanup steps, as the run page does.
         with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
-        for s in steps:
+        # Default shows the concise step_name; -v shows the full step_path
+        # (container/function locator). Either gets its file where two files share it.
+        names = with_files(
+            [
+                (
+                    ((s.step_path or s.step_name) if verbose else (s.step_name or s.step_path))
+                    or "",
+                    s.step_target,
+                )
+                for s in steps
+            ]
+        )
+        for s, name in zip(steps, names, strict=True):
             section = f" [{s.step_section}]" if with_sections and s.step_section else ""
             meas_info = f" ({s.measurement_count} measurements)" if s.measurement_count else ""
             outcome = step_status(s, run_ended=bool(data.ended_at))
-            # Default shows the concise step_name; -v shows the full
-            # step_path (container/function locator).
-            name = (s.step_path or s.step_name) if verbose else (s.step_name or s.step_path)
-            click.echo(f"  {(s.step_index or 0):>2}. {name or ''}{section}: {outcome}{meas_info}")
+            click.echo(f"  {(s.step_index or 0):>2}. {name}{section}: {outcome}{meas_info}")
             # The stated reason: an error's text, a skip reason, a fail message.
             for text in shown_reason(s.message or "", outcome).splitlines():
                 click.echo(f"      {text}")

@@ -33,6 +33,7 @@ from testerkit.data.measurement_text import (
 )
 from testerkit.data.models import Outcome, station_label
 from testerkit.data.outcome_colors import outcome_css
+from testerkit.data.step_names import with_files
 
 
 @dataclass
@@ -120,7 +121,9 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
 
     # Flatten steps → per-measurement dicts, adding step context for template compat.
     measurements: list[dict[str, Any]] = []
-    for step in run_view.steps:
+    # A step is named with its file where tests of two files share its name.
+    step_labels = with_files([(s.step_name, s.step_target) for s in run_view.steps])
+    for step, step_label in zip(run_view.steps, step_labels, strict=True):
         for meas in step.measurements:
             flat = meas.model_dump(mode="json")
             # The report works with numbers. A JSON dump spells a NaN or infinite one as a word,
@@ -137,8 +140,9 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
             # The report files keep their short names; the API uses the stored ones (Y208).
             for name in ("value", "unit", "outcome"):
                 flat[name] = flat.pop(f"measurement_{name}")
-            flat["step_name"] = step.step_name
+            flat["step_name"] = step_label
             flat["step_path"] = step.step_path
+            flat["step_target"] = step.step_target
             flat["step_index"] = step.step_index
             flat["step_section"] = step.step_section
             flat["vector_index"] = meas._vector_index
@@ -160,7 +164,9 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
     skipped = sum(1 for o in outcomes if o == "skipped")
     errored = sum(1 for o in outcomes if o == "errored")
     total = len(measurements)
-    step_names = sorted(s.step_name for s in run_view.steps if s.step_name)
+    step_names = sorted(
+        label for s, label in zip(run_view.steps, step_labels, strict=True) if s.step_name
+    )
 
     return ReportData(
         run_id=run_view.run_id,
@@ -231,8 +237,9 @@ def _load_step_notes(run_id: str, data_dir: str, *, run_ended: bool) -> list[dic
     notes = []
     # Setup and cleanup are named only when the run has them, as ``testerkit show`` does.
     with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
-    for step in sorted(steps, key=lambda s: s.step_index or 0):
-        name = step.step_name or step.step_path or ""
+    ordered = sorted(steps, key=lambda s: s.step_index or 0)
+    names = with_files([(s.step_name or s.step_path or "", s.step_target) for s in ordered])
+    for step, name in zip(ordered, names, strict=True):
         if with_sections and step.step_section:
             name += f" [{step.step_section}]"
         if step.step_retry:
@@ -591,15 +598,16 @@ def _write_pdf(
 
 def _conditions_filter(measurements: list[dict[str, Any]]) -> Callable[[dict[str, Any]], str]:
     """What tells one reading of a step from another: the vector's inputs and the attempt."""
-    vectors: dict[str, set[int]] = {}
+    vectors: dict[tuple[str, str | None], set[int]] = {}
     for m in measurements:
         if m.get("vector_index") is not None:
-            vectors.setdefault(m["step_path"], set()).add(m["vector_index"])
+            step = (m["step_path"], m.get("step_target"))
+            vectors.setdefault(step, set()).add(m["vector_index"])
 
     def text(m: dict[str, Any]) -> str:
         at = conditions_text(m.get("inputs") or {})
         # A vector without inputs is named by its number, as on the run page.
-        if not at and len(vectors.get(m["step_path"], ())) > 1:
+        if not at and len(vectors.get((m["step_path"], m.get("step_target")), ())) > 1:
             at = f"vector {m['vector_index']}"
         if retry := m.get("retry"):
             at = f"{at}, retry {retry}" if at else f"retry {retry}"

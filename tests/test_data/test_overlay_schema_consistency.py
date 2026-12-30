@@ -355,8 +355,8 @@ def _table_rows(conn: duckdb.DuckDBPyConnection, table: str) -> list[dict[str, A
 
 
 # Columns that exist only on the materialized side, not the overlay:
-# ``file_path`` (no parquet file in-flight) and ``vector_index_key`` /
-# ``vector_outer_index_key`` (internal COALESCE(...,-1) PK dedup keys, not data
+# ``file_path`` (no parquet file in-flight) and ``vector_index_key`` / ``step_target_key`` /
+# ``vector_outer_index_key`` (internal COALESCE PK dedup keys, not data
 # — the views EXCLUDE them; the overlay never carries them).
 #
 # ``env_fingerprint`` / ``testerkit_version`` / ``python_version`` are run
@@ -374,6 +374,7 @@ _MATERIALIZATION_ONLY = {
     "file_path",
     "vector_index_key",
     "vector_outer_index_key",
+    "step_target_key",
     "env_fingerprint",
     "testerkit_version",
     "python_version",

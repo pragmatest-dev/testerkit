@@ -51,6 +51,7 @@ from testerkit.data._sql_helpers import (
 )
 from testerkit.data.backends._row_helpers import _coerce_io_map_value, is_json_kind
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.measurement_projection import identity_target_expr
 from testerkit.data.models import ensure_utc
 from testerkit.data.read_models import (
     InputSetCell,
@@ -109,6 +110,7 @@ _VECTOR_KEY = (
     "{a}.run_id = m.run_id"
     " AND {a}.step_index = m.step_index"
     " AND {a}.step_path IS NOT DISTINCT FROM m.step_path"
+    " AND {a}.step_target IS NOT DISTINCT FROM m.step_target"
     " AND {a}.step_retry IS NOT DISTINCT FROM m.step_retry"
     " AND {a}.vector_index IS NOT DISTINCT FROM m.vector_index"
     " AND {a}.vector_outer_index IS NOT DISTINCT FROM m.vector_outer_index"
@@ -726,6 +728,7 @@ history AS (
         COALESCE(station_hostname, 'unknown') AS station,
         COALESCE(test_phase, 'unknown') AS phase,
         {sequence_expr()} AS sequence,
+        sequence_id,
         uut_lot_number AS lot,
         profile_id AS profile,
         COALESCE(NULLIF(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit,
@@ -828,7 +831,7 @@ step_agg AS (
     FROM steps AS s
     JOIN ranged USING (run_id)
     WHERE s.step_path IS NOT NULL AND s.outcome IS NOT NULL
-    GROUP BY {select_keys}s.step_path
+    GROUP BY {select_keys}s.step_path, {{step_target}}
 ),
 step_rty AS (
     -- RTY = product of step yields over distinct steps. LN has no value at zero, so a step
@@ -879,6 +882,7 @@ SELECT
     COALESCE(uut_part_number, 'unknown') AS part,
     COALESCE(station_hostname, 'unknown') AS station,
     step_name,
+    {step_target} AS step_target,
     measurement_name,
     COUNT(*) AS total_count,
     COUNT(*) FILTER (WHERE measurement_outcome = 'failed') AS fail_count,
@@ -887,7 +891,7 @@ SELECT
 FROM measurements
 WHERE true
     {and_clauses}
-GROUP BY part, station, step_name, measurement_name
+GROUP BY part, station, step_name, {step_target}, measurement_name
 HAVING COUNT(*) FILTER (WHERE measurement_outcome = 'failed') > 0
 ORDER BY fail_count DESC
 LIMIT {top_n}
@@ -1272,7 +1276,10 @@ class MeasurementsQuery:
             sequence=sequence,
         )
         sql = _YIELD_SQL.format(
-            period_expr=_period_col(period), where=where, range_where=range_where
+            period_expr=_period_col(period),
+            where=where,
+            range_where=range_where,
+            step_target=identity_target_expr("s.", "ranged."),
         )
         return [YieldRow(**r) for r in self._query_dicts(sql)]
 
@@ -1313,7 +1320,10 @@ class MeasurementsQuery:
             sequence=sequence,
         )
         sql = _YIELD_OVERALL_SQL.format(
-            day_expr=_period_col("day"), where=where, range_where=range_where
+            day_expr=_period_col("day"),
+            where=where,
+            range_where=range_where,
+            step_target=identity_target_expr("s.", "ranged."),
         )
         rows = self._query_dicts(sql)
         if not rows:
@@ -1345,7 +1355,10 @@ class MeasurementsQuery:
             sequence=sequence,
         )
         sql = _YIELD_BY_SEQUENCE_SQL.format(
-            day_expr=_period_col("day"), where=where, range_where=range_where
+            day_expr=_period_col("day"),
+            where=where,
+            range_where=range_where,
+            step_target=identity_target_expr("s.", "ranged."),
         )
         return [YieldRow(**r) for r in self._query_dicts(sql)]
 
@@ -1367,6 +1380,7 @@ class MeasurementsQuery:
         Returns one row per (part, station, step, measurement).
         """
         sql = _PARETO_SQL.format(
+            step_target=identity_target_expr(),
             and_clauses=_build_and_clauses(
                 part=part,
                 station=station,

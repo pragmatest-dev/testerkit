@@ -8,6 +8,7 @@ from typing import Any, Literal, TypedDict
 from fastapi import Request
 from nicegui import run, ui
 
+from testerkit.analysis.measurement_facets import pareto_buckets
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
@@ -1283,7 +1284,7 @@ def _metric_card(label: str, value: str, icon: str, color: str) -> None:
 
 def _normalize_measurement_pareto_rows(raw: list[Any]) -> list[dict[str, Any]]:
     """Normalize MeasurementsQuery.pareto rows to the shared failure-pareto shape."""
-    return [r.to_bucket_dict() for r in raw]
+    return pareto_buckets(raw)
 
 
 def _render_pareto_chart(
