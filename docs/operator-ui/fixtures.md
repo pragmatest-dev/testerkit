@@ -13,10 +13,11 @@ A fixture's own page names the parts and stations it is for, with **any** when t
 - **Pin Mappings:** for each connection, its name in the file, the unit's pin and net, the instrument's role and channel, and its description. It doesn't show the terminal, such as `hi`.
 - **Compatible Stations:** the roles the fixture needs, and the stations that have them.
 - **Diagram:** the same connections as a drawing.
+- **Versions:** every [version](versions.md) of the fixture file.
 
 ## Actions
 
-- Click a configured fixture to open its page. An observed one has no page.
+- Click a fixture to open its page. An observed one shows its [versions](versions.md).
 - Click the part's name to open the part, or **View Station** to open a station.
 
 - Click **New** on the list, or **Edit** on a fixture's page, to open the [fixture editor](fixture-editor.md).

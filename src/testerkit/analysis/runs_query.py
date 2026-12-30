@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
 from testerkit.analysis.measurements_query import other_phase_runs_in_view, window_clauses
@@ -29,6 +29,7 @@ from testerkit.data._sql_helpers import (
     sql_escape,
 )
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.models import ensure_utc
 from testerkit.data.read_models import station_day_expr
 from testerkit.data.run_ids import in_run
 
@@ -232,6 +233,44 @@ class RunRow(BaseModel):
     env_fingerprint: str | None = Field(
         default=None, description="Checksum of the installed packages' lock file."
     )
+
+
+# The run columns that name a definition a run used, by the kind of definition.
+_DEFINITION_COLUMNS = {
+    "station": "station_definition",
+    "fixture": "fixture_definition",
+    "part": "part_definition",
+    "sequence": "sequence_id",
+    "profile": "profile_id",
+}
+
+
+class ConfigurationRuns(BaseModel):
+    """The runs of one unit that ended the same way with the same configuration and commit.
+
+    The ``session_id``, ``site_index`` and serial numbers are those of the newest of them.
+    """
+
+    config_hash: str | None = None
+    git_commit: str | None = None
+    uut_part_number: str | None = None
+    uut_serial_number: str | None = None
+    outcome: str | None = None
+    runs: int
+    first: datetime
+    last: datetime
+    run_id: str
+    session_id: str | None = None
+    site_index: int | None = None
+    station_serial_number: str | None = None
+    fixture_serial_number: str | None = None
+    fixture_definition: str | None = None
+    git_remote: str | None = None
+
+    @field_validator("first", "last")
+    @classmethod
+    def _utc(cls, value: datetime) -> datetime:
+        return ensure_utc(value)
 
 
 class RefusedRunFiles(BaseModel):
@@ -688,6 +727,45 @@ class RunsQuery:
 
         clauses.extend(phase_clauses("test_phase", phase, other_phase_exists=other_phase_exists))
         return clauses
+
+    def configuration_runs(
+        self,
+        *,
+        project: str,
+        kind: str | None = None,
+        definitions: tuple[str, ...] = (),
+    ) -> list[ConfigurationRuns]:
+        """The ended runs of one project, grouped by what they used and by unit.
+
+        Args:
+            project: The project's name.
+            kind: With *definitions*, only runs that name one of them as their station,
+                fixture, part, sequence or profile.
+            definitions: The definitions' ids.
+        """
+        clauses = ["ended_at IS NOT NULL", f"project_name = '{sql_escape(project)}'"]
+        column = _DEFINITION_COLUMNS.get(kind or "")
+        if column and definitions:
+            named = ", ".join(f"'{sql_escape(d)}'" for d in definitions)
+            clauses.append(f"{column} IN ({named})")
+        newest = (
+            "run_id",
+            "session_id",
+            "site_index",
+            "station_serial_number",
+            "fixture_serial_number",
+            "fixture_definition",
+        )
+        columns = ", ".join(f"arg_max({c}, started_at) AS {c}" for c in newest)
+        key = "config_hash, git_commit, git_remote, uut_part_number, uut_serial_number, outcome"
+        rows = self._query_dicts(f"""
+            SELECT {key}, COUNT(*) AS runs, MIN(started_at) AS first,
+                   MAX(started_at) AS last, {columns}
+            FROM runs
+            WHERE {" AND ".join(clauses)}
+            GROUP BY {key}
+        """)
+        return [ConfigurationRuns(**r) for r in rows]
 
     def count(
         self,

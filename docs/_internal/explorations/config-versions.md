@@ -59,6 +59,14 @@ Not in it: the cloud, a Changes page, saving changes of test code.
 - With uncommitted changes and a fixture given at launch, the station cannot be compared.
 - A committed sequence, part, profile, instrument or project file is taken as the run found it; its
   content is not compared again.
+- A version only runs have is never offered for a fixture: no run records that its fixture had no
+  sites. Nor for testerkit.yaml, nor a station run with an asset or a fixture.
+- Settings that runs saved are compared with a file rebuilt with today's asset and fixture files. A row
+  says the settings are the same, never what a file held when the run started.
+- Where a definition folder holds a symlink, each commit that is compared needs a copy of the
+  project at that commit, which is slower.
+- A shallow clone, a submodule and a definition that comes with TesterKit have the history they
+  had: cut, or none.
 
 ## Progress
 
@@ -68,3 +76,12 @@ Not in it: the cloud, a Changes page, saving changes of test code.
   definition folders are read, list entries are matched by name (Y398).
 - 2026-12-30: after the recheck, content is compared only for files that weren't committed, and for a
   committed station or fixture when an asset or a change could have set values.
+- 2026-12-30: step 2 built: the Versions tab (`testerkit.config_history`). One saved configuration is read
+  per different `config_hash`, not per run. Sequences and testerkit.yaml have no page of their own, so
+  their Versions is a tab of the editor that opens `/sequences/<id>/versions` and `/project/versions`
+  (confirmed by the coordinator).
+- 2026-12-30: the faults a review of step 2 found with real repositories fixed.
+- 2026-12-30: a group of runs belongs to a version when that version's file, rebuilt with the group's
+  phase, site, and the asset and fixture files as they are now, gives the settings the runs saved. File
+  times are not compared (replaces the earlier rule). A file that cannot be read is named and the older
+  versions still list.

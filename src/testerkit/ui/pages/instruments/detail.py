@@ -8,6 +8,7 @@ from nicegui import ui
 from testerkit.config_errors import ConfigError
 from testerkit.models.asset import InstrumentAsset, asset_definition, kind_of_asset
 from testerkit.store import scan_assets, scan_stations
+from testerkit.ui.pages.versions import versions_tab, versions_view
 from testerkit.ui.shared.components import (
     config_error_card,
     config_error_card_for,
@@ -53,6 +54,7 @@ def instrument_detail_page(instrument_type: str):
     with page_layout():
         if isinstance(error, ConfigError):
             config_error_card_for(error, instrument_type)
+            versions_view("instrument", instrument_type)
         elif error:
             # A syntax or encoding error from another file does not say which file.
             assets = scan_assets(skip_broken_definitions=True)
@@ -64,6 +66,7 @@ def instrument_detail_page(instrument_type: str):
             _render_asset_detail(instrument_type, asset)
         else:
             _render_not_found()
+            versions_view("instrument", instrument_type)
 
 
 def _render_instrument_detail(instrument_type: str, entry):
@@ -101,8 +104,9 @@ def _render_instrument_detail(instrument_type: str, entry):
         caps_tab = ui.tab("Capabilities", icon="tune")
         ui.tab("SCPI Commands", icon="terminal")
         ui.tab("Simulation", icon="sim_card")
+        ui.tab("Versions", icon="difference")
 
-    setup_hash_sync_for_tabs(tabs, ["Capabilities", "SCPI Commands", "Simulation"])
+    setup_hash_sync_for_tabs(tabs, ["Capabilities", "SCPI Commands", "Simulation", "Versions"])
 
     with ui.tab_panels(tabs, value=caps_tab).classes("w-full"):
         with ui.tab_panel("Capabilities"):
@@ -113,6 +117,9 @@ def _render_instrument_detail(instrument_type: str, entry):
 
         with ui.tab_panel("Simulation"):
             _render_simulation_tab({})
+
+        with ui.tab_panel("Versions"):
+            versions_tab(tabs, "instrument", entry.id)
 
     ui.link("← Back to Instruments", "/instruments").classes("text-accent hover:underline mt-4")
 

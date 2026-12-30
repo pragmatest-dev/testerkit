@@ -331,6 +331,17 @@ class Workspace:
         self._commit(f"New {kind} {id}", {key: text})
         return self._state(key)
 
+    def replace_text(self, kind: FileType, id: str, text: str, label: str) -> bool:
+        """Give the file of (``kind``, ``id``) the whole of *text*; one undo step. ``False``
+        when it already holds that.
+
+        Raises:
+            ConfigError: there is no such file, or *text* is not a YAML mapping.
+        """
+        doc, _ = self._present(kind, id)
+        store.parse_definition_text(text, doc.path)
+        return self._commit(label, {(kind, id): text})
+
     def duplicate(self, kind: FileType, id: str, new_id: str) -> None:
         """A new file with the text of another, its comments with it; one undo step.
 

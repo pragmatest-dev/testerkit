@@ -5,6 +5,7 @@ from urllib.parse import quote
 from nicegui import ui
 
 from testerkit.store import scan_parts, scan_stations
+from testerkit.ui.pages.versions import observed_or, versions_tab, versions_view
 from testerkit.ui.shared.components import (
     config_error_card,
     data_table,
@@ -45,8 +46,9 @@ def part_detail_page(part_id: str):
             _render_part_detail(part_id, part)
         elif broken:
             config_error_card(broken)
+            versions_view("part", part_id)
         else:
-            _render_not_found()
+            observed_or("part", part_id, "/parts", _render_not_found)
 
 
 def _render_part_detail(part_id: str, part: dict):
@@ -91,8 +93,9 @@ def _render_part_detail(part_id: str, part: dict):
         pins_tab = ui.tab("Pins", icon="memory")
         char_tab = ui.tab("Characteristics", icon="tune")
         stations_tab = ui.tab("Stations", icon="memory")
+        ui.tab("Versions", icon="difference")
 
-    setup_hash_sync_for_tabs(tabs, ["Pins", "Characteristics", "Stations"])
+    setup_hash_sync_for_tabs(tabs, ["Pins", "Characteristics", "Stations", "Versions"])
 
     with ui.tab_panels(tabs, value=pins_tab).classes("w-full"):
         with ui.tab_panel(pins_tab):
@@ -103,6 +106,9 @@ def _render_part_detail(part_id: str, part: dict):
 
         with ui.tab_panel(stations_tab):
             _render_stations_tab(part_id)
+
+        with ui.tab_panel("Versions"):
+            versions_tab(tabs, "part", part_id)
 
     ui.link("← Back to Parts", "/parts").classes("text-accent hover:underline mt-4")
 

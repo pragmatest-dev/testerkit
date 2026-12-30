@@ -28,6 +28,7 @@ from testerkit.ui.editor.session import mark_unsaved
 from testerkit.ui.editor.values import UNITS, as_map, some, unit_text
 from testerkit.ui.pages.project import editor_data as data
 from testerkit.ui.pages.sequences import question
+from testerkit.ui.pages.versions_urls import versions_url
 from testerkit.ui.shared.components import config_error_card
 
 _TABS = {"general": "General", "phases": "Phases", "prompts": "Prompts", "names": "Names"}
@@ -125,7 +126,14 @@ class ProjectEditorPage(EditorPage):
             "prompts": len(self.found.entries("required_inputs")),
             "names": len(self.found.entries("condition_names")) + len(self.found.entries("units")),
         }
-        return [editor.Tab(key=k, label=v, count=counts.get(k)) for k, v in _TABS.items()]
+        found = [editor.Tab(key=k, label=v, count=counts.get(k)) for k, v in _TABS.items()]
+        return [*found, editor.Tab(key="versions", label="Versions", action=True, end=True)]
+
+    def _tab(self, key: str) -> None:
+        if key == "versions":
+            ui.navigate.to(versions_url("project", ""))
+            return
+        super()._tab(key)
 
     def description(self) -> str:
         return "testerkit.yaml"

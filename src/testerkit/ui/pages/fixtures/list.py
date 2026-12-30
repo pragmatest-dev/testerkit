@@ -181,11 +181,7 @@ def fixtures_page(filter: str = "All", status: str = ""):
             columns=columns,
             rows=_filtered(active_filter),
             row_key="row_key",
-            on_row_click=lambda r: (
-                ui.navigate.to(f"/fixtures/{r['id']}")
-                if r.get("provenance") != "observed_only"
-                else None
-            ),
+            on_row_click=lambda r: ui.navigate.to(f"/fixtures/{r['id']}"),
             time_columns=["last_run"],
         )
         table.props('data-testid="fixtures-table"')

@@ -6,6 +6,7 @@ Code:
 - src/testerkit/ui/shared/services.py
 Decisions: Y218 (93), Y256
 Claims:
+- Versions tab: instruments/detail.py
 - "one row for each Type": instruments/list.py, _render_catalog_tab, seen_types
 - Observed: services.py, instrument_assets_with_provenance
 - Linked Stations by definition: instruments/detail.py, stations_using_definition

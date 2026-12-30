@@ -51,6 +51,7 @@ from testerkit.models.run_config import (
     LaunchValue,
     RunConfigManifest,
     SectionKind,
+    canonical_json,
 )
 from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
 from testerkit.models.station import StationDefinition
@@ -254,21 +255,43 @@ def _tree(repository: Path, sha: str, paths: Sequence[str]) -> list[tuple[str, s
     return entries
 
 
-def _write_blobs(repository: Path, blobs: Sequence[tuple[str, Path]]) -> None:
-    """Write each git object to its file."""
-    if not blobs:
-        return
-    asked = "".join(f"{obj}\n" for obj, _ in blobs).encode("ascii")
+def read_blobs(repository: Path, oids: Sequence[str]) -> list[bytes]:
+    """The content of each git object, with one git process.
+
+    Raises:
+        GitUnavailable: git did not answer.
+    """
+    if not oids:
+        return []
+    asked = "".join(f"{oid}\n" for oid in oids).encode("ascii")
     out = git_output("cat-file", "--batch", cwd=repository, stdin=asked)
     if out is None:
         raise GitUnavailable
-    at = 0
-    for _, target in blobs:
+    found, at = [], 0
+    for _ in oids:
         end = out.index(b"\n", at)
         size = int(out[at:end].split()[-1])
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(out[end + 1 : end + 1 + size])
+        found.append(out[end + 1 : end + 1 + size])
         at = end + 1 + size + 1
+    return found
+
+
+def _write_blobs(repository: Path, blobs: Sequence[tuple[str, Path]]) -> None:
+    """Write each git object to its file."""
+    contents = read_blobs(repository, [obj for obj, _ in blobs])
+    for (_, target), data in zip(blobs, contents):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+
+
+def locate_repository(project_dir: Path) -> tuple[Path, str] | None:
+    """The repository *project_dir* lies in and its place there (``""`` or ending in ``/``),
+    ``None`` when there is none or git does not answer."""
+    out = _git_text("rev-parse", "--show-toplevel", "--show-prefix", cwd=project_dir)
+    if out is None:
+        return None
+    top, _, prefix = out.partition("\n")
+    return Path(top), prefix.strip("\n")
 
 
 def _wanted(path: str) -> bool:
@@ -284,6 +307,15 @@ def _inside(root: Path, relative: str) -> Path:
     return root.joinpath(*parts)
 
 
+def link_target(link: str, text: str) -> str | None:
+    """The path in the repository a symlink at *link* holding *text* names; ``None`` when it
+    leaves the repository."""
+    target = posixpath.normpath(posixpath.join(posixpath.dirname(link), text))
+    if posixpath.isabs(text) or target == ".." or target.startswith("../"):
+        return None
+    return target
+
+
 def _follow(
     repository: Path, sha: str, link: str, obj: str
 ) -> tuple[str, list[tuple[str, str, str]]] | None:
@@ -293,9 +325,8 @@ def _follow(
         out = git_output("cat-file", "blob", obj, cwd=repository)
         if out is None:
             return None
-        text = out.decode("utf-8", errors="surrogateescape")
-        target = posixpath.normpath(posixpath.join(posixpath.dirname(link), text))
-        if posixpath.isabs(text) or target == ".." or target.startswith("../"):
+        target = link_target(link, out.decode("utf-8", errors="surrogateescape"))
+        if target is None:
             return None
         entries = _tree(repository, sha, [] if target == "." else [target])
         if not entries:
@@ -331,11 +362,10 @@ def commit_snapshot(
         GitUnavailable: no repository, or git did not answer.
         CommitNotFound: the repository does not have *commit*.
     """
-    located = _git_text("rev-parse", "--show-toplevel", "--show-prefix", cwd=project_dir)
+    located = locate_repository(project_dir)
     if located is None:
         raise GitUnavailable
-    top_line, _, prefix = located.partition("\n")
-    top, prefix = Path(top_line), prefix.strip("\n")
+    top, prefix = located
     if not _COMMIT.match(commit):
         raise CommitNotFound
     found = _git_text("rev-parse", "--verify", "--end-of-options", f"{commit}^{{commit}}", cwd=top)
@@ -500,6 +530,24 @@ def section_at_commit(
     return load_strict(loader, path)
 
 
+def section_in_snapshot(
+    snapshot: CommitSnapshot, section: ConfigSection, facts: RunFacts
+) -> BaseModel:
+    """:func:`section_at_commit`, with a linked file loaded where its link stands.
+
+    Raises:
+        ConfigError: the files do not load, or are not in the copy.
+    """
+    try:
+        section = section.model_copy(update={"path": _place(snapshot, section)})
+        path = section.path or ""
+        if any(path.startswith(folder) for folder in snapshot.unknown):
+            raise _Blocked("submodule_commit_unknown")
+        return section_at_commit(snapshot, section, facts)
+    except _Blocked as blocked:
+        raise ConfigError(file=snapshot.root, problem=blocked.problem) from blocked
+
+
 def _definition_files(snapshot: CommitSnapshot, section: ConfigSection) -> list[str]:
     """The project-relative files the section is built from: its own, then each base."""
     own = [section.path] if section.path else []
@@ -536,7 +584,7 @@ def last_change(snapshot: CommitSnapshot, files: Sequence[str]) -> tuple[CommitI
     if not out or not out.strip():
         return None, False
     full, commit, date, author, message = out.rstrip("\n").split("\0", 4)
-    if full in _cut_commits(repository):
+    if full in shallow_cuts(repository):
         return None, True
     found = CommitInfo(
         commit=commit, date=datetime.fromisoformat(date), author=author, message=message
@@ -544,7 +592,7 @@ def last_change(snapshot: CommitSnapshot, files: Sequence[str]) -> tuple[CommitI
     return found, False
 
 
-def _cut_commits(repository: Path) -> set[str]:
+def shallow_cuts(repository: Path) -> set[str]:
     """The commits a shallow clone has no parents of: each seems to add every file."""
     if (_git_text("rev-parse", "--is-shallow-repository", cwd=repository) or "").strip() != "true":
         return set()
@@ -792,9 +840,18 @@ def _without_defaults(kind: SectionKind, content: dict[str, Any]) -> Any:
     """*content* without the settings that only hold a default; all of it when this
     release cannot read it as that kind."""
     try:
-        return _MODELS[kind].model_validate(content).model_dump(mode="json", exclude_defaults=True)
+        model = _validated(kind, content)
+        return model.model_dump(mode="json", exclude_defaults=True)
     except (ConfigError, ValueError):
         return content
+
+
+def _validated(kind: SectionKind, content: dict[str, Any], name: str = "_") -> BaseModel:
+    """The model of a saved content, which leaves out the ``id`` a file's name gives."""
+    model = _MODELS[kind]
+    if "id" in model.model_fields and "id" not in content:
+        content = {"id": name, **content}
+    return model.model_validate(content)
 
 
 def _settings(value: Any, kept: Any, path: tuple[_Part, ...]) -> Iterator[Setting]:
@@ -818,6 +875,27 @@ def _settings(value: Any, kept: Any, path: tuple[_Part, ...]) -> Iterator[Settin
         # An entry's name is its heading already.
         if path[-1].text not in _NAME_KEYS or not (len(path) > 1 and path[-2].entry):
             yield Setting(value=_text(value, path), **_naming(path))
+
+
+def saved_settings(kind: SectionKind, saved: str) -> list[Setting]:
+    """The settings of a saved content (canonical JSON text) that are not just defaults."""
+    content = json.loads(saved)
+    return list(_settings(content, _without_defaults(kind, content), ()))
+
+
+def settings_fingerprint(kind: SectionKind, saved: str) -> str:
+    """One text for equal settings: a saved content (canonical JSON) without the settings that
+    only hold a default, so a setting a newer release adds is no difference."""
+    return canonical_json(_without_defaults(kind, json.loads(saved)))
+
+
+def model_of(kind: SectionKind, saved: str, name: str) -> BaseModel:
+    """The model a saved content (canonical JSON text) of the definition *name* holds.
+
+    Raises:
+        ValueError: this release cannot read it.
+    """
+    return _validated(kind, json.loads(saved), name)
 
 
 def _count(items: Any, word: str) -> str:
@@ -893,9 +971,9 @@ def _in_submodule(snapshot: CommitSnapshot, path: str) -> bool:
     return bool(above) and any(line.startswith(_SUBMODULE) for line in (listed or "").splitlines())
 
 
-def _stated(snapshot: CommitSnapshot, section: ConfigSection, content: BaseModel) -> str:
+def stated_text(snapshot: CommitSnapshot, kind: SectionKind, content: BaseModel) -> str:
     """The commit's content without the defaults its files did not write."""
-    if section.kind == "project":
+    if kind == "project":
         content = load_project_file(snapshot.root)
     return json.dumps(content.model_dump(mode="json", exclude_unset=True))
 
@@ -981,7 +1059,7 @@ def _compare(
             return
         content = section_at_commit(snapshot, section, facts)
         changes, version.hidden = setting_changes(
-            section_text(content), saved, _stated(snapshot, section, content)
+            section_text(content), saved, stated_text(snapshot, section.kind, content)
         )
         if section.source == "modified":
             version.changes = changes

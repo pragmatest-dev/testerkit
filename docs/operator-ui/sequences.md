@@ -23,6 +23,8 @@ Click a row to open the sequence in the [sequence editor](sequence-editor.md), o
 testerkit sequence show rail
 ```
 
+**Versions** in the sequence editor lists every [version](versions.md) of the file.
+
 To see the limits of each step and where each is set, open a profile that runs the sequence on the [Profiles](profiles.md) screen.
 
 To run a sequence, choose it under **Sequence** on the [Launch](launch.md) screen.

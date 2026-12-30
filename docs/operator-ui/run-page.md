@@ -33,7 +33,7 @@ The tab shows the [run configuration](../data/run-configuration.md) that a `pyte
 | **Not compared** | The station or fixture file was as committed, but an asset or a change in the project could also have set values, and they could not be compared. The details say why. |
 | **Given at launch** | The launch passed the settings, without a file. |
 
-A click on a line shows its details beside the list, or over it on a phone: the last commit that changed the file, and every setting that differs, by instrument, step or other entry. Without a commit to compare with, it lists the saved settings that are not defaults.
+A click on a line shows its details beside the list, or over it on a phone: the last commit that changed the file, and every setting that differs, by instrument, step or other entry. Without a commit to compare with, it lists the saved settings that are not defaults. **All versions of** opens the [versions](versions.md) of that file.
 
 - A file can be as committed while its settings are not, such as a station whose [asset](../stations/assets.md) file was edited. The details say that the difference comes from another file, and name the asset file when it sets every changed value.
 - **cleared** is a `null` in the file that takes a setting away. Any other written `null` shows as **null**.

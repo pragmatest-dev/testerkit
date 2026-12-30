@@ -8,6 +8,7 @@ Code:
 - src/testerkit/config_versions.py
 Decisions: Y150, Y255, Y398
 Claims:
+- All versions of: results/configuration.py, _section_panel
 - the Configuration tab's lines, their words and order: src/testerkit/ui/pages/results/configuration.py, _STATES, _section_row, _code_row, _command_row; src/testerkit/config_versions.py, load_run_configuration
 - the last commit and the differing settings: src/testerkit/config_versions.py, last_change, setting_changes
 - compared in the folder serve was started in: src/testerkit/ui/pages/results/configuration.py, _load (served_project_root)
