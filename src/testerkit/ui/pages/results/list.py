@@ -182,7 +182,7 @@ async def results_page() -> None:
         def _patch_prompt_counts() -> None:
             """Update each row's ``prompt_count`` in place every 1 s.
 
-            Matches the sidebar Active Tests refresh cadence so the
+            Matches the refresh cadence of the running tests in the header so the
             row-level bell badge stays in sync with the global tray
             without re-running the parquet query. Cheap — only the
             ``prompt_count`` field changes; q-table re-renders only

@@ -19,9 +19,11 @@ Ctrl+C in that terminal stops the server and the runs started from it.
 
 ## Screens
 
-![The operator UI: the sidebar with ACTIVE TESTS and the groups of screens, the bell at the top right, and the Dashboard](../_assets/operator-ui/tour.png)
+![The operator UI: the sidebar with the groups of screens, a running test and the bell at the top right, and the Dashboard](../_assets/operator-ui/tour.png)
 
-**ACTIVE TESTS** appears at the top while a run of the project is running, wherever it was started. The bell at the top right lists the open questions. Below, the sidebar has these groups:
+The top right shows what goes on now. While tests of the project run, wherever they were started, their number is there, such as **2 running**. A click lists them, those that wait for an answer first. The bell beside it lists the open questions.
+
+The sidebar has these groups:
 
 **NAVIGATION**: start tests and read results.
 

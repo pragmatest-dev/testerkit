@@ -5,7 +5,7 @@ Code:
 - src/testerkit/ui/custom.py
 Decisions: Y208, Y258
 Claims:
-- sidebar groups and names, ACTIVE TESTS, the bell: src/testerkit/ui/shared/layout.py, create_sidebar, _create_prompts_bell
+- sidebar groups and names, the running tests, the bell: src/testerkit/ui/shared/layout.py, create_sidebar, _create_running_tests, _create_prompts_bell
 - the experimental mark: src/testerkit/ui/shared/layout.py, _nav_item
 - the project's own pages: src/testerkit/ui/custom.py, load_project_pages
 - Configured, Observed, Error: src/testerkit/ui/shared/services.py, stations_with_provenance; src/testerkit/ui/shared/components.py, problem_table_rows

@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.api.schemas import RunWarning, instruments_from_records, load_run_view
 from testerkit.data._json_numbers import spell_non_finite
@@ -29,7 +30,7 @@ from testerkit.data.measurement_text import (
     observed_lines,
     step_status,
 )
-from testerkit.data.models import Outcome
+from testerkit.data.models import Outcome, station_label
 from testerkit.data.outcome_colors import outcome_css
 
 
@@ -54,7 +55,8 @@ class ReportData:
     part_name: str = ""
     part_revision: str = ""
 
-    # Station
+    # Station: what lists call it (Y359), and the parts a report shows on their own
+    station: str = ""
     station_definition: str = ""
     station_location: str = ""
 
@@ -171,6 +173,7 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         part_definition=run_view.part_definition or "",
         part_name=extras.get("part_name", ""),
         part_revision=extras.get("part_revision", ""),
+        station=_station(run_view.run_id, data_dir),
         station_definition=run_view.station_definition or "",
         station_location=extras.get("station_location", ""),
         fixture_definition=extras.get("fixture_definition", ""),
@@ -192,6 +195,20 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         error_measurements=errored,
         step_names=step_names,
         pass_rate=round(passed / total * 100, 1) if total > 0 else 0.0,
+    )
+
+
+def _station(run_id: str, data_dir: str) -> str:
+    """The station of the run as every list names it."""
+    with RunsQuery(_data_dir=Path(data_dir)) as query:
+        run = query.get(run_id)
+    if run is None:
+        return ""
+    return station_label(
+        name=run.station_name,
+        definition=run.station_definition,
+        serial_number=run.station_serial_number,
+        hostname=run.station_hostname,
     )
 
 

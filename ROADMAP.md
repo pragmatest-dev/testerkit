@@ -1507,6 +1507,19 @@ never changes, so its thumbnail could be made once, the first time a card
 is seen, and kept beside the file; making it at save time would slow the
 test. Open: where the thumbnail of a channel capture is kept.
 
+### Uncommitted changes saved with a run — after 0.8.0
+
+A run saves the commit and, with uncommitted changes, the `-dirty` mark. It
+saves the settings it used, but not changed test code. Planned: the run also
+saves the changes since that commit as `uncommitted.diff`, beside
+`run_config.json`, so the commit and the diff give back the files that ran.
+No file when everything is committed. Weights & Biases, MLflow and ClearML
+save the diff in the same way. It only adds a file: older runs stay readable,
+and a page says that their changes were not saved.
+
+To work out: the full text of test files never added to git, a diff for each
+submodule, passwords removed as in the saved settings, and a size limit.
+
 ### Operator-UI store browser — Sessions + Artifacts pages
 
 The first cut shipped Events + Channels under "DATA STORES" in the

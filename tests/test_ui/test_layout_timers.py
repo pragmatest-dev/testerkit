@@ -11,6 +11,12 @@ from nicegui.testing.user_simulation import user_simulation
 from testerkit.ui.shared import components, layout
 
 
+async def _read_directly(read: Any, *args: Any) -> Any:
+    """In place of NiceGUI's background read, which swallows the cancel that ends a test: a timer
+    this fast would then never stop."""
+    return read(*args)
+
+
 async def test_a_page_dropped_before_it_connected_raises_nothing() -> None:
     async def page() -> None:
         with ui.row():  # as in the header: nothing else keeps this slot
@@ -36,7 +42,7 @@ async def test_the_lists_are_drawn_again_only_when_they_change(
     """NiceGUI searches the bindings of every open page when a list is cleared, so doing that each
     second on each page would stop a server with many pages open."""
     prompts: list[dict[str, Any]] = []
-    runs: list[dict[str, Any]] = []
+    runs: list[tuple[str, str]] = []
     reads: list[int] = []
     cleared: list[ui.element] = []
     timer, clear = layout._Timer, ui.element.clear
@@ -49,9 +55,10 @@ async def test_the_lists_are_drawn_again_only_when_they_change(
         cleared.append(element)
         clear(element)
 
+    monkeypatch.setattr(layout.run, "io_bound", _read_directly)
     monkeypatch.setattr(layout, "_Timer", lambda _seconds, callback: timer(0.01, callback))
     monkeypatch.setattr(layout, "_get_pending_prompts", read)
-    monkeypatch.setattr(layout, "_get_active_runs", lambda _running: list(runs))
+    monkeypatch.setattr(layout, "_read_running_runs", lambda: list(runs))
     monkeypatch.setattr(layout, "prompts_ready", lambda: True)
     monkeypatch.setattr(components, "lookup_run_label", lambda run_id: (f"unit {run_id}", True))
     monkeypatch.setattr(ui.element, "clear", counted)
@@ -71,9 +78,9 @@ async def test_the_lists_are_drawn_again_only_when_they_change(
         assert await idle() == 0
 
         prompts.append({"run_id": "r1", "step_name": "rail", "title": "Connect the probe"})
-        runs.append({"run_id": "r1", "status": "prompt", "prompt_count": 1})
+        runs.append(("r1", "s1"))
         await user.should_see("Connect the probe", retries=20)
-        await user.should_see("1 prompt(s) waiting", retries=20)
+        await user.should_see("1 running", retries=20)
         assert await idle() == 0
 
         prompts[0] = {**prompts[0], "title": "Turn the load on"}

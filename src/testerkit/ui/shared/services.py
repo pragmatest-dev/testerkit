@@ -15,7 +15,7 @@ from uuid import UUID
 import yaml
 from pydantic import BaseModel, Field
 
-from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
+from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunRow, RunsQuery
 from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
@@ -33,7 +33,7 @@ from testerkit.data.channels.models import (
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.measurement_text import last_attempts, step_status
-from testerkit.data.models import RunSummary
+from testerkit.data.models import RunSummary, station_label
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
 from testerkit.execution.phase_policy import requirement_in_force
@@ -1621,6 +1621,7 @@ class LaunchSite(BaseModel):
     run_id: str
     site: str
     uut_serial: str = ""
+    station: str = ""
     started_at: datetime | None = None
     ended_at: datetime | None = None
     outcome: str | None = None
@@ -1643,6 +1644,28 @@ def get_launch_sites(launch_id: str) -> list[LaunchSite]:
         return []
     with StepsQuery() as sq:
         steps = sq.list_for_session(launch_id, include_incomplete=True)
+    return _launch_sites(runs, steps)
+
+
+def get_running_sites(run_ids: list[str]) -> list[LaunchSite]:
+    """Where each of these runs is, as :func:`get_launch_sites` says it; one read for all."""
+    if not run_ids:
+        return []
+    ids = ", ".join(f"'{sql_escape(r)}'" for r in run_ids)
+    with RunsQuery() as rq:
+        found = rq._query_dicts(f"SELECT * FROM runs WHERE run_id IN ({ids})")  # noqa: SLF001
+    with StepsQuery() as sq:
+        steps = sq._query_dicts(  # noqa: SLF001 — documented escape hatch
+            "SELECT run_id, step_name, step_path, step_type, step_index, step_retry, "
+            f"vector_index, started_at, ended_at, outcome FROM steps WHERE run_id IN ({ids}) "
+            "ORDER BY step_index, step_retry"
+        )
+    return _launch_sites(
+        [RunRow(**r) for r in found], [StepRow.model_construct(**s) for s in steps]
+    )
+
+
+def _launch_sites(runs: list[RunRow], steps: list[StepRow]) -> list[LaunchSite]:
     sites: list[LaunchSite] = []
     for run in sorted(runs, key=lambda r: r.site_index or 0):
         own = [
@@ -1665,6 +1688,12 @@ def get_launch_sites(launch_id: str) -> list[LaunchSite]:
                 run_id=run.run_id or "",
                 site=site_label(run.site_name, run.site_index),
                 uut_serial=run.uut_serial_number or "",
+                station=station_label(
+                    name=run.station_name,
+                    definition=run.station_definition,
+                    serial_number=run.station_serial_number,
+                    hostname=run.station_hostname,
+                ),
                 started_at=run.started_at,
                 ended_at=run.ended_at,
                 outcome=run.outcome,

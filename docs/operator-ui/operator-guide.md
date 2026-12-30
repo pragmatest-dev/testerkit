@@ -60,7 +60,7 @@ Choose **Launch Test** again, and enter the next serial number. The form starts 
 
 - **The result is ENDED, and no unit is listed.** The test never started. The reason is usually beside **ENDED**. If not, open the **Output** tab: it is near the end, on a line with `ERROR`.
 - **You entered the wrong serial number.** [Stop](#stop) the test and start again. The stopped run stays in the results.
-- **You closed the browser.** The test goes on. Open the address again and look under **ACTIVE TESTS** at the left. On a small screen, press the menu button at the top left first.
+- **You closed the browser.** The test goes on. Open the address again and click the number of running tests at the top right, such as **1 running**. A click on the test in the list shows its readings, or the question it waits for.
 
 ## Related pages
 
