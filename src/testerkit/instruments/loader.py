@@ -25,8 +25,8 @@ def apply_asset_calibration(record: InstrumentRecord) -> None:
     asset = find_instrument_asset(record.definition, serial)
     if asset is not None:
         record.calibration = CalibrationInfo(
-            due_date=asset.cal_due,
-            last_cal=asset.cal_last,
+            due=asset.cal_due,
+            last=asset.cal_last,
             certificate=asset.cal_certificate,
             lab=asset.cal_lab,
         )
