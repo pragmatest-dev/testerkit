@@ -228,17 +228,21 @@ class RouteManager:
             self._release_instrument(connection_name)
             raise
 
-        # Settle
-        if route.settling_ms > 0:
-            time.sleep(route.settling_ms / 1000.0)
-
-        # Record active state
+        # Recorded before the wait: the relays are closed now, so a stop must find the route.
         self._active_routes[connection_name] = route
         for ch in route.channels:
             self._channel_owners[(route.switch_role, ch)] = connection_name
 
-        # Emit event
-        self._emit_route_closed(connection_name, route)
+        try:
+            self._emit_route_closed(connection_name, route)
+            if route.settling_ms > 0:
+                time.sleep(route.settling_ms / 1000.0)
+        except BaseException:
+            try:
+                self.deactivate(connection_name)
+            except Exception as exc:  # what stopped the wait is raised, not this
+                logger.error("Could not open route %s: %s", connection_name, exc)
+            raise
 
         logger.debug(
             "Route activated: %s → %s channels %s",
