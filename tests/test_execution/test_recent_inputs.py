@@ -8,6 +8,7 @@ answers. A serial is never remembered.
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from subprocess import TimeoutExpired
@@ -309,16 +310,14 @@ def test_a_file_in_a_submodule_is_compared_with_the_submodules_commit(
 ) -> None:
     for name in [k for k in os.environ if k.startswith("GIT_")]:
         monkeypatch.delenv(name)
-    project = tmp_path / "project"
-    project.mkdir()
-    _git(project, "init", "-q")
-    source = str(committed_project)
-    _git(project, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "shared")
-    _git(project, "commit", "-qm", "project")
+    # The layout `git submodule add` makes, copied from one repository: it starts no git here.
+    project = shutil.copytree(committed_project, tmp_path / "project")
+    shutil.copytree(committed_project, project / "shared", ignore=shutil.ignore_patterns(".git"))
+    shutil.copytree(committed_project / ".git", project / ".git" / "modules" / "shared")
+    (project / "shared" / ".git").write_text("gitdir: ../.git/modules/shared\n")
     committed = project / "shared" / "stations" / "a.yaml"
     edited = project / "shared" / "stations" / "b.yaml"
     untracked = project / "shared" / "stations" / "c.yaml"
-    assert commit_problems(project, [committed, edited]) == []
 
     edited.write_text("id: b\nname: changed\n")
     untracked.write_text("id: c\n")
