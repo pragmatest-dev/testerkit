@@ -3,7 +3,7 @@
 The bench moves from code to config: instruments are declared once in
 ``stations/bench_01.yaml``, capability metadata lives under
 ``instruments/``, and pin↔channel routing is in
-``fixtures/buck_3v3_bench.yaml``. Tests iterate ``context.connections``
+``fixtures/buck_3v3_bench.yaml``. Tests iterate ``connections``
 instead of naming an instrument explicitly per measurement; spec
 limits from stage 5 still apply.
 
@@ -25,7 +25,7 @@ limits from stage 5 still apply.
   class → catalog entry → mock values.
 - Added ``fixtures/buck_3v3_bench.yaml`` — connections that route UUT
   pins to station instrument channels.
-- Tests gained ``for connection in context.connections:`` loops; the
+- Tests gained ``for connection in connections:`` loops; the
   sequence steps added ``characteristics: [rail_3v3]`` so the resolver
   auto-derives the right connections.
 - ``testerkit.yaml`` adds ``default_station: bench_01`` and
@@ -53,7 +53,7 @@ Three things click into place in this single chapter:
    Point ``driver:`` at your PyVISA / PyMeasure / vendor class; the
    catalog describes *what* the instrument can do, the driver class
    describes *how* to talk to it.
-3. **Connection iteration is config-driven.** ``context.connections``
+3. **Connection iteration is config-driven.** ``connections``
    walks every fixture connection that matches the test's
    characteristic. Single-pin characteristics iterate once; multi-pin
    ones iterate per pin — same loop shape either way. The body passes

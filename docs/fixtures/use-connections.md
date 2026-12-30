@@ -49,13 +49,13 @@ Measure in a loop over the step's connections:
 import time
 
 
-def test_output_voltage(psu, context, verify):
+def test_output_voltage(psu, connections, verify):
     try:
         psu.set_voltage(5.0)
         psu.set_current_limit(0.5)
         psu.enable_output()
         time.sleep(0.5)  # until your rail has settled
-        for connection in context.connections:
+        for connection in connections:
             reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
             verify("rail_3v3", reading)
     finally:
@@ -80,10 +80,10 @@ To measure at the pins of several characteristics, give each its own loop with `
 
 ```python
 # tests/test_board.py
-def test_board(context, verify):
-    for connection in context.connections.for_characteristic("rail_3v3"):
+def test_board(connections, verify):
+    for connection in connections.for_characteristic("rail_3v3"):
         verify("rail_3v3", connection.instrument.measure_dc_voltage(connection.instrument_channel))
-    for connection in context.connections.for_characteristic("idle_current"):
+    for connection in connections.for_characteristic("idle_current"):
         verify("idle_current", connection.instrument.measure_current(connection.instrument_channel))
 ```
 
@@ -91,7 +91,7 @@ In one common loop, the current would also be checked at the output pin. TesterK
 
 ```text
 ConfigError: idle_current: characteristic 'idle_current' is on pin TP_VIN, but connection 'vout_measure', on TP_VOUT, is the active one
-  Fix: loop over `context.connections.for_characteristic('idle_current')`, or keep the limits of other characteristics off this step.
+  Fix: loop over `connections.for_characteristic('idle_current')`, or keep the limits of other characteristics off this step.
 ```
 
 ### A test that serves several steps
@@ -100,8 +100,8 @@ A test that measures whatever its step is about loops plainly, under a name that
 
 ```python
 # tests/test_supply.py
-def test_voltage(context, verify):
-    for connection in context.connections:
+def test_voltage(connections, verify):
+    for connection in connections:
         verify("voltage", connection.instrument.measure_dc_voltage(connection.instrument_channel))
 ```
 
@@ -166,17 +166,17 @@ ConfigError: connections: this loop has no connection to visit, so its checks wo
 If no fixture was chosen for the run, the message is:
 
 ```text
-ConfigError: fixture: this test iterates `context.connections` for rail_3v3 but no fixture is selected
-  Fix: pass --fixture-definition <id> or set default_fixture in testerkit.yaml, or have the test take the `pins` or `connections` fixture so the fixture that fits is chosen
+ConfigError: fixture: this test loops over `connections` for rail_3v3 but no fixture is selected
+  Fix: pass --fixture-definition <id> or set default_fixture in testerkit.yaml, or take `pins` or `connections` as an argument of the test, so the fixture that fits is chosen
 ```
 
-"The `pins` or `connections` fixture" is the argument `pins` or `connections`. "The fixture that fits" is the test fixture.
+"The fixture that fits" is the test fixture.
 
 A plain loop in a step that lists no characteristics or connections has nothing to visit, also when a limit of the step names a characteristic. The error says what to add:
 
 ```text
 ConfigError: connections: this loop has no connection to visit, so its checks would be skipped: the step lists no `characteristics:` or `connections:` that select one
-  Fix: add `characteristics: [rail_3v3]` to the step (on a test, `@pytest.mark.testerkit_characteristics("rail_3v3")`), or loop over `context.connections.for_characteristic("rail_3v3")`
+  Fix: add `characteristics: [rail_3v3]` to the step (on a test, `@pytest.mark.testerkit_characteristics("rail_3v3")`), or loop over `connections.for_characteristic("rail_3v3")`
 ```
 
 ## Related pages

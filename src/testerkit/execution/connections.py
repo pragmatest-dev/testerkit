@@ -219,19 +219,18 @@ class ConnectionIterator:
             raise ConfigError(
                 field="fixture",
                 problem=(
-                    "this test iterates `context.connections` for "
+                    "this test loops over `connections` for "
                     f"{', '.join(self._no_fixture_for)} but no fixture is selected"
                 ),
                 fix="pass --fixture-definition <id> or set default_fixture in testerkit.yaml, "
-                "or have "
-                "the test take the `pins` or `connections` fixture so the fixture that fits "
-                "is chosen",
+                "or take `pins` or `connections` as an argument of the test, so the "
+                "fixture that fits is chosen",
             )
         if not self._connections:
             if self._fixture is not None and self._fixture() is None:
                 raise ConfigError(
                     field="fixture",
-                    problem="this test iterates `context.connections` but no fixture is selected",
+                    problem="this test loops over `connections` but no fixture is selected",
                     fix="pass --fixture-definition <id> or set default_fixture in testerkit.yaml",
                 )
             raise ConfigError(
@@ -254,7 +253,7 @@ class ConnectionIterator:
             return (
                 f"add `characteristics: [{name}]` to the step (on a test, "
                 f'`@pytest.mark.testerkit_characteristics("{name}")`), or loop over '
-                f'`context.connections.for_characteristic("{name}")`'
+                f'`connections.for_characteristic("{name}")`'
             )
         listed = (
             "; and list that connection in the step's `connections:`"

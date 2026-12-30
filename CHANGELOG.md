@@ -12,7 +12,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
-- **Breaking:** a limit only judges; it no longer decides which pins a loop visits (Y393). A limit that names a characteristic adds no connection to the test and reserves no instrument, and a limit with only a tolerance no longer takes the characteristic of another limit. A step or test whose loop got its pins from a limit now lists the characteristic (`characteristics:` or `testerkit_characteristics`), or loops over `context.connections.for_characteristic("rail_3v3")`, which needs no list.
+- Docs, examples, the `testerkit init` test and error messages loop over the `connections` argument (Y394). It is the same object as `context.connections`, which keeps working. The argument takes the instruments of all the site's connections.
+- **Breaking:** a limit only judges; it no longer decides which pins a loop visits (Y393). A limit that names a characteristic adds no connection to the test and reserves no instrument, and a limit with only a tolerance no longer takes the characteristic of another limit. A step or test whose loop got its pins from a limit now lists the characteristic (`characteristics:` or `testerkit_characteristics`), or loops over `connections.for_characteristic("rail_3v3")`, which needs no list.
 
   Before:
 

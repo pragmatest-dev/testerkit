@@ -156,7 +156,7 @@ The ids of the [characteristics](../parts/characteristics.md) this test measures
 
 ### `context.connections`
 
-The same as the [`connections`](pytest-fixtures.md#connections) fixture. `context.connections["vout_measure"]` finds any connection of the fixture, also one the step doesn't list.
+The same as the [`connections`](pytest-fixtures.md#connections) fixture. `context.connections["vout_measure"]` finds any connection of the fixture, also one the step doesn't list. It is for a test that takes `context` anyway. Unlike the argument `connections`, it doesn't make TesterKit look for a [fixture that fits](../runs/run-selection.md): name the fixture, or a loop over it is `errored`.
 
 ### `context.child`
 

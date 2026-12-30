@@ -376,7 +376,7 @@ def _refuse_another_pin(name: str, characteristic: str | None) -> None:
     else:
         at = f"but connection {connection.name!r}, on {place}, is the active one"
         fix = (
-            f"loop over `context.connections.for_characteristic({characteristic!r})`, or keep "
+            f"loop over `connections.for_characteristic({characteristic!r})`, or keep "
             "the limits of other characteristics off this step"
         )
     raise ConfigError(

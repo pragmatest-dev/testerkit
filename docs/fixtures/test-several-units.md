@@ -11,8 +11,8 @@ import pytest
 
 @pytest.mark.testerkit_connections(["vout"])
 @pytest.mark.testerkit_limits(v_out={"low": 3.2, "high": 3.4, "unit": "V"})
-def test_output_voltage(context, verify):
-    for connection in context.connections:
+def test_output_voltage(connections, verify):
+    for connection in connections:
         reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
         verify("v_out", reading)
 ```

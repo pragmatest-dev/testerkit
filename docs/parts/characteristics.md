@@ -122,9 +122,9 @@ With a [fixture](../fixtures/fixtures.md), the file that says how the unit is wi
     rail_3v3: {tolerance_pct: 2}
 ```
 
-In the test, `context`, the object TesterKit passes to it, then holds the connection to `TP_VOUT` in `context.connections`. See [Use connections in a test](../fixtures/use-connections.md).
+In the test, the argument `connections`, from TesterKit, then holds the connection to `TP_VOUT`. See [Use connections in a test](../fixtures/use-connections.md).
 
-`characteristics` says at which pins the step's loop measures. A limit only judges: one that names a characteristic adds no pin to the loop. A test can also name the characteristic itself, with `context.connections.for_characteristic("rail_3v3")`, and the step then lists none.
+`characteristics` says at which pins the step's loop measures. A limit only judges: one that names a characteristic adds no pin to the loop. A test can also name the characteristic itself, with `connections.for_characteristic("rail_3v3")`, and the step then lists none.
 
 ## Related pages
 

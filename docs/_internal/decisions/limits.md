@@ -91,6 +91,12 @@ false (#365), a profile that removed a limit emptied the loop, and unused instru
 *Not chosen:* no limits at the top; a list of limits on each step to opt in; a loop that follows the
 measurement's limit to its pin. *Owner:* yes, 2026-12-30. *Completes Y233.*
 
+**Y394 – A test loops over the argument `connections`.** Docs, examples, skills, scaffolds and error
+messages take `connections`, as they take `pins`. `context.connections` is the same object, keeps
+working and is described in the reference, for a test that takes `context` anyway. *Why:* shorter,
+the signature shows that the test uses the wiring, and it has the same form as `pins` and `verify`.
+*Owner:* yes, 2026-12-30.
+
 ## Bands
 
 **Y34 – The narrowest band that fits wins; the order never matters.** Two bands that overlap

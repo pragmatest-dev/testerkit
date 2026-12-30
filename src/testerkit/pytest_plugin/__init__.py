@@ -1068,11 +1068,11 @@ def connections(
     _testerkit_resolve_connections: None,  # noqa: F811  # pytest fixture-ordering dep
     _testerkit_context: Context,
 ) -> ConnectionIterator:
-    """The test's fixture connections, those of ``context.connections``.
+    """The test's fixture connections.
 
     ``connections["vout_measure"]`` finds any connection of the site's fixture. A loop visits
-    the step's connections, from ``testerkit_characteristics`` / ``testerkit_connections``
-    and limits that name a characteristic::
+    the step's connections, from ``testerkit_characteristics`` / ``testerkit_connections``.
+    A test that takes ``context`` anyway has the same object as ``context.connections``::
 
         def test_foo(connections, verify):
             for connection in connections:

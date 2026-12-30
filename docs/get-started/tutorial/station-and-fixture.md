@@ -80,7 +80,7 @@ default_fixture: board_fixture
 
 ## Connections
 
-The part file puts `rail_3v3` at pin `VOUT`, and the fixture file connects that pin to `dmm`. `context.connections.for_characteristic("rail_3v3")` gives the test this [connection](../../fixtures/connections.md), and the test measures in a loop over it:
+The part file puts `rail_3v3` at pin `VOUT`, and the fixture file connects that pin to `dmm`. `connections.for_characteristic("rail_3v3")` gives the test this [connection](../../fixtures/connections.md), and the test measures in a loop over it:
 
 ```python
 # tests/test_board.py
@@ -94,16 +94,16 @@ def test_input_current(supply, verify):
     verify("i_in", supply.measure_current())
 
 
-def test_rail(supply, verify, context, vin):
+def test_rail(supply, verify, connections, vin):
     supply.set_voltage(vin)
     supply.enable_output()
     time.sleep(0.5)  # until the rail has settled
-    for connection in context.connections.for_characteristic("rail_3v3"):
+    for connection in connections.for_characteristic("rail_3v3"):
         reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
         verify("rail_3v3", reading)
 ```
 
-`context` is a pytest fixture from TesterKit, with facts about the run. The loop runs once here, because one wire goes to the pin. `connection.instrument` is the multimeter on that wire, and the test [passes it the channel](../../fixtures/use-connections.md#connection-loop) from the fixture file.
+`connections` is a pytest fixture from TesterKit, with the wiring from the fixture file. The loop runs once here, because one wire goes to the pin. `connection.instrument` is the multimeter on that wire, and the test [passes it the channel](../../fixtures/use-connections.md#connection-loop) from the fixture file.
 
 `test_input_current` uses `supply` directly, so its reading is saved without a pin.
 

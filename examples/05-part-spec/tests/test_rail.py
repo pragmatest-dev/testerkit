@@ -15,7 +15,7 @@ The bench is still the conftest from stages 2-4: ``psu`` and ``dmm``
 fixtures defined in ``conftest.py`` (mocked under
 ``--mock-instruments``). Stage 6 swaps that hand-rolled conftest for a
 station YAML AND introduces fixture connections that drive
-``context.connections`` iteration. This stage shows the spec layer in
+``connections`` iteration. This stage shows the spec layer in
 isolation so each concept has its own chapter.
 """
 

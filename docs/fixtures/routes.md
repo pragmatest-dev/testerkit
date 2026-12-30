@@ -44,8 +44,8 @@ import pytest
 
 
 @pytest.mark.testerkit_connections(["vout", "vin"])
-def test_rails(context, routes, dmm, measure):
-    for connection in context.connections:
+def test_rails(connections, routes, dmm, measure):
+    for connection in connections:
         with routes.for_pin(connection.uut_pin):
             measure("v_pin", dmm.measure_dc_voltage(), unit="V")
 ```

@@ -47,7 +47,7 @@ With one connection per function, a loop picks the right one. A lookup with `pin
 
 A test gets a connection in three ways:
 
-- **A loop** over `context.connections` visits the connections of the test's step. [`context`](../tests/context.md) is an argument from TesterKit. The argument `connections` gives the same ones directly.
+- **A loop** over `connections` visits the connections of the test's step. `connections` is an argument from TesterKit.
 - **By name,** `connections["vout_measure"]`, for any connection of the fixture, also one the step doesn't list.
 - **By pin,** `pins["TP_VOUT"]`, for the one connection at that pin.
 
