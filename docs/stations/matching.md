@@ -73,7 +73,9 @@ A [capability](capabilities.md) covers a characteristic when all of these fit:
 - **Direction:** the opposite one. A part's `output` needs an instrument's `input`. A `bidir` instrument fits `input`, `output` and `bidir`; a part's `bidir` fits nothing else.
 - **Signal:** the same name, such as `voltage`, if the part gives a value or range for it under `signals`.
 - **Range:** the part's `value` or whole `range` lies inside the instrument's. If a [band](capabilities.md#bands) of the instrument holds and has a range, that one is used.
-- **Conditions:** what the part states under `conditions`, or under `when` in a band, lies inside what the instrument states, the whole range of it.
+- **Conditions:** what the part states under `conditions`, or under `when` in a band, lies inside what the instrument states, the whole range of it. Where the part states none, the instrument's `default` for the condition or setting is assumed.
+
+The part's signals choose among the instrument's bands too: a band for 10 to 100 kHz applies to a signal of 500 V at a `frequency` of 50 kHz. A unit can be written on a range or beside it, as in `{unit: kHz, range: {low: 0, high: 10}}`.
 
 A part can also give its values under the characteristic's own `bands`, for [limits](../limits/spec-limits.md). Each band is compared: `low` and `high`, or `nominal` if it has neither. `typical` isn't compared. A band names no signal, so the instrument's signal in the same quantity is taken, here volts. With no such signal, or several, the result lists it under [`unchecked`](#unchecked-conditions).
 
@@ -102,7 +104,7 @@ dmm serves rail_3v3 and rail_5v; the station has no switch, so someone has to mo
 The choice covers as many characteristics as possible, so the order in the files doesn't matter. Then, in this order:
 
 - A meter comes before the [readback of a supply](capabilities.md#function-and-direction). A readback is used only when nothing else can measure, and `notes` says so: `rail_3v3 is read by the readback of psu channel CH1`.
-- An instrument with no gap and nothing unchecked comes first.
+- The fewest gaps, and then the fewest [unchecked points](#unchecked-conditions), over all characteristics together.
 - Meters that are free are used before one serves a second characteristic.
 
 ## Result words
@@ -149,7 +151,7 @@ A gap doesn't change the result word. A condition outside what the instrument st
 dmm ac_voltage_input voltage: not covered at frequency=100000; the instrument states frequency 45 to 20000
 ```
 
- The instrument states a condition under `conditions` or `controls`; without that, and without a `range`, `accuracy` or `resolution` for the signal, its bands state it.
+The instrument states a condition under `conditions` or `controls`; without that, and without a `range`, `accuracy` or `resolution` for the signal, its bands state it.
 
 If the part calls the condition `switching_frequency`, TesterKit can't compare the two and lists it under `unchecked`. [Names are free](../limits/condition-names.md), so a different name is no proof of a gap:
 
