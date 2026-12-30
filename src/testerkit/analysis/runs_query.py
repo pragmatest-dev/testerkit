@@ -408,7 +408,8 @@ class RunsQuery:
         self.close()
 
     def index_built(self) -> bool:
-        """Whether the runs index has read every run file, without waiting for it.
+        """Whether the runs index is built, without waiting for it. It stays true while a running
+        service only reads new files.
 
         Until then a query waits for it.
         """

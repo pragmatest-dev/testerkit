@@ -13,6 +13,7 @@ Usage (internal — not called directly)::
 
 from __future__ import annotations
 
+import functools
 import sys
 import threading
 from pathlib import Path
@@ -35,7 +36,7 @@ from testerkit.data.files.catalog import (
     upsert_rows,
 )
 from testerkit.data.files.catalog_manager import FilesCatalogManager
-from testerkit.data.index_wait import INDEX_STATUS_ACTION, IndexBuild
+from testerkit.data.index_wait import INDEX_STATUS_ACTION, IndexBuild, build_until_done
 
 
 def daemon_run(files_dir: Path) -> None:
@@ -53,7 +54,9 @@ def daemon_run(files_dir: Path) -> None:
     index_path = files_dir / _index_epoch.index_file_name(fingerprint)
     conn, _ = _open_index(index_path)
     _index_epoch.stamp_epochs_ledger(files_dir, fingerprint, _installed_version())
-    build = IndexBuild(built=_index_epoch.get_scan_watermark(conn) is not None)
+    # Not built until the scan of this start has ended: files written while no service ran are
+    # only known then.
+    build = IndexBuild()
     write_lock = threading.Lock()
 
     def _catalog_put_hook(table: pa.Table) -> pa.Table:
@@ -92,10 +95,10 @@ def daemon_run(files_dir: Path) -> None:
     )
 
     # Scanned once the service answers, so that a large folder is waited for and not timed out.
+    scan = functools.partial(scan_sidecars, conn.cursor(), files_dir, build=build, lock=write_lock)
     threading.Thread(
-        target=scan_sidecars,
-        args=(conn.cursor(), files_dir),
-        kwargs={"build": build, "lock": write_lock},
+        target=build_until_done,
+        args=(scan, build, "files"),
         daemon=True,
         name="files-catalog-scan",
     ).start()

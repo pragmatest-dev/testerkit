@@ -215,7 +215,7 @@ class _Listing(NamedTuple):
     linked_folders: list[str]
 
 
-def _list_folder(folder: Path, *, strict: bool) -> _Listing:
+def _list_folder(folder: Path, *, strict: bool, seen: Callable[[], None] | None = None) -> _Listing:
     """What is directly in *folder*; nothing when there is no such folder."""
     found = _Listing([], [], [])
     nowhere: list[Path] = []  # reported below: the error would be caught as a folder's own
@@ -223,6 +223,8 @@ def _list_folder(folder: Path, *, strict: bool) -> _Listing:
     try:
         with os.scandir(folder) as entries:
             for entry in entries:
+                if seen is not None:
+                    seen()
                 empty = False
                 linked = entry.is_symlink()
                 if linked and not os.path.exists(entry.path):
@@ -257,42 +259,46 @@ def _list_folder(folder: Path, *, strict: bool) -> _Listing:
 _REF_FILE = re.compile(r"^[0-9a-f]{8}_")
 
 
-def _files_below(folder: Path, *, strict: bool) -> list[Path]:
+def _files_below(
+    folder: Path, *, strict: bool, seen: Callable[[], None] | None = None
+) -> list[Path]:
     """The run files in a subfolder an earlier version made, and below it. Links to folders
     are not followed here."""
     ref_folder = folder.name.endswith("_ref")
     # Beside its run file, a _ref folder holds that run's data.
     if ref_folder and folder.with_name(f"{folder.name[:-4]}.parquet").is_file():
         return []
-    files, folders, linked = _list_folder(folder, strict=strict)
+    files, folders, linked = _list_folder(folder, strict=strict, seen=seen)
     if ref_folder:  # left behind when its run file was deleted, or a serial such as "q_ref/z"
         files = [f for f in files if not _REF_FILE.match(f.name)]
     for name in linked:
         _cannot_read(folder / name, "is a linked folder", strict=strict)
     for name in folders:
-        files += _files_below(folder / name, strict=strict)
+        files += _files_below(folder / name, strict=strict, seen=seen)
     return files
 
 
-def run_files(date_folder: Path, *, strict: bool = False) -> list[Path]:
+def run_files(
+    date_folder: Path, *, strict: bool = False, seen: Callable[[], None] | None = None
+) -> list[Path]:
     """The run files of one date folder, also those in a subfolder an earlier version made.
 
     The date folder may be a link. With ``strict``, anything that could hide a run file
     raises ``PermissionError`` instead of being left out.
     """
-    files, folders, linked = _list_folder(date_folder, strict=strict)
+    files, folders, linked = _list_folder(date_folder, strict=strict, seen=seen)
     for name in linked:
         if _RUN_FILE_START.match(name):
             _cannot_read(date_folder / name, "is a linked folder", strict=strict)
     for name in folders:
         if _RUN_FILE_START.match(name):
-            files += _files_below(date_folder / name, strict=strict)
+            files += _files_below(date_folder / name, strict=strict, seen=seen)
     return files
 
 
-def loose_run_files(root: Path) -> list[Path]:
+def loose_run_files(root: Path, *, seen: Callable[[], None] | None = None) -> list[Path]:
     """The run files directly under a run root, outside every date folder."""
-    return _list_folder(root, strict=False).files
+    return _list_folder(root, strict=False, seen=seen).files
 
 
 def run_root_files(root: Path, *, strict: bool = False) -> list[Path]:

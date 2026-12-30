@@ -33,10 +33,12 @@ from testerkit.ui.shared.components import (
     filter_row,
     format_datetime,
     info_field,
+    look_up,
     lookup_session_label,
     page_layout,
     push_url_state,
     render_definition_error,
+    render_index_building,
     render_no_data_card,
     session_filter_banner,
     time_axis_unit,
@@ -95,7 +97,11 @@ def channel_detail_page(
         _render_wrong_kind_card(channel_id, str(exc))
         return
     try:
-        named = [d for d in list_channels() if d.channel_id == channel_id]
+        named, building = look_up(
+            "channels",
+            lambda: [d for d in list_channels() if d.channel_id == channel_id],
+            lambda found: any(wiring.matches(d) for d in found),
+        )
     except ConfigError as exc:
         create_layout(f"Channel {channel_id}")
         render_definition_error(exc)  # testerkit.yaml does not load: the card names why
@@ -125,6 +131,9 @@ def channel_detail_page(
                 on_click=lambda: ui.navigate.to("/channels"),
             ).classes("testerkit-button").props("flat")
 
+        if not streams and building is not None:
+            render_index_building("channels", building)
+            return
         if not streams:
             _render_no_stream_card(channel_id, wiring, chosen)
             return

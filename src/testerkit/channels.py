@@ -391,7 +391,8 @@ def query(
 
 
 def index_built() -> bool:
-    """Whether the channels index has read every channel file, without waiting for it.
+    """Whether the channels index is built, without waiting for it. It stays true while a running
+    service only reads new files.
 
     Until then :func:`query` waits for it.
     """

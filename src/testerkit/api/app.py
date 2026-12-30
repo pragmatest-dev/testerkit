@@ -780,6 +780,8 @@ def create_api_router() -> APIRouter:
                     result = load_ref(uri, parquet_path=parquet_path, channel_store=client)
             else:
                 result = load_ref(uri, parquet_path=parquet_path, channel_store=None)
+        except IndexNotReadyError:
+            raise  # answered as 503 with Retry-After, not as a ref that can't be loaded
         except Exception as exc:  # noqa: BLE001 — surface load failures uniformly
             raise HTTPException(status_code=502, detail=f"Failed to load ref: {exc}") from exc
 

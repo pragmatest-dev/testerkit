@@ -35,6 +35,7 @@ Usage: python -m testerkit.data._runs_duckdb_daemon <runs_dir>
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -115,6 +116,7 @@ from testerkit.data.index_wait import (
     INDEX_STATUS_ACTION,
     SCREEN,
     IndexBuild,
+    build_until_done,
     set_default_policy,
 )
 from testerkit.data.measurement_projection import (
@@ -1946,6 +1948,7 @@ def _ingest_parquet_files(
     # a run a concurrent notify ingests during the sweep is never wrongly pruned and stays
     # live-served (issue 141). Refused rows are candidates too, so deleting a refused file
     # clears its entry from the notice.
+    build = build or IndexBuild(built=True)  # nobody waits for this scan
     with lock:
         watermark = None if every_folder else _index_epoch.get_scan_watermark(conn)
         folders, full = _index_epoch.runs_folders_to_scan(runs_dir, watermark)
@@ -1965,10 +1968,12 @@ def _ingest_parquet_files(
                     ).fetchall()
                 )
     disk_entries: list[tuple[str, float, int, os.stat_result]] = []
-    found = [pq_file for folder in folders for pq_file in _index_epoch.run_files(folder)]
+    found = [
+        pq_file for folder in folders for pq_file in _index_epoch.run_files(folder, seen=build.look)
+    ]
     for root in _index_epoch.runs_scan_roots(runs_dir):
-        found += _index_epoch.loose_run_files(root)
-    for pq_file in found:
+        found += _index_epoch.loose_run_files(root, seen=build.look)
+    for pq_file in build.looking(found):
         try:
             stat = pq_file.stat()
             disk_entries.append((str(pq_file), stat.st_mtime, stat.st_size, stat))
@@ -1993,19 +1998,21 @@ def _ingest_parquet_files(
     # query. A batch that hits a corrupt file rolls back and retries
     # per-file to isolate it.
     _BATCH = 500
-    if build is not None:
-        build.listed(total=len(disk_entries), already_read=len(disk_entries) - len(needs_ingest))
+    build.listed(total=len(disk_entries), already_read=len(disk_entries) - len(needs_ingest))
     new_run_ids: list[str] = []
     for i in range(0, len(needs_ingest), _BATCH):
         batch = needs_ingest[i : i + _BATCH]
         with lock:
             new_run_ids.extend(
                 _ingest_file_batch(
-                    conn, batch, collect_run_ids=on_ingested is not None, retries=retries
+                    conn,
+                    batch,
+                    collect_run_ids=on_ingested is not None,
+                    retries=retries,
+                    looked=build.look,
                 )
             )
-        if build is not None:
-            build.advance(len(batch))
+        build.advance(len(batch))
     if on_ingested is not None and new_run_ids:
         try:
             on_ingested(new_run_ids)
@@ -2033,8 +2040,7 @@ def _ingest_parquet_files(
         # A copy refused as a duplicate of a run whose stored file is gone gets its turn.
         _retry_refused_duplicates(conn, sorted(set(freed)))
         _index_epoch.bump_after_scan(conn, folders)
-        if build is not None:
-            build.done()
+        build.done()
 
         # Flush WAL → main file so next daemon start opens instantly
         # without replaying a large WAL.
@@ -3036,6 +3042,7 @@ def _ingest_file_batch(
     *,
     collect_run_ids: bool,
     retries: RetryQueue | None = None,
+    looked: Callable[[], None] | None = None,
 ) -> list[str]:
     """Bulk-ingest a batch of NEW parquets — one ``read_parquet([...])`` per
     table for the whole batch instead of per file (the per-file path opened
@@ -3055,6 +3062,8 @@ def _ingest_file_batch(
     kept: list[tuple[str, float, int, os.stat_result]] = []
     footer_names: dict[str, frozenset[str]] = {}
     for entry in batch:
+        if looked is not None:
+            looked()
         try:
             # One footer read per file serves the version check and every table's source.
             schema = pq.ParquetFile(entry[0]).schema_arrow
@@ -3747,7 +3756,8 @@ def daemon_run(runs_dir: Path) -> None:
     index_path = runs_dir / _index_file_name(fingerprint)
     conn, _ = _open_index(index_path)
     _stamp_epochs_ledger(runs_dir, fingerprint, _installed_version())
-    build = IndexBuild(built=_index_epoch.get_scan_watermark(conn) is not None)
+    build = IndexBuild()
+    build.opened(with_index=_index_epoch.get_scan_watermark(conn) is not None)
 
     # Writer lock — serializes the index WRITERS (materialize ingest,
     # do_put, background recovery) against each other on the daemon's
@@ -4044,10 +4054,12 @@ def daemon_run(runs_dir: Path) -> None:
     # pre-date this daemon's lifetime (fresh install with pre-existing
     # parquets, daemon-was-down recovery). Per-file ingest under
     # ``write_lock`` alternates with Flight queries, no deadlock.
+    scan = functools.partial(
+        _ingest_parquet_files, conn, runs_dir, write_lock, None, retries, build=build
+    )
     threading.Thread(
-        target=_ingest_parquet_files,
-        args=(conn, runs_dir, write_lock, None, retries),
-        kwargs={"build": build},
+        target=build_until_done,
+        args=(scan, build, "runs"),
         daemon=True,
         name="runs-ingest",
     ).start()

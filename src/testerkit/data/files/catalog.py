@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
@@ -40,6 +41,8 @@ from testerkit.data.schema_versions import (
     KNOWN_SCHEMA_VERSIONS,
     SchemaStore,
 )
+
+logger = logging.getLogger(__name__)
 
 _SIDECAR_SUFFIX = ".meta.json"
 _SCAN_BATCH = 500
@@ -321,29 +324,44 @@ def scan_sidecars(
     is held while ``conn`` is used. Returns the count of newly-ingested rows.
     """
     lock = lock or nullcontext()
+    build = build or IndexBuild(built=True)  # nobody waits for this scan
     with lock:
         watermark = _index_epoch.get_scan_watermark(conn)
     folders, _full = _index_epoch.folders_to_scan(files_dir, watermark)
-    sidecars = [s for folder in folders for s in folder.glob(f"*/*{_SIDECAR_SUFFIX}")]
-    if build is not None:
-        build.listed(total=len(sidecars))
+    sidecars = [
+        s for folder in folders for s in build.looking(folder.glob(f"*/*{_SIDECAR_SUFFIX}"))
+    ]
+    build.listed(total=len(sidecars))
     added = 0
     for start in range(0, len(sidecars), _SCAN_BATCH):
         batch = sidecars[start : start + _SCAN_BATCH]
         with lock:
             known = _known_uris(conn, [_uri_of(s) for s in batch])
-        rows = _sidecar_rows(batch, known)
-        if rows:
-            with lock:
-                upsert_rows(conn, pa.Table.from_pylist(rows, schema=CATALOG_ARROW_SCHEMA))
-        added += len(rows)
-        if build is not None:
-            build.advance(len(batch))
+        rows = _sidecar_rows(list(build.looking(batch)), known)
+        with lock:
+            added += _add_rows(conn, rows)
+        build.advance(len(batch))
     with lock:
         _index_epoch.bump_after_scan(conn, folders)
-    if build is not None:
-        build.done()
+    build.done()
     return added
+
+
+def _add_rows(conn: duckdb.DuckDBPyConnection, rows: list[dict[str, Any]]) -> int:
+    """Catalog *rows*, one by one when together they are refused, so that only the bad one is
+    left out."""
+    if not rows:
+        return 0
+    try:
+        upsert_rows(conn, pa.Table.from_pylist(rows, schema=CATALOG_ARROW_SCHEMA))
+        return len(rows)
+    except (duckdb.IOException, OSError):
+        raise  # the disk or the catalog, not a file: the scan is tried again
+    except Exception as exc:  # noqa: BLE001
+        if len(rows) == 1:
+            logger.warning("File left out of the catalog, %s: %s", rows[0]["uri"], exc)
+            return 0
+    return sum(_add_rows(conn, [row]) for row in rows)
 
 
 def _sidecar_rows(sidecars: list[Path], known: set[str]) -> list[dict[str, Any]]:
@@ -368,14 +386,15 @@ def _sidecar_rows(sidecars: list[Path], known: set[str]) -> list[dict[str, Any]]
             adapter = dispatch(SchemaStore.FILES, raw.get("schema_version"))
             meta = adapter(FileArtifactMetadata.model_validate(raw))
             created_at = datetime.fromtimestamp(blob.stat().st_mtime, tz=UTC)
-        except (OSError, ValueError):
-            continue
         except SchemaVersionRefused as exc:
             # Surface it (permanent → warn-once; deferrable → debug), then skip
             # WITHOUT cataloging so a deferrable (newer) sidecar is re-read next
             # scan and a newer daemon ingests it (#43). Presence-only catalog →
             # an absent/pre-1.0 sidecar is re-read too; the warning is deduped.
             report_schema_refusal(exc, str(sidecar))
+            continue
+        except Exception as exc:  # noqa: BLE001 - one bad sidecar must not stop the scan
+            logger.warning("File left out of the catalog, its sidecar %s: %s", sidecar, exc)
             continue
         rows.append(
             catalog_row(

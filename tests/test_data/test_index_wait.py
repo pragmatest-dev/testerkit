@@ -8,41 +8,55 @@ stopped. No service process is started.
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import os
+import socket
+import sys
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from uuid import uuid4
 
 import duckdb
+import pyarrow.parquet as pq
 import pytest
 from click.testing import CliRunner
 from fastapi.testclient import TestClient
 from fastmcp import Client
+from pyarrow import flight
 
 from testerkit import IndexNotReadyError
 from testerkit.analysis.runs_query import RunsQuery
+from testerkit.api import app as api_app
 from testerkit.api.app import create_app
 from testerkit.cli import main
 from testerkit.data import _duckdb_daemon as events_daemon
+from testerkit.data import _index_epoch, _services, index_wait, runs_duckdb_manager
 from testerkit.data import _runs_duckdb_daemon as runs_daemon
-from testerkit.data import _services, index_wait, runs_duckdb_manager
 from testerkit.data._duckdb_flight_server import DuckDBFlightServer
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data.channels.client import ChannelClient
 from testerkit.data.channels.index import ChannelIndex
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import SessionStarted
+from testerkit.data.event_store import EventStore
+from testerkit.data.events import RunStarted, SessionStarted, StepEnded, StepStarted
+from testerkit.data.files import _catalog_daemon as files_daemon
 from testerkit.data.files import catalog
 from testerkit.data.files.store import FileStore
 from testerkit.data.index_wait import INDEX_STATUS_ACTION, SCREEN, IndexBuild, IndexStatus
 from testerkit.mcp.server import create_mcp_server
+from testerkit.prompts.relay import OfferWatch, watch_open_prompts
 from testerkit.ui.shared.layout import _index_notice_text
 from tests.test_data.real_run import write_run
+from tests.test_data.test_unsaved_runs import _Bench, _Events
 
 
 class _HeldBuild(IndexBuild):
@@ -119,7 +133,7 @@ def test_runs_query_waits_for_the_whole_index(tmp_path: Path) -> None:
 
     with _service(build, lambda s: s.register("runs", conn.cursor())) as location:
         with _building(build, scan):
-            assert build.status == IndexStatus(False, 3, 3)
+            assert (build.status.files_read, build.status.files_total) == (3, 3)
             rows = _asks_during_the_build(build, lambda: _count(location, "runs", "runs"))
     assert rows == 3
     assert build.status.built
@@ -165,7 +179,7 @@ def test_channel_query_waits_for_the_whole_index(tmp_path: Path) -> None:
     with _service(build, register) as location:
         client = ChannelClient(location)
         with _building(build, index._scan_disk):
-            assert build.status == IndexStatus(False, 1, 2)
+            assert (build.status.files_read, build.status.files_total) == (1, 2)
             assert client.index_built() is False
             rows = _asks_during_the_build(build, lambda: client.query("first").num_rows)
         client.close()
@@ -185,7 +199,7 @@ def test_files_query_waits_for_the_whole_index(tmp_path: Path) -> None:
 
     with _service(build, lambda s: s.register("files", conn.cursor())) as location:
         with _building(build, scan):
-            assert build.status == IndexStatus(False, 2, 2)
+            assert (build.status.files_read, build.status.files_total) == (2, 2)
             rows = _asks_during_the_build(build, lambda: _count(location, "files", "file_catalog"))
     assert rows == 2
     conn.close()
@@ -353,3 +367,347 @@ def test_a_screen_is_told_which_indexes_are_built_halfway(
         build.done()
         assert index_wait.indexes_being_built(tmp_path) == {}
     assert _index_notice_text({}) == ""
+
+
+class _HeldAfterAFile(_HeldBuild):
+    """Held after the first file that is read, not before it."""
+
+    def advance(self, files: int) -> None:
+        if files:
+            super().advance(files)
+
+
+def test_a_run_is_not_recovered_from_a_half_built_events_index(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A run whose process ended without saving, read while both indexes are built again."""
+    events_dir = tmp_path / "events"
+    session, run = uuid4(), uuid4()
+    ids: dict[str, Any] = {"session_id": session, "run_id": run}
+    dead = 4194303  # above the highest process number
+    log = EventLog(events_dir, session, flush_threshold=2)
+    log._ipc._max_rows_per_segment = 2  # a file for every two events
+    log.emit(
+        RunStarted(**ids, uut_serial_number="SN", station_hostname=socket.gethostname(), pid=dead)
+    )
+    for index, outcome in enumerate(("passed", "failed")):
+        name = f"test_{index}"
+        step: dict[str, Any] = {"step_name": name, "step_index": index, "step_path": name}
+        log.emit(StepStarted(**ids, **step))
+        log.emit(StepEnded(**ids, **step, outcome=outcome))
+    log.close()  # no run.ended: the process was killed
+    for path in events_dir.rglob("*.arrow"):
+        path.rename(path.with_name(path.name.replace(f"-{os.getpid()}", f"-{dead}")))
+
+    index = duckdb.connect()
+    events_daemon._ensure_schema(index)
+    events_daemon._stamp_index_meta(index)
+    monkeypatch.setattr(events_daemon, "_GROUP_FILES", 1)
+    caught_up, build = threading.Event(), _HeldAfterAFile()
+    live: list[object] = []
+
+    class _Service(_Events):
+        """The events service being built: the queries read the index as far as it is."""
+
+        def __init__(self) -> None:
+            self.conn = index.cursor()
+            self._offset = 1000
+
+        def caught_up(self) -> bool:
+            return caught_up.is_set()
+
+        def ingest_files(self, _paths: list[Path]) -> bool:
+            return True
+
+    service = _Service()
+    runs = _Bench(service, tmp_path)
+    server = SimpleNamespace(_publish=lambda _db, table: live.append(table))
+
+    def sweep() -> None:
+        runs_daemon._sweep_once(service, runs.pool, events_dir, 0)
+
+    def catch_up() -> None:
+        events_daemon._catch_up(server, index.cursor(), events_dir, caught_up, build)  # type: ignore[arg-type]
+
+    with _building(build, catch_up):
+        half = service.events(run_id=run)
+        assert 0 < len(half) < 5 and not build.status.built
+        runs.attach()
+        sweep()
+        runs.saver.save(str(run))
+        runs.saver.retry_waiting()
+        assert runs.files() == []
+        assert runs.stored(str(run)) == 0
+        assert service.events(run_id=run, event_type="run.ended") == []
+    assert caught_up.is_set() and live
+
+    runs.attach()
+    sweep()
+    runs.attach()
+
+    assert runs.stored(str(run)) == 1
+    [saved] = runs.files()
+    steps = pq.read_table(saved).column("step_name").to_pylist()
+    assert {"test_0", "test_1"} <= set(steps)
+    assert runs.conn.execute("SELECT outcome FROM runs_materialized").fetchall() == [("aborted",)]
+    runs.conn.close()
+    index.close()
+
+
+def _event_store(location: str) -> EventStore:
+    """An event store that reads *location*, without a service of its own or a watcher."""
+    store = EventStore.__new__(EventStore)
+    store._flight = FlightQueryClient(location, "events")
+    store._lock = threading.RLock()
+    store._subscriptions = []
+    store._delivered_ids = OrderedDict()
+    store._delivered_ids_max = 100
+    store._event_logs = {}
+    store._put_stream = SimpleNamespace(drain=lambda: None)  # type: ignore[assignment]
+    store._ensure_watcher = lambda **_kwargs: None  # type: ignore[method-assign]
+    return store
+
+
+@contextmanager
+def _events_built_halfway(tmp_path: Path) -> Iterator[tuple[EventStore, _HeldBuild]]:
+    events_dir = tmp_path / "events"
+    for _ in range(3):
+        session = uuid4()
+        log = EventLog(events_dir, session)
+        log.emit(SessionStarted(session_id=session, station_hostname="host"))
+        log.close()
+    conn, _ = events_daemon._open_index(tmp_path / "index.duckdb")
+    build, lock = _HeldBuild(), threading.Lock()
+
+    def scan() -> None:
+        events_daemon._ingest_ipc_files(conn, events_dir, lock, build)
+
+    with _service(build, lambda s: s.register("events", conn.cursor())) as location:
+        with _building(build, scan):
+            yield _event_store(location), build
+    conn.close()
+
+
+def test_subscribing_and_asking_do_not_wait_for_the_events_index(tmp_path: Path) -> None:
+    with _events_built_halfway(tmp_path) as (store, build):
+        started = time.monotonic()
+        store.on_event(lambda _event: None, replay="none")
+        with OfferWatch(
+            store,
+            session_id=uuid4(),
+            prompt_id=uuid4(),
+            is_valid=lambda _answer: True,
+            agent_answers_allowed=True,
+        ):
+            pass
+        _reduced, unsubscribe = watch_open_prompts(store)
+        unsubscribe()
+        assert time.monotonic() - started < 5
+        assert not build.status.built
+
+
+def test_the_replay_of_past_events_waits_for_the_events_index(tmp_path: Path) -> None:
+    seen: list[dict[str, Any]] = []
+    with _events_built_halfway(tmp_path) as (store, build):
+        store.on_event(seen.append, event_type="session.started")
+        time.sleep(0.6)
+        assert not seen, "replayed from a half-built index"
+        build.go.set()
+        deadline = time.monotonic() + 30
+        while not seen and time.monotonic() < deadline:
+            time.sleep(0.05)
+    assert seen
+
+
+def test_the_files_index_is_not_built_until_the_scan_of_this_start_ends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    conn, _ = catalog._open_index(
+        tmp_path / _index_epoch.index_file_name(catalog._projection_fingerprint())
+    )
+    _index_epoch.bump_after_scan(conn, [tmp_path / "2026-05-31"])  # built by an earlier start
+    assert _index_epoch.get_scan_watermark(conn) is not None
+    conn.close()
+    actions: dict[str, Callable[[bytes], bytes]] = {}
+    at_start: list[dict[str, Any]] = []
+
+    def serve(**kwargs: Any) -> tuple[object, None, None]:
+        kwargs["extra_setup"](
+            SimpleNamespace(
+                register_put_hook=lambda *_: None,
+                register_subscribe_schema=lambda *_: None,
+                register_action=actions.__setitem__,
+            )
+        )
+        return object(), None, None
+
+    manager = SimpleNamespace(
+        monitor_refs=lambda: at_start.append(json.loads(actions[INDEX_STATUS_ACTION](b""))),
+        cleanup_state_files=lambda: None,
+    )
+    monkeypatch.setattr(files_daemon, "FilesCatalogManager", lambda _folder: manager)
+    monkeypatch.setattr(files_daemon, "start_flight_server_in_daemon", serve)
+    monkeypatch.setattr(files_daemon, "shutdown_flight_server_in_daemon", lambda *_: None)
+    monkeypatch.setattr(files_daemon, "build_until_done", lambda *_: None)  # still scanning
+
+    files_daemon.daemon_run(tmp_path)
+
+    assert at_start[0]["built"] is False
+
+
+class _Counted(IndexBuild):
+    looks = 0
+
+    def look(self, files: int = 1) -> None:
+        self.looks += files
+        super().look(files)
+
+
+def test_every_scan_reports_the_files_it_lists_and_looks_at(tmp_path: Path) -> None:
+    store = FileStore(_data_dir=tmp_path)
+    for name in ("a.bin", "b.bin"):
+        store.write(name, b"x", session_id=uuid4().hex)
+    channels = ChannelStore(tmp_path, uuid4())
+    channels.open()
+    channels.write("first", 1.0)
+    channels.close()
+    session = uuid4()
+    log = EventLog(tmp_path / "events", session)
+    log.emit(SessionStarted(session_id=session, station_hostname="host"))
+    log.close()
+    write_run(tmp_path, {})
+    files, events, runs, names = _Counted(), _Counted(), _Counted(), _Counted()
+
+    conn, _ = catalog._open_index(tmp_path / "files.duckdb")
+    catalog.scan_sidecars(conn, tmp_path / "files", build=files)
+    conn.close()
+    conn, _ = events_daemon._open_index(tmp_path / "events.duckdb")
+    events_daemon._ingest_ipc_files(conn, tmp_path / "events", threading.Lock(), events)
+    conn.close()
+    conn = _runs_index()
+    runs_daemon._ingest_parquet_files(conn, tmp_path / "runs", threading.Lock(), build=runs)
+    conn.close()
+    index = ChannelIndex(tmp_path / "channels")
+    index.open(scan=False)
+    index.build = names
+    index._scan_disk()
+    index.close()
+
+    for build in (files, events, runs, names):
+        assert build.looks >= 2 and build.status.built
+
+
+def _asked(statuses: Iterator[IndexStatus], *, stall: float) -> bool:
+    with index_wait.using(index_wait.WaitPolicy(stall_seconds=stall)):
+        return index_wait.wait_until_built(lambda: next(statuses), "channels")
+
+
+def test_a_long_listing_is_progress() -> None:
+    def listing() -> Iterator[IndexStatus]:
+        for looked in range(1, 7):  # 1.5 s of listing, with a limit of 0.6 s
+            yield IndexStatus(False, files_looked=looked)
+        yield IndexStatus(True)
+
+    assert _asked(listing(), stall=0.6)
+
+
+def test_a_build_that_starts_over_is_no_progress_and_the_error_names_the_cause() -> None:
+    def over_and_over() -> Iterator[IndexStatus]:
+        while True:
+            for read in range(3):
+                yield IndexStatus(False, read, 5, read, "No space left on device")
+
+    with pytest.raises(IndexNotReadyError, match="No space left on device"):
+        _asked(over_and_over(), stall=0.6)
+
+
+def test_a_scan_that_fails_is_run_again() -> None:
+    build, met = IndexBuild(), []
+
+    def scan() -> None:
+        met.append(build.status.error)
+        if len(met) == 1:
+            raise OSError("disk full")
+        build.done()
+
+    index_wait.build_until_done(scan, build, "files", retry_seconds=0)
+
+    assert met == ["", "disk full"] and build.status == IndexStatus(True)
+
+
+def test_a_sidecar_that_cannot_be_read_is_left_out_and_named(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = FileStore(_data_dir=tmp_path)
+    for name in ("good.bin", "bad.bin"):
+        store.write(name, b"x", session_id=uuid4().hex)
+    [bad] = (tmp_path / "files").rglob("bad*.meta.json")
+    bad.write_text("[]")
+    conn, _ = catalog._open_index(tmp_path / "files.duckdb")
+    build = IndexBuild()
+
+    assert catalog.scan_sidecars(conn, tmp_path / "files", build=build) == 1
+
+    assert build.status.built
+    assert bad.name in caplog.text
+    conn.close()
+
+
+def test_a_service_that_does_not_answer_is_not_taken_as_built() -> None:
+    answers = iter([flight.FlightTimedOutError("busy"), IndexStatus(True)])
+
+    def busy_once() -> IndexStatus:
+        answer = next(answers)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    def busy() -> IndexStatus:
+        raise flight.FlightTimedOutError("busy")
+
+    def gone() -> IndexStatus:
+        raise flight.FlightUnavailableError("gone")
+
+    with index_wait.using(index_wait.WaitPolicy(limit_seconds=0.5)):
+        assert index_wait.wait_until_built(busy_once, "runs")
+        with pytest.raises(IndexNotReadyError):
+            index_wait.wait_until_built(busy, "runs")
+        with pytest.raises(flight.FlightUnavailableError):
+            index_wait.wait_until_built(gone, "runs")
+
+
+def test_the_error_starts_on_its_own_line_and_a_short_line_covers_a_long_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written = io.StringIO()
+    monkeypatch.setattr(written, "isatty", lambda: True)
+    monkeypatch.setattr(sys, "stderr", written)
+    report = index_wait._error_line("runs")
+
+    report(IndexStatus(False, 1000, 2000), 1)
+    report(IndexStatus(False, 0, 5), 2)
+    report(IndexStatus(False, 0, 5), 3, True)
+
+    lines = written.getvalue().split("\r")
+    assert len(lines[2].rstrip("\n")) == len(lines[1])
+    assert written.getvalue().endswith("\n")
+
+
+def test_the_ref_endpoint_answers_503_while_the_index_is_built(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from testerkit.data.backends import parquet
+
+    def not_ready(*_args: Any, **_kwargs: Any) -> None:
+        raise IndexNotReadyError("channels", IndexStatus(False, 3, 10))
+
+    run = SimpleNamespace(file_path="run.parquet")
+    monkeypatch.setattr(parquet.ParquetBackend, "get_run", lambda _self, _run: run)
+    monkeypatch.setattr(api_app, "load_ref", not_ready)
+
+    response = TestClient(create_app()).get(
+        f"/api/runs/{uuid4()}/ref", params={"uri": "file://x/y/z"}
+    )
+
+    assert response.status_code == 503
+    assert "Retry-After" in response.headers

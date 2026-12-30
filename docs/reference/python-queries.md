@@ -55,7 +55,7 @@ Return the run `run_id` names; `None` if there is none.
 
 `RunsQuery.index_built() → bool`
 
-Whether the runs index has read every run file, without waiting for it.
+Whether the runs index is built, without waiting for it.
 
 #### `RunsQuery.list_for_session`
 
@@ -353,7 +353,7 @@ Return a process-wide shared instance for `data_dir`.
 
 `EventStore.index_built() → bool`
 
-Whether the events index has read every event file, without waiting for it.
+Whether the events index is built, without waiting for it.
 
 #### `EventStore.ingest_files`
 

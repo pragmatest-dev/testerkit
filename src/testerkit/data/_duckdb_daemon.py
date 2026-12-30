@@ -59,7 +59,7 @@ from testerkit.data.events import (
     TYPED_PAYLOAD_COLUMNS,
     UNSAVED,
 )
-from testerkit.data.index_wait import INDEX_STATUS_ACTION, IndexBuild
+from testerkit.data.index_wait import INDEX_STATUS_ACTION, IndexBuild, build_until_done
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
     SchemaVersionRefused,
@@ -1033,17 +1033,17 @@ def _ingest_ipc_files(
     File-ingest and the live put-hook write through :func:`_apply_batch`, which leaves
     the same late events out, so a re-derive ends in the state live writing left (#63).
     """
+    build = build or IndexBuild(built=True)  # nobody waits for this scan
     with lock:
         watermark = _index_epoch.get_scan_watermark(conn)
     folders, _full = _index_epoch.folders_to_scan(events_dir, watermark)
     # Replicated segments land in a non-date folder; always include it.
     replicated = events_dir / "_replicated"
     scan = [*folders, replicated] if replicated.is_dir() else folders
-    if build is not None:
-        build.listed(total=sum(1 for folder in scan for _ in folder.glob("*.arrow")))
+    build.listed(total=sum(1 for folder in scan for _ in build.looking(folder.glob("*.arrow"))))
     for folder in scan:
         entries: dict[str, os.stat_result] = {}
-        for fpath in sorted(folder.glob("*.arrow"), key=event_file_order):
+        for fpath in sorted(build.looking(folder.glob("*.arrow")), key=event_file_order):
             try:
                 entries[str(fpath)] = fpath.stat()
             except OSError:
@@ -1055,13 +1055,11 @@ def _ingest_ipc_files(
             for path_str, stat in entries.items()
             if known.get(path_str) != (stat.st_mtime, stat.st_size)
         ]
-        if build is not None:
-            build.advance(len(entries) - len(new))
-        _ingest_new_files(conn, new, lock, build.advance if build is not None else None)
+        build.advance(len(entries) - len(new))
+        _ingest_new_files(conn, new, lock, build.advance, build.look)
     with lock:
         _index_epoch.bump_after_scan(conn, folders)
-    if build is not None:
-        build.done()
+    build.done()
 
 
 @dataclass(frozen=True)
@@ -1084,6 +1082,7 @@ def _ingest_new_files(
     files: list[tuple[Path, os.stat_result]],
     lock: threading.Lock,
     on_read: Callable[[int], None] | None = None,
+    looked: Callable[[], None] | None = None,
 ) -> None:
     """Ingest ``files`` in order, in groups, with the result of one at a time.
 
@@ -1113,6 +1112,8 @@ def _ingest_new_files(
         rows = 0
 
     for fpath, stat in files:
+        if looked is not None:
+            looked()
         try:
             with lock:
                 table = _read_event_file(conn, fpath, stat)
@@ -1381,7 +1382,8 @@ def daemon_run(events_dir: Path) -> None:
     _index_epoch.stamp_epochs_ledger(events_dir, fingerprint, _installed_version())
     _reopen_unsaved_runs(conn, _installed_version())
     index_id = _index_id(conn)
-    build = IndexBuild(built=_index_epoch.get_scan_watermark(conn) is not None)
+    build = IndexBuild()
+    build.opened(with_index=_index_epoch.get_scan_watermark(conn) is not None)
 
     # Fully lock-free (``parallel=True``): reads AND writes run on
     # per-thread cursors under DuckDB MVCC, no Python mutex. One batch's
@@ -1480,9 +1482,10 @@ def daemon_run(events_dir: Path) -> None:
     # thread on its OWN cursor (concurrent with the put-hook cursors;
     # _insert_events retry reconciles append conflicts). The lock is a
     # private, uncontended guard for ingest's own sequential ops.
+    catch_up = functools.partial(_catch_up, server, conn.cursor(), events_dir, caught_up, build)
     threading.Thread(
-        target=_catch_up,
-        args=(server, conn.cursor(), events_dir, caught_up, build),
+        target=build_until_done,
+        args=(catch_up, build, "events"),
         daemon=True,
         name="duckdb-ingest",
     ).start()
