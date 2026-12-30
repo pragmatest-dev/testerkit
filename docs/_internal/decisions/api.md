@@ -35,7 +35,7 @@ establishing base terminology for everyone". *Replaces the short forms that Y36 
 in place of `connector_pin:`: `hi: 3`, `lo: [9, 10, 11]`, `shield: shell`. One value is read as a list of one.
 Several pins in one text, such as `"9, 10, 11"`, are an error that says to write a list. *Why:* the key holds
 several entries, so it is plural (Y75), and nobody should have to hide a list in a text. The old key is an
-error that gives the new one. *Not built yet: #316.*
+error that gives the new one.
 
 **Y356 – No ranges written as text (2026-12-29).** `channels:` of a capability and `pins:` of a characteristic
 take a single value or a list. `CH[1:4]`, `"1:4"` and several names in one text, such as `CH1, CH2`, are an

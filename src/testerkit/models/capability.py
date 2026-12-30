@@ -305,8 +305,11 @@ class ChannelTopology(BaseModel):
     connector: ConnectorType | None = Field(
         default=None, description="Kind of connector, as a note."
     )
-    connector_pin: dict[str, int | str] | None = Field(
-        default=None, description="Pin or contact of each terminal in the connector, as a note."
+    connector_pins: dict[str, list[int | str]] | None = Field(
+        default=None,
+        description=(
+            "Pins or contacts of each terminal in the connector: one, or a list of them, as a note."
+        ),
     )
     ground: GroundTopology = Field(
         default=GroundTopology.SHARED,
@@ -320,6 +323,36 @@ class ChannelTopology(BaseModel):
             "True for a channel that only some versions of the instrument have, as a note."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _old_key(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "connector_pin" in data:
+            raise ConfigError(
+                field="connector_pin",
+                problem="`connector_pin:` is no longer a key",
+                fix="rename it to `connector_pins:`",
+            )
+        return data
+
+    @field_validator("connector_pins", mode="before")
+    @classmethod
+    def _pins_as_lists(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        pins = {
+            name: found if isinstance(found, list) else [found] for name, found in value.items()
+        }
+        for name, found in pins.items():
+            if not any(isinstance(pin, str) and "," in pin for pin in found):
+                continue
+            listed = [part.strip() for pin in found for part in str(pin).split(",")]
+            raise ConfigError(
+                field=f"connector_pins.{name}",
+                problem="several pins are written in one text",
+                fix=f"write a list: {name}: [{', '.join(p for p in listed if p)}]",
+            )
+        return pins
 
 
 class ConditionBand(BaseModel):

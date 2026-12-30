@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** in an instrument file, `connector_pin:` is `connector_pins:`, and each terminal takes one pin or a list of them (Y355). The old key is an error: rename it. Several pins in one text, such as `"9, 10, 11"`, are an error too: write a list.
 - **Breaking:** the list of condition names in `testerkit.yaml` is `condition_names:`, not `dimensions:` (Y352). The old key is an error. Rename it.
 - **Breaking:** options of `pytest` and `testerkit` and environment variables say which thing they name: a serial number is `-serial-number` (Y353), and a station, fixture or part file is `-definition` (Y354). An old option is an error, and so is an old variable that is set. Change it in your scripts, `addopts` and CI:
 

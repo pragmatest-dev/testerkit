@@ -143,6 +143,7 @@ _SCANNED_SUFFIXES = {".py", ".md", ".yaml", ".yml", ".ini", ".toml", ".js", ".js
 # Where a renamed name is written on purpose.
 _NAMES_RENAMED_NAMES = {
     "src/testerkit/models/project.py",  # the error for the old key
+    "src/testerkit/models/capability.py",  # the error for the old instrument key
     "src/testerkit/renamed.py",  # the errors for the old serial options and variables
 }
 # A line that declares a command's old option, to refuse it.

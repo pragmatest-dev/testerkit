@@ -17,6 +17,7 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
     "renamed key 'dimensions' (now 'condition_names')": re.compile(
         r"""`dimensions:?`|^\s*(?:# )?dimensions:|["']dimensions["']""", re.MULTILINE
     ),
+    "renamed key 'connector_pin' (now 'connector_pins')": re.compile(r"\bconnector_pin\b"),
     "renamed serial option (now '-serial-number')": re.compile(
         r"--(?:uut|fixture|station)-serials?(?![\w-])"
     ),

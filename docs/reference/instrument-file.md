@@ -58,7 +58,7 @@ See [Instrument definitions](../stations/instrument-definitions.md).
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="connector"></a>`connector` | text |  | [connectors](value-lists.md#connectors) | Kind of connector, as a note. |
-| <a id="connector_pin"></a>`connector_pin` | map of name to whole number or text |  |  | Pin or contact of each terminal in the connector, as a note. |
+| <a id="connector_pins"></a>`connector_pins` | map of name to list of whole number or text |  |  | Pins or contacts of each terminal in the connector: one, or a list of them, as a note. |
 | <a id="ground"></a>`ground` | text | `shared` | `floating`, `shared`, `earth` | How the ground of the channel is connected to the other channels and to earth. |
 | <a id="label"></a>`label` | text |  |  | Name of the channel on the front panel, such as `6V/5A Output`. |
 | <a id="optional"></a>`optional` | true or false | `false` |  | True for a channel that only some versions of the instrument have, as a note. |
