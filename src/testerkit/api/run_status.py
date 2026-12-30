@@ -94,10 +94,12 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
     # that has ended needs no session read; the order is what makes the pair race-free.)
     session_end = _session_end(store, str(started[0].get("session_id") or ""))
     ended = _events(store, run_uuid, "run.ended")
-    planned_events = _events(store, run_uuid, "steps.discovered")
-    planned = len(planned_events[-1].get("items") or []) if planned_events else 0
     begun = [_StepEvent.model_validate(e) for e in _events(store, run_uuid, "step.started")]
     finished = [_StepEvent.model_validate(e) for e in _events(store, run_uuid, "step.ended")]
+    # Read after the steps: a run records its plan before its first step, so a step seen above
+    # always has its plan here. The other way round a run could read 0 % in its second step.
+    planned_events = _events(store, run_uuid, "steps.discovered")
+    planned = len(planned_events[-1].get("items") or []) if planned_events else 0
 
     open_steps = {e.execution for e in begun} - {e.execution for e in finished}
     in_flight = [e for e in begun if e.execution in open_steps]
