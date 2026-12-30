@@ -101,3 +101,10 @@ later without breaking anything.
 **Y371 – `testerkit new-test` becomes `testerkit test new` (2026-12-29),** the thing and then what to do with it,
 as in `testerkit instrument new`. `testerkit test` alone says that tests are run with `pytest` and how to create
 one. The old command is an error that gives the new one. *Why:* it was the only command the other way round.
+
+**Y372 – The background helpers are called "service" everywhere (2026-12-29).** `testerkit daemon` becomes
+`testerkit service`, in the singular like `instrument` and `station`, and messages and screens say "service",
+such as "Check the runs service". `TESTERKIT_DAEMON_IDLE_TIMEOUT` becomes
+`TESTERKIT_SERVICE_IDLE_TIMEOUT_SECONDS`. The old command and the old variable are errors that give the new name.
+*Why:* the docs already said service, and a test engineer doesn't necessarily know the word daemon. *Part of
+#300; whether `restart` stays is open.*
