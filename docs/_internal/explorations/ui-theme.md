@@ -102,3 +102,9 @@ A way to switch dark on: asked separately. The dark values stay complete.
   7.8 dark (8 is good), normal sight 15.8 and 14.6. Accepted: 3, 4 and 8 are below 3 to 1 on white (lowest 2.3), so no
   words in a chart colour. test_theme.py measures it. A colour that repeats is dashed, then dotted. Hues spread evenly
   and ten colours were tried and lost too much distance.
+- 2026-12-30: style "B, Front panel" built (Y403), chosen by the owner from pictures of three directions. It
+  replaces the paper ground, Selawik titles and lines without shadows above; the Selawik font files are gone. New names:
+  line-control, action, action-hover, radius, radius-small, shadow-raised. Field and button edges are 3 to 1, the focus ring
+  shows on every control (the side menu's in menu-mark), and test_theme.py measures both and the unchosen tab. Heights:
+  tabbed detail pages are up to 23 pixels shorter. Docs screenshots follow in a commit of their own. Open: in dark, Quasar writes white on the
+  light accent (notifications, the date picker); no page turns dark by itself, because no dark setting is passed to NiceGUI.
