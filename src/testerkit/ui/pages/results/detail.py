@@ -42,6 +42,7 @@ from testerkit.ui.shared.components import (
     display_status,
     format_datetime,
     format_number,
+    format_percent,
     format_values,
     info_field,
     look_up,
@@ -1320,7 +1321,7 @@ def _render_overview_tab(
                     # Only a passed or failed step has a verdict.
                     passed = steps_by_outcome.get("passed", 0)
                     if judged := passed + steps_by_outcome.get("failed", 0):
-                        stat_card(f"{int(passed / judged * 100)}%", "Pass Rate")
+                        stat_card(format_percent(passed, judged), "Pass Rate")
 
         with (
             ui.card()
@@ -1337,8 +1338,7 @@ def _render_overview_tab(
                     stat_card(str(passed_meas), "Passed", "text-pass")
                     stat_card(str(failed_meas), "Failed", "text-fail")
                     if total_meas > 0:
-                        pct = int((passed_meas / total_meas) * 100)
-                        stat_card(f"{pct}%", "Pass Rate")
+                        stat_card(format_percent(passed_meas, total_meas), "Pass Rate")
 
 
 # ── Secondary tabs ────────────────────────────────────────────────────────────

@@ -6,7 +6,7 @@ The Dashboard is the first screen of the operator UI. It shows the stations you 
 
 ## Contents
 
-**Stations** has a card for each [station](../stations/stations.md) file of the project, with its name, description, id and location. The word **Ready** is on every card. It isn't a check that the instruments are connected or switched on.
+**Stations** has a card for each [station](../stations/stations.md) file of the project, with its name, description, id and location. A card says nothing about whether the instruments are connected or switched on. To check them, run `testerkit station check <name>`, with the name of the station's file without `.yaml`. It connects every role as a run does, without tests, and reports each one.
 
 **Recent Runs** has the ten latest [runs](../runs/runs.md) that have ended:
 

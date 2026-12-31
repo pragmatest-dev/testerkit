@@ -16,6 +16,8 @@ A run that ended in another way, such as errored, counts under **Runs** only. A 
 
 ## Actions
 
+A click on the heading **Serial**, **Part Number**, **Lot**, **Runs** or **Last Run** sorts all units, not only the page, and starts at page 1. A third click goes back to the unit tested last at the top. The address keeps the order.
+
 The rows don't open anything. To see the runs of one unit, ask for them by serial number:
 
 ```bash

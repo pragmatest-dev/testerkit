@@ -202,7 +202,7 @@ def _render_instruments_tab(station_id: str, instruments: dict):
                 "identity": identity,
                 "serial": serial,
                 "cal_due": cal_due,
-                "status": "Mocked" if inst.mock else "Ready",
+                "status": "Mocked" if inst.mock else "",
             }
         )
     data_table(

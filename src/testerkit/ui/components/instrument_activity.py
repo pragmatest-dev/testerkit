@@ -1,6 +1,6 @@
 """Live instrument activity table component.
 
-Displays a scrollable, auto-updating table of instrument read/set/configure
+Displays a scrollable, auto-updating table of instrument set/configure
 events from the shared EventStore. Shows cross-process activity.
 
 Usage::
@@ -28,7 +28,6 @@ from testerkit.ui.shared.event_binding import ui_subscribe
 from testerkit.utils import local_time
 
 _INSTRUMENT_TYPES = {
-    "instrument.read",
     "instrument.set",
     "instrument.configured",
 }
@@ -78,9 +77,7 @@ def create_instrument_activity(
             return None
         ts = evt.get("received_at") or evt.get("occurred_at") or ""
         sid = str(evt.get("session_id", ""))
-        if et == "instrument.read":
-            detail = f"{evt.get('channel_id', '')} = {_truncate(evt.get('value', ''))}"
-        elif et == "instrument.set":
+        if et == "instrument.set":
             detail = (
                 f"{evt.get('channel_id', '')}.{evt.get('attribute', '')} = "
                 f"{_truncate(evt.get('value', ''))}"

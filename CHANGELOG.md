@@ -10,6 +10,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Fixed in the pages of `testerkit serve`
+
+- The lists of values come from their source ([#244](https://github.com/pragmatest-dev/testerkit/issues/244)). The **Event type** filter of **Events** offers every type, not 15, and can be searched. The **Phase** lists of **Metrics**, **Measurements** and the profile editor offer `development`, the project's `phases:` and the phases of the saved runs, and a phase named in the address is kept. The pages no longer listen for `instrument.read`, an event removed in 0.2.0.
+- Nothing says **Ready** any more on the Dashboard's station cards or for an instrument on a station's page, where nothing was checked ([#274](https://github.com/pragmatest-dev/testerkit/issues/274)). `testerkit station check` checks a station.
+- **Pass Rate (page)** on **Results** counts only runs that passed, failed or errored, and is rounded instead of cut off ([#273](https://github.com/pragmatest-dev/testerkit/issues/273)).
+- A click on a column heading of **Results** and **UUTs** sorts all rows, not only the page ([#273](https://github.com/pragmatest-dev/testerkit/issues/273)). **Ended** sorts too. **Steps** of Results no longer has an arrow. The order is in the address.
+
 ### Changed
 
 - **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword or an old field name, passed or read, is an error that gives the new one. The rows of the metrics have the new names also in the answers of the HTTP API and the AI tools and in `--json`, where a program that reads them has to change. Saved data, requests, the column headings and the commands' options stay as they are.
