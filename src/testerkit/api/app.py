@@ -86,6 +86,8 @@ from testerkit.api.params import (
     ProfileFilter,
     ReadingsOfUnit,
     RunId,
+    SaveableTypeText,
+    SchemaTypeText,
     SequenceFilter,
     ServedProject,
     StationFilter,
@@ -1748,8 +1750,8 @@ def create_api_router() -> APIRouter:
     @router.get("/schema/{yaml_type}", response_model=YamlSchemaResponse)
     def get_yaml_schema(
         yaml_type: Annotated[
-            str,
-            Field(description="Kind of file, such as `station`, `part`, `sequence` or `project`."),
+            SchemaTypeText,
+            Field(description="Kind of file."),
         ],
     ):
         """Get JSON Schema for a TesterKit YAML file type.
@@ -1766,9 +1768,7 @@ def create_api_router() -> APIRouter:
         response_model_exclude_unset=True,
     )
     def save_entity(
-        entity_type: Annotated[
-            str, Field(description="Kind of file, such as `station`, `part` or `sequence`.")
-        ],
+        entity_type: Annotated[SaveableTypeText, Field(description="Kind of file.")],
         entity_id: Annotated[str, Field(description="Name of the file without `.yaml`.")],
         request: SaveRequest,
     ):

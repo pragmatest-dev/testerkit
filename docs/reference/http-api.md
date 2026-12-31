@@ -127,7 +127,7 @@ Get URL to view an entity in the browser UI.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
-| <a id="type"></a>`type` | query | string | required |  | What to open: `part`, `station`, `run` or `fixture`. |
+| <a id="type"></a>`type` | query | string | required | `part`, `station`, `run`, `fixture` | What to open. |
 | <a id="get-apiopen-id"></a>`id` | query | string | required |  | Id of the run, or the name of the file without `.yaml`. |
 | <a id="base_url"></a>`base_url` | query | string |  |  | Address of the operator interface; left out, the running `testerkit serve` of this project, or `http://localhost:8000` when none runs; over HTTP, the address of the request. |
 
@@ -197,7 +197,7 @@ Create or update an entity (station, part, sequence, fixture, etc.).
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
-| <a id="post-apisaveentity_typeentity_id-entity_type"></a>`entity_type` | path | string | required |  | Kind of file, such as `station`, `part` or `sequence`. |
+| <a id="post-apisaveentity_typeentity_id-entity_type"></a>`entity_type` | path | string | required | `station`, `part`, `sequence`, `fixture`, `instrument`, `asset`, `profile`, `test` | Kind of file. |
 | <a id="entity_id"></a>`entity_id` | path | string | required |  | Name of the file without `.yaml`. |
 
 Body: [SaveRequest](#saverequest).
@@ -210,7 +210,7 @@ Get JSON Schema for a TesterKit YAML file type.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
-| <a id="yaml_type"></a>`yaml_type` | path | string | required |  | Kind of file, such as `station`, `part`, `sequence` or `project`. |
+| <a id="yaml_type"></a>`yaml_type` | path | string | required | `instrument`, `part`, `station`, `fixture`, `asset`, `project`, `profile`, `sequence` | Kind of file. |
 
 Returns: an object with `success`, `type`, `schema`.
 
@@ -476,7 +476,7 @@ Query channel data.
 | <a id="instrument_channel"></a>`instrument_channel` | query | string |  |  | Only samples from this channel of the instrument. |
 | <a id="uut_pin"></a>`uut_pin` | query | string |  |  | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
 | <a id="site_index"></a>`site_index` | query | integer or string |  |  | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
-| <a id="kind"></a>`kind` | query | string |  |  | Only samples of one kind: `number`, `bool`, `text`, `list` or `dict`. |
+| <a id="kind"></a>`kind` | query | string |  | `number`, `bool`, `text`, `list`, `dict` | Only samples of one kind of value. |
 
 Returns: an object with `channel_id`, `data` or an object with `channel_id`, `streams`.
 
@@ -487,7 +487,7 @@ Query events from the event store.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apievents-session_id"></a>`session_id` | query | string |  |  | Only events of this session, by its full id. |
-| <a id="event_type"></a>`event_type` | query | string |  |  | Only events of this type, such as `session.started`. |
+| <a id="event_type"></a>`event_type` | query | string |  | `channel.checkpointed`, `channel.ended`, `channel.started`, `file.checkpointed`, `file.ended`, `file.started`, `instrument.configured`, `instrument.connected`, `instrument.disconnected`, `instrument.identity_verified`, `instrument.released`, `instrument.reserved`, `instrument.set`, `measurement.recorded`, `output.recorded`, `prompt.answer_offered`, `prompt.answered`, `prompt.opened`, `route.closed`, `route.opened`, `run.ended`, `run.materialized`, `run.started`, `session.ended`, `session.started`, `site.ended`, `site.started`, `step.ended`, `step.started`, `steps.discovered`, `sync.arrived`, `sync.released`, `vector.ended`, `vector.started`, `warning.raised` | Only events of this type, such as `session.started`. |
 | <a id="role"></a>`role` | query | string |  |  | Only events of the instrument with this role. |
 | <a id="get-apievents-since"></a>`since` | query | string |  |  | Only events after this time, as an ISO 8601 time. |
 | <a id="get-apievents-limit"></a>`limit` | query | integer | `100` |  | How many entries the answer has at most; the newest ones are given. |
@@ -795,7 +795,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="inputsetvaluesrequest-limit_high"></a>`limit_high` | float or None |  | Only readings that were judged with this upper limit. |
 | <a id="inputsetvaluesrequest-limit_low"></a>`limit_low` | float or None |  | Only readings that were judged with this lower limit; when any of the three limit fields is given, one that is left out must be empty in the reading. |
 | <a id="inputsetvaluesrequest-measurement_name"></a>`measurement_name` | str | required | Name of the measurement. |
-| <a id="inputsetvaluesrequest-outcome"></a>`outcome` | str or None |  | Only readings with this result, such as `failed`. |
+| <a id="inputsetvaluesrequest-outcome"></a>`outcome` | str or None |  | Only readings with this result. |
 | <a id="inputsetvaluesrequest-sequence_id"></a>`sequence_id` | str or None |  | Only this sequence. |
 | <a id="inputsetvaluesrequest-since"></a>`since` | date | required | First day of the period, `YYYY-MM-DD`, in the local time of each station. |
 | <a id="inputsetvaluesrequest-station_hostname"></a>`station_hostname` | str or None |  | Only the station with this computer name. |

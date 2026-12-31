@@ -8,13 +8,18 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import UUID
 
 from pydantic import AfterValidator, Field
 from pydantic_core import PydanticCustomError
 
 from testerkit.analysis.measurement_facets import ReadingChoice
+from testerkit.data.channels.models import ChannelKind as SampleKind
+from testerkit.data.events import EVENT_TYPE_NAMES
+from testerkit.data.models import Outcome
+from testerkit.models.enums import Comparator, one_of
+from testerkit.schema_export import SCHEMA_MAP
 
 # The forms the store can compare: Python also reads 20260131, 2026-W05 and 2026-01-31T14.
 _DATE_OR_TIME = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?")
@@ -53,6 +58,56 @@ IsoTime = Annotated[str, AfterValidator(_iso_time)]
 UuidText = Annotated[str, AfterValidator(_uuid_text)]
 FileUri = Annotated[str, AfterValidator(_file_uri)]
 Period = Literal["day", "week", "month"]
+
+# The fixed value sets. The code that checks a value and the schema that lists the values both
+# read them here.
+PROJECT_ACTIONS = (
+    "init",
+    "list",
+    "get",
+    "save",
+    "read",
+    "new",
+    "validate",
+    "lookup_enum",
+    "enum_reference",
+)
+ENTITY_TYPES = [
+    "station",
+    "part",
+    "sequence",
+    "fixture",
+    "instrument",
+    "asset",
+    "profile",
+    "run",
+]
+# Everything except "run" (read-only test results) can be saved.
+SAVEABLE_TYPES = [
+    "station",
+    "part",
+    "sequence",
+    "fixture",
+    "instrument",
+    "asset",
+    "profile",
+    "test",
+]
+MetricsAction = Literal["yield", "pareto", "ppk", "trend", "retest", "time_loss"]
+RunsAction = Literal["list", "get", "refused"]
+StepsAction = Literal["list", "tree"]
+# What ``open`` opens, and the folder of each in the browser address.
+OPEN_PAGES = {"part": "parts", "station": "stations", "run": "results", "fixture": "fixtures"}
+
+ProjectActionText = Annotated[str, one_of(PROJECT_ACTIONS)]
+EntityTypeText = Annotated[str, one_of(dict.fromkeys([*ENTITY_TYPES, *SAVEABLE_TYPES]))]
+SaveableTypeText = Annotated[str, one_of(SAVEABLE_TYPES)]
+MetricsActionText = Annotated[str, one_of(get_args(MetricsAction))]
+RunsActionText = Annotated[str, one_of(get_args(RunsAction))]
+StepsActionText = Annotated[str, one_of(get_args(StepsAction))]
+SchemaTypeText = Annotated[str, one_of(SCHEMA_MAP)]
+OutcomeText = Annotated[str, one_of(Outcome)]
+ComparatorText = Annotated[str, one_of(Comparator)]
 
 # The parameters that more than one route or tool takes. The description is what the API
 # description, an agent and the reference pages show, so it is written once.
@@ -165,7 +220,8 @@ EventSession = Annotated[
     UuidText | None, Field(description="Only events of this session, by its full id.")
 ]
 EventType = Annotated[
-    str | None, Field(description="Only events of this type, such as `session.started`.")
+    Annotated[str, one_of(EVENT_TYPE_NAMES)] | None,
+    Field(description="Only events of this type, such as `session.started`."),
 ]
 EventRole = Annotated[
     str | None, Field(description="Only events of the instrument with this role.")
@@ -215,8 +271,8 @@ ChannelSiteIndex = Annotated[
     ),
 ]
 ChannelKind = Annotated[
-    str | None,
-    Field(description="Only samples of one kind: `number`, `bool`, `text`, `list` or `dict`."),
+    Annotated[str, one_of(SampleKind)] | None,
+    Field(description="Only samples of one kind of value."),
 ]
 FileUriFilter = Annotated[
     str | None, Field(description="Only the file with this `file://` address.")
@@ -233,7 +289,7 @@ PromptRun = Annotated[
 PromptSession = Annotated[
     UuidText | None, Field(description="Only prompts of this session, by its full id.")
 ]
-OpenType = Annotated[str, Field(description="What to open: `part`, `station`, `run` or `fixture`.")]
+OpenType = Annotated[str, one_of(OPEN_PAGES), Field(description="What to open.")]
 OpenId = Annotated[
     str, Field(description="Id of the run, or the name of the file without `.yaml`.")
 ]

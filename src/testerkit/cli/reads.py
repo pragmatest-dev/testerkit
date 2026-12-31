@@ -127,6 +127,18 @@ def _help_of(annotation: Any) -> str:
     return ""
 
 
+def _with_values(help_text: str, annotation: Any) -> str:
+    """*help_text* and the fixed set of values the schema lists, unless it names them all."""
+    schema = TypeAdapter(annotation).json_schema()
+    for part in schema.get("anyOf", [schema]):
+        values = part.get("enum", [])
+        # A ``Literal`` becomes a ``click.Choice``, which shows its values itself.
+        if values and get_origin(_value_type(annotation)) is not Literal:
+            if not all(value in help_text for value in values):
+                return f"{help_text.removesuffix('.')}; one of {', '.join(values)}."
+    return help_text
+
+
 def _help_text(description: str) -> str:
     """*description* with its lists and examples kept line for line in ``--help``."""
     blocks = []
@@ -215,7 +227,7 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
         if parameter.name == "project" and reads_data:
             params.append(click.Option(["--data-dir", "data_dir"], help="Results directory"))
             continue
-        help_text = _help_of(parameter.annotation)
+        help_text = _with_values(_help_of(parameter.annotation), parameter.annotation)
         instant = (name, parameter.name) in _INSTANTS
         param, readers[parameter.name] = _parameter(
             name, parameter, _INSTANT_HELP if instant else help_text

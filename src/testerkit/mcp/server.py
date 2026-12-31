@@ -62,7 +62,7 @@ window. Pick names deliberately the first time.
 
 import inspect
 from pathlib import Path
-from typing import Annotated, Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar, get_args
 
 from fastmcp import FastMCP
 from fastmcp.server.middleware import Middleware, MiddlewareContext
@@ -77,9 +77,11 @@ except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the 
 from testerkit.api.models import InlineSequence, PromptAnswerRequest
 from testerkit.api.params import (
     SITE_IS_SITE_INDEX,
+    EntityTypeText,
     HostnameFilter,
     Limit,
     LotFilter,
+    MetricsActionText,
     MetricsPeriod,
     MetricsPhase,
     MetricsSince,
@@ -88,11 +90,15 @@ from testerkit.api.params import (
     PartFilter,
     PhaseFilter,
     ProfileFilter,
+    ProjectActionText,
     ProjectFolder,
     PromptRun,
     PromptSession,
     Protocols,
     ReadingsOfUnit,
+    RunsAction,
+    RunsActionText,
+    SchemaTypeText,
     SequenceFilter,
     StationFilter,
     TopN,
@@ -406,20 +412,13 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_project")
     def testerkit_project(
         action: Annotated[
-            str,
-            Field(
-                description=(
-                    "What to do: `init`, `list`, `get`, `save`, `read`, `new`, `validate`, "
-                    "`lookup_enum` or `enum_reference`."
-                )
-            ),
+            ProjectActionText, Field(description="What to do with the project or a file in it.")
         ],
         type: Annotated[
-            str | None,
+            EntityTypeText | None,
             Field(
                 description=(
-                    "Kind of file or entry: `part`, `station`, `sequence`, `profile`, `fixture`, "
-                    "`instrument`, `asset`, `run` or `test`."
+                    "Kind of file or entry; a `run` can't be saved, and a `test` can only be saved."
                 )
             ),
         ] = None,
@@ -925,13 +924,8 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_schema", annotations=_READS)
     def schema(
         yaml_type: Annotated[
-            str | None,
-            Field(
-                description=(
-                    "Kind of file, such as `station`, `part`, `sequence` or `project`; left out, "
-                    "the kinds are listed."
-                )
-            ),
+            SchemaTypeText | None,
+            Field(description="Kind of file; left out, the kinds are listed."),
         ] = None,
     ) -> dict[str, Any] | ToolResult:
         """Get JSON Schema for a TesterKit YAML file type.
@@ -974,14 +968,7 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool(name="testerkit_metrics", annotations=_READS)
     def query_metrics(
-        action: Annotated[
-            str,
-            Field(
-                description=(
-                    "What to compute: `yield`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`."
-                )
-            ),
-        ],
+        action: Annotated[MetricsActionText, Field(description="What to compute.")],
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
         test_phase: MetricsPhase = None,
@@ -1046,13 +1033,8 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_runs", annotations=_READS)
     def query_runs(
         action: Annotated[
-            str,
-            Field(
-                description=(
-                    "What to do: `list` the runs, `get` one, or list the `refused` ones that could "
-                    "not be shown."
-                )
-            ),
+            RunsActionText,
+            Field(description="What to do; `refused` lists the runs that could not be shown."),
         ] = "list",
         run_id: Annotated[
             str | None,
@@ -1085,13 +1067,9 @@ def create_mcp_server() -> FastMCP:
         ] = None,
     ) -> dict[str, Any] | ToolResult:
         """Query the runs table — denormalized run-level summaries."""
-        if action not in ("list", "get", "refused"):
-            return _marked(
-                problem(
-                    400,
-                    f"Unknown action '{action}'. Valid: ['list', 'get', 'refused']",
-                )
-            )
+        if action not in get_args(RunsAction):
+            valid = list(get_args(RunsAction))
+            return _marked(problem(400, f"Unknown action '{action}'. Valid: {valid}"))
         return _marked(
             runs_tool(
                 action=action,  # type: ignore[arg-type]
