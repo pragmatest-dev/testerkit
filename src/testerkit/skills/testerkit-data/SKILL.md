@@ -25,7 +25,7 @@ from the event log:
 
 | Store | Holds | Read via |
 |---|---|---|
-| runs / measurements | tabular run → step → measurement records | CLI (`testerkit runs`/`show`/`steps`/`history`), Query API, `testerkit_runs`/`testerkit_steps` |
+| runs / measurements | tabular run → step → measurement records | `testerkit_runs`/`testerkit_steps`; without the tools, CLI (`testerkit runs`/`show`/`steps`/`history`); in a script, the Query API |
 | channels | streaming / waveform samples | `testerkit.channels` module, `testerkit channels <id>`, `testerkit_channels`, UI |
 | files | blobs & growing artifacts (photos, logs, vendor captures) | `testerkit.files` module, `testerkit files`, `testerkit_files`, UI |
 | events | the append-only log every store is derived from | `testerkit events`/`sessions`, `testerkit_events`/`testerkit_sessions`, UI |

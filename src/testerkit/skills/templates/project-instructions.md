@@ -17,6 +17,8 @@ Code folders contain Python scripts:
 
 ## Common Commands
 
+For a terminal, and for an agent without the `testerkit_*` tools.
+
 ```bash
 pytest                            # Run tests
 pytest --mock-instruments         # Run with mock instruments (precedence: CLI > TESTERKIT_MOCK_INSTRUMENTS env > testerkit.yaml mock_instruments: > false)
@@ -118,10 +120,10 @@ you're asking for. Reach for:
 - `testerkit_history` — The evidence for why a reading failed: every reading like it with what was recorded, to find the cause from
 - `testerkit_events` / `testerkit_sessions` / `testerkit_channels` / `testerkit_files` — Event log, sessions, channel data, and FileStore artifacts
 
-**Reading test data** — ALWAYS go through a purpose-built surface: `testerkit runs`
-/ `testerkit show <run_id> -f json` / `testerkit history <run_id>` (CLI), the Query API (`RunsQuery` / `StepsQuery`
-/ `MeasurementsQuery`), or the `testerkit_runs` / `testerkit_steps` / `testerkit_metrics`
-MCP tools. **NEVER read `data/**/*.parquet` or `data/*/_index.*.duckdb`
+**Reading test data** — ALWAYS go through a purpose-built surface: the `testerkit_runs` /
+`testerkit_steps` / `testerkit_metrics` MCP tools; without them, `testerkit runs` /
+`testerkit show <run_id> -f json` / `testerkit history <run_id>`; in a script, the Query API
+(`RunsQuery` / `StepsQuery` / `MeasurementsQuery`). **NEVER read `data/**/*.parquet` or `data/*/_index.*.duckdb`
 directly** — that layout is internal and content-addressed (the fingerprint in
 an index filename is a schema hash that renames on any version bump), so a
 hand-rolled parquet/DuckDB reader breaks silently on upgrade. The `testerkit-data`

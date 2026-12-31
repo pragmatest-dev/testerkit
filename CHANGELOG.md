@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- The instructions `testerkit setup` writes for AI assistants name the `testerkit_*` tools first for reading test data, and the command line only for an agent without them. Before, the command came first there, and an assistant could ask to run both. Run `testerkit setup` for your assistant again to get them.
 - **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword or an old field name, passed or read, is an error that gives the new one. The rows of the metrics have the new names also in the answers of the HTTP API and the AI tools and in `--json`, where a program that reads them has to change. Saved data, requests, the column headings and the commands' options stay as they are.
 
   | Where | Old | New |
