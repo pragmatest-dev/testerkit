@@ -10,7 +10,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from functools import partial
-from pathlib import Path
 
 from nicegui import run, ui
 
@@ -41,11 +40,6 @@ from testerkit.ui.shared.config_parts import (
 )
 
 _log = logging.getLogger(__name__)
-
-_STYLESHEET = Path(__file__).parents[2] / "static" / "run_configuration.css"
-# Shared, not added by the tab: the tab is filled after the page has been sent. Every rule
-# is under .tk-config.
-ui.add_css(_STYLESHEET.read_text(encoding="utf-8"), shared=True)
 
 _STATES = {
     "committed": "As committed",

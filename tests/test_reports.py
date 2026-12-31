@@ -20,6 +20,7 @@ import pytest
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import UUT, Measurement, Outcome, TestRun, TestStep, TestVector
+from testerkit.data.outcome_colors import outcome_css
 from testerkit.data.run_store import RunStore
 from testerkit.reports import core
 from testerkit.reports.core import (
@@ -544,11 +545,10 @@ def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
     ]
     assert instruments[1] == ["scope", "not connected"]
     # The word stays beside the colour.
-    assert "background:#fbe1e7;color:#be123c" in html
-    assert "background:#d9f0e0;color:#137a3a" in html
+    for word in ("failed", "passed", "done", "skipped"):
+        assert outcome_css(word) in html
     # Grey fill: ran, nothing judged. Grey outline: did not run (Y326).
-    assert "background:#e7e1d8;color:#2b3038;border:1px solid #e7e1d8" in html
-    assert "background:#fff;color:#2b3038;border:1px solid #5c636d" in html
+    assert outcome_css("done") != outcome_css("skipped")
 
 
 def test_a_running_run_and_step_say_running(tmp_path, monkeypatch):

@@ -166,7 +166,9 @@ def load_theme() -> None:
     if getattr(client, "testerkit_theme", False):
         return
     client.testerkit_theme = True  # type: ignore[attr-defined]
-    for sheet in ("theme.css", "global.css"):
+    # run_configuration.css is on every page: the tab that uses it is filled after the page was
+    # sent. Its rules are under .tk-config and .tk-versions.
+    for sheet in ("theme.css", "global.css", "run_configuration.css"):
         version = int((_STATIC / sheet).stat().st_mtime)
         ui.add_head_html(f'<link rel="stylesheet" href="{URL}/{sheet}?v={version}">')
     colours = "".join(f"--color-{cls}:var(--tk-{name});" for cls, name in class_names().items())

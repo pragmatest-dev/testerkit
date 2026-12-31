@@ -326,8 +326,10 @@ def _recover_late_switch(config: pytest.Config, pool: InstrumentPool, role: str)
     connected before the first step does: a relay no route here uses could stay joined to one
     that is closed. A switch it can't open is disconnected and not handed out."""
     session = config.stash.get(RUN_SESSION_KEY, None)
+    if session is None or role not in pool.switch_roles:
+        return
     station = load_run_station(config)
-    if role not in pool.switch_roles or session is None or station is None:
+    if station is None:
         return
     try:
         _recover_orphans(session, pool, station, [role])
