@@ -252,7 +252,7 @@ For PIN-BASED fixtures with traceability (measurement -> pin -> instrument):
 
     @pytest.fixture(scope="session")
     def output_dmm(pins):
-        return pins.get("TP_VOUT")  # measurement includes uut_pin
+        return pins["TP_VOUT"]  # verify(..., connection=output_dmm) saves the pin
 """
 '''
         else:

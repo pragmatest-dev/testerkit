@@ -168,67 +168,29 @@ def _limit_from_dict(spec: Any, *, unit_override: str | None = None) -> Limit:
     )
 
 
-def _auto_traceability(name: str) -> dict[str, Any]:
-    """Resolve traceability fields for a measurement ``name``.
+def _auto_traceability() -> dict[str, Any]:
+    """The pin, net, fixture connection, instrument and channel of a reading.
 
-    Resolution order:
-
-    1. **Active :class:`FixtureConnection`** (from ``_active_connection_var``,
-       pushed by ``ConnectionIterator`` while the test iterates
-       ``ctx.connections``). When set, this is the authoritative source
-       for ``uut_pin`` / ``net`` / ``fixture_connection`` /
-       ``instrument_role`` / ``instrument_channel`` /
-       ``instrument_terminal`` — the connection IS the row's pin.
-    2. **Legacy name-match against the active PartContext**: when no
-       connection is active, fall back to ``spec.get_pin_info(name)``
-       for rows whose measurement label happens to equal a characteristic
-       id. This branch exists for the transition period and will be
-       dropped once demos and tests have moved to the spec/connections markers.
-
-    Returns a dict with any of ``uut_pin``, ``net``, ``fixture_connection``,
-    ``instrument_role``, ``instrument_channel``,
-    ``instrument_terminal``, ``characteristic``, ``spec_ref`` — callers use
-    ``.get(...)`` so pure-pytest runs (no spec, no connections) fall through
-    silently.
+    They come from the active :class:`FixtureConnection`, which the loop over
+    ``ctx.connections`` or ``connection=`` sets. Without one the dict is empty:
+    a reading's name says nothing about where it was taken.
     """
-    result: dict[str, Any] = {}
-
     conn = get_active_connection()
-    if conn is not None:
-        if conn.uut_pin is not None:
-            result["uut_pin"] = conn.uut_pin
-        if conn.net is not None:
-            result["net"] = conn.net
-        result["fixture_connection"] = conn.name
-        result["instrument_role"] = conn.instrument_role
-        if conn.instrument_channel is not None:
-            result["instrument_channel"] = conn.instrument_channel
-        if conn.instrument_terminal is not None:
-            result["instrument_terminal"] = conn.instrument_terminal
-        return result
+    if conn is None:
+        return {}
 
-    spec = get_active_part_context()
-    if spec is None:
-        return result
-
-    try:
-        pin_info = spec.get_pin_info(name)
-    except KeyError:
-        return result
-    if not pin_info:
-        return result
-
-    result["uut_pin"] = pin_info.get("uut_pin")
-    result["fixture_connection"] = pin_info.get("fixture_connection")
-    result["instrument_channel"] = pin_info.get("instrument_channel")
-    result["characteristic"] = name
-
-    fc_name = pin_info.get("fixture_connection")
-    if fc_name and spec.fixture is not None:
-        fc = spec.fixture.connections.get(fc_name)
-        if fc is not None:
-            result["instrument_role"] = fc.instrument_role
-
+    result: dict[str, Any] = {
+        "fixture_connection": conn.name,
+        "instrument_role": conn.instrument_role,
+    }
+    if conn.uut_pin is not None:
+        result["uut_pin"] = conn.uut_pin
+    if conn.net is not None:
+        result["net"] = conn.net
+    if conn.instrument_channel is not None:
+        result["instrument_channel"] = conn.instrument_channel
+    if conn.instrument_terminal is not None:
+        result["instrument_terminal"] = conn.instrument_terminal
     return result
 
 
@@ -1643,11 +1605,7 @@ class RunScope:
         if unit is not None:
             meas_unit = unit
 
-        # Auto-fill traceability from the active PartContext. A caller
-        # (PartContext.check / legacy harness) may have pre-populated a
-        # Measurement; here we only set fields from the spec when they
-        # would otherwise be blank.
-        trace = _auto_traceability(name)
+        trace = _auto_traceability()
 
         measurement = Measurement(
             name=name,
@@ -1658,7 +1616,7 @@ class RunScope:
             limit_nominal=nom,
             limit_comparator=cmp_str,
             characteristic=characteristic,
-            spec_ref=meas_spec_ref or trace.get("spec_ref"),
+            spec_ref=meas_spec_ref,
             uut_pin=trace.get("uut_pin"),
             instrument_role=trace.get("instrument_role"),
             instrument_channel=trace.get("instrument_channel"),

@@ -529,7 +529,7 @@ def open_skipped_run(session: pytest.Session) -> None:
     values: dict[str, Any] = {
         "station_config": station,
         "fixture_config": fixture,
-        "part": _part_for(config, fixture),
+        "part": _part_for(config),
         "instrument_records": _instrument_records_for(config, station, _mocks_active(config)),
     }
     run_scope = _open_run(session, values.__getitem__)
@@ -621,16 +621,14 @@ def part(_testerkit_part) -> PartDefinition | None:
 
 
 @pytest.fixture(scope="session")
-def _testerkit_part(request, _testerkit_fixture_config) -> PartDefinition | None:
-    return _part_for(request.config, _testerkit_fixture_config)
+def _testerkit_part(request) -> PartDefinition | None:
+    return _part_for(request.config)
 
 
-def _part_for(
-    config: pytest.Config, fixture_config: FixtureDefinition | None
-) -> PartDefinition | None:
+def _part_for(config: pytest.Config) -> PartDefinition | None:
     """The active part (see the ``part`` fixture), published to the part-context ContextVar."""
     choice = select_part(config)
-    ctx = PartContext.from_file(choice[0], fixture_config) if choice else None
+    ctx = PartContext.from_file(choice[0]) if choice else None
 
     # The PartContext stays the internal derivation engine (limit resolution
     # reaches it via the active-part-context ContextVar); the fixture exposes

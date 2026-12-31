@@ -13,9 +13,10 @@ Claims:
 - derived from characteristics: src/testerkit/execution/connections.py, _resolve_chars_to_connections
 - a named connection at another pin is an error: src/testerkit/execution/connections.py, _named_connections
 - the loop operates nothing: src/testerkit/execution/connections.py, ConnectionIterator.__next__
-- fields in results, name equal to a characteristic: src/testerkit/execution/run_scope.py, _auto_traceability
+- fields in results only from a loop or `connection=`: src/testerkit/execution/run_scope.py, _auto_traceability
 Runs:
 - two connections on one pin: the message; with functions: the loop finds the DC one, pins stops
-- measurements in a loop, through pins, by plain argument, and named like the characteristic: the fields in the JSON report
+- measurements in a loop, through pins and by plain argument: the fields in the JSON report
+- named like the characteristic, outside a loop: tests/test_execution/test_connections_resolution.py, test_a_characteristic_name_gives_no_pin
 - src/testerkit/models/test_config.py, FixtureConnection.instrument_terminal: free text; examples/06-station-instruments has no connection at TP_GND
 Open issues that change this page: none

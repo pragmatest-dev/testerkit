@@ -475,7 +475,7 @@ class Context:
             self._observation_units[full_key] = unit
         if source_method is not None:
             self._observation_source_methods[full_key] = source_method
-        trace = _auto_traceability(full_key)
+        trace = _auto_traceability()
         if trace.get("uut_pin") is not None:
             self._observation_pins[full_key] = trace["uut_pin"]
 
@@ -1436,9 +1436,9 @@ class Context:
         measurement row with :attr:`Outcome.DONE` and never raises on a
         missing limit. Use when a value should be captured but not
         pass/fail judged (characterization, diagnostics, logged
-        context). Auto-traceability (``uut_pin`` / ``instrument_*`` /
-        ``characteristic`` / ``spec_ref``) is pulled from the active
-        :class:`PartContext` by measurement name — callers never pass it.
+        context). The pin and instrument (``uut_pin`` / ``instrument_*``) come
+        from ``connection=`` or the loop over connections; the name of the
+        measurement gives none.
 
         Like :meth:`verify` / :meth:`observe`, routes through the active
         logger (ContextVar) via the shared ``_perform_measure`` body, so
@@ -1787,7 +1787,7 @@ class TestHarness:
             value: Measured value.
             unit: Units (optional, uses limit.unit if available).
             limit: Explicit limit (optional, overrides config lookup).
-            uut_pin: UUT pin being measured (optional, auto-resolved from spec).
+            uut_pin: UUT pin being measured (optional).
             instrument_channel: Instrument channel used (optional).
             fixture_connection: Named fixture connection used (optional).
 
@@ -1841,22 +1841,6 @@ class TestHarness:
         if refused is not None:
             resolved_limit = None
 
-        # Resolve channel traceability from PartContext if not provided
-        resolved_uut_pin = uut_pin
-        resolved_instrument_channel = instrument_channel
-        resolved_fixture_connection = fixture_connection
-
-        if self._part_context and not all([uut_pin, instrument_channel, fixture_connection]):
-            pin_info = self._part_context.get_pin_info(name)
-            if pin_info:
-                resolved_uut_pin = resolved_uut_pin or pin_info.get("uut_pin")
-                resolved_instrument_channel = resolved_instrument_channel or pin_info.get(
-                    "instrument_channel"
-                )
-                resolved_fixture_connection = resolved_fixture_connection or pin_info.get(
-                    "fixture_connection"
-                )
-
         # Create measurement
         measurement = Measurement(
             name=name,
@@ -1868,9 +1852,9 @@ class TestHarness:
             limit_comparator=resolved_limit.comparator if resolved_limit else None,
             characteristic=characteristic,
             spec_ref=resolved_limit.spec_ref if resolved_limit else None,
-            uut_pin=resolved_uut_pin,
-            instrument_channel=resolved_instrument_channel,
-            fixture_connection=resolved_fixture_connection,
+            uut_pin=uut_pin,
+            instrument_channel=instrument_channel,
+            fixture_connection=fixture_connection,
         )
 
         # Check limits

@@ -119,7 +119,7 @@ reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
 verify("v_rail", reading, limit={"low": 3.2, "high": 3.4}, connection=vout)
 ```
 
-In a loop, the loop's connection is used unless the call names another. **Outside a loop and without `connection=`, these fields are empty,** also when the reading came from `pins`. The exception is a measurement with the same name as a characteristic: it gets that characteristic's connection, whatever the test really measured. Where the reading is taken somewhere else, measure in a loop or name the connection.
+In a loop, the loop's connection is used unless the call names another. **Outside a loop and without `connection=`, these fields are empty,** also when the reading came from `pins` or has the name of a characteristic.
 
 TesterKit saves what the file says. It can't tell if a wire is in the wrong place.
 
