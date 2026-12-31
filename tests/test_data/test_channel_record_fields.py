@@ -70,6 +70,12 @@ def test_a_field_that_changes_its_type_is_refused(tmp_path: Path) -> None:
     store.close()
 
 
+@pytest.mark.parametrize("write", [_one_by_one, _block], ids=["one_by_one", "block"])
+def test_a_record_can_have_the_same_fields_as_a_waveform(tmp_path: Path, write: Any) -> None:
+    record = {"value": [1.0, 2.0], "sample_interval_seconds": "unknown"}
+    assert _saved(tmp_path, write(record)) == [record]
+
+
 def test_a_field_named_value_is_one_field_among_the_others(tmp_path: Path) -> None:
     saved = _saved(tmp_path, _one_by_one({"a": 1.0}, {"a": 2.0, "value": 3.0}))
 

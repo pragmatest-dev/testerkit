@@ -20,6 +20,7 @@ spacing within an array write"); only ``samples`` was renamed.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from uuid import uuid4
 
@@ -28,12 +29,15 @@ import pyarrow as pa
 import pyarrow.ipc as ipc
 import pytest
 
+from testerkit.cli.forward_cmd import _channel_wire_table
+from testerkit.data.channels.index import ChannelIndex
 from testerkit.data.channels.models import (
     ARRAY_SCHEMA,
     SCALAR_SCHEMA,
     _infer_schema,
 )
 from testerkit.data.channels.store import ChannelStore
+from testerkit.replication import read_closed_channel_segments
 
 
 def _make_store(tmp_path: Path) -> ChannelStore:
@@ -161,6 +165,37 @@ class TestArrayWritesLandInValueColumn:
 
 
 class TestSubscriptionPayloadShape:
+    def test_record_with_waveform_fields_keeps_every_field(self, tmp_path: Path) -> None:
+        from testerkit.data.channels.models import ChannelSample
+
+        store = _make_store(tmp_path)
+        received: list[ChannelSample] = []
+        store.on_channel("scope", received.append)
+        record = {"value": [1.0, 2.0], "sample_interval_seconds": 0.5, "label": "x"}
+        try:
+            store.write("scope", record)
+        finally:
+            store.close()
+
+        (live,) = received
+        assert live.value == record
+        assert live.sample_interval_seconds is None
+
+        channels = tmp_path / "channels"
+        index = ChannelIndex(channels)
+        index.open()
+        try:
+            table = index.query(
+                "scope", session_id=None, start=None, end=None, last_n=None, max_points=None
+            )
+        finally:
+            index.close()
+        (segment,) = read_closed_channel_segments(channels, set())
+        for data in (table, _channel_wire_table(segment)):
+            (value,) = data.column("value").to_pylist()
+            assert (json.loads(value) if isinstance(value, str) else value) == record
+            assert data.column("sample_interval_seconds").to_pylist() == [None]
+
     def test_array_subscription_gives_the_list_and_its_spacing(self, tmp_path: Path) -> None:
         """A live sample holds the list in ``value`` and the spacing in ``sample_interval_seconds``,
         as a query reads them."""

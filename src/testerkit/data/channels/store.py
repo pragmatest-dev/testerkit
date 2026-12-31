@@ -1051,7 +1051,7 @@ class ChannelStore:
                     schema = self._schema_for(writer, value_type)
                 else:
                     prototype = {name: _prototype(c) for name, c in columns.items()}
-                    if "sample_interval_seconds" in prototype:
+                    if value_type != "dict" and "sample_interval_seconds" in prototype:
                         prototype["sample_interval_seconds"] = 0.0
                     schema = (
                         _with_record_fields(writer.schema, prototype)
@@ -1258,14 +1258,10 @@ class ChannelStore:
 
         if isinstance(normalized, dict):
             row: dict = {**common, **normalized}
-            # A normalized dict with a ``value`` list is an array
-            # write (the result of ``_normalize_value`` folding an
-            # array / tuple / numpy ndarray into ``{value,
-            # sample_interval_seconds}``). Tag it with the typed array form
-            # (build item 14: ``"list[<leaf>]"``); ``"dict"`` is kept
-            # for arbitrary structured records (the dict shape).
+            # Only arrays that we normalized into a dict carry waveform metadata.
+            # In a record supplied by the caller, even these two names are fields.
             payload = normalized.get("value")
-            if isinstance(payload, list) and "sample_interval_seconds" in normalized:
+            if not isinstance(value, dict) and isinstance(payload, list):
                 value_type = _value_type_for(payload)
                 # The live sample carries the list and its spacing apart, as a query
                 # reads them back.
