@@ -6,6 +6,7 @@ Code:
 - src/testerkit/execution/phase_policy.py
 Decisions: Y205, Y242; CLAUDE.md, catch-all results API
 Claims:
+- "`testerkit forward` sends these runs too": src/testerkit/cli/forward_cmd.py, _forward_runs_once; src/testerkit/replication.py, iter_new_run_artifacts
 - judged at once, done without a limit, errored without a value: client.py, _build_measurement
 - nothing saved before finish: client.py, RunBuilder.finish
 - abort: client.py, RunBuilder.abort

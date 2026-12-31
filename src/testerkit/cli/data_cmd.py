@@ -19,7 +19,7 @@ import click
 from testerkit.cli._common import _get_data_dir, argument
 from testerkit.cli.root import main
 from testerkit.data._index_epoch import all_run_files
-from testerkit.data.data_dir import global_data_dir
+from testerkit.data.data_dir import global_data_dir, runs_folder
 from testerkit.data.retention import is_forward_record, request_full_forward_check
 
 if TYPE_CHECKING:
@@ -494,7 +494,7 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
             f"Project data_dir resolves to the global store ({src_data}); nothing to promote."
         )
 
-    src_runs = src_data / "runs"
+    src_runs = runs_folder(src_data)
     parquets = sorted(all_run_files(src_runs))
 
     to_copy: list[tuple[Path, Path]] = []
@@ -523,8 +523,8 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
             skipped_refs.append(refs)
             continue
         kept_refs.append(refs)
-        # dst keeps the run folder layout: runs/<date>/ (client) or runs/runs/<date>/ (pytest).
-        dst = dst_data / "runs" / src.relative_to(src_runs)
+        # The same place under the destination's runs folder.
+        dst = runs_folder(dst_data) / src.relative_to(src_runs)
         if dst.exists():
             if _same_file(src, dst):
                 skipped_collision += 1
@@ -719,13 +719,13 @@ def _resolve_runs_dir(data_dir: str | None) -> Path:
     The single place the runs-index location is derived — the seam a future
     XDG runtime-dir move (see derived-index-versioning.md §11.1) would touch.
     """
-    return Path(_get_data_dir(data_dir)) / "runs"
+    return runs_folder(Path(_get_data_dir(data_dir)))
 
 
 def _store_file_counts(data_dir: str | None) -> dict[str, tuple[int, str]]:
     """``{store: (count, unit)}`` of the durable files each store's index is built from."""
     root = Path(_get_data_dir(data_dir))
-    runs = all_run_files(root / "runs")
+    runs = all_run_files(runs_folder(root))
     files = [
         p
         for p in (root / "files").glob("*/**/*")

@@ -96,6 +96,8 @@ To delete them: testerkit data prune --store runs --older-than 90d --refused
 
 `--refused` deletes the refused runs older than the number of days, and no other run. It works with `--store runs` only, also with `--dry-run`.
 
+`testerkit forward` sends every run, also the runs saved through the [results client](../integrations/results-client.md). TesterKit 0.7 did not send those: the first `forward` after an upgrade sends the ones already saved.
+
 On a computer that sends its data to a server with `testerkit forward`, a run is deleted only when it is known to have arrived there. The command says what it kept and why. That holds with `--refused` too. Events that were never sent are kept, also on a computer that uses no server:
 
 ```text

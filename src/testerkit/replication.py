@@ -62,7 +62,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -75,7 +75,12 @@ import pyarrow.parquet as pq
 
 from testerkit.data import duckdb_manager
 from testerkit.data._duckdb_flight_server import BatchDisposition, FlightPutStream
-from testerkit.data._index_epoch import loose_run_files, run_files, run_root_files
+from testerkit.data._index_epoch import (
+    all_run_files,
+    loose_run_files,
+    run_files,
+    runs_scan_roots,
+)
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
 from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION, read_event_file
@@ -713,11 +718,19 @@ def read_new_run_artifacts(
     sent: set[tuple[str, str]] | frozenset[tuple[str, str]],
     folders: Sequence[Path] | None = None,
 ) -> list[RunArtifact]:
-    """Read every finished run Parquet under ``runs_dir`` (the runs daemon's
-    own ``<data_dir>/runs/runs/<date>/*.parquet`` layout — see
-    ``ParquetBackend``'s ``data_dir/"runs"`` nesting) whose ``(run_id,
+    """:func:`iter_new_run_artifacts` as a list, which holds every run at once."""
+    return list(iter_new_run_artifacts(runs_dir, sent, folders))
+
+
+def iter_new_run_artifacts(
+    runs_dir: Path,
+    sent: set[tuple[str, str]] | frozenset[tuple[str, str]],
+    folders: Sequence[Path] | None = None,
+) -> Iterator[RunArtifact]:
+    """Read, one at a time, every finished run Parquet of the runs folder ``runs_dir``
+    (``<data_dir>/runs``, see :func:`runs_scan_roots`) whose ``(run_id,
     content_hash)`` pair is not already in ``sent`` (the caller's durable set
-    of forwarded pairs).
+    of forwarded pairs). A pair found in two files is returned once.
 
     The sanctioned direct reader of run Parquet for forwarding — the runs
     analogue of :func:`read_closed_channel_segments`. Each write is atomic
@@ -728,16 +741,21 @@ def read_new_run_artifacts(
     genuine corruption) is skipped and retried on a later poll rather than
     raised, the same tolerance every other reader here applies.
     """
-    out: list[RunArtifact] = []
     paths = (
-        run_root_files(runs_dir)
+        all_run_files(runs_dir)
         if folders is None
-        else [pq for folder in folders for pq in run_files(folder)] + loose_run_files(runs_dir)
+        else [pq for folder in folders for pq in run_files(folder)]
+        + [pq for root in runs_scan_roots(runs_dir) for pq in loose_run_files(root)]
     )
+    # A file whose hash is listed was sent: its content, the run ID included, is the same.
+    seen = {content_hash for _, content_hash in sent}
     for pq_path in sorted(paths):
         try:
             data = pq_path.read_bytes()
         except OSError:
+            continue
+        content_hash = hashlib.sha256(data).hexdigest()
+        if content_hash in seen:
             continue
         try:
             table = _read_parquet_bytes(data)
@@ -746,11 +764,8 @@ def read_new_run_artifacts(
         run_id = _extract_run_id(table)
         if run_id is None:
             continue
-        content_hash = hashlib.sha256(data).hexdigest()
-        if (run_id, content_hash) in sent:
-            continue
-        out.append(RunArtifact(run_id=run_id, content_hash=content_hash, path=pq_path, table=table))
-    return out
+        seen.add(content_hash)
+        yield RunArtifact(run_id=run_id, content_hash=content_hash, path=pq_path, table=table)
 
 
 def _read_parquet_bytes(data: bytes) -> pa.Table:
@@ -865,6 +880,7 @@ __all__ = [
     "chunk_table_by_bytes",
     "events_table_to_parquet_bytes",
     "ingest_replicated",
+    "iter_new_run_artifacts",
     "parse_channel_segment_path",
     "read_channel_file",
     "read_closed_channel_segments",

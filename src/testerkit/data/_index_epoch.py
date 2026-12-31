@@ -207,8 +207,11 @@ def folders_to_scan(
 
 
 def runs_scan_roots(runs_dir: Path) -> list[Path]:
-    """The two folders that hold run date folders: ``<runs_dir>`` (runs saved by
-    ``TesterKitClient``) and ``<runs_dir>/runs`` (runs the daemon writes for pytest)."""
+    """The folders that hold run date folders: ``<runs_dir>``, where every new run goes,
+    then the old folder."""
+    # TesterKit 0.7 and earlier saved the runs of pytest in <runs_dir>/runs/<date>/. No file
+    # is moved, so the folder is still read: those results stay visible, can be pruned and
+    # promoted, and are uploaded. Nothing else knows about it.
     return [runs_dir, runs_dir / "runs"]
 
 
@@ -229,13 +232,19 @@ def runs_folders_to_scan(runs_dir: Path, watermark: str | None) -> tuple[list[Pa
 _RUN_FILE_START = re.compile(r"^\d{8}T\d{6}Z_")
 
 
+class UnreadableRunFolder(PermissionError):
+    """A folder or link that hides run files; ``reason`` names it and says why."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(f"Nothing was pruned: {reason}, so what the runs in it use is unknown.")
+        self.reason = reason
+
+
 def _cannot_read(path: Path, why: str, *, strict: bool) -> None:
     """A folder or link whose run files stay unknown: a scan that decides what may be deleted
     stops there, any other leaves it out and says so."""
     if strict:
-        raise PermissionError(
-            f"Nothing was pruned: {path} {why}, so what the runs in it use is unknown."
-        )
+        raise UnreadableRunFolder(f"{path} {why}")
     logger.warning("Runs under %s are left out: it %s", path, why)
 
 
@@ -345,6 +354,18 @@ def all_run_files(runs_dir: Path, *, strict: bool = False) -> list[Path]:
     for root in runs_scan_roots(runs_dir):
         found.update(dict.fromkeys(run_root_files(root, strict=strict)))
     return list(found)
+
+
+def check_run_folders(runs_dir: Path, date_folders: list[Path] | None) -> None:
+    """Raise :class:`UnreadableRunFolder` when run files may be hidden in a run folder or in
+    one of ``date_folders`` (``None``: in any date folder)."""
+    if date_folders is None:
+        all_run_files(runs_dir, strict=True)
+        return
+    for root in runs_scan_roots(runs_dir):
+        _list_folder(root, strict=True)
+    for folder in date_folders:
+        run_files(folder, strict=True)
 
 
 def ledger_rows(

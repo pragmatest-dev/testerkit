@@ -75,10 +75,18 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from testerkit.cli.metrics import _renamed
 from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
-from testerkit.data._index_epoch import folders_to_scan, watermark_after
+from testerkit.data._index_epoch import (
+    UnreadableRunFolder,
+    check_run_folders,
+    folders_to_scan,
+    runs_folders_to_scan,
+    runs_scan_roots,
+    watermark_after,
+)
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient
+from testerkit.data.data_dir import channels_folder, events_folder, files_folder, runs_folder
 from testerkit.data.event_log import event_file_may_be_written, read_event_file
 from testerkit.data.event_store import EventStore
 from testerkit.data.files.catalog_manager import subscribe_catalog, subscribe_frames
@@ -136,6 +144,7 @@ from testerkit.data.live_rows import (
 from testerkit.data.old_names import record_columns, without_record_fields
 from testerkit.data.retention import (
     FORWARD_LOCK_SUFFIX,
+    FORWARD_RUNS_MARK,
     FORWARD_TOKEN_KEY,
     FORWARD_UNREAD_PREFIX,
     set_aside_ids,
@@ -246,6 +255,24 @@ def _advance_window(
             return
         marks[key] = watermark_after(folders)
         _save_json(marks_path, marks)
+
+
+def _runs_window(runs_dir: Path, marks_path: Path, *, use_cursor: bool) -> _Window:
+    """:func:`_window` over every run folder."""
+    mark = _load_json(marks_path).get(FORWARD_RUNS_MARK) if use_cursor else None
+    if mark is None:
+        return _Window(None)
+    return _Window(runs_folders_to_scan(runs_dir, str(mark))[0])
+
+
+def _advance_runs_window(
+    marks_path: Path, window: _Window, runs_dir: Path, token: str | None
+) -> None:
+    """:func:`_advance_window` over every run folder."""
+    folders = window.folders
+    if folders is None:
+        folders = runs_folders_to_scan(runs_dir, None)[0]
+    _advance_window(marks_path, FORWARD_RUNS_MARK, _Window(folders), runs_dir, token)
 
 
 def _existing_dates(store_dir: Path, dates: set[str]) -> set[str]:
@@ -745,7 +772,7 @@ def _forward_once(
         disp = _post_ingest(url, token, body, timeout=timeout)
         rejected = {str(x) for x in disp.get("rejected_ids", [])}
         _record_rejected_events(
-            events_dir.parent / "runs" / "_forward_conflicts.jsonl", rejected, url
+            runs_folder(events_dir.parent) / "_forward_conflicts.jsonl", rejected, url
         )
         cursor = _advance_cursor(cursor, chunk, rejected)
         _record_sent(
@@ -1311,18 +1338,24 @@ def _forward_runs_once(
     entry with no recorded date stays. Conflict lines are appended as they happen. Nothing is
     saved when nothing was sent.
     """
-    from testerkit.replication import read_new_run_artifacts
+    from testerkit.replication import iter_new_run_artifacts
 
     sent_runs = _load_runs_cursor(cursor_path) if use_cursor else set()
     dates = _load_run_dates(cursor_path) if use_cursor else {}
     if use_cursor and dates:
-        alive = _existing_dates(runs_dir, set(dates.values()))
-        gone = {r for r, d in dates.items() if d not in alive}
+        try:
+            check_run_folders(runs_dir, [])
+        except UnreadableRunFolder:
+            dates_to_check: dict[str, str] = {}  # what is in there is unknown: forget nothing
+        else:
+            dates_to_check = dates
+        recorded = set(dates_to_check.values())
+        alive = set().union(*(_existing_dates(r, recorded) for r in runs_scan_roots(runs_dir)))
+        gone = {r for r, d in dates_to_check.items() if d not in alive}
         sent_runs = {(r, h) for r, h in sent_runs if r not in gone}
         dates = {r: d for r, d in dates.items() if r not in gone}
-    artifacts = read_new_run_artifacts(runs_dir, sent_runs, window.folders if window else None)
-    if not artifacts:
-        return None
+    # One run at a time: a first pass over a long history must not hold it all in memory.
+    artifacts = iter_new_run_artifacts(runs_dir, sent_runs, window.folders if window else None)
     forwarded = 0
     try:
         for art in artifacts:
@@ -1353,14 +1386,15 @@ def _forward_runs_once(
             # keep, so there is nothing to retry — advance past it like a success.
             sent_runs.add((art.run_id, art.content_hash))
             # The date folder, not a subfolder an earlier version left the file in.
-            parts = art.path.relative_to(runs_dir).parts
+            root = next(r for r in runs_scan_roots(runs_dir)[::-1] if art.path.is_relative_to(r))
+            parts = art.path.relative_to(root).parts
             if len(parts) > 1:
                 dates[art.run_id] = parts[0]
             forwarded += 1
     finally:
         if use_cursor and forwarded:
             _save_runs_cursor(cursor_path, sent_runs, dates)
-    return {"runs": forwarded}
+    return {"runs": forwarded} if forwarded else None
 
 
 def _forward_all_once(  # noqa: PLR0913
@@ -1403,9 +1437,10 @@ def _forward_all_once(  # noqa: PLR0913
     """
     result: dict[str, dict] = {}
     marks = events_cursor_path.parent / _WATERMARKS_FILE
-    stores = {"events": events_dir, "channels": channels_dir, "files": files_dir, "runs": runs_dir}
+    stores = {"events": events_dir, "channels": channels_dir, "files": files_dir}
     check_token = _check_token(marks)  # read before the windows: see _advance_window
     win = {k: _window(d, marks, k, use_cursor=use_cursor) for k, d in stores.items()}
+    win["runs"] = _runs_window(runs_dir, marks, use_cursor=use_cursor)
     disp = _forward_once(
         events_dir,
         events_cursor_path,
@@ -1466,8 +1501,14 @@ def _forward_all_once(  # noqa: PLR0913
             use_cursor=use_cursor,
             window=win["runs"],
         )
+        try:
+            check_run_folders(runs_dir, win["runs"].folders)
+        except UnreadableRunFolder as exc:  # the watermark stays: a later pass reads it
+            raise OSError(
+                f"{exc.reason}, so not every run is uploaded; the rest follow once it can be read"
+            ) from exc
         if use_cursor:
-            _advance_window(marks, "runs", win["runs"], runs_dir, check_token)
+            _advance_runs_window(marks, win["runs"], runs_dir, check_token)
         if rdisp is not None:
             result["runs"] = rdisp
     return result
@@ -3941,18 +3982,14 @@ def forward(  # noqa: PLR0913
         )
 
     resolved = resolve_data_dir(Path(data_dir) if data_dir else None)
-    events_dir = resolved / "events"
+    events_dir = events_folder(resolved)
     cursor_path = events_dir / "_forward_cursor.json"
-    channels_dir = resolved / "channels"
+    channels_dir = channels_folder(resolved)
     channels_cursor_path = channels_dir / "_forward_cursor.json"
-    files_dir = resolved / "files"
+    files_dir = files_folder(resolved)
     files_cursor_path = files_dir / "_forward_cursor.json"
-    # ParquetBackend nests its own "runs" under the passed data_dir (see
-    # `RunArtifact`/the retention scan's identical convention)
-    # — the runs daemon's own data dir is `resolved/"runs"`, so finished run
-    # Parquet actually lands at `resolved/"runs"/"runs"/<date>/*.parquet`.
-    runs_dir = resolved / "runs" / "runs"
-    runs_cursor_path = resolved / "runs" / "_forward_cursor.json"
+    runs_dir = runs_folder(resolved)
+    runs_cursor_path = runs_dir / "_forward_cursor.json"
     log.info("forwarding %s → %s", events_dir, server)
     if channels:
         log.info("forwarding channel segments: %s → %s", channels_dir, server)
@@ -3960,6 +3997,13 @@ def forward(  # noqa: PLR0913
         log.info("forwarding file blobs: %s → %s", files_dir, server)
     if runs:
         log.info("forwarding run Parquet: %s → %s", runs_dir, server)
+    if runs and use_cursor:
+        marks = _load_json(events_dir / _WATERMARKS_FILE)
+        if "runs" in marks and FORWARD_RUNS_MARK not in marks:
+            log.info(
+                "from this version, runs saved through TesterKitClient are uploaded too: "
+                "this first pass reads every date folder and sends those never sent"
+            )
     if not use_cursor:
         log.info("stateless mode (--no-cursor): full re-forward, cursor files untouched")
     live_pusher: LivePusher | None = None

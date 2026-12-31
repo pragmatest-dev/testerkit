@@ -72,6 +72,8 @@ The worst measurement decides the outcome of the step, and the worst step that o
 
 `run.abort("meter did not answer")` saves what was added so far as an `aborted` run, with that reason. Call it when an error interrupts the script. If you call `finish()` after an error instead, the step that the error left is `errored`, but readings you did not take are missing. [Record runs from another tool](record-external-runs.md#finish-and-abort) shows how to catch this.
 
+A computer that sends its data to a server with `testerkit forward` sends these runs too. [Manage data](../data/manage-data.md) says what that means after an upgrade from TesterKit 0.7.
+
 ## Phase label
 
 `test_phase` says which [phase](../profiles/phases.md) the run belongs to, such as production. Without it, the run is saved as `development`.

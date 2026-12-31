@@ -33,7 +33,6 @@ from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.event_log import EventLog, event_file_may_be_written
 from testerkit.data.events import SessionEnded, SessionStarted
 from testerkit.data.retention import (
-    KEPT_CLIENT,
     KEPT_DAMAGED,
     KEPT_SET_ASIDE,
     KEPT_WAITING,
@@ -59,12 +58,12 @@ def _old() -> datetime:
 
 
 def _daemon_run(data: Path, started: datetime | None = None) -> Path:
-    """A run where the daemon writes it: ``<data>/runs/runs/<date>``."""
+    """A run of pytest as 0.7 saved it: ``<data>/runs/runs/<date>``."""
     return write_run(data / "runs", {}, started=started or _old())
 
 
 def _client_run(data: Path, started: datetime | None = None) -> Path:
-    """A run where ``TesterKitClient`` writes it: ``<data>/runs/<date>``."""
+    """A run where new runs are saved: ``<data>/runs/<date>``."""
     return write_run(data, {}, started=started or _old())
 
 
@@ -199,13 +198,13 @@ def test_a_set_aside_run_is_kept_in_a_finished_folder_too(data: Path) -> None:
     assert aside.exists() and notes.kept_runs == {KEPT_SET_ASIDE: [aside]}
 
 
-def test_uploading_bench_keeps_runs_saved_through_the_python_client(data: Path) -> None:
-    client = _client_run(data)
-    _uploader_sent(data)
+def test_uploading_bench_treats_runs_saved_through_the_python_client_alike(data: Path) -> None:
+    sent, waiting = _client_run(data), _client_run(data)
+    _uploader_sent(data, sent)
     _watermark(data, date.today())
     result, notes = _prune(data)
-    assert result["runs"] == [] and client.exists()
-    assert notes.kept_runs == {KEPT_CLIENT: [client]}
+    assert result["runs"] == [sent] and waiting.exists()
+    assert notes.kept_runs == {KEPT_WAITING: [waiting]}
 
 
 def test_uploading_bench_keeps_a_damaged_run_file(data: Path) -> None:
@@ -270,8 +269,7 @@ def test_cli_prints_what_it_kept_and_names_unreadable_runs(data: Path) -> None:
     )
 
     assert result.exit_code == 0, result.output
-    assert f"Kept 1 run(s) older than 30d: {KEPT_WAITING}." in result.output
-    assert f"Kept 1 run(s) older than 30d: {KEPT_CLIENT}." in result.output
+    assert f"Kept 2 run(s) older than 30d: {KEPT_WAITING}." in result.output
     assert "Files and channels were not pruned: 1 run file(s) cannot be read" in result.output
     assert str(damaged) in result.output
     assert waiting.exists() and client.exists() and orphan.exists()

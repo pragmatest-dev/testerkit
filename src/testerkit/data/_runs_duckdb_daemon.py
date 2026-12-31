@@ -104,6 +104,7 @@ from testerkit.data._schema_keys import (
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends.parquet import materialize_run_to_parquet, run_file_path
+from testerkit.data.data_dir import events_folder
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
 from testerkit.data.events import (
     KEEPS_RUN_OPEN,
@@ -2244,7 +2245,7 @@ def _put_run_files(
     for row in rows:
         fpath = str(row.get("file_path", ""))
         if fpath.startswith(UNSAVED_PREFIX):
-            if _events_daemon_alive(saver._runs_dir.parent / "events"):
+            if _events_daemon_alive(events_folder(saver._runs_dir.parent)):
                 try_attach()
             saver.save(fpath.removeprefix(UNSAVED_PREFIX))
     with write_lock:
@@ -2615,7 +2616,11 @@ class RunSaver:
         # could not be added: that file is added, not written a second time.
         if not (parquet_path is not None and parquet_path.exists() and self._was_given_up(run_id)):
             parquet_path = materialize_run_to_parquet(
-                acc, self._runs_dir, outcome=outcome, run_ended_at=acc.run_ended_at
+                acc,
+                self._runs_dir.parent,
+                outcome=outcome,
+                run_ended_at=acc.run_ended_at,
+                runs_dir=self._runs_dir,
             )
         if parquet_path is None:
             # Nothing to write (no RunStarted seen, or empty run). Mark it
@@ -3974,7 +3979,7 @@ def daemon_run(runs_dir: Path) -> None:
     # ── Events-daemon attach loop ────────────────────────────────────
     def _attach_loop() -> None:
         """Poll for a live events daemon; subscribe on first sight."""
-        events_dir = runs_dir.parent / "events"
+        events_dir = events_folder(runs_dir.parent)
         while not stop_event.is_set():
             if _events_daemon_alive(events_dir):
                 if _try_attach():
@@ -4030,7 +4035,7 @@ def daemon_run(runs_dir: Path) -> None:
             if es is None:
                 continue  # not yet attached; nothing to emit through
             try:
-                _sweep_once(es, pool, runs_dir.parent / "events", orphan_timeout)
+                _sweep_once(es, pool, events_folder(runs_dir.parent), orphan_timeout)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Orphan sweep failed: %s", exc)
 
@@ -4142,7 +4147,7 @@ def daemon_run(runs_dir: Path) -> None:
         busy=lambda: (
             len(retries) > 0
             or len(awaiting) > 0
-            or (saver.waiting > 0 and _events_daemon_alive(runs_dir.parent / "events"))
+            or (saver.waiting > 0 and _events_daemon_alive(events_folder(runs_dir.parent)))
         )
     )
 
