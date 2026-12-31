@@ -9,6 +9,8 @@
 
 TesterKit is a hardware test platform for test engineers. The main path is plain pytest — you write ordinary pytest functions and TesterKit handles the parts that aren't your test: instrument setup, limit checking, results storage, operator UI. Already running LabVIEW, TestStand, or custom scripts? A results API records runs from any source, so you can adopt TesterKit without rewriting your suite. Tests run against mock instruments out of the box — start without hardware, move to a real bench later.
 
+> **This branch is the next version, 0.8.0, which isn't released yet.** `pip install testerkit` gives you 0.7.4, where some settings and commands have other names. Its pages are under the tag [v0.7.4](https://github.com/pragmatest-dev/testerkit/tree/v0.7.4/docs).
+
 ## Get started in under a minute
 
 ```bash
