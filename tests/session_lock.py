@@ -2,7 +2,10 @@
 
 Several suites at once overloaded WSL until it hung. There are two slots, each a file with an OS
 lock. A narrowed run (only test files are named) takes one; anything else takes both, so nothing
-runs beside it. A second narrowed run also waits until ``NEEDED_MB`` of memory are available. The
+runs beside it. A second narrowed run also waits until ``NEEDED_MB`` of memory are available.
+Narrowed runs get their slot in the order they came: only the first in line asks for one. The
+locks end with the process that holds them, however it ends.
+ also waits until ``NEEDED_MB`` of memory are available. The
 locks end with the process that holds them, however it ends.
 
 ``tests/conftest.py`` uses it, and ``scripts/check-server-compat.sh`` runs it as a program, with
@@ -91,9 +94,14 @@ def take(
         told = True
 
     if narrowed:
-        while (mine := _one_of(fds, memory)) is None:
-            tell()
-            pause(1)
+        # The system hands on this lock in the order of asking, so the longest wait ends first.
+        with open(SLOTS[0].with_name(SLOTS[0].name + ".line"), "a") as line:
+            if not _locked(line.fileno()):
+                tell()
+                fcntl.flock(line, fcntl.LOCK_EX)
+            while (mine := _one_of(fds, memory)) is None:
+                tell()
+                pause(1)
         held = [mine]
     else:
         # Blocking waits, so narrowed runs that keep asking can't get in first.
