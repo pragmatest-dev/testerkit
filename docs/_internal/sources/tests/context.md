@@ -23,7 +23,7 @@ Claims:
 - "SN001 was given when the tests were started", "development is the default phase", "an empty string when none was given": src/testerkit/data/models.py, TestRun, UUT; src/testerkit/pytest_plugin/hooks.py, _resolve_unit_serial
 - "the connections selected for this test", "Each is None when there is none": src/testerkit/pytest_plugin/autouse.py, _testerkit_resolve_connections; src/testerkit/execution/connections.py, ConnectionIterator
 - "may need the test's condition before the test starts", "When neither sets it": src/testerkit/pytest_plugin/autouse.py, _testerkit_push_params; src/testerkit/execution/harness.py, Context.get_param
-- "the limit that verify would use", "A limit written in the verify call is not found": src/testerkit/execution/harness.py, Context.get_limit; src/testerkit/execution/run_scope.py, _resolve_measurement_limit
+- "the limit that verify would use", "A limit written in the verify call is not found": src/testerkit/execution/harness.py, _Limits; src/testerkit/execution/run_scope.py, _resolve_measurement_limit
 - "If no band fits and the limit has no values outside its bands": src/testerkit/execution/sidecar.py, resolve_limit_config
 - "the fixture runs before the loop and gets 5.0": src/testerkit/pytest_plugin/__init__.py, vectors, _VectorIterator
 - "the example otherwise runs only the tests of its sequence": examples/06-station-instruments/testerkit.yaml, default_sequence
@@ -36,10 +36,10 @@ Runs (copy of examples/06-station-instruments, --no-sequence unless said):
 - pytest -s tests/test_context.py tests/test_settling.py --uut-serial=SN001: the outputs on the page; without -s: no printed text
 - the supply fixture with a swept test and with one without vin: the swept value, 5.0; with an error or a failed assert in a second execution that saw no change: changed stays false
 - a project with only testerkit.yaml: serial empty, phase development, station, part and connections None
-- get_limit with bands on vin: another limit at each voltage; for a name whose limit is only in the verify call, or that has none: None
+- limits with bands on vin: another limit at each voltage; for a name whose limit is only in the verify call, or that has none: KeyError, and None from get (tests/test_pytest_plugin/test_context_limits.py)
 - get_param in a fixture of a swept test: the swept value; of a test without a sweep: the second value; in a test with a parameter from a sequence step: the value
 - the supply fixture in a test that loops with vectors: 5.0, before the loop
-- get_limit with bands on vin of which none fits: ConfigError
+- limits with bands on vin of which none fits: ConfigError
 - pytest -s tests/test_context.py without --no-sequence: refused, the test is no step of sequence rail
 - a sweep marker or a step parameter that names no argument of the test: refused before the run
 - changed after a missed limit: false; after an OSError: true; on a retry after an OSError: true; after a skip: false

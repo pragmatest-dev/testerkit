@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import sys
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, ItemsView, Iterator, Mapping, ValuesView
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
@@ -18,7 +18,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from testerkit.config_errors import ConfigError, warn
+from testerkit.config_errors import ConfigError, did_you_mean, warn
 from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.events import OutputRecorded, VectorEnded, VectorStarted
 from testerkit.data.models import (
@@ -33,6 +33,7 @@ from testerkit.data.models import (
 from testerkit.data.ref import Latchable, classify_value, is_ref
 from testerkit.execution._state import (
     get_active_characteristic,
+    get_active_fixture_definition,
     get_active_limits,
     get_active_part_context,
     get_active_station_config,
@@ -43,6 +44,7 @@ from testerkit.execution._state import (
     get_current_run_scope,
     get_current_step,
     get_current_vector,
+    in_test,
     no_active_resource_error,
     push_current_context,
     push_current_step,
@@ -93,71 +95,112 @@ if TYPE_CHECKING:
     from testerkit.execution.run_scope import RunScope
     from testerkit.models.part import PartDefinition
     from testerkit.models.station import StationDefinition
+    from testerkit.models.test_config import FixtureDefinition
     from testerkit.parts.context import PartContext
 
 
-class LimitsView(Mapping[str, MeasurementLimitConfig]):
-    """Dict-like view over the merged ``testerkit_limits`` for the active test.
+class _NoLimit(KeyError):
+    """A name that ``limits`` has no limit for."""
 
-    Wraps the ``_active_limits_var`` dict and exposes the standard
-    :class:`Mapping` surface (``__getitem__`` / ``__iter__`` /
-    ``__len__`` / ``__contains__`` / ``keys`` / ``values`` / ``items``)
-    plus a :meth:`for_characteristic` filter for per-char scoping.
+    def __str__(self) -> str:
+        return str(self.args[0])
 
-    The view is a snapshot: accessors return live references into the
-    underlying dict. Tests should treat it as read-only.
+
+class _Limits(Mapping[str, Limit]):
+    """``context.limits`` and the ``limits`` fixture: each limit as ``verify`` would use it now.
+
+    A name finds its limit wherever it is written, the part file included. Iterating lists the
+    names written for the test. Only asking for a limit works it out, so listing, counting and
+    comparing run no limit function.
+
+    In a script, outside a test, a ``TestHarness``'s context gives the limits that
+    ``harness.measure`` uses.
     """
 
-    __slots__ = ("_data",)
+    __slots__ = ("_context",)
 
-    def __init__(self, data: Mapping[str, MeasurementLimitConfig]) -> None:
-        self._data = data
+    def __init__(self, context: Context) -> None:
+        self._context = context
 
-    def __getitem__(self, key: str) -> MeasurementLimitConfig:
-        return self._data[key]
+    def _harness(self) -> TestHarness | None:
+        """The harness whose limits these are; none in a test, where ``verify`` judges."""
+        return None if in_test() else self._context._harness
+
+    def _resolve(self, name: str) -> Limit | None:
+        harness = self._harness()
+        if harness is not None:
+            return harness._resolve_limit(name)
+        return _resolve_measurement_limit(
+            name,
+            inline_any=False,
+            low=None,
+            high=None,
+            nominal=None,
+            comparator=None,
+            limit=None,
+            unit=None,
+        )
+
+    def _written(self) -> list[str]:
+        harness = self._harness()
+        if harness is None:
+            return list(get_active_limits())
+        vector = harness._current_vector
+        of_vector = vector.get("_limits", {}) if vector else {}
+        return list(dict.fromkeys([*harness._limits, *of_vector]))
+
+    def __getitem__(self, name: str) -> Limit:
+        limit = self._resolve(name)
+        if limit is not None:
+            return limit
+        spec = get_active_part_context()
+        known = [*self._written(), *(spec.part.characteristics if spec is not None else ())]
+        text = f'No limit for "{name}".'
+        close = None if name in known else did_you_mean(str(name), known)
+        if close is not None:
+            text += f' Did you mean "{close}"?'
+        raise _NoLimit(text)
+
+    # ``Mapping``'s own ``get`` and ``in`` would take a ``KeyError`` from a limit function to
+    # mean that there is no limit.
+    def get(self, name: str, default: Any = None) -> Any:
+        limit = self._resolve(name)
+        return default if limit is None else limit
+
+    def __contains__(self, name: object) -> bool:
+        return isinstance(name, str) and self._resolve(name) is not None
 
     def __iter__(self) -> Iterator[str]:
-        return iter(self._data)
+        return iter(self._written())
 
     def __len__(self) -> int:
-        return len(self._data)
+        return len(self._written())
 
-    def __contains__(self, key: object) -> bool:
-        return key in self._data
+    def _worked_out(self) -> dict[str, Limit]:
+        found = {name: self._resolve(name) for name in self}
+        return {name: limit for name, limit in found.items() if limit is not None}
 
-    def for_characteristic(self, char_id: str) -> dict[str, MeasurementLimitConfig]:
-        """Return entries whose ``characteristic:`` field equals ``char_id``.
+    def items(self) -> ItemsView[str, Limit]:
+        return self._worked_out().items()
 
-        **Result depends on iteration state.** Two cases:
+    def values(self) -> ValuesView[Limit]:
+        return self._worked_out().values()
 
-        * Entries with an explicit ``characteristic: <id>`` field are
-          always included when ``id == char_id``.
-        * An entry with no ``characteristic:`` field under the name of a part
-          characteristic belongs to that one. Any other is included
-          only when the active-char ContextVar matches ``char_id``.
-          That ContextVar is pushed by ``ConnectionIterator`` during
-          ``for connection in ctx.connections.for_characteristic(...)``
-          (and during plain iteration over a single-char default).
-          Outside any iteration block, the ContextVar is ``None`` and
-          field-less entries are omitted from the result.
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, _Limits):
+            return NotImplemented
+        return other._context is self._context
 
-        Practical consequence: calling
-        ``ctx.limits.for_characteristic("rail_3v3")`` from inside a
-        ``ctx.connections.for_characteristic("rail_3v3")`` loop returns
-        every limit applicable to that char (explicit + inherited);
-        calling it from the test body's top level returns only
-        explicit matches. Test code that wants the unconditional
-        explicit-only view should filter ``ctx.limits`` directly:
-        ``{k: v for k, v in ctx.limits.items() if v.characteristic == "rail_3v3"}``.
-        """
-        active = get_active_characteristic()
-        spec = get_active_part_context()
-        on_part = spec.part.characteristics if spec is not None else {}
-        return {
-            label: cfg
-            for label, cfg in self._data.items()
-            if (cfg.characteristic or (label if label in on_part else active)) == char_id
-        }
+    # Not seen by a type checker, which would take it to mean that any attribute exists.
+    if not TYPE_CHECKING:
+
+        def __getattr__(self, name):
+            if name == "for_characteristic":
+                raise AttributeError(
+                    "limits has no 'for_characteristic'; use {name: limit for name, limit in "
+                    "limits.items() if limit.characteristic == id}"
+                )
+            return object.__getattribute__(self, name)
 
 
 def attempt_broke(outcome: Outcome | None, exc_type: type[BaseException] | None = None) -> bool:
@@ -204,6 +247,14 @@ def _frames_to_caller() -> int:
     while frame.f_back and frame.f_globals.get("__name__", "").startswith("testerkit."):
         frame, level = frame.f_back, level + 1
     return level
+
+
+# What 0.7 called members of ``context``, and what to write now.
+_RENAMED = {
+    "get_limit": "'limits': context.limits.get(name)",
+    "configure_all": "'configure': context.configure(name, value), once for each",
+    "observe_all": "'observe': context.observe(name, value), once for each",
+}
 
 
 class Context:
@@ -312,7 +363,7 @@ class Context:
         # so driver fixtures route and the logger stamps traceability.
         self.connections: Any = None
 
-    def child(self) -> Context:
+    def _child(self) -> Context:
         """Create a child context that inherits from this one.
 
         Inherits ``harness``, ``channel_store``, and ``session_id``
@@ -930,10 +981,10 @@ class Context:
         input_sources = {**(dict(vector.param_source_methods) if vector is not None else {})}
         output_sources = {**(dict(vector.observation_source_methods) if vector is not None else {})}
         if ctx is not None:
-            input_units.update(ctx.configured_units)
-            output_units.update(ctx.observed_units)
-            input_sources = ctx.param_source_methods
-            output_sources.update(ctx.observed_source_methods)
+            input_units.update(ctx._configured_units)
+            output_units.update(ctx._observed_units)
+            input_sources = ctx._merged_param_source_methods
+            output_sources.update(ctx._observed_source_methods)
         event_log.emit(
             VectorEnded(
                 session_id=self._session_id,
@@ -1144,25 +1195,7 @@ class Context:
     # Bulk operations
     # -------------------------------------------------------------------------
 
-    def configure_all(self, values: dict[str, Any]) -> None:
-        """Record multiple configuration values at once.
-
-        Args:
-            values: Dict of key-value pairs written to the inputs IO entry.
-        """
-        for key, value in values.items():
-            self.configure(key, value)
-
-    def observe_all(self, values: dict[str, Any]) -> None:
-        """Record multiple observations at once.
-
-        Args:
-            values: Dict of key-value pairs written to the outputs IO entry.
-        """
-        for key, value in values.items():
-            self.observe(key, value)
-
-    def set_params(self, values: dict[str, Any]) -> None:
+    def _set_params(self, values: dict[str, Any]) -> None:
         """Set multiple param values at once (typically from vector params).
 
         Args:
@@ -1171,14 +1204,14 @@ class Context:
         self._set_given_params(values, {})
 
     def _set_given_params(self, values: dict[str, Any], sources: Mapping[str, str]) -> None:
-        """:meth:`set_params`, with who gave each value that the test's Python did not (Y280).
+        """:meth:`_set_params`, with who gave each value that the test's Python did not (Y280).
         TesterKit's own: a test never states a source."""
         self._params.update(values)
         for key in values:
             self._param_source_methods.pop(key, None)
         self._param_source_methods.update({k: v for k, v in sources.items() if k in values})
 
-    def set_observations(self, values: dict[str, Any]) -> None:
+    def _set_observations(self, values: dict[str, Any]) -> None:
         """Set multiple observation values at once.
 
         Args:
@@ -1231,20 +1264,30 @@ class Context:
         result.update(self._params)
         return result
 
+    # Not seen by a type checker, which would take it to mean that any attribute exists.
+    if not TYPE_CHECKING:
+
+        def __getattr__(self, name):
+            renamed = _RENAMED.get(name)
+            if renamed:
+                raise AttributeError(f"{Context.__name__} has no {name!r}; it is now {renamed}")
+            # Raises again what a property raised.
+            return object.__getattribute__(self, name)
+
     @property
-    def configured_params(self) -> dict[str, Any]:
+    def _configured_params(self) -> dict[str, Any]:
         """Only values set via ``configure()`` (excludes parametrize seeds), parent-merged."""
         result: dict[str, Any] = {}
         if self._parent is not None:
-            result.update(self._parent.configured_params)
+            result.update(self._parent._configured_params)
         result.update({k: self._params[k] for k in self._configured if k in self._params})
         return result
 
     @property
-    def configured_units(self) -> dict[str, str]:
+    def _configured_units(self) -> dict[str, str]:
         """Engineering units for ``configure()``-set keys that have one, parent-merged.
 
-        Mirrors :attr:`configured_params`'s parent-merge, but only keys that
+        Mirrors :attr:`_configured_params`'s parent-merge, but only keys that
         were given a ``unit=`` are present — an unset unit for a configured
         key is simply absent, never ``None``. This is both the public
         programmatic read of input units AND the sync source materialization
@@ -1254,7 +1297,7 @@ class Context:
         """
         result: dict[str, str] = {}
         if self._parent is not None:
-            result.update(self._parent.configured_units)
+            result.update(self._parent._configured_units)
         result.update({k: self._param_units[k] for k in self._configured if k in self._param_units})
         return result
 
@@ -1268,10 +1311,10 @@ class Context:
         return result
 
     @property
-    def observed_units(self) -> dict[str, str]:
+    def _observed_units(self) -> dict[str, str]:
         """Engineering units for observed keys, parent-merged.
 
-        Output analog of :attr:`configured_units`. Unlike inputs, there is
+        Output analog of :attr:`_configured_units`. Unlike inputs, there is
         no separate "configured vs. seeded" split for outputs — every
         ``_observation_units`` entry came from ``observe()`` / ``stream()``
         (explicit ``unit=`` or a channel's default unit), so this simply
@@ -1279,25 +1322,25 @@ class Context:
         """
         result: dict[str, str] = {}
         if self._parent is not None:
-            result.update(self._parent.observed_units)
+            result.update(self._parent._observed_units)
         result.update(self._observation_units)
         return result
 
     @property
-    def param_source_methods(self) -> dict[str, str]:
+    def _merged_param_source_methods(self) -> dict[str, str]:
         """Who gave each of :attr:`params`, when not the test's code; parent-merged."""
-        result = self._parent.param_source_methods if self._parent is not None else {}
+        result = self._parent._merged_param_source_methods if self._parent is not None else {}
         for key in self._params:
             result.pop(key, None)
         result.update({k: v for k, v in self._param_source_methods.items() if k in self._params})
         return result
 
     @property
-    def configured_source_methods(self) -> dict[str, str]:
+    def _configured_source_methods(self) -> dict[str, str]:
         """How each ``configure()``-set key was captured, when not by code; parent-merged."""
         result: dict[str, str] = {}
         if self._parent is not None:
-            result.update(self._parent.configured_source_methods)
+            result.update(self._parent._configured_source_methods)
         result.update(
             {
                 k: self._param_source_methods[k]
@@ -1308,11 +1351,11 @@ class Context:
         return result
 
     @property
-    def observed_source_methods(self) -> dict[str, str]:
+    def _observed_source_methods(self) -> dict[str, str]:
         """How each observed key was captured, when not by code; parent-merged."""
         result: dict[str, str] = {}
         if self._parent is not None:
-            result.update(self._parent.observed_source_methods)
+            result.update(self._parent._observed_source_methods)
         result.update(self._observation_source_methods)
         return result
 
@@ -1327,16 +1370,15 @@ class Context:
         return tuple(get_active_test_characteristics())
 
     @property
-    def limits(self) -> LimitsView:
-        """Dict-like view over the merged ``testerkit_limits`` for this test.
+    def limits(self) -> Mapping[str, Limit]:
+        """Each limit as ``verify`` would use it now, by measurement name; also the ``limits``
+        fixture.
 
-        Use ``ctx.limits[label]`` for the raw config (no resolution),
-        ``ctx.limits.for_characteristic(char_id)`` for the subset bound
-        to one char. Iteration follows insertion order. Resolution to
-        a concrete :class:`Limit` still goes through
-        :meth:`Context.get_limit` or the ``verify``/``logger`` paths.
+        It finds a limit wherever it is written: a marker, a sequence, a profile or the part.
+        ``limits.get(name)`` is ``None`` without one. Iterating lists the limits written for
+        the test.
         """
-        return LimitsView(get_active_limits())
+        return _Limits(self)
 
     # -------------------------------------------------------------------------
     # Session-level traceability (read-only ambient roll-up)
@@ -1357,67 +1399,24 @@ class Context:
 
     @property
     def station(self) -> StationDefinition | None:
-        """Active :class:`StationDefinition`, or ``None`` for bringup tier.
-
-        Sourced from the ``station_config`` session fixture, which seeds
-        the ContextVar at session start. Note the asymmetry with the
-        bare ``instruments`` fixture: ``instruments`` is left as a
-        fixture-only entry point because ``ctx.instruments`` would
-        collide with that fixture's name — take it as a test argument
-        instead.
-        """
+        """Active :class:`StationDefinition`, or ``None`` for bringup tier; also the
+        ``station`` fixture."""
         return get_active_station_config()
+
+    @property
+    def fixture(self) -> FixtureDefinition | None:
+        """The project's test fixture, reduced to this site, or ``None`` without one; also the
+        ``fixture`` fixture."""
+        return get_active_fixture_definition()
 
     @property
     def part(self) -> PartDefinition | None:
         """Active :class:`PartDefinition` definition, or ``None`` when no part is loaded.
 
-        Mirrors the ``part`` session fixture but lets tests reach for it
-        via ``ctx.part`` without taking the fixture as an argument. For
-        derived limits use ``ctx.get_limit(name)`` or the ``limits`` fixture.
+        Also the ``part`` fixture.
         """
         pc = get_active_part_context()
         return pc.part if pc else None
-
-    # -------------------------------------------------------------------------
-    # Limit access
-    # -------------------------------------------------------------------------
-
-    def get_limit(self, name: str) -> Limit | None:
-        """Get resolved limit for a measurement.
-
-        Resolves limit using the same logic as harness.measure():
-        1. Check harness._limits for direct/config limits (the shared
-           resolver: direct values, characteristic, bands, callable, guardband)
-        2. Fall back to PartContext characteristic lookup
-
-        Args:
-            name: Measurement name to get limit for.
-
-        Returns:
-            Resolved Limit object, or None if no limit defined.
-
-        Example:
-            def test_adaptive(context, dmm, verify):
-                limit = context.get_limit("output_voltage")
-                if limit:
-                    # Take more samples if nominal is tight
-                    samples = 10 if limit.tolerance < 0.05 else 5
-        """
-        if self._harness is None:
-            # pytest runs: the resolver ``verify`` uses (marker / sequence /
-            # profile limits, then the part spec).
-            return _resolve_measurement_limit(
-                name,
-                inline_any=False,
-                low=None,
-                high=None,
-                nominal=None,
-                comparator=None,
-                limit=None,
-                unit=None,
-            )
-        return self._harness._resolve_limit(name)
 
     def measure(
         self,
@@ -1497,7 +1496,7 @@ class _ScopedContext(Context):
     through a single forwarding point. It IS-A ``Context`` (honest typing,
     ``isinstance`` holds — no cast). Internal code never sees this view: the
     ContextVar and every ``get_current_context()`` result are plain ``Context``
-    objects, so specific-context reads (``owning.configured_params``,
+    objects, so specific-context reads (``owning._configured_params``,
     ``prev.get_param``) are unaffected.
 
     NEVER store this view for later comparison (e.g. a ``_prev`` snapshot): it
@@ -2112,7 +2111,7 @@ class TestHarness:
         # Seed the per-vector context with this vector's params; the
         # ``.params`` property below then merges them with parent-chain
         # values, which is why set() and read() look redundant but aren't.
-        self._vector_context.set_params(vector.params())
+        self._vector_context._set_params(vector.params())
 
         # Create TestVector record
         test_vector = TestVector(
@@ -2173,8 +2172,8 @@ class TestHarness:
             # involved) would otherwise see the same null-unit bug as the
             # event path did before this fix.
             test_vector.params = self._vector_context.params
-            test_vector.param_units = self._vector_context.configured_units
-            test_vector.param_source_methods = self._vector_context.param_source_methods
+            test_vector.param_units = self._vector_context._configured_units
+            test_vector.param_source_methods = self._vector_context._merged_param_source_methods
             test_vector.observations = self._vector_context.observations
             test_vector.ended_at = _utcnow()
             self._vector_context._emit_vector_ended()
@@ -2288,7 +2287,7 @@ class TestHarness:
             markers=identity.get("markers"),
         )
         # Create step context as child of run context
-        self._step_context = self._run_context.child()
+        self._step_context = self._run_context._child()
 
         # Register with logger and emit event via public API
         step_index = -1

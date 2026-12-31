@@ -829,20 +829,6 @@ class TestContext:
         assert ctx.get_observation("temp_probe.humidity") == 45.2
         assert ctx.observations == {"temp_probe.temperature": 24.8, "temp_probe.humidity": 45.2}
 
-    def test_configure_all_bulk(self):
-        """Test that configure_all() adds multiple inputs at once."""
-        ctx = Context()
-        ctx.configure_all({"psu.voltage": 5.0, "eload.current": 0.8})
-
-        assert ctx.params == {"psu.voltage": 5.0, "eload.current": 0.8}
-
-    def test_observe_all_bulk(self):
-        """Test that observe_all() adds multiple outputs at once."""
-        ctx = Context()
-        ctx.observe_all({"temp_probe.temperature": 24.8, "temp_probe.humidity": 45.2})
-
-        assert ctx.observations == {"temp_probe.temperature": 24.8, "temp_probe.humidity": 45.2}
-
     def test_get_default_value(self):
         """Test that get_param/get_observation return default when key missing."""
         ctx = Context()
@@ -855,14 +841,14 @@ class TestContext:
     def test_set_params_initializes_from_vector(self):
         """Test that set_params() sets initial values (from vector params)."""
         ctx = Context()
-        ctx.set_params({"temperature": 25, "load": 0.8})
+        ctx._set_params({"temperature": 25, "load": 0.8})
 
         assert ctx.params == {"temperature": 25, "load": 0.8}
 
     def test_set_observations_sets_observations(self):
         """Test that set_observations() sets observation values."""
         ctx = Context()
-        ctx.set_observations({"temp_probe.temperature": 24.8, "temp_probe.humidity": 45.2})
+        ctx._set_observations({"temp_probe.temperature": 24.8, "temp_probe.humidity": 45.2})
 
         assert ctx.observations == {"temp_probe.temperature": 24.8, "temp_probe.humidity": 45.2}
 
@@ -871,7 +857,7 @@ class TestContext:
         parent = Context()
         parent.configure("operator", "jane")
 
-        child = parent.child()
+        child = parent._child()
 
         assert child._parent is parent
         assert child.get_param("operator") == "jane"
@@ -882,10 +868,10 @@ class TestContext:
         run_ctx.configure("operator", "jane")
         run_ctx.configure("station", "station_01")
 
-        step_ctx = run_ctx.child()
+        step_ctx = run_ctx._child()
         step_ctx.configure("fixture.id", "FIX-01")
 
-        vector_ctx = step_ctx.child()
+        vector_ctx = step_ctx._child()
         vector_ctx.configure("temp", 25)
 
         # Vector sees all inherited values
@@ -907,10 +893,10 @@ class TestContext:
         run_ctx = Context()
         run_ctx.observe("start_time", "2026-01-15T10:00:00")
 
-        step_ctx = run_ctx.child()
+        step_ctx = run_ctx._child()
         step_ctx.observe("setup.duration", 5.2)
 
-        vector_ctx = step_ctx.child()
+        vector_ctx = step_ctx._child()
         vector_ctx.observe("temp_probe.temp", 24.8)
 
         # Outputs property merges the full chain
@@ -925,7 +911,7 @@ class TestContext:
         parent = Context()
         parent.configure("temp", 25)
 
-        child = parent.child()
+        child = parent._child()
         child.configure("temp", 85)
 
         # Child sees its own value
@@ -938,10 +924,10 @@ class TestContext:
         parent = Context()
         parent.configure("operator", "jane")
 
-        child1 = parent.child()
+        child1 = parent._child()
         child1.configure("temp", 25)
 
-        child2 = parent.child()
+        child2 = parent._child()
         child2.configure("temp", 85)
 
         # Each child has its own temp

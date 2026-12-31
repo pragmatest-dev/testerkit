@@ -18,7 +18,6 @@ from testerkit.data.measurement_text import conditions_text
 from testerkit.data.models import TestVector
 from testerkit.execution import lifeline
 from testerkit.execution._state import (
-    get_active_limits,
     get_active_profile_name,
     get_channel_store,
     get_collected_items,
@@ -30,9 +29,11 @@ from testerkit.execution._state import (
     get_session_inputs,
     push_current_context,
     push_current_vector,
+    push_in_test,
     push_limit_failures,
     reset_current_context,
     reset_current_vector,
+    reset_in_test,
     reset_limit_failures,
     set_active_instruments,
     set_active_part_context,
@@ -606,13 +607,13 @@ def part(_testerkit_part) -> PartDefinition | None:
     4. ``None`` — bringup tier without a part YAML.
 
     Exposes the part's identity, pins, and characteristics. For derived
-    limits use the ``limits`` fixture or ``context.get_limit(name)``; for
+    limits use the ``limits`` fixture; for
     everything else the test can reach, use the ``context`` fixture.
 
     Usage in tests:
         def test_voltage(part, context, dmm):
             assert part.part_number == "DEMO-BUCK-3V3"
-            limit = context.get_limit("output_voltage", temperature=25)
+            limit = context.limits["output_voltage"]
 
     Returns:
         :class:`PartDefinition`, or ``None`` if no part YAML is loaded.
@@ -656,17 +657,17 @@ def _testerkit_mock_instruments(request) -> bool:
 
 
 @pytest.fixture(scope="session")
-def station_config(_testerkit_station_config) -> StationDefinition | None:
-    """Load station configuration resolved from ``--station-definition``.
-
-    Also publishes the result to the active-station ContextVar so
-    ``context.station`` can read it without taking the fixture as an
-    argument.
-
-    Returns:
-        StationDefinition model, or None if not specified.
-    """
+def station(_testerkit_station_config) -> StationDefinition | None:
+    """``context.station``: the station of ``--station-definition``, or ``None``."""
     return _testerkit_station_config
+
+
+@pytest.fixture(scope="session")
+def station_config() -> None:
+    """Renamed: use ``station``."""
+    raise pytest.UsageError(
+        "`station_config` was renamed; take `station`, the same as `context.station`"
+    )
 
 
 @pytest.fixture(scope="session")
@@ -675,7 +676,7 @@ def _testerkit_station_config(request) -> StationDefinition | None:
 
 
 def _station_config_for(pytest_config: pytest.Config) -> StationDefinition | None:
-    """The run's station (see the ``station_config`` fixture), published to its ContextVar."""
+    """The run's station (see the ``station`` fixture), published to its ContextVar."""
     from testerkit.execution._state import set_active_station_config
 
     config = _load_run_station(pytest_config)
@@ -683,24 +684,22 @@ def _station_config_for(pytest_config: pytest.Config) -> StationDefinition | Non
     return config
 
 
-@pytest.fixture(scope="session")
-def fixture_config(_testerkit_fixture_config) -> FixtureDefinition | None:
-    """Load fixture configuration resolved from ``--fixture-definition``.
+@pytest.fixture(scope="session", name="fixture")
+def _test_fixture(_testerkit_fixture_config) -> FixtureDefinition | None:
+    """``context.fixture``: the project's test fixture, or ``None``.
 
-    Flattens ``sites[site_index]`` into a flat ``connections`` dict
-    using the RESOLVED site_index (``get_current_site_index()`` — fed
-    by either a worker's ``_TESTERKIT_SITE_INDEX`` env var or a
-    single-process ``--site`` flag; see
-    ``hooks._resolve_and_install_site``, which runs in
-    ``pytest_sessionstart`` and so always installs the ContextVar
-    before this session-scoped fixture is first resolved). So a
-    single-process ``--site 2`` run wires ``sites[2]`` exactly like a
-    worker child does.
-
-    Returns:
-        FixtureDefinition instance, or None if not specified.
+    It is the one of ``--fixture-definition``, or the one the run picks. ``sites[site_index]``
+    is flattened into ``connections``, so ``--site 2`` wires ``sites[2]`` as a worker does.
     """
     return _testerkit_fixture_config
+
+
+@pytest.fixture(scope="session")
+def fixture_config() -> None:
+    """Renamed: use ``fixture``."""
+    raise pytest.UsageError(
+        "`fixture_config` was renamed; take `fixture`, the same as `context.fixture`"
+    )
 
 
 @pytest.fixture(scope="session")
@@ -709,16 +708,17 @@ def _testerkit_fixture_config(request) -> FixtureDefinition | None:
 
 
 def _fixture_config_for(config: pytest.Config) -> FixtureDefinition | None:
-    """The chosen fixture flattened to this site (see the ``fixture_config`` fixture)."""
-    fc = _load_chosen_fixture(config)
-    if fc is None:
-        return None
+    """The chosen fixture flattened to this site (see the ``fixture`` fixture), published to
+    its ContextVar."""
+    from testerkit.execution._state import set_active_fixture_definition
 
-    if fc.sites:
+    fc = _load_chosen_fixture(config)
+    if fc is not None and fc.sites:
         from testerkit.execution._state import get_current_site_index
 
         fc = fixture_at_site(fc, get_current_site_index())
 
+    set_active_fixture_definition(fc)
     return fc
 
 
@@ -985,11 +985,13 @@ def _test_context(_run_scope: RunScope | None) -> Generator[Context, None, None]
             session_id=_run_scope._session_id,
         )
     token = push_current_context(ctx)
+    in_test_token = push_in_test(True)
     try:
         # The ContextVar holds the plain base; the ``context`` fixture is a scope-aware view
         # so context.* follows into a vectors-loop iteration (like measure()).
         yield ctx
     finally:
+        reset_in_test(in_test_token)
         reset_current_context(token)
 
 
@@ -1115,19 +1117,16 @@ def measure() -> MeasureFn:
     return build_measure_callable()
 
 
-@pytest.fixture
-def limits() -> LimitsFn:
-    """Read-only ``name → Limit`` mapping for the active test.
+@pytest.fixture(scope="session")
+def limits(_testerkit_context: Context) -> LimitsFn:
+    """``context.limits``: each limit as ``verify`` would use it now, by measurement name.
 
-    Resolves from the same chain ``verify`` uses. ``limits[name]``
-    raises ``KeyError`` when no limit is configured for ``name`` —
-    honest for ad-hoc pythonic assertions::
+    ``limits[name]`` raises ``KeyError`` for a name without a limit, ``limits.get(name)``
+    gives ``None``::
 
         assert v in limits["vout"]
     """
-    from testerkit.execution.verify import _LimitsMapping
-
-    return _LimitsMapping(dict(get_active_limits()))
+    return _testerkit_context.limits
 
 
 def _left_by_statement(frame: FrameType) -> bool:
@@ -1215,7 +1214,7 @@ class _VectorIterator:
         first = 0
         if run_scope is not None:
             first = run_scope.first_vector_index("loop", self._whole)
-            run_scope.announce_configured_over(self._ctx.configured_params)
+            run_scope.announce_configured_over(self._ctx._configured_params)
         for position, vec in enumerate(self._matrix):
             # The place in the whole sweep: a left-out vector keeps its number.
             i = first + vec.get("_index", position)
@@ -1230,7 +1229,7 @@ class _VectorIterator:
 
             # A per-iteration child keeps step-scope configure() on the base
             # unpolluted and stops params bleeding across iterations.
-            child_ctx = self._ctx.child()
+            child_ctx = self._ctx._child()
             child_ctx._set_given_params(params, {n: "config" for n in params if n in self._yaml})
             if prev_snapshot is not None:
                 child_ctx._prev = prev_snapshot
@@ -1251,7 +1250,7 @@ class _VectorIterator:
                 new_vector = TestVector(
                     index=i,
                     params={**dict(step.inputs), **dict(params)},
-                    param_source_methods=child_ctx.param_source_methods,
+                    param_source_methods=child_ctx._merged_param_source_methods,
                 )
                 step.vectors.append(new_vector)
                 token = push_current_vector(new_vector)

@@ -104,16 +104,12 @@ class Context:
     def measure(name: str, value, limit=None, *, characteristic=None,
                 namespace=None, unit=None) -> Measurement
 
-    # Resolved limit by measurement name (needs a TestHarness; None without one)
-    def get_limit(name: str) -> Limit | None
-
     # Properties (parent-merged unless noted)
     @property params -> dict[str, Any]
     @property observations -> dict[str, Any]
-    @property configured_params -> dict[str, Any]   # configure() only, no sweep seeds
-    @property limits -> LimitsView                  # raw merged limits for the test
+    @property limits -> Mapping[str, Limit]         # the limit verify would use now
     @property characteristics -> tuple[str, ...]
-    @property run, station, part                    # active TestRun / StationDefinition / PartDefinition
+    @property run, station, fixture, part           # the run and what it uses
 ```
 
 At rest, `params` are written as the nested `inputs` list and `observations` as the nested `outputs` list (see [Data Models](#data-models)).
@@ -143,7 +139,7 @@ TestHarness(config=None, logger: RunScope | None = None, step_name="test",
 1. Expands `config["vectors"]` via `expand_vectors()` (see [Vector expansion](#adding-a-new-vector-expansion-mode)).
 2. Iterates vectors with `changed()` tracking (`run_vector`, `run_with_retry`, `run_all`, `step`).
 3. Retries at the vector level (`RetryConfig`).
-4. Resolves limits for `harness.measure()` and `Context.get_limit()` (`_resolve_limit`).
+4. Resolves limits for `harness.measure()` and `context.limits` (`_resolve_limit`).
 5. Applies per-vector mock config.
 6. Shows operator prompts (`prompt`).
 
@@ -302,7 +298,7 @@ Context created for vector
         │
         ├── parent = step context (or run context)
         ├── prev   = previous vector context (for changed())
-        └── harness = TestHarness (for get_limit(), may be None)
+        └── harness = TestHarness (for context.limits, may be None)
                 │
                 ▼
         sweep params → context._params
@@ -325,7 +321,7 @@ Run-time state and execution.
 | File | Purpose |
 |------|---------|
 | `run_scope.py` | `RunScope` (run controller: steps, vectors, measurements, `finalize`), `RunContext`, limit chain |
-| `harness.py` | `TestHarness` + `Context` + `LimitsView` |
+| `harness.py` | `TestHarness` + `Context` |
 | `vectors.py` | `Vector` and `expand_vectors` (`product`, `zip`) |
 | `verify.py` | `verify` / `measure` implementations, `LimitFailure`, `MissingLimitError` |
 | `sidecar.py` | Sidecar loading (`<module>.yaml`), `merged_test_entry`, `resolve_limit` |
@@ -583,13 +579,13 @@ def test_characterize(measure, dmm):
 
 **Limit lookup with fallback**:
 ```python
-limit = context.get_limit("measurement_name")  # needs a TestHarness; None without one
+limit = context.limits.get("measurement_name")  # None without one
 if limit:
     ...  # use limit
 else:
     ...  # no limit configured
 ```
-In a pytest test, the `limits` fixture resolves only the merged marker / sidecar / profile limits — no part-spec fallback, so `limits["vout"]` raises `KeyError` where `verify` would still find a part-spec limit; `context.limits` returns the raw config entries unresolved.
+`context.limits` and the `limits` fixture are the same mapping: the limit `verify` would use right now, the part's included.
 
 **Per-test mock values** (sidecar `test_<name>.yaml`; `target` is `<fixture>.<attr>`, the rest is passed to `unittest.mock.patch.object`):
 ```yaml

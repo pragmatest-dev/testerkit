@@ -26,7 +26,15 @@ Adds one sample to a channel. Scope: test. See [Recording functions](python-verb
 
 ### `limits`
 
-A read-only mapping from measurement name to [`Limit`](python-types.md#limit), with the limits set for this test by a marker, a sequence or a profile. Scope: test.
+A read-only mapping from measurement name to the [`Limit`](python-types.md#limit) that [`verify`](python-verbs.md#verify) would use right now, the same as [`context.limits`](python-context.md#contextlimits). Scope: session; it follows the test that is running. The limit can come from a marker, a sequence, a profile or the [part](../parts/parts.md). In a loop over [`vectors`](#vectors) or [`connections`](#connections), it is the one for the current vector or connection.
+
+| Call | Returns |
+|---|---|
+| `limits["v_rail"]` | the limit; a name without one raises `KeyError`, which names the closest name |
+| `limits.get("v_rail")` | the limit, or `None` |
+| `"v_rail" in limits` | whether there is a limit |
+| `for name in limits`, `len(limits)` | only the names written for the test, by a marker, a sequence or a profile, not those of the part |
+| `limits.items()`, `limits.values()` | the limits of those names; a name that gives none, as a band or a function may, is left out |
 
 ```python
 # tests/test_limits.py
@@ -39,7 +47,25 @@ def test_limits(limits) -> None:
     assert 3.31 in limits["v_rail"]
 ```
 
-A name without a limit raises `KeyError`. A limit that only the part gives is not in the mapping; [`context.get_limit`](python-context.md#contextget_limit) finds it. See [Limits](../limits/limits.md).
+`limits` doesn't know the arguments of a `verify` call: a limit, `unit=` or `characteristic=` written there. With `unit=`, `verify` converts the limit to the unit of the reading, and `limits` still gives it as written:
+
+```python
+# tests/test_limit_unit.py
+import pytest
+
+
+@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
+def test_limit_unit(limits, verify) -> None:
+    """Judge a reading in millivolts."""
+    print(limits["v_rail"].low, limits["v_rail"].unit)
+    verify("v_rail", 3310.0, unit="mV")  # judged against 3200 to 3400 mV
+```
+
+```text
+3.2 V
+```
+
+A band that doesn't fit the conditions is an error, as it is for `verify`. See [Limits](../limits/limits.md).
 
 ### `vectors`
 
@@ -201,9 +227,9 @@ Finds connections and instruments by more than the pin. Scope: session. Without 
 | `has_pin(pin)`, `list_pins()`, `list_connections()` | whether a pin is wired, and the names |
 | `route(role)` | the fixture file's entry for the active connection in a loop over `connections`, after closing its route, or `None` outside one. If the active connection belongs to another role, it raises `RuntimeError` |
 
-### `fixture_config`
+### `fixture`
 
-The contents of the fixture file, reduced to this [site](../fixtures/sites.md), or `None` without one. Scope: session.
+The contents of the fixture file, reduced to this [site](../fixtures/sites.md), or `None` without one. Scope: session. `context.fixture` is the same object.
 
 ## Run information
 
@@ -211,9 +237,9 @@ The contents of the fixture file, reduced to this [site](../fixtures/sites.md), 
 
 What is active now: the run, the station, the part, the conditions and the limits. Scope: session; it follows the test that is running. Every member: [Context](python-context.md).
 
-### `station_config`
+### `station`
 
-The contents of the station file, or `None` without a station. Scope: session. `context.station` is the same object.
+The contents of the station file, or `None` without a station. Scope: session. `context.station` is the same object. A [role](../stations/roles.md) named `station`, `fixture` or `limits` takes the argument instead, and gives that instrument; `context` is not changed.
 
 ## Prompts
 

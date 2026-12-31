@@ -42,6 +42,8 @@ print(step.name, step.outcome)
 line_regulation passed
 ```
 
+In a program that isn't pytest, `harness.context.limits` gives, by name, the limit that `harness.measure` uses. In a pytest test it gives the limit that [`verify`](python-verbs.md#verify) uses, not the harness's.
+
 ## Harness
 
 ### `TestHarness`

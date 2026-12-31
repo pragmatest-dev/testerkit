@@ -180,7 +180,7 @@ def test_a_characteristic_limit_runs_with_no_fixture_selected(pytester: pytest.P
     """A pin on a characteristic is a product fact, not a wiring demand."""
     _project(
         pytester,
-        "def test_probe(request):\n    assert request.getfixturevalue('fixture_config') is None\n",
+        "def test_probe(request):\n    assert request.getfixturevalue('fixture') is None\n",
         "bench",
     )
 

@@ -16,6 +16,18 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** a fixture and the part of `context` with the same name are the same thing ([#426](https://github.com/pragmatest-dev/testerkit/issues/426)). `limits` and `context.limits` give the limit `verify` would use right now, also one that only the part file states; iterating lists the limits written for the test. The members of `context` that only TesterKit used are gone. A test or a `conftest.py` that uses an old name that has a new one gets an error that gives it.
+
+  | Old | New |
+  |---|---|
+  | `context.get_limit(name)` | `context.limits.get(name)` |
+  | `context.limits[name]` as written, with its bands | `context.limits[name]`, worked out |
+  | `context.limits.for_characteristic(id)` | `{name: limit for name, limit in context.limits.items() if limit.characteristic == id}` |
+  | the fixture `station_config` | `station` |
+  | the fixture `fixture_config` | `fixture`, also `context.fixture` |
+  | `context.configure_all(values)`, `context.observe_all(values)` | `context.configure` or `context.observe` for each entry |
+  | `context.child`, `set_params`, `set_observations`, `configured_params`, `configured_units`, `configured_source_methods`, `observed_units`, `observed_source_methods` | gone, without a new name |
+
 - **Breaking:** `uut_identity_source` says who or what gave the serial number or part number, in the same words as other saved values ([#231](https://github.com/pragmatest-dev/testerkit/issues/231), Y280): `operator`, `agent_relayed`, `agent`, `config` or `reported`, no longer `entered`. A number given by an option or a variable in a CI job is `config`, and a prompt that an AI agent answers is `agent_relayed` or `agent`. Runs saved before still say `entered`, so a filter for `operator` doesn't find them.
 - **Breaking:** the queries of runs, events, sessions, files and metrics are closer over the HTTP API, the AI tools and the commands ([#382](https://github.com/pragmatest-dev/testerkit/issues/382), Y144, Y218). Runs, events, sessions and files have `total`, and a `next_cursor` that reads the older entries as `cursor` with the same filters; sessions take `limit`. Events take `until`, in UTC. Runs take `since`, `until`, `profile_id` and `sequence_id` over the HTTP API and the AI tools too, and `testerkit runs` takes `--profile-id` and `--sequence-id`. Events are listed in the order they were saved. They still differ in how a command reads a date or a time without an offset (local time), in what `testerkit metrics pareto` shows, and in how many runs a command lists. What scripts and programs have to change:
 

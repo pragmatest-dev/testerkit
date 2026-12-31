@@ -60,7 +60,7 @@ def supply(context, psu):
 
 ## Limits
 
-`context.get_limit` gives the [limit](../limits/limits.md) that `verify`, TesterKit's function for judging a reading, would use for a name. It can help choose the multimeter's range. Here `testerkit_limits`, a [marker](https://docs.pytest.org/en/stable/how-to/mark.html) or label above the test, sets the limit:
+`context.limits` gives, by name, the [limit](../limits/limits.md) that `verify`, TesterKit's function for judging a reading, would use right now. It can help choose the multimeter's range. Here `testerkit_limits`, a [marker](https://docs.pytest.org/en/stable/how-to/mark.html) or label above the test, sets the limit:
 
 ```python
 # tests/test_context.py (addition)
@@ -70,7 +70,7 @@ import pytest
 @pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
 def test_print_limit(context) -> None:
     """Print the limit that verify would use for v_rail."""
-    limit = context.get_limit("v_rail")
+    limit = context.limits["v_rail"]
     print("Limit:", limit.low, "to", limit.high, limit.unit)
 ```
 
@@ -78,9 +78,9 @@ def test_print_limit(context) -> None:
 Limit: 3.2 to 3.4 V
 ```
 
-When the limit has [bands](../limits/bands.md), limits that differ by condition, `get_limit` gives the one for the current condition. If no band fits and the limit has no values outside its bands, the test stops with an error.
+When the limit has [bands](../limits/bands.md), limits that differ by condition, `context.limits` gives the one for the current condition. If no band fits and the limit has no values outside its bands, the test stops with an error.
 
-**A limit written in the `verify` call is not found.** If there is no other, `get_limit` gives `None`.
+**`context.limits` doesn't know what a `verify` call says.** A limit written in the call is not found. With `verify("v_rail", 3310.0, unit="mV")`, the limit above is judged in millivolts, and `context.limits["v_rail"]` still gives 3.2 to 3.4 V. The same goes for `characteristic=`. If there is no other limit, `context.limits["v_rail"]` raises `KeyError` and `context.limits.get("v_rail")` gives `None`. The [`limits` fixture](../reference/pytest-fixtures.md#limits) is the same mapping.
 
 ## Change detection
 

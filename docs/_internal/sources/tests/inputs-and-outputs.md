@@ -23,7 +23,7 @@ Decisions: Y53, Y151, Y153, Y175
 Claims:
 - "the readings of each combination of inputs are drawn as a group of their own": src/testerkit/ui/pages/explore.py, module text (one cell per input set, one trend line per input set); docs/reference/operator-ui/measurements.md, Input set and Cell
 - "The tests here leave the supply on": examples/02-verify/conftest.py, psu (no teardown); examples/08-waveform-evidence/conftest.py, psu
-- "It only records", "The last value replaces earlier ones": src/testerkit/execution/harness.py, Context.configure; src/testerkit/execution/run_scope.py, end of the step (configured_params)
+- "It only records", "The last value replaces earlier ones": src/testerkit/execution/harness.py, Context.configure; src/testerkit/execution/run_scope.py, end of the step (_configured_params)
 - "TesterKit doesn't take inputs from such calls": src/testerkit/instruments/observer.py, InstrumentEventBuilder.set (an event, no input); run of examples/06-station-instruments
 - "Record the value you set as the input, and the value you read back as an output", "would split those groups": issue 181; one cell per input set, as above
 - "a list of numbers or of texts, a waveform, or a file", "A second observe with the same name replaces the first": src/testerkit/execution/harness.py, Context.observe, _stamp_observation; issue 125

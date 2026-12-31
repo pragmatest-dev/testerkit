@@ -119,6 +119,8 @@ AttributeError: YieldRow has no 'part'; it is now 'uut_part_number'
 
 Some options and environment variables of `pytest` and `testerkit` have new names too, such as `--station-definition` and `--uut-serial-number`. An old one is an error that gives the new one.
 
+`context` and the [fixtures](../reference/pytest-fixtures.md) use the same names for the same things. In your tests and `conftest.py`, rename the fixtures `station_config` to `station` and `fixture_config` to `fixture`, and `get_limit(name)` of `context` to `context.limits.get(name)`. `context.limits` now gives each limit worked out, as `verify` uses it, not as written.
+
 ## Queries
 
 0.8.0 brings the queries of the HTTP API, the AI tools and the commands closer together. Change the scripts and programs that read these:

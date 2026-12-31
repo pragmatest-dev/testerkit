@@ -176,10 +176,10 @@ def test_context_inherits_session_id_from_harness() -> None:
 
 
 def test_child_context_inherits_session_id_from_parent() -> None:
-    """``parent.child()`` propagates session_id to the child."""
+    """``parent._child()`` propagates session_id to the child."""
     sid = uuid4()
     parent = Context(harness=TestHarness(session_id=sid))
-    child = parent.child()
+    child = parent._child()
     assert child._session_id == sid
 
 
