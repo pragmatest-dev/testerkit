@@ -28,12 +28,14 @@ from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND, RefusalReason
 from testerkit.data._sql_helpers import (
     multi_filter_clauses,
+    older_than,
     phase_clauses,
     sequence_expr,
     sql_escape,
 )
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import ensure_utc
+from testerkit.data.page_cursor import CursorKey
 from testerkit.data.read_models import station_day_expr
 from testerkit.data.run_ids import in_run
 from testerkit.utils.renamed_keywords import renamed_keywords
@@ -165,8 +167,8 @@ class RunRow(BaseModel):
         default=None,
         description=(
             "Where the serial number and part number came from: `reported` by the unit, "
-            "`entered` by a person or `config`; in a run that an AI agent started, a number that "
-            "the agent sent is `agent` or `agent_relayed` instead of `entered`."
+            "`operator` (a person), `agent_relayed` or `agent` (an AI agent), or `config` "
+            "(the part file or a CI job). Runs saved by 0.7 say `entered` for a given number."
         ),
     )
     station_definition: str | None = Field(
@@ -457,6 +459,25 @@ def _run_window(since: str | None, until: str | None) -> list[str]:
     return window_clauses(since, until, day_expr=station_day, started_expr="started_at")
 
 
+def _run_clauses(
+    *,
+    include_incomplete: bool,
+    without_part: bool,
+    columns: dict[str, str | list[str] | None],
+    since: str | None,
+    until: str | None,
+) -> list[str]:
+    """The filters of a list of runs, the same for its pages and its count."""
+    clauses: list[str] = []
+    if not include_incomplete:
+        clauses.append("ended_at IS NOT NULL")
+    if without_part:
+        clauses.append("COALESCE(uut_part_number, '') = ''")
+    clauses.extend(multi_filter_clauses(columns))
+    clauses.extend(_run_window(since, until))
+    return clauses
+
+
 class RunsQuery:
     """Read-only client over the runs service's ``runs`` table.
 
@@ -526,6 +547,7 @@ class RunsQuery:
         since: str | None = None,
         until: str | None = None,
         without_part: bool = False,
+        _after: CursorKey | None = None,
         _sort: tuple[str, bool] | None = None,
     ) -> list[RunRow]:
         """Return one page of recent runs, most recent first.
@@ -548,27 +570,27 @@ class RunsQuery:
                 offset). ``None`` / empty contributes nothing.
             without_part: Only runs that have no part number.
         """
-        clauses: list[str] = []
-        if not include_incomplete:
-            clauses.append("ended_at IS NOT NULL")
-        if without_part:
-            clauses.append("COALESCE(uut_part_number, '') = ''")
-        clauses.extend(
-            multi_filter_clauses(
-                {
-                    "test_phase": test_phase,
-                    "uut_part_number": uut_part_number,
-                    "station_hostname": station_hostname,
-                    "uut_lot_number": uut_lot_number,
-                    "profile_id": profile_id,
-                    sequence_expr(): sequence_id,
-                    "outcome": outcome,
-                    "uut_serial_number": uut_serial_number,
-                    "station_definition": station_definition,
-                }
-            )
+        clauses = _run_clauses(
+            include_incomplete=include_incomplete,
+            without_part=without_part,
+            columns={
+                "test_phase": test_phase,
+                "uut_part_number": uut_part_number,
+                "station_hostname": station_hostname,
+                "uut_lot_number": uut_lot_number,
+                "profile_id": profile_id,
+                sequence_expr(): sequence_id,
+                "outcome": outcome,
+                "uut_serial_number": uut_serial_number,
+                "station_definition": station_definition,
+            },
+            since=since,
+            until=until,
         )
-        clauses.extend(_run_window(since, until))
+        if _after is not None and _sort is not None:
+            raise ValueError("a cursor follows the newest-first order; it takes no sort")
+        if _after is not None:  # a page of an answer: the runs after this start and id
+            clauses.append(older_than("started_at", "run_id", _after[0], str(_after[1])))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = self._query_dicts(f"""
             SELECT *
@@ -831,6 +853,8 @@ class RunsQuery:
         outcome: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        uut_serial_number: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
     ) -> int:
         """Total number of runs matching the same filters as :meth:`list_recent`.
 
@@ -839,23 +863,23 @@ class RunsQuery:
         :meth:`list_recent` so the count and the page agree on what's
         being shown.
         """
-        clauses: list[str] = []
-        if not include_incomplete:
-            clauses.append("ended_at IS NOT NULL")
-        clauses.extend(
-            multi_filter_clauses(
-                {
-                    "test_phase": test_phase,
-                    "uut_part_number": uut_part_number,
-                    "station_hostname": station_hostname,
-                    "uut_lot_number": uut_lot_number,
-                    "profile_id": profile_id,
-                    sequence_expr(): sequence_id,
-                    "outcome": outcome,
-                }
-            )
+        clauses = _run_clauses(
+            include_incomplete=include_incomplete,
+            without_part=False,
+            columns={
+                "test_phase": test_phase,
+                "uut_part_number": uut_part_number,
+                "station_hostname": station_hostname,
+                "uut_lot_number": uut_lot_number,
+                "profile_id": profile_id,
+                sequence_expr(): sequence_id,
+                "outcome": outcome,
+                "uut_serial_number": uut_serial_number,
+                "station_definition": station_definition,
+            },
+            since=since,
+            until=until,
         )
-        clauses.extend(_run_window(since, until))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = self._query_dicts(f"SELECT COUNT(*) AS n FROM runs{where}")
         return int(rows[0]["n"]) if rows else 0

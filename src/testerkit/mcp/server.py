@@ -78,6 +78,7 @@ from testerkit.api.models import InlineSequence, PromptAnswerRequest
 from testerkit.api.params import (
     SITE_IS_SITE_INDEX,
     HostnameFilter,
+    IncludeIncomplete,
     Limit,
     LotFilter,
     MetricsPeriod,
@@ -85,6 +86,7 @@ from testerkit.api.params import (
     MetricsSince,
     MetricsUntil,
     MinSamples,
+    OutcomeFilter,
     PartFilter,
     PhaseFilter,
     ProfileFilter,
@@ -93,7 +95,9 @@ from testerkit.api.params import (
     PromptSession,
     Protocols,
     ReadingsOfUnit,
+    RunsCursor,
     SequenceFilter,
+    SerialFilter,
     StationFilter,
     TopN,
     UuidText,
@@ -101,7 +105,7 @@ from testerkit.api.params import (
 from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
-from testerkit.data.models import Outcome
+from testerkit.data.page_cursor import CursorError
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.reads import READ_TOOLS
 from testerkit.mcp.tools import (
@@ -167,6 +171,8 @@ def _arguments_problem(tool: str, error: ValidationError) -> dict[str, Any]:
     ]
     if "site" in unknown and tool == "testerkit_channels":
         return problem(400, SITE_IS_SITE_INDEX)
+    if "outcome" in unknown and tool == "testerkit_input_set_values":
+        return problem(400, "`outcome` is now `measurement_outcome`")
     if unknown and not body:
         return problem(400, f"Unknown argument {', '.join(sorted(unknown))} for {tool}")
     fields: list[tuple[tuple[str, ...], str]] = []
@@ -200,6 +206,11 @@ class _DefinitionProblems(Middleware):
             # FastMCP wraps what a tool raised; the definition error is its cause.
             if isinstance(error.__cause__, ConfigError):
                 return _ToolError(structured_content=definition_problem(error.__cause__))
+            if isinstance(error.__cause__, CursorError):
+                refused = RequestNotValidResponse.from_errors(
+                    [], parameter_errors=[("cursor", str(error.__cause__))]
+                )
+                return _ToolError(structured_content=refused.model_dump(mode="json"))
             if isinstance(error.__cause__, AmbiguousRunIdError):
                 refused = RequestNotValidResponse.from_errors(
                     [], parameter_errors=[("run_id", str(error.__cause__))]
@@ -1058,31 +1069,26 @@ def create_mcp_server() -> FastMCP:
         ] = None,
         limit: Limit = 50,
         project: ProjectFolder = None,
-        uut_serial_number: Annotated[
-            str | None,
-            Field(
-                description=(
-                    "Only runs of this unit. The filters are for `list`; an empty one counts as "
-                    "not given."
-                )
-            ),
-        ] = None,
+        uut_serial_number: SerialFilter = None,
         uut_part_number: PartFilter = None,
         uut_lot_number: LotFilter = None,
         station_definition: StationFilter = None,
         station_hostname: HostnameFilter = None,
         test_phase: PhaseFilter = None,
-        outcome: Annotated[
-            Outcome | None,
-            Field(
-                description=(
-                    "Only runs with this result: `passed`, `failed`, `errored`, `skipped`, "
-                    "`done`, `terminated` or `aborted`."
-                )
-            ),
-        ] = None,
+        outcome: OutcomeFilter = None,
+        profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
+        since: MetricsSince = None,
+        until: MetricsUntil = None,
+        cursor: RunsCursor = None,
+        include_incomplete: IncludeIncomplete = False,
     ) -> dict[str, Any] | ToolResult:
-        """Query the runs table — denormalized run-level summaries."""
+        """Query the runs table — denormalized run-level summaries, newest first.
+
+        The filters, `since`, `until` and `cursor` are for `list`; an empty one counts as not
+        given. `get` returns the run with its steps and readings; `include_incomplete` is for
+        it.
+        """
         if action not in ("list", "get", "refused"):
             return _marked(
                 problem(
@@ -1103,6 +1109,12 @@ def create_mcp_server() -> FastMCP:
                 station_hostname=station_hostname,
                 test_phase=test_phase,
                 outcome=outcome,
+                profile_id=profile_id,
+                sequence_id=sequence_id,
+                since=since,
+                until=until,
+                cursor=cursor,
+                include_incomplete=include_incomplete,
             )
         )
 

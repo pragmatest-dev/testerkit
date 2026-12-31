@@ -179,7 +179,7 @@ def test_runs_refused_json_has_the_rows_and_no_paths(damaged: Damaged) -> None:
 
     result = CliRunner().invoke(main, ["runs", "--refused", "--json"])
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.output)["runs"]
     mine = [r for r in rows if r["uut_serial_number"] == damaged.serial]
     assert len(mine) == 1 and mine[0]["reason"] == "unreadable"
     assert "file_path" not in mine[0]

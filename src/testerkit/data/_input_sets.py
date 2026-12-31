@@ -8,7 +8,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
-from testerkit.data._json_numbers import plain_json
+from testerkit.data._json_numbers import nested_text, plain_json
 from testerkit.data.backends._row_helpers import int_value, is_json_kind
 from testerkit.data.read_models import InputSetsCatalogRow
 
@@ -66,6 +66,8 @@ def format_value(value: Any, unit: str | None = None, *, exact: bool = False) ->
         text = str(value)  # in full: the short form would make two of them read the same
     elif isinstance(value, int | float):
         text = repr(value) if exact else f"{value:g}"
+    elif isinstance(value, list | dict):
+        text = nested_text(value)
     else:
         text = str(value)
     return f"{text} {unit}" if unit else text

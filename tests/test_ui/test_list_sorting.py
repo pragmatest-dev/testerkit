@@ -116,6 +116,11 @@ def test_an_unknown_sort_never_reaches_sql() -> None:
         q.list_recent(_sort=("run_id; DROP TABLE runs", False))
 
 
+def test_a_cursor_takes_no_sort() -> None:
+    with RunsQuery() as q, pytest.raises(ValueError, match="takes no sort"):
+        q.list_recent(_sort=("ended_at", False), _after=("2026-01-01T00:00:00+00:00", "r"))
+
+
 @pytest.mark.parametrize("descending", [False, True])
 @pytest.mark.parametrize("key", sorted(services.UUT_SORTS))
 def test_every_uut_sort_orders_the_units(saved: str, key: str, descending: bool) -> None:

@@ -196,7 +196,7 @@ class RunStore:
 
         Per-row ``inputs``/``outputs`` are derived at query time from the
         ``inputs``/``outputs`` tables (projection-normalization, 0.3.1) —
-        LEFT JOINed and aggregated into a VARCHAR map per (role, vector
+        LEFT JOINed and aggregated into a map of name to saved entry per (role, vector
         coordinate), same key the service's EAV joins have always used
         (``run_id, step_index, step_path, vector_index, vector_outer_index,
         vector_retry`` — no ``step_retry``: this is the measurement's own

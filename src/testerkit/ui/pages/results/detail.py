@@ -691,7 +691,8 @@ def _unrun_summary(points: list) -> str:
         if numeric and len(numeric) == len(values):
             parts.append(f"{name} {format_number(min(numeric))}…{format_number(max(numeric))}")
         else:
-            parts.append(f"{name} {', '.join(sorted({str(v) for v in values}))}")
+            texts = {format_number(v) if isinstance(v, list | dict) else str(v) for v in values}
+            parts.append(f"{name} {', '.join(sorted(texts))}")
     suffix = f": {'; '.join(parts)}" if parts else ""
     what = "skipped" if points[0].outcome == "skipped" else "not started"
     return f"{len(points)} vectors {what}{suffix}"

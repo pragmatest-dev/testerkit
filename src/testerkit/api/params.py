@@ -15,6 +15,8 @@ from pydantic import AfterValidator, Field
 from pydantic_core import PydanticCustomError
 
 from testerkit.analysis.measurement_facets import ReadingChoice
+from testerkit.data.models import Outcome
+from testerkit.data.page_cursor import NOT_A_CURSOR, read_cursor
 
 # The forms the store can compare: Python also reads 20260131, 2026-W05 and 2026-01-31T14.
 _DATE_OR_TIME = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?")
@@ -47,6 +49,18 @@ def _file_uri(value: str) -> str:
     if not value.startswith("file://"):
         raise PydanticCustomError("file_uri", "Not a file:// URI")
     return value
+
+
+def _cursor_of(kind: str) -> AfterValidator:
+    def check(value: str) -> str:
+        if value:
+            try:
+                read_cursor(kind, value)
+            except ValueError:
+                raise PydanticCustomError("cursor", NOT_A_CURSOR) from None
+        return value
+
+    return AfterValidator(check)
 
 
 IsoTime = Annotated[str, AfterValidator(_iso_time)]
@@ -178,6 +192,15 @@ EventSince = Annotated[
         )
     ),
 ]
+EventUntil = Annotated[
+    IsoTime | None,
+    Field(
+        description=(
+            "Only events up to this time, itself included, as an ISO 8601 time; a date includes "
+            "that day. A time without an offset, and a date, are UTC."
+        )
+    ),
+]
 ChannelId = Annotated[str, Field(description="Name of the channel, such as `scope.ch1_waveform`.")]
 ChannelSession = Annotated[str | None, Field(description="Only samples of this session.")]
 LastN = Annotated[int | None, Field(description="Only the newest samples, at most this many.")]
@@ -225,6 +248,26 @@ FileSession = Annotated[str | None, Field(description="Only files that this sess
 FileRun = Annotated[str | None, Field(description="Only files of this run.")]
 Limit = Annotated[
     int, Field(description="How many entries the answer has at most; the newest ones are given.")
+]
+_CURSOR = (
+    "The `next_cursor` of an earlier answer with the same filters, for the entries that follow "
+    "it; left out, the newest."
+)
+RunsCursor = Annotated[Annotated[str, _cursor_of("runs")] | None, Field(description=_CURSOR)]
+EventsCursor = Annotated[Annotated[str, _cursor_of("events")] | None, Field(description=_CURSOR)]
+SessionsCursor = Annotated[
+    Annotated[str, _cursor_of("sessions")] | None, Field(description=_CURSOR)
+]
+FilesCursor = Annotated[Annotated[str, _cursor_of("files")] | None, Field(description=_CURSOR)]
+SerialFilter = Annotated[str | None, Field(description="Only runs of this unit.")]
+OutcomeFilter = Annotated[
+    Outcome | None,
+    Field(
+        description=(
+            "Only runs with this result: `passed`, `failed`, `errored`, `skipped`, `done`, "
+            "`terminated` or `aborted`."
+        )
+    ),
 ]
 PromptId = Annotated[UuidText, Field(description="Id of the prompt.")]
 PromptRun = Annotated[

@@ -376,7 +376,7 @@ def raw_request(
         group = {
             "station": "station_hostname",
             "part": "uut_part_number",
-            "outcome": "outcome",
+            "outcome": "measurement_outcome",
         }.get(group_by)
         if group:
             fields[group] = cell.group

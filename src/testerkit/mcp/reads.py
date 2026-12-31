@@ -23,10 +23,13 @@ from testerkit.api.params import (
     DaySince,
     DayUntil,
     EventRole,
+    EventsCursor,
     EventSession,
     EventSince,
     EventType,
+    EventUntil,
     FileRun,
+    FilesCursor,
     FileSession,
     FileUriFilter,
     HistoryMeasurement,
@@ -42,6 +45,7 @@ from testerkit.api.params import (
     PartNumbers,
     ProjectFolder,
     RunId,
+    SessionsCursor,
 )
 
 
@@ -169,19 +173,23 @@ def events(
     since: EventSince = None,
     limit: Limit = 100,
     project: ProjectFolder = None,
+    cursor: EventsCursor = None,
+    until: EventUntil = None,
 ) -> dict[str, Any]:
     """Query events from the event store."""
-    return _tools().events_tool(session_id, event_type, role, since, limit, project)
+    return _tools().events_tool(session_id, event_type, role, since, limit, project, cursor, until)
 
 
 def sessions(
     project: ProjectFolder = None,
+    limit: Limit = 100,
+    cursor: SessionsCursor = None,
 ) -> dict[str, Any]:
     """List known sessions with metadata.
 
-    Returns SessionStarted events for the 100 most recent sessions.
+    Returns the SessionStarted event of each listed session.
     """
-    return _tools().sessions_tool(project)
+    return _tools().sessions_tool(project, limit, cursor)
 
 
 def channels(
@@ -217,6 +225,7 @@ def files(
     run_id: FileRun = None,
     limit: Limit = 50,
     project: ProjectFolder = None,
+    cursor: FilesCursor = None,
 ) -> dict[str, Any]:
     """List FileStore artifacts (blobs, waveforms, streaming captures).
 
@@ -224,7 +233,7 @@ def files(
     URI, name, format, session_id, run_id, and created_at. Fetch an
     artifact's bytes separately via its URI (HTTP ``GET /files?uri=``).
     """
-    return _tools().files_tool(uri, session_id, run_id, limit, project)
+    return _tools().files_tool(uri, session_id, run_id, limit, project, cursor)
 
 
 def input_set_cells(
@@ -543,7 +552,7 @@ def input_set_values(
             )
         ),
     ] = None,
-    outcome: Annotated[
+    measurement_outcome: Annotated[
         str | None, Field(description="Only readings with this result, such as `failed`.")
     ] = None,
     limit_low: Annotated[
@@ -568,7 +577,8 @@ def input_set_values(
             description=(
                 "One row of `testerkit_input_set_cells` exactly as returned, in place of the "
                 "separate filters. `uut_part_number`, `station_hostname`, `test_phase`, "
-                "`sequence_id`, `include_retried`, `outcome` and the limit parameters must "
+                "`sequence_id`, `include_retried`, `measurement_outcome` and the limit "
+                "parameters must "
                 "then be left out; its identity fields must equal this call's `step_path`, "
                 "`measurement_name`, `characteristic`, `uut_pin` and `input_set_code`."
             )
@@ -589,9 +599,9 @@ def input_set_values(
 
     Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, station,
     phase, outcome, attempt and limit set all matched exactly, null included). Or, for a
-    hand-written query, pass the separate filters (``outcome``, the limit set, ...); each
-    row says whether it is the ``final`` or a ``retried`` attempt. No default phase
-    filter. ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
+    hand-written query, pass the separate filters (``measurement_outcome``, the limit set,
+    ...); each row says whether it is the ``final`` or a ``retried`` attempt. No default
+    phase filter. ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
     measurements that have none.
     """
     return _tools().input_set_values_tool(
@@ -610,7 +620,7 @@ def input_set_values(
         sequence_id=sequence_id,
         include_retried=include_retried,
         include=include,
-        outcome=outcome,
+        measurement_outcome=measurement_outcome,
         limit_low=limit_low,
         limit_high=limit_high,
         limit_comparator=limit_comparator,

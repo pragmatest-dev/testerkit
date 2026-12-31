@@ -63,3 +63,9 @@ both. Pages keep their layout. *Why (owner):* did not "love the flatness of the 
 the framework "to feel precise, professional, intentional, clean"; chose this from three directions shown on the real
 pages. Rejected: a white page ruled with heavy black lines, and black on pure grey with raised tabs. Measurements:
 `docs/_internal/explorations/ui-theme.md`. Changes the colours of Y298, not its rule that they live in one file.
+
+**Y406 – The operator UI has a light and dark switch (2026-12-30).** Device, Light or Dark, as the last line of the
+sidebar; it starts on Light, and the browser remembers the choice. *Why:* a bench and a desk differ and there is no
+login, so the choice belongs to the browser, not the project; starting on Light leaves a user's own page with fixed
+colours as it was. Rejected: starting on Device, which would turn such a page dark after an update, and a place in the
+top bar, for a control that is used rarely.

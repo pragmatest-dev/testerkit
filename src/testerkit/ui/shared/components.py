@@ -24,6 +24,7 @@ from nicegui import run, ui
 from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
+from testerkit.data._json_numbers import nested_text
 from testerkit.data.channels.models import WiringFilter
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.index_wait import IndexStatus, indexes_being_built
@@ -218,6 +219,8 @@ def format_number(value: Any, *, precision: int = 6) -> str:
         return "—"
     if isinstance(value, float):
         return f"{value:.{precision}g}"
+    if isinstance(value, list | dict):
+        return nested_text(value)
     return str(value)
 
 

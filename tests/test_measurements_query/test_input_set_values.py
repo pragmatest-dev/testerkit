@@ -364,7 +364,7 @@ def _values(part: str, **kw: object) -> list[InputSetValueRow]:
 
 
 def test_drill_from_a_failed_cell_returns_only_that_cells_rows(cell_part: str) -> None:
-    rows = _values(cell_part, outcome="failed", limit_low=0.5, limit_high=1.5)
+    rows = _values(cell_part, measurement_outcome="failed", limit_low=0.5, limit_high=1.5)
     assert [r.measurement_value for r in rows] == [9.0]
     assert {r.measurement_outcome for r in rows} == {"failed"}
 
@@ -383,7 +383,7 @@ def test_limit_set_is_a_null_safe_exact_match(cell_part: str) -> None:
 
 
 def test_outcome_alone_narrows(cell_part: str) -> None:
-    rows = _values(cell_part, outcome="passed")
+    rows = _values(cell_part, measurement_outcome="passed")
     assert sorted(r.measurement_value or 0 for r in rows) == [1.0, 1.1, 1.2, 4.0]
 
 
@@ -396,7 +396,9 @@ def test_rows_say_which_attempt_they_are(cell_part: str) -> None:
 
 def test_drill_from_a_retried_cell(cell_part: str) -> None:
     """The retried cell (failed, attempt `retried`) is `include_retried` plus its own key."""
-    rows = _values(cell_part, include_retried=True, outcome="failed", limit_low=0.5, limit_high=1.5)
+    rows = _values(
+        cell_part, include_retried=True, measurement_outcome="failed", limit_low=0.5, limit_high=1.5
+    )
     assert {(r.measurement_value, r.attempt) for r in rows} == {(9.0, "final"), (2.0, "retried")}
 
 
@@ -516,7 +518,7 @@ def test_cell_excludes_the_separate_filters(drill_name: str) -> None:
         {"uut_part_number": "PN-D"},
         {"station_hostname": "x"},
         {"test_phase": ["production"]},
-        {"outcome": "passed"},
+        {"measurement_outcome": "passed"},
         {"include_retried": True},
         {"limit_low": None},
     ):

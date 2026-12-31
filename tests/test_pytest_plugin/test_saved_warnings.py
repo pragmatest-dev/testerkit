@@ -494,7 +494,7 @@ def test_a_run_shows_its_warnings_and_a_sites_run_has_its_parents(
     assert [w["message"] for w in answer["warnings"]] == expected
     assert answer["warnings"][1]["step_path"] == "test_rail"
     tool = runs_tool(action="get", run_id=run_id)
-    assert [w["message"] for w in tool["run"]["warnings"]] == expected
+    assert [w["message"] for w in tool["warnings"]] == expected
     shown = CliRunner().invoke(main, ["show", run_id])
     assert "Warnings:\n  from the parent\n  test_rail: low battery" in shown.output
     assert warnings_text(len(get_run_warnings([run_id]))) == "2 warnings"

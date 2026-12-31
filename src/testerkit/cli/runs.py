@@ -7,8 +7,22 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import click
+from pydantic import TypeAdapter, ValidationError
 
-from testerkit.cli._common import _get_data_dir, argument
+from testerkit.api.params import (
+    HostnameFilter,
+    Limit,
+    LotFilter,
+    OutcomeFilter,
+    PartFilter,
+    PhaseFilter,
+    ProfileFilter,
+    RunsCursor,
+    SequenceFilter,
+    SerialFilter,
+    StationFilter,
+)
+from testerkit.cli._common import _get_data_dir, argument, help_of
 from testerkit.cli._time import format_ts, resolve_since_until, resolve_until, utc_or_variable
 from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
@@ -74,6 +88,8 @@ _RUN_FILTERS = (
     "station_hostname",
     "test_phase",
     "outcome",
+    "profile_id",
+    "sequence_id",
 )
 
 # ``ctx.meta`` key carrying ``testerkit runs --data-dir X`` to its subcommands.
@@ -82,7 +98,8 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
 
 @main.group(invoke_without_command=True)
 @click.option("--data-dir", default=None, help="Results directory")
-@click.option("--limit", default=20, help="Number of runs to show")
+@click.option("--limit", default=20, show_default=True, help=help_of(Limit))
+@click.option("--cursor", default=None, help=help_of(RunsCursor))
 @click.option(
     "--since",
     default=None,
@@ -113,24 +130,26 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
         "Also enabled by setting TESTERKIT_UTC=1 in the environment."
     ),
 )
-@click.option("--uut-serial-number", default=None, help="Only runs of this unit")
-@click.option("--uut-part-number", default=None, help="Only runs of this part number")
-@click.option("--uut-lot-number", default=None, help="Only runs of this lot")
-@click.option("--station-definition", default=None, help="Only runs on this station file's id")
-@click.option("--station-hostname", default=None, help="Only runs on this computer")
-@click.option("--test-phase", default=None, help="Only runs of this phase")
+@click.option("--uut-serial-number", default=None, help=help_of(SerialFilter))
+@click.option("--uut-part-number", default=None, help=help_of(PartFilter))
+@click.option("--uut-lot-number", default=None, help=help_of(LotFilter))
+@click.option("--station-definition", default=None, help=help_of(StationFilter))
+@click.option("--station-hostname", default=None, help=help_of(HostnameFilter))
+@click.option("--test-phase", default=None, help=help_of(PhaseFilter))
 @click.option(
     "--outcome",
     type=click.Choice([o.value for o in Outcome]),
     default=None,
-    help="Only runs that ended so",
+    help=help_of(OutcomeFilter),
 )
+@click.option("--profile-id", default=None, help=help_of(ProfileFilter))
+@click.option("--sequence-id", default=None, help=help_of(SequenceFilter))
 @click.option(
     "--refused",
     is_flag=True,
     help="List the runs the index could not show (older or newer format, damaged, not added, "
-    "not saved) with the reason for each. Cannot be combined with --limit, --since, --until "
-    "or a filter.",
+    "not saved) with the reason for each. Cannot be combined with --limit, --cursor, --since, "
+    "--until or a filter.",
 )
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 @click.pass_context
@@ -138,6 +157,7 @@ def runs(
     ctx: click.Context,
     data_dir: str | None,
     limit: int,
+    cursor: str | None,
     since: str | None,
     until: str | None,
     utc_mode: bool,
@@ -148,6 +168,8 @@ def runs(
     station_hostname: str | None,
     test_phase: str | None,
     outcome: str | None,
+    profile_id: str | None,
+    sequence_id: str | None,
     refused: bool,
     as_json: bool,
 ):
@@ -156,27 +178,33 @@ def runs(
         # The group's --data-dir applies to the subcommand too.
         ctx.meta[_GROUP_DATA_DIR] = data_dir
         return
-    from testerkit.analysis.runs_query import RunsQuery
+    from testerkit.analysis.runs_query import RunRow, RunsQuery
     from testerkit.data._flight_errors import FlightPermanentError
+    from testerkit.data.page_cursor import CursorError
+    from testerkit.data.refused_runs import refused_runs_report
+    from testerkit.mcp.tools import runs_query
 
     data_dir = _get_data_dir(data_dir)
+    try:
+        TypeAdapter(RunsCursor).validate_python(cursor)
+    except ValidationError as exc:
+        raise click.BadParameter(exc.errors()[0]["msg"], param_hint="--cursor") from None
 
     if refused:
-        for option in ("limit", "since", "until", *_RUN_FILTERS):
+        for option in ("limit", "cursor", "since", "until", *_RUN_FILTERS):
             if ctx.get_parameter_source(option) is not click.core.ParameterSource.DEFAULT:
                 raise click.UsageError(
                     f"--refused lists every refused run; "
                     f"--{option.replace('_', '-')} does not apply."
                 )
         try:
-            with RunsQuery(_data_dir=data_dir) as q:
-                refused_runs = q.refused_runs()
+            report = refused_runs_report(data_dir=data_dir)
         except FlightPermanentError as exc:
             raise click.ClickException(str(exc)) from None
         if as_json:
-            click.echo(json.dumps([r.model_dump(mode="json") for r in refused_runs], indent=2))
+            click.echo(report.model_dump_json(indent=2))
         else:
-            _echo_refused_table(refused_runs, utc_mode)
+            _echo_refused_table(report.runs, utc_mode)
         return
 
     # Convert --since / --until to UTC strings before handing to the query layer.
@@ -187,34 +215,37 @@ def runs(
         raise click.BadParameter(str(exc)) from None
 
     try:
+        answer = runs_query(
+            limit=limit,
+            cursor=cursor,
+            data_dir=data_dir,
+            with_total=as_json,
+            asked={"since": since, "until": until},
+            since=since_utc,
+            until=until_utc,
+            uut_serial_number=uut_serial_number,
+            uut_part_number=uut_part_number,
+            uut_lot_number=uut_lot_number,
+            station_definition=station_definition,
+            station_hostname=station_hostname,
+            test_phase=test_phase,
+            outcome=outcome,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
+        )
         with RunsQuery(_data_dir=data_dir) as q:
-            test_runs = q.list_recent(
-                limit=limit,
-                since=since_utc,
-                until=until_utc,
-                include_incomplete=True,
-                uut_serial_number=uut_serial_number,
-                uut_part_number=uut_part_number,
-                uut_lot_number=uut_lot_number,
-                station_definition=station_definition,
-                station_hostname=station_hostname,
-                test_phase=test_phase,
-                outcome=outcome,
-            )
             notice = q.refused_files().notice_lines(display_data_dir(data_dir))
     except FlightPermanentError as exc:
         raise click.ClickException(str(exc)) from None
+    except CursorError as exc:
+        raise click.BadParameter(str(exc), param_hint="--cursor") from None
 
-    if not test_runs:
-        if as_json:
-            click.echo("[]")
-        else:
-            click.echo("No test runs found.")
-    elif as_json:
-        runs_data = [r.model_dump(exclude={"file_path"}) for r in test_runs]
-        click.echo(json.dumps(runs_data, indent=2, default=str))
+    if as_json:
+        click.echo(json.dumps(answer, indent=2))
+    elif not answer["runs"]:
+        click.echo("No test runs found.")
     else:
-        _echo_runs_table(test_runs, utc_mode)
+        _echo_runs_table([RunRow(**run) for run in answer["runs"]], utc_mode)
 
     # The notice goes to stderr under --json so stdout stays valid JSON.
     for line in notice:

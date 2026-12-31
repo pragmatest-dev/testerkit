@@ -513,13 +513,11 @@ INFLIGHT_STEPS_SCHEMA = pa.schema(
         ("step_target", pa.string()),
         ("uut_serial_number", pa.string()),
         ("station_definition", pa.string()),
-        # Two unprefixed maps — replaces the old merged, ``in_``/``out_``-
-        # prefixed ``dynamic_attrs`` MAP (projection-normalization, 0.3.1).
-        # The overlay has no long-EAV table to join against for live rows, so
-        # it keeps building these directly from the accumulator's in-memory
-        # dicts (cheap, no join) — see ``_event_accumulator._pack_io_maps``.
-        ("inputs_map", pa.map_(pa.string(), pa.string())),
-        ("outputs_map", pa.map_(pa.string(), pa.string())),
+        # Two maps of name to typed value, as JSON text (``insert_live_rows`` writes it). The
+        # overlay has no long-EAV table to join against for live rows, so the accumulator
+        # builds them from its in-memory dicts — see ``_event_accumulator._pack_io_maps``.
+        ("inputs_map", pa.string()),
+        ("outputs_map", pa.string()),
     ]
 )
 
@@ -598,8 +596,8 @@ INFLIGHT_MEASUREMENTS_SCHEMA = pa.schema(
         ("instrument_role", pa.string()),
         ("instrument_channel", pa.string()),
         # Two unprefixed maps — see INFLIGHT_STEPS_SCHEMA above.
-        ("inputs_map", pa.map_(pa.string(), pa.string())),
-        ("outputs_map", pa.map_(pa.string(), pa.string())),
+        ("inputs_map", pa.string()),
+        ("outputs_map", pa.string()),
     ]
 )
 

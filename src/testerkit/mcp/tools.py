@@ -16,7 +16,16 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from types import UnionType
-from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Literal,
+    Union,
+    cast,
+    get_args,
+    get_origin,
+)
 from uuid import UUID
 
 from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
@@ -73,6 +82,7 @@ from testerkit.data.channels.models import (
 from testerkit.data.data_dir import project_data_dir
 from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import Outcome, ensure_utc
+from testerkit.data.page_cursor import decode_cursor, encode_cursor
 from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.execution.sequence import missing_test_warnings
 from testerkit.execution.test_source import source_loader
@@ -145,6 +155,9 @@ from testerkit.store import (
 )
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
 from testerkit.utils.enum_meta import render_enum_reference as _render_enum_reference_fn
+
+if TYPE_CHECKING:
+    from testerkit.data.event_store import EventStore
 
 logger = logging.getLogger(__name__)
 
@@ -1662,6 +1675,10 @@ def events_query(
     since: str | None = None,
     limit: int = 100,
     *,
+    cursor: str | None = None,
+    until: str | None = None,
+    with_total: bool = True,
+    asked: dict[str, str | None] | None = None,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Query events from the event store.
@@ -1675,33 +1692,66 @@ def events_query(
         since: ISO timestamp (UTC; bare values without an offset are treated as UTC).
             Only events after this time are returned.
         limit: Max events to return (default 100).
+        cursor: The ``next_cursor`` of an earlier answer, for the older events that follow it.
+        until: ISO timestamp or date, read like ``since``; a date includes that day.
+        with_total: ``False`` leaves ``total`` out, for a caller that does not show it.
+        asked: ``since`` and ``until`` as the caller wrote them, where they were resolved
+            before this call: the cursor is checked against these.
         data_dir: Explicit results directory (takes precedence).
     """
     from testerkit.data.event_store import EventStore
 
     store = EventStore(_data_dir=data_dir)
     try:
-        since_dt = _parse_utc_timestamp(since) if since else None
-        sid = UUID(session_id) if session_id else None
-        # The latest ``limit`` that match, every filter applied by the store. It reads a
-        # limit of 0 as no limit; here it asks for nothing.
-        events = (
-            store.events(
-                session_id=sid,
-                event_type=event_type,
-                role=role,
-                since=since_dt,
-                limit=limit,
-            )
-            if limit > 0
-            else []
-        )
-        return {"events": events, "count": len(events)}
+        filters: dict[str, Any] = {
+            "session_id": UUID(session_id) if session_id else None,
+            "event_type": event_type,
+            "role": role,
+            "since": _parse_utc_timestamp(since) if since else None,
+            "until": _events_until(until) if until else None,
+        }
+        given = {**filters, "since": since, "until": until, **(asked or {})}
+        return _events_page(store, "events", "events", limit, cursor, filters, given, with_total)
     finally:
         store.close()
 
 
-def sessions_query(*, limit: int = 100, data_dir: Path | None = None) -> dict[str, Any]:
+def _events_until(value: str) -> str:
+    """The last moment that ``until`` includes, in UTC as events are: a date is its whole day."""
+    if len(value) == len("2026-01-31"):
+        value = f"{value}T23:59:59.999999"
+    return _parse_utc_timestamp(value).isoformat()
+
+
+def _events_page(
+    store: EventStore,
+    kind: str,
+    key: str,
+    limit: int,
+    cursor: str | None,
+    filters: dict[str, Any],
+    given: dict[str, Any],
+    with_total: bool,
+) -> dict[str, Any]:
+    """One page of the events that match *filters*, under *key*; *given* are the filters as
+    the cursor knows them."""
+    before = int(decode_cursor(kind, cursor, given)[1]) if cursor else None
+    events, older = store._page(limit=limit, before=before, **filters)
+    answer: dict[str, Any] = {key: events}
+    if with_total:
+        answer["total"] = store._count(**filters)
+    if older is not None:
+        answer["next_cursor"] = encode_cursor(kind, given, None, older)
+    return answer
+
+
+def sessions_query(
+    *,
+    limit: int = 100,
+    cursor: str | None = None,
+    with_total: bool = True,
+    data_dir: Path | None = None,
+) -> dict[str, Any]:
     """List the most recent ``limit`` sessions with metadata from SessionStarted events.
 
     Shared implementation for HTTP API and MCP tool.
@@ -1710,8 +1760,8 @@ def sessions_query(*, limit: int = 100, data_dir: Path | None = None) -> dict[st
 
     store = EventStore(_data_dir=data_dir)
     try:
-        sessions = store.sessions(limit=limit)
-        return {"sessions": sessions, "count": len(sessions)}
+        filters = {"event_type": "session.started"}
+        return _events_page(store, "sessions", "sessions", limit, cursor, filters, {}, with_total)
     finally:
         store.close()
 
@@ -1928,6 +1978,8 @@ def files_query(
     run_id: str | None = None,
     limit: int = 50,
     *,
+    cursor: str | None = None,
+    with_total: bool = True,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """List FileStore artifacts from the file catalog.
@@ -1941,17 +1993,27 @@ def files_query(
     from testerkit.data.files import catalog_manager
 
     base = data_dir if data_dir else _resolve_data_dir(None)
+    given = {"uri": uri, "session_id": session_id, "run_id": run_id}
     files_dir = base / "files"
     if not files_dir.exists():
-        return {"files": []}
+        return {"files": [], **({"total": 0} if with_total else {})}
     rows = catalog_manager.list_artifacts(
         files_dir,
         uri=uri,
         session_id=session_id,
         run_id=run_id,
-        limit=limit,
+        limit=limit + 1 if limit > 0 else limit,
+        after=decode_cursor("files", cursor, given) if cursor else None,
     )
-    return {"files": rows}
+    answer: dict[str, Any] = {"files": rows[: max(limit, 0)]}
+    if with_total:
+        answer["total"] = catalog_manager.count_artifacts(
+            files_dir, uri=uri, session_id=session_id, run_id=run_id
+        )
+    if limit > 0 and len(rows) > limit:
+        last = rows[limit - 1]
+        answer["next_cursor"] = encode_cursor("files", given, last["created_at"], last["uri"])
+    return answer
 
 
 def list_channel_streams(*, data_dir: Path | None = None) -> list[ChannelDescriptor]:
@@ -2211,7 +2273,11 @@ def events_tool(
     since: str | None = None,
     limit: int = 100,
     project: str | None = None,
+    cursor: str | None = None,
+    until: str | None = None,
     *,
+    with_total: bool = True,
+    asked: dict[str, str | None] | None = None,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Query events from the event store (MCP tool wrapper)."""
@@ -2221,13 +2287,29 @@ def events_tool(
         role,
         since,
         limit,
+        cursor=cursor,
+        until=until,
+        with_total=with_total,
+        asked=asked,
         data_dir=data_dir or _resolve_data_dir(project),
     )
 
 
-def sessions_tool(project: str | None = None, *, data_dir: Path | None = None) -> dict[str, Any]:
+def sessions_tool(
+    project: str | None = None,
+    limit: int = 100,
+    cursor: str | None = None,
+    *,
+    with_total: bool = True,
+    data_dir: Path | None = None,
+) -> dict[str, Any]:
     """List known sessions (MCP tool wrapper)."""
-    return sessions_query(data_dir=data_dir or _resolve_data_dir(project))
+    return sessions_query(
+        limit=limit,
+        cursor=cursor,
+        with_total=with_total,
+        data_dir=data_dir or _resolve_data_dir(project),
+    )
 
 
 def channels_tool(
@@ -2265,7 +2347,9 @@ def files_tool(
     run_id: str | None = None,
     limit: int = 50,
     project: str | None = None,
+    cursor: str | None = None,
     *,
+    with_total: bool = True,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """List FileStore artifacts (MCP tool wrapper)."""
@@ -2274,6 +2358,8 @@ def files_tool(
         session_id=session_id,
         run_id=run_id,
         limit=limit,
+        cursor=cursor,
+        with_total=with_total,
         data_dir=data_dir or _resolve_data_dir(project),
     )
 
@@ -2328,12 +2414,18 @@ def runs_tool(
     station_hostname: str | None = None,
     test_phase: str | None = None,
     outcome: Outcome | None = None,
+    profile_id: str | None = None,
+    sequence_id: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    cursor: str | None = None,
+    include_incomplete: bool = False,
 ) -> dict[str, Any]:
     """Query the runs table.
 
     Args:
         action: ``list`` returns the most recent runs; ``get`` returns
-            one run by ``run_id``, with TesterKit's warnings during it; ``refused``
+            one run by ``run_id``, what ``GET /runs/{run_id}`` returns; ``refused``
             returns the runs the index could not show (not saved included), with the
             reason for each (what ``GET /runs/refused`` returns).
         run_id: Required when ``action='get'``: the run's id, or a start of it that only one
@@ -2341,8 +2433,11 @@ def runs_tool(
         limit: Cap on rows returned by ``list`` (default 50).
         project: Project root path.
         uut_serial_number, uut_part_number, uut_lot_number, station_definition,
-            station_hostname, test_phase, outcome: Filters of ``list``, each a run column
-            matched exactly, as on ``GET /runs``.
+            station_hostname, test_phase, outcome, profile_id, sequence_id: Filters of
+            ``list``, each a run column matched exactly, as on ``GET /runs``.
+        since, until: Filters of ``list``: the first and last day or time of the period.
+        cursor: The ``next_cursor`` of an earlier ``list``, for the runs that follow it.
+        include_incomplete: For ``get``: also the steps that are running or have not started.
     """
     filters: dict[str, Any] = {
         "uut_serial_number": uut_serial_number,
@@ -2352,38 +2447,69 @@ def runs_tool(
         "station_hostname": station_hostname,
         "test_phase": test_phase,
         "outcome": outcome,
+        "profile_id": profile_id,
+        "sequence_id": sequence_id,
+        "since": since,
+        "until": until,
     }
-    if action != "list" and any(filters.values()):
+    if action != "list" and (any(filters.values()) or cursor):
         return problem(422, f"Filters work only with action='list', not '{action}'")
 
-    from testerkit.analysis.runs_query import RunsQuery
-    from testerkit.api.schemas import load_run_warnings
     from testerkit.data.refused_runs import refused_runs_report
 
     if action == "refused":
         return refused_runs_report(data_dir=_resolve_data_dir(project)).model_dump(mode="json")
+    if action == "list":
+        return runs_query(
+            limit=limit, cursor=cursor, data_dir=_resolve_data_dir(project), **filters
+        )
 
-    q = RunsQuery(_data_dir=_resolve_data_dir(project))
-    try:
-        if action == "get":
-            if not run_id:
-                return problem(400, "run_id is required when action='get'")
-            run = q.get(run_id)
-            if run is None:
-                return {"run": None}
-            warnings = load_run_warnings(run.run_id or run_id, data_dir=_resolve_data_dir(project))
-            return {
-                "run": run.model_dump(mode="json")
-                | {"warnings": [w.model_dump(mode="json") for w in warnings]}
-            }
-        return {
-            "runs": [
-                r.model_dump(mode="json", exclude={"file_path"})
-                for r in q.list_recent(limit=limit, include_incomplete=True, **filters)
-            ]
-        }
-    finally:
-        q.close()
+    if not run_id:
+        return problem(400, "run_id is required when action='get'")
+    # The HTTP route's object: the run with its steps, readings and warnings (Y144, Y173).
+    from testerkit.api.schemas import load_run_view
+
+    view = load_run_view(
+        run_id, include_incomplete=include_incomplete, data_dir=_resolve_data_dir(project)
+    )
+    if view is None:
+        return problem(404, f"Run '{run_id}' not found")
+    return view.model_dump(mode="json")
+
+
+def runs_query(
+    *,
+    limit: int = 50,
+    cursor: str | None = None,
+    data_dir: Path | str | None = None,
+    with_total: bool = True,
+    asked: dict[str, str | None] | None = None,
+    **filters: Any,
+) -> dict[str, Any]:
+    """One page of runs, newest first: what ``GET /runs``, the MCP tool and ``testerkit runs
+    --json`` answer. *filters* are those of :meth:`RunsQuery.list_recent`; *asked* are
+    ``since`` and ``until`` as the caller wrote them, which the cursor is checked against."""
+    from testerkit.analysis.runs_query import RunsQuery
+
+    given = {**filters, **(asked or {})}
+    with RunsQuery(_data_dir=data_dir) as q:
+        rows = q.list_recent(
+            limit=limit + 1 if limit > 0 else limit,
+            _after=decode_cursor("runs", cursor, given) if cursor else None,
+            include_incomplete=True,
+            **filters,
+        )
+        total = q.count(include_incomplete=True, **filters) if with_total else None
+    page = rows[: max(limit, 0)]
+    answer: dict[str, Any] = {
+        "runs": [r.model_dump(mode="json", exclude={"file_path"}) for r in page],
+    }
+    if total is not None:
+        answer["total"] = total
+    if page and len(rows) > len(page):
+        last = page[-1]
+        answer["next_cursor"] = encode_cursor("runs", given, last.started_at, str(last.run_id))
+    return answer
 
 
 def history_tool(
@@ -2846,7 +2972,7 @@ def input_set_values_tool(
     sequence_id: str | None = None,
     include_retried: bool = False,
     include: list[dict[str, str]] | None = None,
-    outcome: str | None = None,
+    measurement_outcome: str | None = None,
     limit_low: float | None = None,
     limit_high: float | None = None,
     limit_comparator: str | None = None,
@@ -2859,9 +2985,9 @@ def input_set_values_tool(
 
     Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, station, phase,
     outcome, attempt and limit set all matched exactly, null included). Or, for a hand-written
-    query, pass the separate filters (``outcome``, the limit set, ...); each row says whether
-    it is the ``final`` or a ``retried`` attempt. ``characteristic`` and ``uut_pin`` match
-    exactly: leave them out to match measurements that have none.
+    query, pass the separate filters (``measurement_outcome``, the limit set, ...); each row
+    says whether it is the ``final`` or a ``retried`` attempt. ``characteristic`` and
+    ``uut_pin`` match exactly: leave them out to match measurements that have none.
 
     Args:
         step_path: Step path of the measurement.
@@ -2883,7 +3009,7 @@ def input_set_values_tool(
         include: Input / output fields to read back per row, as ``{"role": "output" |
             "input", "name": ...}`` objects; their values come back in each row's
             ``outputs`` / ``inputs``.
-        outcome: Narrow to this measurement outcome (the cell's).
+        measurement_outcome: Narrow to this measurement outcome (the cell's).
         limit_low: The cell's lower limit. Give the cell's non-null limit values (any of
             ``limit_low`` / ``limit_high`` / ``limit_comparator``) to match its limit set
             exactly; one left out matches null.
@@ -2891,9 +3017,9 @@ def input_set_values_tool(
         limit_comparator: The cell's limit comparator (see ``limit_low``).
         cell: One row of ``testerkit_input_set_cells`` exactly as returned. Replaces
             ``uut_part_number``, ``station_hostname``, ``test_phase``, ``sequence_id``,
-            ``include_retried``, ``outcome`` and the limit fields, which must then be left
-            out; its identity fields must equal this call's ``step_path``, ``measurement_name``,
-            ``characteristic``, ``uut_pin`` and ``input_set_code``.
+            ``include_retried``, ``measurement_outcome`` and the limit fields, which must
+            then be left out; its identity fields must equal this call's ``step_path``,
+            ``measurement_name``, ``characteristic``, ``uut_pin`` and ``input_set_code``.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import IncludeFieldTypeError, MeasurementsQuery
@@ -2908,7 +3034,7 @@ def input_set_values_tool(
         request = InputSetValuesRequest.model_validate(
             {
                 **(limit_set if any(v is not None for v in limit_set.values()) else {}),
-                "outcome": outcome,
+                "measurement_outcome": measurement_outcome,
                 "step_path": step_path,
                 "step_target": step_target,
                 "measurement_name": measurement_name,

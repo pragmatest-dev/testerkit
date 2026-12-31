@@ -101,7 +101,7 @@ Unknown argument outcom for testerkit_runs
 
 The two differ here:
 
-- **One run:** `GET /api/runs/{run_id}` includes the steps and readings. `testerkit_runs` with `action="get"` returns only the facts about the run and TesterKit's [warnings](../data/events.md#warnings) during it, and `testerkit_steps` returns its steps.
+- **One run:** `GET /api/runs/{run_id}` and `testerkit_runs` with `action="get"` return the same: the run with its steps, readings and TesterKit's [warnings](../data/events.md#warnings) during it. `testerkit_steps` returns the steps alone.
 - **Creating a project** is possible only with the tool.
 - **Adding [refused runs](../data/refused-runs.md#adding-again) again** is possible only with the HTTP API.
 

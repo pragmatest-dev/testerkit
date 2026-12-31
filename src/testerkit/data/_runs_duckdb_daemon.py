@@ -101,8 +101,10 @@ from testerkit.data._schema_keys import (
     VECTORS_KEY,
     primary_key_ddl_columns,
 )
+from testerkit.data._sql_helpers import IO_VALUE_TYPE
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._event_accumulator import EventAccumulator
+from testerkit.data.backends._row_helpers import typed_value
 from testerkit.data.backends.parquet import materialize_run_to_parquet, run_file_path
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
 from testerkit.data.events import (
@@ -1237,15 +1239,6 @@ def _mark_ingested_ok(
 # Both source from the nested ``inputs``/``outputs`` IO lists (the at-rest
 # EAV form). The catalog stores ``(role, name, value_type)`` pairs —
 # the query client reads these directly to build FieldRef-based selectors.
-# Signal-path IO names (``*_instrument`` / ``*_resource`` / ``*_channel`` /
-# ``*_uut_pin`` / ``*_fixture_connection``) are excluded, same as before.
-_SIGNAL_PATH_SUFFIX_PRED = (
-    "u.name NOT LIKE '%\\_instrument' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_resource' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_channel' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_uut\\_pin' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_fixture\\_connection' ESCAPE '\\'"
-)
 # Distinct from _DYNAMIC_ROLES (same values, different use): _IO_ROLES drives
 # io_schema/refs indexing; _DYNAMIC_ROLES drives the EAV unnest.
 _IO_ROLES: tuple[tuple[str, str], ...] = (
@@ -1271,7 +1264,7 @@ def _index_io_and_refs(
         f"SELECT DISTINCT step_index, '{role}' AS role, "
         f"u.name AS name, u.value_type AS value_type "
         f"FROM {src}, UNNEST({col}) AS t(u) "
-        f"WHERE u.name IS NOT NULL AND {_SIGNAL_PATH_SUFFIX_PRED}"
+        "WHERE u.name IS NOT NULL"
         for col, role in _IO_ROLES
     ]
     conn.execute(
@@ -1323,7 +1316,7 @@ def _batch_index_io_and_refs(
         f"SELECT DISTINCT filename, step_index, '{role}' AS role, "
         f"u.name AS name, u.value_type AS value_type "
         f"FROM {src}, UNNEST({col}) AS t(u) "
-        f"WHERE u.name IS NOT NULL AND {_SIGNAL_PATH_SUFFIX_PRED}"
+        "WHERE u.name IS NOT NULL"
         for col, role in _IO_ROLES
     ]
     conn.execute(f"""
@@ -1483,7 +1476,7 @@ def _io_insert(
 # The INFLIGHT side passes its own ``inputs_map`` / ``outputs_map`` through, so
 # a LIVE run's inputs/outputs render before its parquet exists (the finalized
 # join yields nothing until ingest; StepsQuery COALESCEs the two).
-_EMPTY_MAP = "MAP([]::VARCHAR[], []::VARCHAR[])"
+_EMPTY_MAP = f"MAP([]::VARCHAR[], []::{IO_VALUE_TYPE}[])"
 
 
 # Nested measurement-struct field → flat fact column for the measurement
@@ -3246,9 +3239,9 @@ def _create_inflight_tables(conn: duckdb.DuckDBPyConnection) -> None:
         ("inflight_steps", EMPTY_INFLIGHT_STEPS),
         ("inflight_measurements", EMPTY_INFLIGHT_MEASUREMENTS),
     ):
-        conn.from_arrow(_maps_as_text(empty)).create(f"overlay.{name}_rows")
+        conn.from_arrow(empty).create(f"overlay.{name}_rows")
         maps = ", ".join(
-            f"""from_json({col}, '"MAP(VARCHAR, VARCHAR)"') AS {col}""" for col in _IO_MAPS
+            f"""from_json({col}, '"MAP(VARCHAR, {IO_VALUE_TYPE})"') AS {col}""" for col in _IO_MAPS
         )
         conn.execute(
             f"CREATE VIEW overlay.{name} AS SELECT * REPLACE ({maps}) FROM overlay.{name}_rows"
@@ -3258,16 +3251,22 @@ def _create_inflight_tables(conn: duckdb.DuckDBPyConnection) -> None:
 _IO_MAPS = ("inputs_map", "outputs_map")
 
 
-def _maps_as_text(table: pa.Table) -> pa.Table:
-    """``table`` with its inputs and outputs maps as JSON text, the form the live tables hold."""
-    for col in _IO_MAPS:
-        text = [
-            None if pairs is None else json.dumps(dict(pairs)) for pairs in table[col].to_pylist()
-        ]
-        table = table.set_column(
-            table.schema.get_field_index(col), col, pa.array(text, pa.string())
-        )
-    return table
+def _map_as_text(values: dict[str, Any]) -> str:
+    """Name to the value's type and the one field that holds it, as the run file has them."""
+    typed: dict[str, dict[str, Any]] = {}
+    for name, value in values.items():
+        value_type, field, stored = typed_value(value)
+        typed[name] = {"value_type": value_type, field: stored}
+    # ``default=str``: a date and time is written as text, which the view casts back.
+    return json.dumps(typed, default=str)
+
+
+def _maps_as_text(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``rows`` with their inputs and outputs maps as JSON text, the form the live tables hold."""
+    return [
+        {**row, **{c: _map_as_text(row[c]) for c in _IO_MAPS if row.get(c) is not None}}
+        for row in rows
+    ]
 
 
 def insert_live_rows(
@@ -3286,7 +3285,7 @@ def insert_live_rows(
         (measurements, INFLIGHT_MEASUREMENTS_SCHEMA, "overlay.inflight_measurements_rows"),
     ):
         if rows:
-            table = _maps_as_text(pa.Table.from_pylist(rows, schema=schema))
+            table = pa.Table.from_pylist(_maps_as_text(rows), schema=schema)
             cur.from_arrow(table).insert_into(name)
 
 

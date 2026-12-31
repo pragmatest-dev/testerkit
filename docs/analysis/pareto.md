@@ -60,7 +60,7 @@ The error left no reading, so `ripple` has 1 failure in 11 readings here.
 
 ## Screens and commands
 
-- **Command line:** `testerkit metrics pareto` lists the first 10 rows. `--top` changes that.
+- **Command line:** `testerkit metrics pareto` lists the first 10 rows. `--top-n` changes that.
 - **[Metrics screen](../operator-ui/metrics.md):** the **Pareto** tab draws the first 15 as bars. The line is the running share of the failures in the bars shown, so it always ends at 100%.
 - **[HTTP API](../reference/http-api.md) and [MCP tools](../reference/mcp-tools.md):** by measurement only, with the part and station of each row.
 

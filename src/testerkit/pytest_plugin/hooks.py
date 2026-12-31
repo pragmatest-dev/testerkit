@@ -30,7 +30,7 @@ from contextvars import Token
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import pytest
 import yaml
@@ -197,7 +197,12 @@ from testerkit.execution.step_timeout import (
     with_line_numbers,
 )
 from testerkit.execution.uut_provider import CLIUUTProvider, UUTProviderError
-from testerkit.execution.value_sources import VALUE_SOURCES_ENV, read_value_sources
+from testerkit.execution.value_sources import (
+    VALUE_SOURCES_ENV,
+    SourceWord,
+    given_source,
+    read_value_sources,
+)
 from testerkit.execution.vectors import Vector
 from testerkit.execution.verify import (
     LimitFailure,
@@ -1509,6 +1514,10 @@ def _resolve_unit_serial(
                 env_var=None,
             )
             serials.append(f"{site.site_index}={choice.serial}")
+            # The site gets the serial as a variable: it is told who answered for it.
+            sources: dict[str, SourceWord] = dict(config.stash.get(VALUE_SOURCES_KEY, {}))
+            sources[f"uut_serial_numbers.{site.site_index}"] = cast(SourceWord, choice.source)
+            config.stash[VALUE_SOURCES_KEY] = sources
         if serials:
             config.option.uut_serial_numbers = ",".join(serials)
             try:
@@ -1517,8 +1526,12 @@ def _resolve_unit_serial(
                 raise ConfigError(problem=str(exc), fix="give each site its own serial") from exc
         return
 
+    names = ["uut_serial_number", "uut_serial_numbers"]
+    if is_worker_mode():
+        names.insert(0, f"uut_serial_numbers.{get_current_site_index()}")
     choice = resolve_serial(
         given=given,
+        given_source=given_source(config.stash.get(VALUE_SOURCES_KEY, {}), *names),
         reported=reported.serial_number,
         required=required,
         prompt=lambda: (
@@ -1534,11 +1547,13 @@ def _resolve_unit_serial(
     )
     if choice.serial:
         config.option.uut_serial_number = choice.serial
-        if choice.source == "entered":
-            identity = config.stash.get(UNIT_IDENTITY_KEY, UnitIdentity())
-            config.stash[UNIT_IDENTITY_KEY] = identity.model_copy(update={"serial_entered": True})
-        elif choice.source == "reported":
+        if choice.source == "reported":
             config.stash[UNIT_IDENTITY_KEY] = UnitIdentity(reported=True)
+        else:
+            identity = config.stash.get(UNIT_IDENTITY_KEY, UnitIdentity())
+            config.stash[UNIT_IDENTITY_KEY] = identity.model_copy(
+                update={"serial_source": choice.source}
+            )
 
 
 def _check_station_wiring(config) -> None:
@@ -3098,8 +3113,8 @@ def pytest_addoption(parser):
         dest="use_auto_answers",
         help="Do not ask the operator: press Continue on confirms and answer every other "
         "prompt with its auto answer (`auto_answer:` / `auto_answers:`). Same switch as the "
-        "TESTERKIT_USE_AUTO_ANSWERS env var; the flag wins. Only a run in development starts "
-        "with it.",
+        "TESTERKIT_USE_AUTO_ANSWERS env var; the flag wins. A run starts with it only in a "
+        "phase with `require_operator_answers: false`, as `development` is by default.",
     )
     group.addoption(
         "--no-mock-instruments",
