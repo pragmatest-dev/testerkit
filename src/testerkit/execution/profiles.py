@@ -29,12 +29,12 @@ from testerkit.execution._state import (
 )
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path, load_inline_bodies
 from testerkit.execution.phase_policy import policy_in_force
-from testerkit.execution.value_sources import SourceWord
+from testerkit.execution.value_sources import SourceWord, given_source
 from testerkit.models.project import DEVELOPMENT, ProfileConfig, ProjectConfig
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import UnansweredInCIError
 from testerkit.prompts import ask as ask_prompt
-from testerkit.prompts.core import answered_by, in_ci
+from testerkit.prompts.core import answered_by
 from testerkit.store import load_profile, load_project_config
 
 if TYPE_CHECKING:
@@ -216,7 +216,7 @@ def resolve_required_inputs(
     if not project.required_inputs:
         return {}
 
-    launch_source: SourceWord = "config" if in_ci() else "operator"
+    launch_source = given_source({})
 
     requirement = policy_in_force("require_inputs", phase, project)
 

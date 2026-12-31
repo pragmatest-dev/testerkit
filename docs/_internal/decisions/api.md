@@ -61,8 +61,7 @@ timing is agreed with Cloud. The options of `testerkit forward` follow in Y370.*
 everywhere, a channel's `first_seen` becomes `first_seen_at`, and the `last_attempt` of a run that couldn't be
 saved becomes `last_attempted_at`. Not covered: whole days (`since`, `until`, `day`, calibration dates),
 `value_timestamp` (now `value_datetime`, Y369), the column for a value that is itself a date, and `t0` of a `Waveform`. *Why:* the owner
-wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open. *Not built
-yet: #316, once the timing is agreed with Cloud.*
+wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open.
 
 **Y359 – "Station" is the station's name with its serial number (2026-12-29),** such as
 `Power bench · BENCH-1-SIM`, in every table, page, answer of the metrics and terminal output. Without a name it

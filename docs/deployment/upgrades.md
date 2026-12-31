@@ -117,7 +117,7 @@ So is an old name in `UUT(...)`, and reading an old one, such as `row.part`:
 AttributeError: YieldRow has no 'part'; it is now 'uut_part_number'
 ```
 
-The options of `pytest` and `testerkit` and the requests of the HTTP API and the AI tools stay as they are.
+Some options and environment variables of `pytest` and `testerkit` have new names too, such as `--station-definition` and `--uut-serial-number`. An old one is an error that gives the new one.
 
 ## Limits and numbers
 

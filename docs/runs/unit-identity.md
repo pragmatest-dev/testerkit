@@ -33,7 +33,7 @@ TesterKit uses the first source that applies, from the left. Names in capitals a
 | Revision | `--uut-revision`, `TESTERKIT_UUT_REVISION`, a question if several part files have the part number, the part file |
 | Lot number | `--uut-lot-number`, `TESTERKIT_UUT_LOT_NUMBER`, a [required input](required-inputs.md), a value the phase asks for |
 
-If several part files fit, `development` refuses the start instead of asking. Without part files, their variables are ignored, but the options work.
+If several part files fit, the start asks which one, in every phase, and is refused where nobody can answer. Without part files, their variables are ignored, but the options work.
 
 **A unit can report its own serial number.** The part file then names a [UUT driver](../parts/uut-drivers.md), the Python class that talks to the unit. TesterKit connects the unit before the first test and reads it. With [mocks](../stations/mocks.md), objects that take the place of drivers and return preset values, the unit is replaced by a mock too, and reports nothing.
 
@@ -84,7 +84,7 @@ A fixture can hold several units, each in its own [site](../fixtures/sites.md), 
 
 The browser shows the serial number in the list of runs and has a [list of units](../operator-ui/uuts.md).
 
-The run also saves where the identity came from: `reported` by the unit, `entered` by you, or `config` if only the part file was known. For a number that an AI assistant sent when it started the run, it says [`agent_relayed` or `agent`](../ai-agents/agent-runs.md#values-from-an-assistant).
+The run also saves where the identity came from: `reported` by the unit, `operator` if you gave it, or `config` if only the part file was known or a CI job gave it. For a number from an AI assistant, it says [`agent_relayed` or `agent`](../ai-agents/agent-runs.md#values-from-an-assistant).
 
 ## Related pages
 

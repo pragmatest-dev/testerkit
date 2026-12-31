@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 import pytest
@@ -443,11 +443,11 @@ PROJECT_FILE_KEY: pytest.StashKey[Path | None] = pytest.StashKey()
 
 
 class UnitIdentity(BaseModel):
-    """Where this run's unit identity came from: ``reported`` by the unit's driver, or the
-    serial was ``serial_entered`` (flag, environment, scan or prompt)."""
+    """Where this run's unit identity came from: ``reported`` by the unit's driver, or
+    ``serial_source``, who or what gave a serial it did not report (Y280)."""
 
     reported: bool = False
-    serial_entered: bool = False
+    serial_source: SourceWord | None = None
 
 
 UNIT_IDENTITY_KEY: pytest.StashKey[UnitIdentity] = pytest.StashKey()
@@ -544,6 +544,8 @@ def _choose_part(config, *, ask: bool) -> tuple[Path, str] | None:
             choices=sorted({d.part_number for _, d in parts if d.part_number}),
             field="part_number",
         )
+        if part_number:
+            _record_answer_source(config, "uut_part_number")
     if part_number and not revision and identity_prompts_allowed(config):
         revisions = sorted(
             {
@@ -595,6 +597,14 @@ def _choose_part(config, *, ask: bool) -> tuple[Path, str] | None:
         problem=f"{len(files)} part definitions found ({numbers}) and nothing selects one",
         fix="pass --uut-part-number <number> (and --uut-revision <rev>)",
     )
+
+
+def _record_answer_source(config: pytest.Config, name: str) -> None:
+    """Keep who answered the prompt for *name*: the answer goes on as an option, to this run and
+    to its sites."""
+    sources: dict[str, SourceWord] = dict(config.stash.get(VALUE_SOURCES_KEY, {}))
+    sources[name] = cast(SourceWord, answered_by())
+    config.stash[VALUE_SOURCES_KEY] = sources
 
 
 _SEQUENCE_CHOICE_KEY: pytest.StashKey[tuple[Path, str] | None] = pytest.StashKey()
@@ -1037,9 +1047,9 @@ def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str
     """Choose the fixture when no flag, profile or ``default_fixture`` names one (Y96, Y139).
 
     Nothing is chosen when no selected step needs a fixture. Otherwise the only definition
-    that fits the part and the station is used. Several fit: in ``development`` a
-    :class:`ConfigError` lists them; in other phases the operator is asked (headless is the
-    same error). None fits: a :class:`ConfigError` naming the step that needs one.
+    that fits the part and the station is used. Several fit: the operator is asked, and under
+    ``CI`` or with nobody to ask a :class:`ConfigError` names them. None fits: a
+    :class:`ConfigError` naming the step that needs one.
     """
     stash = getattr(config, "stash", None)
     if stash is not None and _IMPLICIT_FIXTURE_KEY in stash:
