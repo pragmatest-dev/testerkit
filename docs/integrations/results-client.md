@@ -29,7 +29,7 @@ print(saved.outcome, saved.run_id)
 failed da1a1d56-7ba9-453d-9590-c49686645936
 ```
 
-`uut_serial_number` is the serial number of the unit under test (UUT). `station_definition` names the test bench. It can be any name: no [station file](../stations/stations.md) is needed. The readings are typed in here; your script takes them from the other program.
+`uut_serial_number` is the serial number of the unit under test (UUT). `station_definition` names the test bench. It can be any name: no [station file](../stations/stations.md) is needed. The run also saves the name of the computer the script runs on, as `station_hostname`. The readings are typed in here; your script takes them from the other program.
 
 The run goes into the [data directory](../data/data-directory.md) of the project you start the script in. `testerkit show da1a1d56` prints it, here in part:
 

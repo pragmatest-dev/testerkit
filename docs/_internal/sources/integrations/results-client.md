@@ -18,4 +18,4 @@ Runs (one project, simulated instruments):
 - measure with None and a limit: errored; nominal only, 5.0 against 3.3: passed; "PASS": ValueError
 - a run finished with no step: RUNNING in testerkit runs
 - export of a client run: No events found; show -f csv: a file
-- runs --json: hostname, project and commit are null
+- runs --json: project and commit are null; station_hostname is this computer's name

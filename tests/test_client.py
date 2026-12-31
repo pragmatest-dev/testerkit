@@ -16,6 +16,7 @@ import socket
 import time
 
 import psutil
+import pyarrow.parquet as pq
 import pytest
 
 from testerkit.client import TesterKitClient
@@ -157,6 +158,16 @@ def test_start_run_stores_station_definition(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
     run = client.start_run(uut_serial_number="SN-DEF", station_definition="bench_7")
     assert run.finish().station_definition == "bench_7"
+
+
+def test_every_run_saves_the_name_of_its_computer(tmp_path):
+    client = TesterKitClient(data_dir=tmp_path)
+    run = client.start_run(uut_serial_number="SN-HOST", station_definition="bench_7")
+    run.finish()
+
+    [saved] = tmp_path.rglob("*.parquet")
+    hostnames = pq.read_table(saved, columns=["station_hostname"])["station_hostname"].to_pylist()
+    assert set(hostnames) == {socket.gethostname()}
 
 
 def test_start_run_rejects_station_id_naming_station_definition(tmp_path):
