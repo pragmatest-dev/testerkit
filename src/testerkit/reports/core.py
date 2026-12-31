@@ -20,7 +20,7 @@ from typing import Any
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.api.schemas import RunWarning, instruments_from_records, load_run_view
-from testerkit.data._json_numbers import spell_non_finite
+from testerkit.data._json_numbers import nested_text, spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.measurement_text import (
@@ -517,7 +517,10 @@ def _write_csv(data: ReportData, output: Path) -> None:
     writer.writeheader()
     for row in data.measurements:
         bounds = {k: bound_value(row.get(k)) for k in ("limit_low", "limit_high", "limit_nominal")}
-        values = {f"input_{k}": v for k, v in (row.get("inputs") or {}).items()}
+        values = {
+            f"input_{k}": nested_text(v) if isinstance(v, list | dict) else v
+            for k, v in (row.get("inputs") or {}).items()
+        }
         writer.writerow({**row, **bounds, **values})
 
     output.write_text(buf.getvalue())

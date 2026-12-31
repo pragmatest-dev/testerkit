@@ -53,17 +53,13 @@ def _safe_str(value: Any) -> str | None:
 
 def _pack_io_maps(
     inputs: dict[str, Any], outputs: dict[str, Any]
-) -> tuple[dict[str, str | None], dict[str, str | None]]:
-    """Render inputs/outputs IO dicts into two unprefixed VARCHAR maps.
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The live rows' two maps of name to value, copied from the accumulator's own.
 
-    Replaces the old merged, ``in_``/``out_``-prefixed ``dynamic_attrs`` MAP
-    (projection-normalization, 0.3.1) — the dict IS the role, so no prefix is
-    needed to tell them apart.
+    The dict is the role, so no prefix is needed to tell them apart. The values are typed
+    when the rows are written (``_runs_duckdb_daemon.insert_live_rows``).
     """
-    return (
-        {k: _safe_str(v) for k, v in inputs.items()},
-        {k: _safe_str(v) for k, v in outputs.items()},
-    )
+    return dict(inputs), dict(outputs)
 
 
 def worst_outcome(raws: Iterable[str], fallback: str | None) -> str | None:

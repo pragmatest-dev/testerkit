@@ -34,7 +34,7 @@ from testerkit.data._json_numbers import (
 from testerkit.data._sql_helpers import io_map_select
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends._row_helpers import (
-    _coerce_io_map_value,
+    _decode_io_map,
     _io_entry,
     decode_io_structs,
 )
@@ -138,29 +138,9 @@ def test_the_shared_map_and_its_reader(run_file: Path) -> None:
     )
     with duckdb.connect() as db:
         rows = db.execute(io_map_select(source, "k", "m", "true")).fetchall()
-    assert sorted(m["reg"] for _, m in rows) == sorted(str(n) for n in ALL)
-    for number in [2**53 + 1, -(2**53) - 1, *LARGE]:
-        read = _coerce_io_map_value(str(number))
-        assert (type(read), read) == (int, number)
-    for text in ("5", str(2**53), "1.5", "1e+20", "-7"):
-        assert (type(_coerce_io_map_value(text)), _coerce_io_map_value(text)) == (
-            float,
-            float(text),
-        )
-
-
-def test_a_text_that_only_looks_like_the_number_is_read_as_before() -> None:
-    digits = "18446744073709551616"
-    for text in (
-        "0012345678901234567890",
-        "-0012345678901234567890",
-        f"+{digits}",
-        f" {digits}",
-        "".join(chr(0x660 + int(c)) for c in digits),
-        "1e400",
-    ):
-        read = _coerce_io_map_value(text)
-        assert (type(read), read) == (float, float(text)), text
+    read = [_decode_io_map(m)["reg"] for _, m in rows]
+    assert sorted(read) == sorted(ALL)
+    assert {type(n) for n in read} == {int}
 
 
 def test_an_axis_holds_the_point() -> None:

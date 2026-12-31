@@ -78,6 +78,8 @@ One run, by its id or an unambiguous start of it. `None` if there is none.
 
 The measurements of a run, each a dictionary. The keys include `step_name`, `measurement_name`, `measurement_value`, `measurement_unit`, `measurement_outcome`, `limit_low`, `limit_high` and `inputs`, the conditions of its vector.
 
+A value in `inputs` or `outputs` has the type it was saved with: the text `"0012"` stays text, `5` is an `int` and `5.0` is a `float`. The same holds for the steps and vectors of `StepsQuery`. A date and time, a `Decimal` or `None` that a test gives as an input is saved as text, and a tuple as a list.
+
 A run can be read a moment after `finish`. Until then `get_run` returns `None` and `get_measurements` an empty list.
 
 For filters and more data, use the [Query API](python-queries.md).
