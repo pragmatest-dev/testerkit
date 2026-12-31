@@ -1569,8 +1569,9 @@ def _generate_events(*, check: bool) -> bool:
                 for column in sorted(event_log._IPC_SCHEMA, key=lambda c: c.name)
             ]
             parts += [
-                "An event file is an Arrow IPC stream named `{session_id}-{pid}.arrow`, with "
-                "`_0001` and up on later parts; `json` holds the whole event.",
+                "An event file is an Arrow IPC stream named `{session_id}-{writer8}_{n}.arrow`: "
+                "`writer8` stands for the writer, and `n` counts its files from 0. `json` holds "
+                "the whole event.",
                 "",
                 _table(["Column", "Type"], rows),
                 "",

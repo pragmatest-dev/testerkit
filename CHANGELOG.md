@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- Event files are named `{session_id}-{writer8}_{n}.arrow` in place of `{session_id}-{pid}.arrow`: one set of files for each writer, so a writer never overwrites another's. A file now also ends at the UTC date change, and its header entry `testerkit.process` names the writing process. Files saved by 0.7 are still read ([#356](https://github.com/pragmatest-dev/testerkit/issues/356), Y360, Y361, Y362).
 - **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword or an old field name, passed or read, is an error that gives the new one. The rows of the metrics have the new names also in the answers of the HTTP API and the AI tools and in `--json`, where a program that reads them has to change. Saved data, requests, the column headings and the commands' options stay as they are.
 
   | Where | Old | New |

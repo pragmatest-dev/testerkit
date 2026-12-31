@@ -14,7 +14,7 @@ replication reader that consumes it.
 
 ## Overview
 
-The event WAL is an **Arrow IPC stream** per writing process. The
+The event WAL is a set of **Arrow IPC streams**, one file at a time for each writer. The
 `EventLog` class (`src/testerkit/data/event_log.py`) buffers typed
 `EventBase` events and flushes them as multi-row Arrow RecordBatches via
 `_EventIPCWriter` (a subclass of `BufferedIPCWriter` in
@@ -28,19 +28,28 @@ flush writes a RecordBatch into that stream.
 ## Path Layout
 
 ```
-{data_dir}/events/{date}/{session_id}-{pid}[_{segment:04d}].arrow
+{data_dir}/events/{date}/{session_id}-{writer8}_{n}.arrow
 ```
 
-- `{date}` — UTC ISO 8601 date when the EventLog was constructed
-  (`datetime.now(UTC).date().isoformat()`). Disk is canonical UTC; only UIs localize.
+- `{date}` — UTC ISO 8601 date the file is written into. A writer starts a new file before
+  its first write after the date changes. Disk is canonical UTC; only UIs localize.
 - `{session_id}` — UUID of the session this log writes for.
-- `{pid}` — OS process ID of the writing process. Each process gets its
-  own file so concurrent orchestrator + worker processes never clobber
-  each other's streams.
-- `[_{segment:04d}]` — optional segment suffix (e.g., `_0001`). Present
-  when a single session exceeds `_DEFAULT_MAX_ROWS_PER_SEGMENT` (10 000)
-  rows. Each closed segment has a valid Arrow EOS marker and is fully
-  readable. The current (open) segment has no suffix.
+- `{writer8}` — first 8 characters of the writer's `writer_key`.
+- `{n}` — counts that writer's files from 0, not padded. A new file starts after a write
+  releases the current one, at the UTC date change, and at 10,000 rows.
+
+The stream's schema metadata names the writing process in one entry, `testerkit.process`,
+whose value is JSON: `{"pid": 41872, "started_at": "2026-12-30T14:03:07.250000+00:00"}`
+(`started_at` is UTC). A file that ends with the Arrow EOS marker is
+finished. An open one may still grow only while that process runs and is no younger than the
+file. An entry that cannot be read hides nothing: the rows are read, indexed and forwarded
+as usual, the entry is logged once, no process id is guessed, and an open file counts as one
+that may still grow. A file without the entry was written by 0.7, as
+`{session_id}-{pid}[_{segment:04d}].arrow`, and is judged by the `{pid}` in its name.
+
+Removing the 10,000-row cap is decided and not built yet: it comes with reading files by
+byte position, since the forwarder and the events service read a whole file again when it
+changes.
 
 ---
 
@@ -175,7 +184,7 @@ safe for all existing readers:
 `_EventIPCWriter._on_flush` (called after each write) checks whether the
 cumulative row count has reached `max_rows_per_segment` (default 10 000).
 When it has, the current stream is closed (writing a valid Arrow EOS) and
-the next flush opens a new segment file at `{stem}_{segment:04d}.arrow`.
+the next flush opens `{stem}_{n+1}.arrow`.
 
 Closed segments are tracked in `_EventIPCWriter.all_paths`. Crash loss is
 bounded to at most `max_rows_per_segment + flush_threshold - 1` rows.

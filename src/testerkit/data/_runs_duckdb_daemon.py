@@ -79,6 +79,7 @@ from testerkit.data._duckdb_flight_server import (
     start_flight_server_in_daemon,
 )
 from testerkit.data._event_json import read_event_json
+from testerkit.data._events_prune import event_file_order
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._run_refusals import (
     IN_MOMENT_GAPS,
@@ -4204,7 +4205,7 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
     """Emit ``RunEnded(outcome="aborted")`` for each open run whose producer is gone.
 
     "Open" is this daemon's view, which lags the event log, so a run is only ended here once
-    the events daemon has read the producer's own event files and they hold no end for it
+    the events daemon has read its session's event files and they hold no end for it
     (:func:`_files_read_without_end`). Otherwise the run's own end is still on its way.
     """
     if not es.caught_up():
@@ -4223,7 +4224,6 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
                 es,
                 events_dir,
                 session_id=started.session_id,
-                pid=started.pid or run.pid,  # names the files, alive or not
                 run_id=run.run_id,
             ):
                 continue
@@ -4243,22 +4243,15 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
             logger.warning("Failed to emit synthetic RunEnded for %s: %s", run.run_id, exc)
 
 
-def _files_read_without_end(
-    es: Any, events_dir: Path, *, session_id: UUID, pid: int | None, run_id: str
-) -> bool:
-    """Whether the events daemon has read the producer's own event files to their end and
-    they hold no end for *run_id*.
+def _files_read_without_end(es: Any, events_dir: Path, *, session_id: UUID, run_id: str) -> bool:
+    """Whether the events daemon has read the session's event files to their end and they
+    hold no end for *run_id*.
 
-    The files are ``{date}/{session_id}-{pid}.arrow`` and their rotated segments. A torn
-    tail reads up to its last complete batch. Reading them in the daemon also delivers any
-    row its index never got, the run's own end included.
+    The files are ``{date}/{session_id}-*.arrow``, every writer's, the dead producer's among
+    them. A torn tail reads up to its last complete batch. Reading them in the daemon also
+    delivers any row its index never got, the run's own end included.
     """
-    stem = f"{session_id}-{pid}"
-    paths = sorted(
-        path
-        for pattern in (f"*/{stem}.arrow", f"*/{stem}_*.arrow")
-        for path in events_dir.glob(pattern)
-    )
+    paths = sorted(events_dir.glob(f"*/{session_id}-*.arrow"), key=event_file_order)
     if not paths:
         return True  # nothing on this machine to read
     if not es.ingest_files(paths):

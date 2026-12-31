@@ -199,12 +199,14 @@ both cases need a second file; a counter is the pattern event files already use,
 forever. *Not built yet: #356.*
 
 **Y361 – An event file that ended properly is finished; an open one is checked against the process in its header.**
-Event files are named by writer (#356), not process, so each new file records its process id and start time once
-in its header when it is created. A file with the Arrow end marker (written when its log closes and at the UTC
-date change) is finished. A file without one may still grow only while that process runs and is no younger than
-the file; otherwise its writer crashed and the file is finished as far as it got. 0.7 files keep the process id
-in their names, e.g. `…-41872_0001.arrow`, and are checked by it as before. The forwarder still sends a growing
-file's complete batches as they come; the check only decides whether to come back for more (forwarder) and
+Event files are named by writer (#356), not process, so each new file records its process id and start time once in
+its header when it is created. The header entry is `testerkit.process`, holding `{"pid": 41872, "started_at":
+"2026-12-30T14:03:07.250000+00:00"}`; *why (owner, 2026-12-31):* one entry like the header's other structured
+entries, and `testerkit.` says TesterKit reports it. A file with the Arrow end marker (written when its log closes
+and at the UTC date change) is finished. A file without one may still grow only while that process runs and is no
+younger than the file; otherwise its writer crashed and the file is finished as far as it got. 0.7 files keep the
+process id in their names, e.g. `…-41872_0001.arrow`, and are checked by it as before. The forwarder still sends a
+growing file's complete batches as they come; the check only decides whether to come back for more (forwarder) and
 whether a folder is kept as "being written" or "unreadable" (`data prune`).
 *Why (owner, A):* the same test as today, read from the header instead of the name; names stay short with one
 identity, and it works for a folder copied from another computer. *Not built yet: #356.*

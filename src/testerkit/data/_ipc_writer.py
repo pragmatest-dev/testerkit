@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.ipc as ipc
 
 from testerkit.config_errors import warn
+from testerkit.data._append_file import AppendWriter
 from testerkit.execution.step_timeout import held_step_timeout
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,7 @@ class BufferedIPCWriter:
         self._flush_threshold = flush_threshold
         self._flush_interval = flush_interval
         self._buffer: list[dict[str, object]] = []
-        self._writer: ipc.RecordBatchStreamWriter | None = None
+        self._writer: ipc.RecordBatchStreamWriter | AppendWriter | None = None
         self._row_count: int = 0
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
@@ -89,10 +90,10 @@ class BufferedIPCWriter:
         if not self._dropped_warned:
             self._dropped_warned = True
             logger.warning(
-                "%s is closed: dropping %d row(s) written after the close", self._path, rows
+                "%s is closed: dropping %d row(s) written after the close", self.path, rows
             )
 
-    def _ensure_writer(self) -> ipc.RecordBatchStreamWriter:
+    def _ensure_writer(self) -> ipc.RecordBatchStreamWriter | AppendWriter:
         if self._closed:
             # Opening the file again with "wb" would empty everything written so far.
             raise ValueError(f"the writer for {self._path} is closed")
