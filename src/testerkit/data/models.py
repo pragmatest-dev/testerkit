@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -620,13 +621,13 @@ class TestRun(RefusesOldNames):
 
     # Station traceability — ``station_definition`` is None for bringup tier
     # runs (no station YAML on disk; tests use conftest-defined
-    # instrument fixtures). ``station_hostname`` always populates from
-    # ``socket.gethostname()`` so the run is traceable to a machine
-    # even without a station id.
+    # instrument fixtures). ``station_hostname`` is always this computer's
+    # name unless given, however the run is saved, so every run is
+    # traceable to a machine.
     station_definition: str | None = None
     station_name: str | None = None
     station_location: str | None = None
-    station_hostname: str | None = None
+    station_hostname: str | None = Field(default_factory=socket.gethostname)
     # The station copy this run used (an asset record's serial, or the serial given for a
     # new copy) and the station's make and model.
     station_serial_number: str | None = None

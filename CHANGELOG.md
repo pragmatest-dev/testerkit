@@ -327,6 +327,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A run saved with `TesterKitClient` has the name of the computer in `station_hostname`, as every other run has. Before, it was empty, and the metrics showed all these runs under the station `unknown`.
 - The runs index keeps inputs and outputs with names such as `switch_channel` and `heater_resource`. Reading vectors from Parquet also keeps those inputs ([#412](https://github.com/pragmatest-dev/testerkit/issues/412)).
 - A chart's axis no longer starts or ends with a number of 16 digits, such as `3.1073973343483576` on **Measurements** ([#414](https://github.com/pragmatest-dev/testerkit/issues/414)). An end worked out from the data has no label.
 - A station or fixture given by file path (`--station-definition config/bench2.yaml`) has its section in the run configuration, with the files of that path and its `base:` files. Before, a file outside `stations/` or `fixtures/` had no section, and a file with the name of one inside was recorded as that one ([#409](https://github.com/pragmatest-dev/testerkit/issues/409)).
