@@ -78,6 +78,7 @@
       {% if data.station_location %}<dt>Location</dt><dd>{{ data.station_location }}</dd>{% endif %}
       {% if data.part_definition %}<dt>Part</dt><dd>{{ data.part_definition }}{% if data.part_name %} — {{ data.part_name }}{% endif %}</dd>{% endif %}
       {% if data.fixture_definition %}<dt>Fixture</dt><dd>{{ data.fixture_definition }}</dd>{% endif %}
+      {% if data.mock_roles %}<dt>Mock instruments</dt><dd>{{ data.mock_roles | join(', ') }}</dd>{% endif %}
     </dl>
   </div>
 </div>
@@ -131,7 +132,7 @@
     <tr>
       <td class="name">{{ m.get('step_name', '') }}</td>
       {% if data.measurements | selectattr('step_section') | list %}<td>{{ m.get('step_section') or '' }}</td>{% endif %}
-      <td class="name">{{ m.get('measurement_name', '') }}</td>
+      <td class="name">{{ m.get('measurement_name', '') }} {{ data.mock_note(m) }}</td>
       <td>{{ m.get('value') | fmt_value }}</td>
       <td>{{ m.get('unit') or '' }}</td>
       <td class="name">{{ m | fmt_conditions }}</td>

@@ -30,7 +30,7 @@ Initialize a new TesterKit project.
 |---|---|---|
 | `NAME` | `text` | Folder to create for the project; left out, the current folder is set up. |
 | `--no-git` | `flag` | Skip git initialization |
-| `--discover` | `flag` | Auto-discover instruments and create station file |
+| `--discover` | `flag` | Search for instruments over VISA, say what is found and write a station file. |
 | `--starter`/`--no-starter` | `flag` | Generate starter example files (prompts if not specified) |
 | `--tier` | `{bringup, bench, factory}` | Scaffold tier. |
 | `--ai` | `{claude-code, claude-desktop, copilot}` | Set up AI tool integration (MCP server + project instructions) |

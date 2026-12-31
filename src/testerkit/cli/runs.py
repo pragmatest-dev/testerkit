@@ -397,6 +397,8 @@ def show(
     click.echo(f"Test Run: {data.run_id}")
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
     click.echo(f"  Station: {data.station}")
+    if data.mock_roles:
+        click.echo(f"  Mock instruments: {', '.join(data.mock_roles)}")
     click.echo(f"  Outcome: {data.outcome or 'running'}")
     click.echo(f"  Phase: {data.test_phase or ''}")
     if data.run_rehearsal and data.test_phase:
@@ -465,6 +467,8 @@ def show(
                 line += f"  limit {limit}{unjudged}"
             if conditions := conditions_text(m.get("inputs") or {}):
                 line += f"  at {conditions}"
+            if note := data.mock_note(m):
+                line += f"  {note}"
             click.echo(line)
 
     if data.warnings and not env:

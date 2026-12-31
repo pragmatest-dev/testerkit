@@ -36,6 +36,7 @@ from testerkit.data.measurement_text import last_attempts, step_status
 from testerkit.data.models import RunSummary, station_label
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
+from testerkit.data.run_store import RunStore
 from testerkit.execution.phase_policy import policy_in_force
 from testerkit.execution.profiles import (
     RUN_COLUMN_OPTIONS,
@@ -1522,6 +1523,12 @@ def get_run_vectors(run_id: str) -> list[StepRow]:
     step's row holds only the last vector's."""
     with StepsQuery(_data_dir=resolve_data_dir()) as q:
         return q.list_vectors_for_run(run_id, include_incomplete=True)
+
+
+def get_run_instruments(run_id: str) -> list[dict[str, Any]]:
+    """The instruments the run recorded; none yet while it is still going."""
+    with RunStore(_data_dir=resolve_data_dir()) as store:
+        return store.get_instruments(run_id)
 
 
 def get_launch_runs(run: RunSummary) -> list[RunSummary]:

@@ -41,6 +41,21 @@ fixtures/dup.yaml: connections.b: connections `a` and `b` both wire pin `VOUT` w
   Fix: add `function:` to tell them apart (for example dc_voltage and ac_voltage), or delete one
 ```
 
+**A supply and a meter on one pin.** A supply that feeds a pin and a meter that reads it are two connections. Give `function:` only to the one that measures:
+
+```yaml
+# fixtures/board.yaml (under connections:)
+vin_supply:
+  uut_pin: VIN
+  instrument_role: psu      # feeds the pin: no function
+vin_meter:
+  uut_pin: VIN
+  instrument_role: dmm
+  function: dc_voltage      # measures
+```
+
+A characteristic with `function: dc_voltage` is then read through `vin_meter`. A connection without `function` fits any characteristic at its pin, so one of another function, such as a current with no meter wired for it, finds the supply.
+
 With one connection per function, a loop picks the right one. A lookup with `pins`, described below, can't tell them apart and stops with an error that lists them. Use `connections["<name>"]` then.
 
 ## Connection lookup

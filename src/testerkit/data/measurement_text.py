@@ -24,6 +24,20 @@ _LIMIT_TEXT = {
 }
 
 
+def mock_roles(instruments: Sequence[Mapping[str, Any]]) -> tuple[list[str], frozenset[str]]:
+    """The roles that were mocks, from a run's instrument records: all of them, and the ones
+    to name again at a measurement. When every instrument of the run is a mock, naming them
+    once for the run is enough."""
+    mocks = sorted({str(i["role"]) for i in instruments if i.get("mocked")})
+    every = all(i.get("mocked") for i in instruments)
+    return mocks, frozenset() if every else frozenset(mocks)
+
+
+def mock_note(role: str | None, named: frozenset[str]) -> str:
+    """``(mock: dmm)`` for a measurement whose instrument is one of the *named* mocks."""
+    return f"(mock: {role})" if role in named else ""
+
+
 def number_text(value: Any) -> str:
     """A reading or bound without floating-point tails (0.198, not 0.19799999999999998)."""
     if isinstance(value, float):

@@ -12,6 +12,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- A run names its mock instruments at the start of the `pytest` run, in `testerkit show`, on the run's page and in the HTML and PDF report ([#110](https://github.com/pragmatest-dev/testerkit/issues/110)). Where the run also has real instruments, each measurement known to come from a mock says so, as in `(mock: dmm)`. Runs saved before show it too.
+- **Breaking:** `testerkit init` with a `--tier` (or `--starter`) other than the project's own refuses and changes nothing ([#161](https://github.com/pragmatest-dev/testerkit/issues/161)). `init` makes no git repository inside another one, no longer lists `uv.lock` in `.gitignore`, and with `--discover` says what it searched and found. The "Next:" line of `testerkit test new` runs the new test.
+- Two connections on one pin with the same `function:` now say what to do when one only feeds the pin: leave out its `function:` ([#180](https://github.com/pragmatest-dev/testerkit/issues/180)).
 - **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword or an old field name, passed or read, is an error that gives the new one. The rows of the metrics have the new names also in the answers of the HTTP API and the AI tools and in `--json`, where a program that reads them has to change. Saved data, requests, the column headings and the commands' options stay as they are.
 
   | Where | Old | New |

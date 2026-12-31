@@ -11,7 +11,7 @@ import csv
 import io
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -27,6 +27,8 @@ from testerkit.data.measurement_text import (
     bound_value,
     conditions_text,
     limit_text,
+    mock_note,
+    mock_roles,
     not_started_vectors,
     observed_lines,
     shown_reason,
@@ -94,6 +96,15 @@ class ReportData:
     error_measurements: int = 0
     step_names: list[str] = field(default_factory=list)
     pass_rate: float = 0.0
+
+    @property
+    def mock_roles(self) -> list[str]:
+        """The roles of the run that were mocks."""
+        return mock_roles(self.instruments)[0]
+
+    def mock_note(self, measurement: Mapping[str, Any]) -> str:
+        """What to say at a measurement of a mock in a run that also has real instruments."""
+        return mock_note(measurement.get("instrument_role"), mock_roles(self.instruments)[1])
 
 
 def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:

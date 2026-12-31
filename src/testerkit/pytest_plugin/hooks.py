@@ -1027,6 +1027,8 @@ def pytest_report_header(config):
         interrupted = skipped_finally_warning()
         if interrupted:
             lines.append(interrupted)
+        if mocks := _mock_station_roles(config):
+            lines.append(f"mock instruments: {', '.join(mocks)}")
         lines.append(phase_line(config))
         lines.extend(
             banner_lines(
@@ -1039,6 +1041,15 @@ def pytest_report_header(config):
             lines.append(no_sequence_tip(config))
 
     return lines
+
+
+def _mock_station_roles(config) -> list[str]:
+    """The roles of the run's station that are mocks."""
+    station = load_run_station(config)
+    if station is None:
+        return []
+    mocked = mocks_active(config)
+    return sorted(role for role, inst in station.instruments.items() if inst.is_mocked(mocked))
 
 
 def _closing_the_terminal_stops_the_run(config) -> bool:

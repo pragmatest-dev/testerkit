@@ -35,7 +35,14 @@ def _noninteractive() -> bool:
     help="Folder to create for the project; left out, the current folder is set up.",
 )
 @click.option("--no-git", is_flag=True, help="Skip git initialization")
-@click.option("--discover", is_flag=True, help="Auto-discover instruments and create station file")
+@click.option(
+    "--discover",
+    is_flag=True,
+    help=(
+        "Search for instruments over VISA, say what is found and write a station file. "
+        "With --tier or --starter no file is written."
+    ),
+)
 @click.option(
     "--starter/--no-starter",
     default=None,
@@ -84,7 +91,8 @@ def init(
     With NAME: creates a new directory and scaffolds inside it.
     Without NAME: scaffolds the current directory (like ``uv init``).
 
-    All files are skip-if-exists, so it's safe to run on an existing project.
+    Files that exist are left as they are. A --tier or --starter other than the
+    project's own is refused.
 
     Examples:
 
@@ -132,12 +140,16 @@ def init(
     use_starter = False
     tier_lower = tier.lower() if tier else None
 
-    if tier_lower:
-        # Explicit --tier flag wins over --starter / --discover / prompts
-        pass
-    elif starter is True:
-        # Explicit --starter flag
-        use_starter = True
+    if tier_lower or starter is True:
+        # Explicit --tier or --starter wins over the prompts. The bringup tier has no station
+        # file and the others bring their own, so --discover only shows what it finds.
+        use_starter = not tier_lower
+        if discover and _discover_instruments(interactive=False):
+            click.echo(
+                "No station file was written from this search: "
+                f"the {tier_lower or 'bench'} tier does not use it. "
+                "For a station with these instruments: testerkit station setup"
+            )
     elif discover:
         # Explicit --discover flag
         station = _discover_instruments(interactive=False)
@@ -346,4 +358,18 @@ def new_test(name: str):
     tests_dir.mkdir(exist_ok=True)
     target.write_text(content)
     click.echo(f"Created {target}")
-    click.echo("\nNext: pytest --mock-instruments")
+    click.echo(f"\nNext: {_run_command(filename)}")
+
+
+def _run_command(filename: str) -> str:
+    """The ``pytest`` command that runs the new test file in this project."""
+    from testerkit.store import load_project_config
+
+    project = load_project_config()
+    parts = ["pytest", f"tests/{filename}"]
+    # A default sequence runs its own steps only, which leave a new test out.
+    if project.default_sequence:
+        parts.append("--no-sequence")
+    if not project.mock_instruments:
+        parts.append("--mock-instruments")
+    return " ".join(parts)

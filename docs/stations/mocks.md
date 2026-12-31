@@ -118,7 +118,16 @@ ERROR: phase 'production': the run does not start:
 
 `mock: true` on a role the run uses and `mocks` on a step are refused in the same way. A mocked role that a test asks for only while it runs, with TesterKit's fixture `instrument`, as in `instrument("dmm")`, stops the run at that step. A `Mock` that your own code makes without asking `mock_instruments` isn't noticed.
 
-Each run saves which instruments were mocked.
+## Which instruments were mocks
+
+Each run saves which instruments were mocks, and names them:
+
+- at the start of the `pytest` run: `mock instruments: dmm`
+- in `testerkit show`, on the run's page and in the HTML and PDF report
+
+When the run also has real instruments, `(mock: dmm)` follows each measurement that is known to come from that mock: one saved with its [connection](../fixtures/connections.md#pins-in-results). A measurement without a connection has no such note, so read the list for the run. When every instrument is a mock, the list alone says so.
+
+The run's page shows the list once the run has ended. Runs saved by earlier versions show it too.
 
 ## Related pages
 

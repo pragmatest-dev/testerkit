@@ -13,6 +13,7 @@ from typing import Any, Protocol, TypeVar
 import click
 
 from testerkit.config_errors import ConfigError
+from testerkit.instruments.visa_library import visa_library_problem
 from testerkit.store import definition_snapshot
 
 _T = TypeVar("_T")
@@ -120,7 +121,7 @@ def _discover_instruments(interactive: bool = True) -> dict[str, dict[str, dict[
     """
     from testerkit.instruments.discovery import discover_and_identify
 
-    click.echo("\nDiscovering instruments...")
+    click.echo("\nSearching for instruments over VISA...")
     results = discover_and_identify(["visa"])
 
     from testerkit.instruments.discovery import InstrumentInfo
@@ -131,8 +132,9 @@ def _discover_instruments(interactive: bool = True) -> dict[str, dict[str, dict[
         all_instruments.extend(items)
 
     if not all_instruments:
-        click.echo("  No instruments found.")
+        click.echo(f"VISA: {visa_library_problem() or 'No instruments found'}")
         return None
+    click.echo(f"VISA: Found {len(all_instruments)} instrument(s)")
 
     # First pass: determine default role for each instrument
     pending: list[tuple[str, InstrumentInfo | None, str]] = []

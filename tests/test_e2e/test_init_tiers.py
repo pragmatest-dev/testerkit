@@ -17,7 +17,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
+from testerkit.cli.root import main
 from testerkit.init import init_project
 
 
@@ -80,3 +82,72 @@ def test_factory_scaffold_passes_and_prints_the_profile_tip(scaffold: Path, tmp_
     assert "--test-profile <name>" in result.stdout
     assert list((scaffold / "data" / "runs").rglob("*.parquet"))
     assert not list(global_home.rglob("*.parquet")), "no run should reach the global store"
+
+
+@pytest.mark.parametrize("tier", ["bringup", "bench", "factory"])
+def test_each_tier_validates_runs_a_new_test_and_refuses_another(
+    scaffold: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tier: str
+) -> None:
+    """``validate`` accepts the scaffold, the "Next" command of ``test new`` runs the new
+    test, and ``init`` of another tier changes nothing."""
+    init_project(scaffold, git=False, tier=tier, name="proj")
+    monkeypatch.chdir(scaffold)
+    validated = CliRunner().invoke(main, ["validate"])
+    assert validated.exit_code == 0, validated.output
+
+    created = CliRunner().invoke(main, ["test", "new", "extra"], input="\n")
+    command = created.output.split("Next: ")[1].split()
+    global_home = tmp_path / "global_home"
+    global_home.mkdir()
+    env = {**os.environ, "TESTERKIT_HOME": str(global_home)}
+    result = subprocess.run(
+        [sys.executable, "-m", *command, "--no-cov", "-v"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert result.returncode == 0, f"{command}\n{result.stdout}\n{result.stderr}"
+    assert "test_extra PASSED" in result.stdout
+
+    files = {
+        p: p.read_bytes() for p in scaffold.rglob("*") if p.is_file() and "data" not in p.parts
+    }
+    for other in {"bringup", "bench", "factory"} - {tier}:
+        refused = CliRunner().invoke(main, ["init", "--tier", other, "--no-input"])
+        assert refused.exit_code != 0
+        assert f"of tier {tier}" in refused.output
+    assert {p: p.read_bytes() for p in files} == files
+    assert not (scaffold / "stations" / "starter.yaml").exists() or tier != "bringup"
+
+
+def test_init_inside_a_repository_makes_no_second_one(tmp_path: Path) -> None:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    subprocess.run(["git", "init", str(tmp_path)], env=env, check=True, capture_output=True)
+    project = tmp_path / "proj"
+    project.mkdir()
+
+    result = init_project(project, tier="bringup", name="proj")
+
+    assert not result["git_initialized"]
+    assert not (project / ".git").exists()
+    assert "uv.lock" not in (project / ".gitignore").read_text()
+
+
+def test_discover_says_what_it_searched_and_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(
+        "testerkit.instruments.discovery.discover_and_identify",
+        lambda protocols: {"visa": [("GPIB0::1::INSTR", None)]},
+    )
+
+    result = CliRunner().invoke(
+        main, ["init", "--tier", "bench", "--discover", "--no-git", "--no-input"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Searching for instruments over VISA" in result.output
+    assert "VISA: Found 1 instrument(s)" in result.output
+    assert "No station file was written" in result.output

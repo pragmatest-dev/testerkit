@@ -82,6 +82,8 @@ def _saved_run(data: Path, monkeypatch: pytest.MonkeyPatch, run_id: UUID, sessio
         outcome="passed",
         test_phase=None,
         run_rehearsal=False,
+        mock_roles=[],
+        mock_note=lambda _: "",
         started_at=now,
         ended_at=now,
         total_measurements=0,

@@ -11,6 +11,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.project import PhasePolicy
 
 
@@ -81,6 +82,47 @@ _FACTORY_NOTES: dict[tuple[str | int, ...], str] = {
 }
 
 
+# The first line of the bringup tier's conftest, by which a project of that tier is known.
+_BRINGUP_CONFTEST = '''"""Bench-bringup conftest'''
+
+
+def project_tier(path: Path) -> str | None:
+    """The tier of the project in *path*, read from the files ``init`` writes for it; ``None``
+    when none of them is there."""
+    conftest = path / "tests" / "conftest.py"
+    if conftest.exists() and conftest.read_text(encoding="utf-8").startswith(_BRINGUP_CONFTEST):
+        return "bringup"
+    if not (path / "stations" / "starter.yaml").exists():
+        return None
+    factory = all(
+        (path / "profiles" / f"{name}.yaml").exists()
+        for name in ("production", "validation", "characterization")
+    )
+    return "factory" if factory else "bench"
+
+
+def _refuse_another_tier(path: Path, tier: str) -> None:
+    """Two tiers in one project do not work together, so a second one is not added."""
+    if not (path / "testerkit.yaml").exists():
+        return
+    has = project_tier(path)
+    if has == tier:
+        return
+    described = f"of tier {has}" if has else "without a tier"
+    raise ConfigError(
+        file=path / "testerkit.yaml",
+        field="--tier",
+        problem=(
+            f"this folder already holds a TesterKit project {described}; "
+            f"the {tier} tier was not added and nothing was changed"
+        ),
+        fix=(
+            f"keep this project as it is, or make a {tier} project in a new folder: "
+            f"testerkit init NAME --tier {tier}"
+        ),
+    )
+
+
 def init_project(
     path: Path,
     git: bool = True,
@@ -118,6 +160,8 @@ def init_project(
         raise ValueError(f"tier must be one of {TIER_CHOICES}, got {tier!r}")
     if tier in ("bench", "factory"):
         starter = True
+    if wanted := tier or ("bench" if starter else None):
+        _refuse_another_tier(path, wanted)
     created_dirs: list[str] = []
     created_files: list[str] = []
     warnings: list[str] = []
@@ -372,7 +416,6 @@ venv/
 
 # uv
 .python-version
-uv.lock
 """
         gitignore_path.write_text(gitignore_content)
         created_files.append(".gitignore")
@@ -536,7 +579,9 @@ testerkit runs                     # list recent runs
 
     # Initialize git repository (skip if already in a repo)
     git_initialized = False
-    if git and not (path / ".git").exists():
+    from testerkit.execution._git import _git_repo_root
+
+    if git and _git_repo_root(path) is None:
         if check_command("git"):
             try:
                 subprocess.run(
