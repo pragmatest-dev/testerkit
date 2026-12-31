@@ -46,6 +46,7 @@ testerkit.data.schema_dispatch
 testerkit.data.schema_versions
 testerkit.data.schemas
 testerkit.execution.verify
+testerkit.models.config_problem
 testerkit.models.test_config
 testerkit.queries
 testerkit.replication

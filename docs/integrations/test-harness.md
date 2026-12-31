@@ -55,7 +55,7 @@ with connect("bench_01", mock=True) as station:
         psu.disable_output()
         run = save(scope)
 
-print(run.outcome, run.id)
+print(run.outcome, run.run_id)
 ```
 
 ```bash

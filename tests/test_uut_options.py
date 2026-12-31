@@ -205,7 +205,7 @@ def test_lot_number_from_the_variable_and_the_option_wins(
         from testerkit.execution._state import get_current_run_scope
 
         def test_dummy():
-            print("lot=", get_current_run_scope().test_run.uut.lot_number)
+            print("lot=", get_current_run_scope().test_run.uut.uut_lot_number)
     """)
 
     result = run_pytest(

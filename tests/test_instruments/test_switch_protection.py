@@ -603,7 +603,7 @@ class TestSessionOpensOrphansOnTheSwitchesItUses:
         assert log.splitlines()[0] == "open ['101']"  # opened before anything else touched it
         assert orphaned_keys(f"{resource}#ch#") == []
         with RunsQuery() as rq:
-            run = rq.list_recent(limit=1, serial=serial, include_incomplete=True)[0]
+            run = rq.list_recent(limit=1, uut_serial_number=serial, include_incomplete=True)[0]
         opened = EventStore.get_shared().events(
             session_id=UUID(str(run.session_id)), event_type="route.opened"
         )

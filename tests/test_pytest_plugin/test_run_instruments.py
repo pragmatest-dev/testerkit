@@ -155,7 +155,7 @@ def _text(result: pytest.RunResult) -> str:
 def _run_id(serial: str, *, timeout: float = 30.0) -> UUID:
     def find() -> UUID | None:
         with RunsQuery() as rq:
-            runs = rq.list_recent(limit=1, serial=serial, include_incomplete=True)
+            runs = rq.list_recent(limit=1, uut_serial_number=serial, include_incomplete=True)
         return UUID(str(runs[0].run_id)) if runs and runs[0].run_id else None
 
     return wait_until(find, timeout=timeout, what=f"a run for serial {serial}")
@@ -163,7 +163,7 @@ def _run_id(serial: str, *, timeout: float = 30.0) -> UUID:
 
 def _no_run(serial: str) -> bool:
     with RunsQuery() as rq:
-        return rq.list_recent(limit=1, serial=serial, include_incomplete=True) == []
+        return rq.list_recent(limit=1, uut_serial_number=serial, include_incomplete=True) == []
 
 
 def _connected_events(serial: str) -> dict[str, list[bool]]:

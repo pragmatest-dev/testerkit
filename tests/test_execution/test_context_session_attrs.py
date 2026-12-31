@@ -38,7 +38,7 @@ def test_context_run_returns_active_test_run(pytester: pytest.Pytester) -> None:
             def test_run_exposes_record(context):
                 assert context.run is not None
                 assert context.run.uut is not None
-                assert context.run.uut.serial == "ABC123"
+                assert context.run.uut.uut_serial_number == "ABC123"
             """
         )
     )

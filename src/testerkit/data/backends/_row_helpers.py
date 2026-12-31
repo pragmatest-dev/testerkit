@@ -537,7 +537,7 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
     """
     return {
         "session_id": str(test_run.session_id),
-        "run_id": str(test_run.id),
+        "run_id": str(test_run.run_id),
         "site_index": test_run.site_index,
         "site_name": test_run.site_name,
         "run_started_at": test_run.started_at,
@@ -546,10 +546,10 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         "operator_id": test_run.operator_id,
         "operator_name": test_run.operator_name,
         # UUT
-        "uut_serial_number": test_run.uut.serial,
-        "uut_part_number": test_run.uut.part_number,
-        "uut_revision": test_run.uut.revision,
-        "uut_lot_number": test_run.uut.lot_number,
+        "uut_serial_number": test_run.uut.uut_serial_number,
+        "uut_part_number": test_run.uut.uut_part_number,
+        "uut_revision": test_run.uut.uut_revision,
+        "uut_lot_number": test_run.uut.uut_lot_number,
         # Part
         "part_definition": test_run.part_definition,
         "part_name": test_run.part_name,
@@ -571,7 +571,7 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         "test_phase": test_run.test_phase,
         "run_rehearsal": test_run.run_rehearsal,
         "sequence_id": test_run.sequence_id,
-        "profile_id": test_run.profile,
+        "profile_id": test_run.profile_id,
         "project_name": test_run.project_name,
         "git_commit": test_run.git_commit,
         "git_branch": test_run.git_branch,

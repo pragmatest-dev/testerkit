@@ -164,7 +164,7 @@ def _text(result: pytest.RunResult) -> str:
 
 def _run_id(serial: str) -> str | None:
     with RunsQuery() as rq:
-        runs = rq.list_recent(limit=1, serial=serial, include_incomplete=True)
+        runs = rq.list_recent(limit=1, uut_serial_number=serial, include_incomplete=True)
     return str(runs[0].run_id) if runs and runs[0].run_id else None
 
 
@@ -190,7 +190,7 @@ def test_a_served_mismatch_stops_every_site_before_step_one(pytester: pytest.Pyt
         ), text
     assert not list(Path(pytester.path).glob("ran_*.txt"))
     with RunsQuery() as rq:
-        assert rq.list_recent(serial=[first, second], include_incomplete=True) == []
+        assert rq.list_recent(uut_serial_number=[first, second], include_incomplete=True) == []
 
 
 def test_the_orchestrator_connects_only_shared_roles_the_selected_tests_take(
@@ -250,7 +250,7 @@ def test_a_test_that_takes_instrument_is_refused_when_sites_share_one(
     assert not list(Path(pytester.path).glob("ran_*.txt"))
     assert not list(Path(pytester.path).glob("connected_*.txt"))
     with RunsQuery() as rq:
-        assert rq.list_recent(serial=[first, second], include_incomplete=True) == []
+        assert rq.list_recent(uut_serial_number=[first, second], include_incomplete=True) == []
 
 
 def test_a_single_site_run_may_take_instrument(pytester: pytest.Pytester) -> None:

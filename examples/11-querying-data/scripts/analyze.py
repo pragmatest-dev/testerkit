@@ -80,15 +80,17 @@ def main() -> None:
         for outcome, n in sorted(counts.items(), key=lambda kv: -kv[1]):
             print(f"  {outcome or 'in_flight':<10}  {n:>3}")
 
-    # 4. Yield summary — one row per (part, station, phase, period)
+    # 4. Yield summary — one row per (uut_part_number, station_hostname, test_phase, period)
     _hr()
     with MeasurementsQuery() as m_q:
         try:
             yield_rows = m_q.yield_summary()
-            print(f"\nYield summary — {len(yield_rows)} (part, station, phase) groupings:")
+            print(
+                f"\nYield summary — {len(yield_rows)} groupings by part number, hostname and phase:"
+            )
             for row in yield_rows[:8]:
-                part = row.part
-                station = row.station
+                part = row.uut_part_number
+                station = row.station_hostname
                 total = row.total_runs
                 passed = row.passed
                 pct = (passed / total * 100) if total else 0

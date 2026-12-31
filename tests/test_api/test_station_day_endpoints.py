@@ -64,7 +64,7 @@ def test_route_returns_the_query_apis_label(client: TestClient, zoned_part: str)
     assert resp.status_code == 200
     got = StationDayLabel.model_validate(resp.json()["data"])
     with MeasurementsQuery() as q:
-        assert q.station_day_label(part=zoned_part) == got
+        assert q.station_day_label(uut_part_number=zoned_part) == got
     assert got.label == "Day (each station's local time)"
 
 
@@ -118,7 +118,7 @@ def test_route_and_mcp_take_lists(client: TestClient, zoned_part: str) -> None:
     assert http.json()["data"] == {"label": "Day (each station's local time)"}
     with MeasurementsQuery() as q:
         label = q.station_day_label(
-            part=params["uut_part_number"], station=params["station_hostname"]
+            uut_part_number=params["uut_part_number"], station_hostname=params["station_hostname"]
         ).label
         assert label == http.json()["data"]["label"]
     assert _call_registered_tool("testerkit_station_day_label", params) == http.json()

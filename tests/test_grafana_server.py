@@ -77,7 +77,7 @@ def test_a_run_is_served_from_the_daemon_index() -> None:
     data_dir = resolve_data_dir()
     serial = f"GRAFANA-{uuid4().hex[:10]}"
     run = TestRun(
-        uut=UUT(serial=serial, part_number="PN-1"),
+        uut=UUT(uut_serial_number=serial, uut_part_number="PN-1"),
         test_phase="production",
         outcome=Outcome.PASSED,
         steps=[

@@ -18,7 +18,11 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
-from testerkit.analysis.measurements_query import other_phase_runs_in_view, window_clauses
+from testerkit.analysis.measurements_query import (
+    FILTER_RENAMES,
+    other_phase_runs_in_view,
+    window_clauses,
+)
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND, RefusalReason
@@ -32,6 +36,7 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import ensure_utc
 from testerkit.data.read_models import station_day_expr
 from testerkit.data.run_ids import in_run
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 # Operator-facing group-by dimensions only — internal IDs like
 # ``station_definition`` / ``part_definition`` are not exposed.
@@ -459,20 +464,21 @@ class RunsQuery:
         """
         return self._flight.index_built()
 
+    @renamed_keywords({**FILTER_RENAMES, "serial": "uut_serial_number"})
     def list_recent(
         self,
         limit: int = 50,
         *,
         offset: int = 0,
         include_incomplete: bool = False,
-        phase: str | list[str] | None = None,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
         outcome: str | list[str] | None = None,
-        serial: str | list[str] | None = None,
+        uut_serial_number: str | list[str] | None = None,
         station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -488,12 +494,10 @@ class RunsQuery:
             include_incomplete: Default ``False`` — only finalized
                 runs (``ended_at IS NOT NULL``). UI list pages that
                 surface in-flight runs pass ``True``.
-            phase / part / station / lot / profile / outcome / serial: Multi-value
-                filters (``serial`` is the UUT serial number). ``str``
-                collapses to ``=``, ``list`` to ``IN (…)``. ``None`` / empty contributes nothing.
-                ``part`` filters by ``uut_part_number`` (operator-
-                facing); ``station`` by ``station_hostname``; ``lot``
-                by ``uut_lot_number``.
+            test_phase / uut_part_number / station_hostname / uut_lot_number / profile_id /
+                sequence_id / outcome / uut_serial_number: Multi-value filters, named like
+                the columns of a run. ``str`` collapses to ``=``, ``list`` to ``IN (…)``.
+                ``None`` / empty contributes nothing.
             station_definition: The station file's id, filtered the same way.
             since / until: ISO 8601 strings, both ends included. A date is the
                 station's day; a date with a time is that moment (UTC without an
@@ -508,14 +512,14 @@ class RunsQuery:
         clauses.extend(
             multi_filter_clauses(
                 {
-                    "test_phase": phase,
-                    "uut_part_number": part,
-                    "station_hostname": station,
-                    "uut_lot_number": lot,
-                    "profile_id": profile,
-                    sequence_expr(): sequence,
+                    "test_phase": test_phase,
+                    "uut_part_number": uut_part_number,
+                    "station_hostname": station_hostname,
+                    "uut_lot_number": uut_lot_number,
+                    "profile_id": profile_id,
+                    sequence_expr(): sequence_id,
                     "outcome": outcome,
-                    "uut_serial_number": serial,
+                    "uut_serial_number": uut_serial_number,
                     "station_definition": station_definition,
                 }
             )
@@ -573,19 +577,20 @@ class RunsQuery:
         """)
         return [RunRow(**r) for r in rows]
 
+    @renamed_keywords(FILTER_RENAMES)
     def pareto(
         self,
         *,
         group_by: str = "uut_part_number",
         top_n: int = 10,
-        phase: str | list[str] | None = None,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Pareto of failing runs grouped by ``group_by`` column.
 
@@ -610,28 +615,27 @@ class RunsQuery:
                 allowlist; bad values raise ``ValueError``. Only values are
                 ranked: a run without one has no row.
             top_n: Max rows.
-            phase / part / station / lot / profile / since / until: Filter the
-                run set before grouping. Same semantics as the
-                ``MeasurementsQuery`` filters, including the
-                development rule: with no ``phase``, ``development``
-                runs are hidden only when the other filters leave
-                measurements from another phase (``"all"`` = no phase
-                filter). A date in ``since`` / ``until`` is a station day,
-                itself included; a time is compared with when the run started.
+            test_phase / uut_part_number / station_hostname / uut_lot_number / profile_id /
+                sequence_id / since / until: Filter the run set before grouping. Same semantics
+                as the ``MeasurementsQuery`` filters, including the development rule: with no
+                ``test_phase``, ``development`` runs are hidden only when the other filters leave
+                measurements from another phase (``"all"`` = no phase filter). A date in
+                ``since`` / ``until`` is a station day, itself included; a time is compared with
+                when the run started.
         """
         if group_by not in _VALID_PARETO_GROUP_BY:
             raise ValueError(
                 f"Invalid group_by={group_by!r}; must be one of {sorted(_VALID_PARETO_GROUP_BY)}"
             )
         clauses = self._pareto_clauses(
-            phase=phase,
-            part=part,
-            station=station,
+            test_phase=test_phase,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         where = " AND ".join([*clauses, f"COALESCE({group_by}, '') != ''"])
         return self._query_dicts(f"""
@@ -656,26 +660,26 @@ class RunsQuery:
         self,
         group_by: str,
         *,
-        phase: str | list[str] | None = None,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> bool:
         """Whether a failed run under these filters has no value for ``group_by``, so
         :meth:`pareto` could not rank it."""
         clauses = self._pareto_clauses(
-            phase=phase,
-            part=part,
-            station=station,
+            test_phase=test_phase,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         where = " AND ".join(
             [*clauses, f"COALESCE({group_by}, '') = ''", "outcome IN ('failed', 'errored')"]
@@ -685,14 +689,14 @@ class RunsQuery:
     def _pareto_clauses(
         self,
         *,
-        phase: str | list[str] | None,
-        part: str | list[str] | None,
-        station: str | list[str] | None,
+        test_phase: str | list[str] | None,
+        uut_part_number: str | list[str] | None,
+        station_hostname: str | list[str] | None,
         since: str | None,
         until: str | None,
-        lot: str | list[str] | None,
-        profile: str | list[str] | None,
-        sequence: str | list[str] | None,
+        uut_lot_number: str | list[str] | None,
+        profile_id: str | list[str] | None,
+        sequence_id: str | list[str] | None,
     ) -> list[str]:
         """The ``WHERE`` clauses that pick the runs of a Pareto."""
         clauses = ["ended_at IS NOT NULL"]
@@ -702,11 +706,11 @@ class RunsQuery:
         clauses.extend(
             multi_filter_clauses(
                 {
-                    "uut_part_number": part,
-                    "station_hostname": station,
-                    "uut_lot_number": lot,
-                    "profile_id": profile,
-                    sequence_expr(): sequence,
+                    "uut_part_number": uut_part_number,
+                    "station_hostname": station_hostname,
+                    "uut_lot_number": uut_lot_number,
+                    "profile_id": profile_id,
+                    sequence_expr(): sequence_id,
                 }
             )
         )
@@ -716,16 +720,18 @@ class RunsQuery:
         def other_phase_exists() -> bool:
             return other_phase_runs_in_view(
                 self._query_dicts,
-                part=part,
-                station=station,
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
                 since=since,
                 until=until,
-                lot=lot,
-                profile=profile,
-                sequence=sequence,
+                uut_lot_number=uut_lot_number,
+                profile_id=profile_id,
+                sequence_id=sequence_id,
             )
 
-        clauses.extend(phase_clauses("test_phase", phase, other_phase_exists=other_phase_exists))
+        clauses.extend(
+            phase_clauses("test_phase", test_phase, other_phase_exists=other_phase_exists)
+        )
         return clauses
 
     def configuration_runs(
@@ -767,16 +773,17 @@ class RunsQuery:
         """)
         return [ConfigurationRuns(**r) for r in rows]
 
+    @renamed_keywords(FILTER_RENAMES)
     def count(
         self,
         *,
         include_incomplete: bool = False,
-        phase: str | list[str] | None = None,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
         outcome: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -794,12 +801,12 @@ class RunsQuery:
         clauses.extend(
             multi_filter_clauses(
                 {
-                    "test_phase": phase,
-                    "uut_part_number": part,
-                    "station_hostname": station,
-                    "uut_lot_number": lot,
-                    "profile_id": profile,
-                    sequence_expr(): sequence,
+                    "test_phase": test_phase,
+                    "uut_part_number": uut_part_number,
+                    "station_hostname": station_hostname,
+                    "uut_lot_number": uut_lot_number,
+                    "profile_id": profile_id,
+                    sequence_expr(): sequence_id,
                     "outcome": outcome,
                 }
             )

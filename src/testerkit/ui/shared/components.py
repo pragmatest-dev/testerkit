@@ -387,7 +387,7 @@ def _run_facts(run_id: str) -> tuple[str, datetime | None] | None:
         # recent-window scan is fine — the bell only fires on runs that
         # are still in flight, which are by definition recent.
         for r in get_recent_runs(limit=200, include_incomplete=True):
-            if (r.test_run_id or "") == run_id:
+            if (r.run_id or "") == run_id:
                 return r.uut_serial_number or "", r.started_at
     except (OSError, RuntimeError):
         pass

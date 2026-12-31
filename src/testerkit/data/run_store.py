@@ -97,7 +97,7 @@ class RunStore:
 
         return [
             RunSummary(
-                test_run_id=r["run_id"],
+                run_id=r["run_id"],
                 session_id=r.get("session_id"),
                 started_at=r.get("started_at"),
                 uut_serial_number=r.get("uut_serial_number"),
@@ -107,7 +107,7 @@ class RunStore:
                 test_phase=r.get("test_phase"),
                 run_rehearsal=r.get("run_rehearsal"),
                 part_definition=r.get("part_definition"),
-                operator=r.get("operator_id"),
+                operator_id=r.get("operator_id"),
                 project_name=r.get("project_name"),
                 file_path=r.get("file_path"),
             )
@@ -162,7 +162,7 @@ class RunStore:
             return None
 
         summary = RunSummary(
-            test_run_id=run_id_val,
+            run_id=run_id_val,
             session_id=r.get("session_id"),
             site_index=r.get("site_index"),
             site_name=r.get("site_name"),
@@ -178,7 +178,7 @@ class RunStore:
             test_phase=r.get("test_phase"),
             run_rehearsal=r.get("run_rehearsal"),
             project_name=r.get("project_name"),
-            operator=r.get("operator_id"),
+            operator_id=r.get("operator_id"),
             outcome=r.get("outcome"),
             total_measurements=r.get("num_measurements", 0) or 0,
             file_path=r.get("file_path"),

@@ -128,21 +128,21 @@ class TestUUT:
     """Tests for UUT model."""
 
     def test_basic_uut(self):
-        uut = UUT(serial="SN001")
-        assert uut.serial == "SN001"
-        assert uut.part_number is None
+        uut = UUT(uut_serial_number="SN001")
+        assert uut.uut_serial_number == "SN001"
+        assert uut.uut_part_number is None
 
     def test_uut_with_all_fields(self):
         uut = UUT(
-            serial="SN001",
-            part_number="PN-123",
-            revision="A",
-            lot_number="LOT001",
+            uut_serial_number="SN001",
+            uut_part_number="PN-123",
+            uut_revision="A",
+            uut_lot_number="LOT001",
         )
-        assert uut.serial == "SN001"
-        assert uut.part_number == "PN-123"
-        assert uut.revision == "A"
-        assert uut.lot_number == "LOT001"
+        assert uut.uut_serial_number == "SN001"
+        assert uut.uut_part_number == "PN-123"
+        assert uut.uut_revision == "A"
+        assert uut.uut_lot_number == "LOT001"
 
 
 class TestTestStep:
@@ -175,10 +175,10 @@ class TestTestRun:
 
     def test_basic_test_run(self):
         run = TestRun(
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             station_definition="station_001",
         )
-        assert run.uut.serial == "SN001"
+        assert run.uut.uut_serial_number == "SN001"
         assert run.station_definition == "station_001"
         # New runs have no outcome — see TestStep.test_basic_step.
         assert run.outcome is None
@@ -187,7 +187,7 @@ class TestTestRun:
     def test_test_run_with_steps(self):
         step = TestStep(name="measure_voltage")
         run = TestRun(
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             station_definition="station_001",
             steps=[step],
         )
@@ -201,7 +201,7 @@ class TestTestRun:
         machine — but the canonical station ``id`` doesn't exist.
         """
         run = TestRun(
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             station_definition=None,
         )
         assert run.station_definition is None

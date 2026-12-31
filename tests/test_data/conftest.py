@@ -59,14 +59,14 @@ def realistic_test_run() -> TestRun:
       - UUT with all fields, instrument_records
     """
     return TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 3, 4, 10, 5, 0, tzinfo=UTC),
         uut=UUT(
-            serial="UUT-001",
-            part_number="PN-200",
-            revision="B",
-            lot_number="LOT-42",
+            uut_serial_number="UUT-001",
+            uut_part_number="PN-200",
+            uut_revision="B",
+            uut_lot_number="LOT-42",
         ),
         station_definition="station_alpha",
         station_name="Alpha Bench",
@@ -313,7 +313,7 @@ def _replay_events(
     )
 
     session_id = test_run.session_id
-    run_id = test_run.id
+    run_id = test_run.run_id
 
     # RunStarted
     subscriber.on_event(
@@ -324,10 +324,10 @@ def _replay_events(
             station_definition=test_run.station_definition,
             station_name=test_run.station_name,
             station_location=test_run.station_location,
-            uut_serial_number=test_run.uut.serial,
-            uut_part_number=test_run.uut.part_number,
-            uut_revision=test_run.uut.revision,
-            uut_lot_number=test_run.uut.lot_number,
+            uut_serial_number=test_run.uut.uut_serial_number,
+            uut_part_number=test_run.uut.uut_part_number,
+            uut_revision=test_run.uut.uut_revision,
+            uut_lot_number=test_run.uut.uut_lot_number,
             part_definition=test_run.part_definition,
             part_name=test_run.part_name,
             part_revision=test_run.part_revision,

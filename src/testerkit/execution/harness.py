@@ -717,7 +717,7 @@ class Context:
         bringup, daemon-driven writes, bare unit tests).
         """
         run_scope = get_current_run_scope()
-        return getattr(getattr(run_scope, "test_run", None), "id", None)
+        return getattr(getattr(run_scope, "test_run", None), "run_id", None)
 
     def _emit_observation(
         self,
@@ -771,7 +771,7 @@ class Context:
         step = get_current_step()
         vector = None if run_level else get_current_vector()
         run_scope.announce_vector(vector)
-        run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
+        run_id = getattr(getattr(run_scope, "test_run", None), "run_id", None)
 
         event_log.emit(
             OutputRecorded(
@@ -822,7 +822,7 @@ class Context:
             return
         step = get_current_step()
         vector = get_current_vector()
-        run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
+        run_id = getattr(getattr(run_scope, "test_run", None), "run_id", None)
         step_path = getattr(step, "step_path", "") if step else ""
         vector_index = getattr(vector, "index", 0) if vector else 0
         # The outer (class-level) vector this step's method runs inside.
@@ -907,7 +907,7 @@ class Context:
             return
         step = get_current_step()
         vector = get_current_vector()
-        run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
+        run_id = getattr(getattr(run_scope, "test_run", None), "run_id", None)
         outcome = getattr(vector, "outcome", None) if vector is not None else None
         enc = run_scope._step_enclosing[-1] if run_scope._step_enclosing else None
         vector_outer_index: int | None = enc.index if enc is not None else None
@@ -1347,7 +1347,7 @@ class Context:
         """Active :class:`TestRun` record, or ``None`` outside a run.
 
         Carries run identity (id, started_at) plus UUT, station, fixture,
-        part, profile, operator, and git fields. ``ctx.run.uut.serial``
+        part, profile, operator, and git fields. ``ctx.run.uut.uut_serial_number``
         is the canonical path to UUT identity — there is intentionally no
         ``ctx.uut`` attribute (the bare ``uut`` fixture is the live UUT
         driver, a different concept).

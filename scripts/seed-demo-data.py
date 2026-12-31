@@ -251,7 +251,7 @@ def _emit_run(
     ended_at = started_at + timedelta(seconds=duration_s)
 
     run: RunBuilder = client.start_run(
-        uut_serial=entry["serial"],
+        uut_serial_number=entry["serial"],
         station_definition=station["station_definition"],
         uut_part_number=part["part_number"],
         uut_revision=part["revision"],

@@ -13,7 +13,7 @@ This script saves one run of a board with two supply rails:
 from testerkit import TesterKitClient
 
 run = TesterKitClient().start_run(
-    uut_serial="SN001",
+    uut_serial_number="SN001",
     station_definition="labview_bench",
     test_phase="production",
 )
@@ -22,14 +22,14 @@ with run.step("rails") as step:
     step.measure("v_5v0", 5.60, unit="V", low=4.75, high=5.25)
 
 saved = run.finish()
-print(saved.outcome, saved.id)
+print(saved.outcome, saved.run_id)
 ```
 
 ```text
 failed da1a1d56-7ba9-453d-9590-c49686645936
 ```
 
-`uut_serial` is the serial number of the unit under test (UUT). `station_definition` names the test bench. It can be any name: no [station file](../stations/stations.md) is needed. The readings are typed in here; your script takes them from the other program.
+`uut_serial_number` is the serial number of the unit under test (UUT). `station_definition` names the test bench. It can be any name: no [station file](../stations/stations.md) is needed. The readings are typed in here; your script takes them from the other program.
 
 The run goes into the [data directory](../data/data-directory.md) of the project you start the script in. `testerkit show da1a1d56` prints it, here in part:
 

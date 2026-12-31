@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -47,15 +48,12 @@ class CollectingLog:
 
 
 class FakeLogger:
-    """Stand-in logger exposing ``event_log`` + ``test_run.id``."""
+    """Stand-in logger exposing ``event_log`` + ``test_run.run_id``."""
 
     def __init__(self, event_log: CollectingLog, run_id: Any = None) -> None:
         self.event_log = event_log
 
-        class _TestRun:
-            id = run_id
-
-        self.test_run = _TestRun() if run_id is not None else None
+        self.test_run = SimpleNamespace(run_id=run_id) if run_id is not None else None
 
 
 class FakeContext:

@@ -46,7 +46,7 @@ def _period_label(columns: list[dict[str, Any]]) -> str:
 
 @pytest.mark.parametrize("label", _LABELS)
 def test_yield_trend_axis_is_named_with_the_label(capture: _Capture, label: str) -> None:
-    trend = [SimpleNamespace(period="2026-09-26", sequence="ict", passed=9, total=10)]
+    trend = [SimpleNamespace(period="2026-09-26", sequence_id="ict", passed=9, total=10)]
     metrics_page._render_trend_chart(MagicMock(), trend, label)
     assert capture.charts[0]["xAxis"]["name"] == label
 
@@ -112,8 +112,18 @@ def test_label_is_read_for_the_filters(monkeypatch: pytest.MonkeyPatch) -> None:
     many = metrics_page._fetch_day_label("d", ["A", "B"], None, None, None)
     assert one == many == "UTC day"
     assert seen == [
-        {"part": ["PN"], "station": ["bench"], "since": "2026-09-01", "until": "2026-09-30"},
-        {"part": ["A", "B"], "station": None, "since": None, "until": None},
+        {
+            "uut_part_number": ["PN"],
+            "station_hostname": ["bench"],
+            "since": "2026-09-01",
+            "until": "2026-09-30",
+        },
+        {
+            "uut_part_number": ["A", "B"],
+            "station_hostname": None,
+            "since": None,
+            "until": None,
+        },
     ]
 
 
@@ -149,12 +159,12 @@ def test_run_level_counts_pass_the_filters_to_every_count(monkeypatch: pytest.Mo
     assert all(
         f
         == {
-            "phase": ["production"],
-            "part": ["PN"],
-            "station": ["bench"],
-            "lot": ["L1"],
-            "profile": None,
-            "sequence": None,
+            "test_phase": ["production"],
+            "uut_part_number": ["PN"],
+            "station_hostname": ["bench"],
+            "uut_lot_number": ["L1"],
+            "profile_id": None,
+            "sequence_id": None,
             "since": "2026-09-01",
             "until": "2026-09-30",
         }

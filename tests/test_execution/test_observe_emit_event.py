@@ -45,7 +45,7 @@ class FakeEventLog:
 
 @dataclass
 class FakeTestRun:
-    id: UUID
+    run_id: UUID
 
 
 class FakeLogger:
@@ -53,7 +53,7 @@ class FakeLogger:
 
     def __init__(self, event_log: FakeEventLog | None, run_id: UUID | None = None) -> None:
         self.event_log = event_log
-        self.test_run = FakeTestRun(id=run_id) if run_id is not None else None
+        self.test_run = FakeTestRun(run_id=run_id) if run_id is not None else None
         self._current_step_index: int = 0
         self.run_outputs: dict[str, object] = {}
 

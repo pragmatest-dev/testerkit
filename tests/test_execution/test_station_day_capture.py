@@ -146,14 +146,14 @@ def test_run_metadata_carries_the_station_yaml_timezone(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("minutes", [-720, 0, 345, 840])
 def test_offset_in_range_is_accepted(minutes: int) -> None:
-    assert TestRun(uut=UUT(serial="x"), station_utc_offset_minutes=minutes)
+    assert TestRun(uut=UUT(uut_serial_number="x"), station_utc_offset_minutes=minutes)
     assert RunStarted(session_id=uuid4(), run_id=uuid4(), station_utc_offset_minutes=minutes)
 
 
 @pytest.mark.parametrize("minutes", [-721, 841])
 def test_offset_beyond_range_is_rejected(minutes: int) -> None:
     with pytest.raises(ValidationError):
-        TestRun(uut=UUT(serial="x"), station_utc_offset_minutes=minutes)
+        TestRun(uut=UUT(uut_serial_number="x"), station_utc_offset_minutes=minutes)
     with pytest.raises(ValidationError):
         RunStarted(session_id=uuid4(), run_id=uuid4(), station_utc_offset_minutes=minutes)
 

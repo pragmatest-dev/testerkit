@@ -20,13 +20,13 @@ class TestCLIUUTProvider:
         provider = CLIUUTProvider(serial="SN001")
         uut0 = provider.get_uut(0)
         uut1 = provider.get_uut(1)
-        assert uut0.serial == "SN001"
-        assert uut1.serial == "SN001"
+        assert uut0.uut_serial_number == "SN001"
+        assert uut1.uut_serial_number == "SN001"
 
     def test_per_site_serials(self):
         provider = CLIUUTProvider(serials={0: "SN001", 1: "SN002"})
-        assert provider.get_uut(0).serial == "SN001"
-        assert provider.get_uut(1).serial == "SN002"
+        assert provider.get_uut(0).uut_serial_number == "SN001"
+        assert provider.get_uut(1).uut_serial_number == "SN002"
 
     def test_per_site_missing_site_raises(self):
         provider = CLIUUTProvider(serials={0: "SN001"})
@@ -38,7 +38,7 @@ class TestCLIUUTProvider:
             CLIUUTProvider(serial="SN001", serials={0: "SN002"})
 
     def test_neither_serial_nor_serials_leaves_it_empty(self):
-        assert CLIUUTProvider().get_uut(1).serial == ""
+        assert CLIUUTProvider().get_uut(1).uut_serial_number == ""
 
     def test_metadata_fields_passed_through(self):
         provider = CLIUUTProvider(
@@ -48,22 +48,22 @@ class TestCLIUUTProvider:
             lot_number="LOT42",
         )
         uut = provider.get_uut(0)
-        assert uut.part_number == "PN-100"
-        assert uut.revision == "B"
-        assert uut.lot_number == "LOT42"
+        assert uut.uut_part_number == "PN-100"
+        assert uut.uut_revision == "B"
+        assert uut.uut_lot_number == "LOT42"
 
     def test_from_cli_args_single(self):
         provider = CLIUUTProvider.from_cli_args(uut_serial="SN999", uut_serials=None)
-        assert provider.get_uut(0).serial == "SN999"
-        assert provider.get_uut(1).serial == "SN999"
+        assert provider.get_uut(0).uut_serial_number == "SN999"
+        assert provider.get_uut(1).uut_serial_number == "SN999"
 
     def test_from_cli_args_indexed(self):
         provider = CLIUUTProvider.from_cli_args(
             uut_serial=None,
             uut_serials="0=SN001,1=SN002",
         )
-        assert provider.get_uut(0).serial == "SN001"
-        assert provider.get_uut(1).serial == "SN002"
+        assert provider.get_uut(0).uut_serial_number == "SN001"
+        assert provider.get_uut(1).uut_serial_number == "SN002"
 
     def test_from_cli_args_named(self):
         sites = [
@@ -75,8 +75,8 @@ class TestCLIUUTProvider:
             uut_serials="left=SN001,right=SN002",
             sites=sites,
         )
-        assert provider.get_uut(0).serial == "SN001"
-        assert provider.get_uut(1).serial == "SN002"
+        assert provider.get_uut(0).uut_serial_number == "SN001"
+        assert provider.get_uut(1).uut_serial_number == "SN002"
 
     def test_from_cli_args_positional(self):
         sites = [
@@ -88,8 +88,8 @@ class TestCLIUUTProvider:
             uut_serials="SN001,SN002",
             sites=sites,
         )
-        assert provider.get_uut(0).serial == "SN001"
-        assert provider.get_uut(1).serial == "SN002"
+        assert provider.get_uut(0).uut_serial_number == "SN001"
+        assert provider.get_uut(1).uut_serial_number == "SN002"
 
     def test_from_cli_args_positional_without_sites_raises(self):
         with pytest.raises(ValueError, match="multi-site fixture"):
@@ -113,7 +113,7 @@ class TestCLIUUTProvider:
 
     def test_from_cli_args_default_serial(self):
         provider = CLIUUTProvider.from_cli_args(uut_serial=None, uut_serials=None)
-        assert provider.get_uut(0).serial == ""
+        assert provider.get_uut(0).uut_serial_number == ""
 
 
 class TestEnvironmentUUTProvider:
@@ -122,20 +122,20 @@ class TestEnvironmentUUTProvider:
     def test_global_serial(self, monkeypatch):
         monkeypatch.setenv("TESTERKIT_UUT_SERIAL_NUMBER", "ENV_SN001")
         provider = EnvironmentUUTProvider()
-        assert provider.get_uut(0).serial == "ENV_SN001"
+        assert provider.get_uut(0).uut_serial_number == "ENV_SN001"
 
     def test_site_specific_serial(self, monkeypatch):
         monkeypatch.setenv("TESTERKIT_UUT_SERIAL_NUMBER_SITE_0", "SN_A")
         monkeypatch.setenv("TESTERKIT_UUT_SERIAL_NUMBER_SITE_1", "SN_B")
         provider = EnvironmentUUTProvider()
-        assert provider.get_uut(0).serial == "SN_A"
-        assert provider.get_uut(1).serial == "SN_B"
+        assert provider.get_uut(0).uut_serial_number == "SN_A"
+        assert provider.get_uut(1).uut_serial_number == "SN_B"
 
     def test_site_specific_overrides_global(self, monkeypatch):
         monkeypatch.setenv("TESTERKIT_UUT_SERIAL_NUMBER", "GLOBAL")
         monkeypatch.setenv("TESTERKIT_UUT_SERIAL_NUMBER_SITE_0", "SPECIFIC")
         provider = EnvironmentUUTProvider()
-        assert provider.get_uut(0).serial == "SPECIFIC"
+        assert provider.get_uut(0).uut_serial_number == "SPECIFIC"
 
     def test_no_serial_raises(self):
         provider = EnvironmentUUTProvider()
@@ -151,9 +151,9 @@ class TestEnvironmentUUTProvider:
         monkeypatch.setenv("TESTERKIT_UUT_LOT_NUMBER", "LOT99")
         provider = EnvironmentUUTProvider()
         uut = provider.get_uut(0)
-        assert uut.part_number == "PN-200"
-        assert uut.revision == "C"
-        assert uut.lot_number == "LOT99"
+        assert uut.uut_part_number == "PN-200"
+        assert uut.uut_revision == "C"
+        assert uut.uut_lot_number == "LOT99"
 
 
 class TestParseSerials:
@@ -231,6 +231,6 @@ class TestUUTProviderProtocol:
     def test_custom_provider_satisfies_protocol(self):
         class MyProvider:
             def get_uut(self, site_index: int) -> UUT:
-                return UUT(serial=f"CUSTOM_{site_index}")
+                return UUT(uut_serial_number=f"CUSTOM_{site_index}")
 
         assert isinstance(MyProvider(), UUTProvider)

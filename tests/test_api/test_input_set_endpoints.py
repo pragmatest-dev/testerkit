@@ -403,8 +403,11 @@ def test_measurement_identities_route_narrows_by_part_and_station(
     ]
     assert got[0].station_hostname == "bench-sum"
     with MeasurementsQuery() as q:
-        assert q.measurement_identities(part=endpoint_part) == got
-        assert q.measurement_identities(part=endpoint_part, station="nowhere") == []
+        assert q.measurement_identities(uut_part_number=endpoint_part) == got
+        assert (
+            q.measurement_identities(uut_part_number=endpoint_part, station_hostname="nowhere")
+            == []
+        )
     none = client.get(
         "/api/metrics/measurement-identities",
         params={"uut_part_number": endpoint_part, "station_hostname": "nowhere"},

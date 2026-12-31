@@ -69,10 +69,10 @@ def _run_with_vector(
 ) -> TestRun:
     """Build a minimal TestRun with a single step containing one vector."""
     return TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=datetime(2026, 5, 31, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 5, 31, 12, 0, 1, tzinfo=UTC),
-        uut=UUT(serial="SN001"),
+        uut=UUT(uut_serial_number="SN001"),
         outcome=Outcome.PASSED,
         steps=[
             TestStep(
@@ -189,10 +189,10 @@ class TestKindStabilityOffline:
         """Same name, different kinds across vectors → no raise; each value
         routes to its own value_* field."""
         run = TestRun(
-            id=uuid4(),
+            run_id=uuid4(),
             started_at=datetime(2026, 5, 31, 12, 0, 0, tzinfo=UTC),
             ended_at=datetime(2026, 5, 31, 12, 0, 1, tzinfo=UTC),
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             outcome=Outcome.PASSED,
             steps=[
                 TestStep(
@@ -224,10 +224,10 @@ class TestKindStabilityOffline:
     def test_consistent_kind_across_vectors_ok(self, tmp_path: Path) -> None:
         """Same kind across vectors → no error."""
         run = TestRun(
-            id=uuid4(),
+            run_id=uuid4(),
             started_at=datetime(2026, 5, 31, 12, 0, 0, tzinfo=UTC),
             ended_at=datetime(2026, 5, 31, 12, 0, 1, tzinfo=UTC),
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             outcome=Outcome.PASSED,
             steps=[
                 TestStep(

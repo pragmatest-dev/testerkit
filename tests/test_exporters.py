@@ -22,10 +22,10 @@ from tests.test_data.conftest import _replay_events
 def sample_test_run() -> TestRun:
     """Create a minimal TestRun for testing."""
     return TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 3, 4, 10, 5, 0, tzinfo=UTC),
-        uut=UUT(serial="UUT001", part_number="PN-100", revision="A"),
+        uut=UUT(uut_serial_number="UUT001", uut_part_number="PN-100", uut_revision="A"),
         station_definition="station_001",
         test_phase="development",
         outcome=Outcome.PASSED,
@@ -242,10 +242,10 @@ class TestExporterRobustness:
     def _edge_run(self) -> TestRun:
         ts = datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC)
         return TestRun(
-            id=uuid4(),
+            run_id=uuid4(),
             started_at=ts,
             ended_at=ts,
-            uut=UUT(serial="UUT001"),
+            uut=UUT(uut_serial_number="UUT001"),
             station_definition="s1",
             test_phase="development",
             outcome=Outcome.ERRORED,
@@ -462,11 +462,11 @@ class TestSaveRefToDir:
         ref_dir = tmp_path / "_ref"
         ref_dir.mkdir()
 
-        model = UUT(serial="UUT001", part_number="PN-100")
+        model = UUT(uut_serial_number="UUT001", uut_part_number="PN-100")
         ref = save_ref_to_dir(ref_dir, "abc", "uut", model)
         assert ref == "file://_ref/abc_uut.json"
         content = json.loads((ref_dir / "abc_uut.json").read_text())
-        assert content["serial"] == "UUT001"
+        assert content["uut_serial_number"] == "UUT001"
 
 
 class TestInstrumentStructKeys:
@@ -558,7 +558,7 @@ class TestHarnessLoggerIntegration:
             def close(self):
                 pass
 
-        event_log = EventLog(tmp_path / "events", logger.test_run.id)
+        event_log = EventLog(tmp_path / "events", logger.test_run.run_id)
         event_log.add_subscriber(RecordingSub())
         logger.event_log = event_log
 

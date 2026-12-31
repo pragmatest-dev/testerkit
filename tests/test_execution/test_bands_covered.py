@@ -59,7 +59,7 @@ def _text(result: pytest.RunResult) -> str:
 
 def _runs_for(serial: str) -> list:
     with RunsQuery() as rq:
-        return rq.list_recent(limit=1, serial=serial)
+        return rq.list_recent(limit=1, uut_serial_number=serial)
 
 
 def test_a_required_band_gap_stops_before_step_1_naming_the_requirement(

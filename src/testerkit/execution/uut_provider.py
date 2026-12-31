@@ -100,10 +100,10 @@ class CLIUUTProvider:
             )
 
         return UUT(
-            serial=serial,
-            part_number=self._part_number,
-            revision=self._revision,
-            lot_number=self._lot_number,
+            uut_serial_number=serial,
+            uut_part_number=self._part_number,
+            uut_revision=self._revision,
+            uut_lot_number=self._lot_number,
         )
 
     @staticmethod
@@ -246,8 +246,8 @@ class EnvironmentUUTProvider:
             )
 
         return UUT(
-            serial=serial,
-            part_number=os.environ.get("TESTERKIT_UUT_PART_NUMBER"),
-            revision=os.environ.get("TESTERKIT_UUT_REVISION"),
-            lot_number=os.environ.get("TESTERKIT_UUT_LOT_NUMBER"),
+            uut_serial_number=serial,
+            uut_part_number=os.environ.get("TESTERKIT_UUT_PART_NUMBER"),
+            uut_revision=os.environ.get("TESTERKIT_UUT_REVISION"),
+            uut_lot_number=os.environ.get("TESTERKIT_UUT_LOT_NUMBER"),
         )

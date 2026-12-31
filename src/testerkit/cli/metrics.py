@@ -148,12 +148,12 @@ def metrics_yield(
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.yield_summary(
-            part=part,
-            station=station,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
-            phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
+            test_phase=phase,
             since=since,
             until=until_date,
             period=period,
@@ -187,8 +187,9 @@ def metrics_yield(
             avg_d = r.avg_duration_seconds
             avg = f"{avg_d:.1f}" if avg_d is not None else "N/A"
             click.echo(
-                f"{str(r.period):<12} {str(r.part):<16} "
-                f"{str(r.station):<16} {r.phase:<12} {r.sequence:<16} {r.total_runs:>5} "
+                f"{str(r.period):<12} {str(r.uut_part_number):<16} "
+                f"{str(r.station_hostname):<16} {r.test_phase:<12} {r.sequence_id:<16} "
+                f"{r.total_runs:>5} "
                 f"{r.passed:>5} {r.failed:>5} "
                 f"{percent(fpy):>6} {percent(final):>6} {percent(r.total_yield):>6} "
                 f"{per_unit:>9} {r.units_without_attempt:>10} "
@@ -235,22 +236,22 @@ def metrics_pareto(
         try:
             rows = store.pareto(
                 top_n=top_n,
-                phase=phase,
-                part=part,
-                station=station,
-                lot=lot,
-                profile=profile,
-                sequence=sequence,
+                test_phase=phase,
+                uut_part_number=part,
+                station_hostname=station,
+                uut_lot_number=lot,
+                profile_id=profile,
+                sequence_id=sequence,
                 since=since,
                 until=until_date,
             )
             if not rows and store._failures_lack_value(
-                phase=phase,
-                part=part,
-                station=station,
-                lot=lot,
-                profile=profile,
-                sequence=sequence,
+                test_phase=phase,
+                uut_part_number=part,
+                station_hostname=station,
+                uut_lot_number=lot,
+                profile_id=profile,
+                sequence_id=sequence,
                 since=since,
                 until=until_date,
             ):
@@ -269,23 +270,23 @@ def metrics_pareto(
             rows = store.pareto(
                 group_by="uut_part_number",
                 top_n=top_n,
-                phase=phase,
-                part=part,
-                station=station,
-                lot=lot,
-                profile=profile,
-                sequence=sequence,
+                test_phase=phase,
+                uut_part_number=part,
+                station_hostname=station,
+                uut_lot_number=lot,
+                profile_id=profile,
+                sequence_id=sequence,
                 since=since,
                 until=until_date,
             )
             if not rows and store._failures_lack_value(
                 "uut_part_number",
-                phase=phase,
-                part=part,
-                station=station,
-                lot=lot,
-                profile=profile,
-                sequence=sequence,
+                test_phase=phase,
+                uut_part_number=part,
+                station_hostname=station,
+                uut_lot_number=lot,
+                profile_id=profile,
+                sequence_id=sequence,
                 since=since,
                 until=until_date,
             ):
@@ -300,12 +301,12 @@ def metrics_pareto(
         store = _measurements_query(data_dir)
         try:
             raw = store.pareto(
-                part=part,
-                station=station,
-                lot=lot,
-                profile=profile,
-                sequence=sequence,
-                phase=phase,
+                uut_part_number=part,
+                station_hostname=station,
+                uut_lot_number=lot,
+                profile_id=profile,
+                sequence_id=sequence,
+                test_phase=phase,
                 since=since,
                 until=until_date,
                 top_n=top_n,
@@ -365,12 +366,12 @@ def metrics_ppk(
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.ppk(
-            part=part,
-            station=station,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
-            phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
+            test_phase=phase,
             since=since,
             until=until_date,
             min_samples=min_samples,
@@ -442,12 +443,12 @@ def metrics_trend(
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.trend(
-            part=part,
-            station=station,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
-            phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
+            test_phase=phase,
             since=since,
             until=until_date,
             period=period,
@@ -467,7 +468,7 @@ def metrics_trend(
         click.echo("-" * 55)
         for r in rows:
             click.echo(
-                f"{str(r.period):<14} {r.sequence:<16} {r.total:>6} {r.passed:>7} "
+                f"{str(r.period):<14} {r.sequence_id:<16} {r.total:>6} {r.passed:>7} "
                 f"{r.yield_pct or 0:>6.1f}%"
             )
 
@@ -498,12 +499,12 @@ def metrics_retest(
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.retest(
-            part=part,
-            station=station,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
-            phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
+            test_phase=phase,
             since=since,
             until=until_date,
             period=period,
@@ -555,12 +556,12 @@ def metrics_time_loss(
     since, until_date = _resolve_time_filters(since, until_date, utc_mode)
     with _measurements_query(data_dir) as store:
         rows = store.time_loss(
-            part=part,
-            station=station,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
-            phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
+            test_phase=phase,
             since=since,
             until=until_date,
             period=period,

@@ -50,14 +50,14 @@ def _run_rows(serial: str):
     runs = []
     for _ in range(100):
         with RunsQuery() as rq:
-            runs = rq.list_recent(limit=1, serial=serial)
+            runs = rq.list_recent(limit=1, uut_serial_number=serial)
         if runs and runs[0].outcome:
             break
         time.sleep(0.1)
     assert runs, "no run row"
     time.sleep(3)  # the run row settles after its steps
     with RunsQuery() as rq:
-        run = rq.list_recent(limit=1, serial=serial)[0]
+        run = rq.list_recent(limit=1, uut_serial_number=serial)[0]
     assert run.run_id is not None
     with StepsQuery() as sq:
         rows = sq.list_for_run(run.run_id)

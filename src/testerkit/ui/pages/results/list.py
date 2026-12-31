@@ -109,7 +109,7 @@ async def results_page() -> None:
             rows = get_recent_runs(limit=per_page, offset=offset, include_incomplete=True)
             total = count_recent_runs(include_incomplete=True)
             prompts = get_prompt_counts_by_run()
-            steps = step_counts([r.test_run_id for r in rows if r.test_run_id])
+            steps = step_counts([r.run_id for r in rows if r.run_id])
             return [_row_for_run(r, prompts, steps) for r in rows], total
 
         async def refresh() -> None:
@@ -327,7 +327,7 @@ def _row_for_run(
         ended_at=r.ended_at,
         outcome=r.outcome,
     )
-    run_id = r.test_run_id or ""
+    run_id = r.run_id or ""
     return {
         "full_run_id": run_id,
         "outcome": status,

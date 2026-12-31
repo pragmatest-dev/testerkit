@@ -51,13 +51,13 @@ def test_a_rehearsal_is_no_attempt_and_no_failure_even_when_its_phase_is_named()
 
     with MeasurementsQuery() as q:
         for phase in (None, "production", "all"):
-            [summary] = q.yield_summary(part=part, phase=phase)
+            [summary] = q.yield_summary(uut_part_number=part, test_phase=phase)
             assert (summary.total_runs, summary.first_pass_passed) == (1, 1)
-            assert q.pareto(part=part, phase=phase) == []
-            [retest] = q.retest(part=part, phase=phase)
+            assert q.pareto(uut_part_number=part, test_phase=phase) == []
+            [retest] = q.retest(uut_part_number=part, test_phase=phase)
             assert retest.retested_count == 0
-            assert [r.total for r in q.trend(part=part, phase=phase)] == [1]
-        [measured] = q.measurement_identities(part=part)
+            assert [r.total for r in q.trend(uut_part_number=part, test_phase=phase)] == [1]
+        [measured] = q.measurement_identities(uut_part_number=part)
         identity = measured.model_dump(exclude={"uut_part_number", "station_hostname"})
         window = {"since": date(2026, 1, 1), "uut_part_number": part, "test_phase": ["production"]}
         [cell] = q.input_set_cells(InputSetCellsRequest(**identity, **window))
@@ -65,8 +65,11 @@ def test_a_rehearsal_is_no_attempt_and_no_failure_even_when_its_phase_is_named()
         values = InputSetValuesRequest(**identity, **window, input_set_code=cell.input_set_code)
         assert len(q.input_set_values(values)) == 1
     with RunsQuery() as rq:
-        assert rq.pareto(group_by="uut_part_number", part=part, phase="production") == []
-        rows = rq.list_recent(part=part)
+        assert (
+            rq.pareto(group_by="uut_part_number", uut_part_number=part, test_phase="production")
+            == []
+        )
+        rows = rq.list_recent(uut_part_number=part)
     assert sorted(r.run_rehearsal is True for r in rows) == [False, True]
 
 

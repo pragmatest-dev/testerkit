@@ -34,7 +34,7 @@ def test_failures_by_measurement_have_a_row_for_each_call() -> None:
         notifier.close()
 
     with MeasurementsQuery() as q:
-        rows = q.pareto(part=part)
+        rows = q.pareto(uut_part_number=part)
     assert sorted((r.step_path, r.step_name, r.total_count, r.fail_count) for r in rows) == [
         ("cold/rail_5v", "rail_5v", 1, 1),
         ("warm/rail_5v", "rail_5v", 1, 1),

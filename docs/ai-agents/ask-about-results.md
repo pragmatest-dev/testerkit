@@ -83,7 +83,7 @@ testerkit_metrics(action="yield", uut_part_number="PB-100", test_phase="developm
 The answer, shortened:
 
 ```json
-{"data": [{"part": "PB-100", "phase": "development", "total_runs": 7, "unique_serials": 6, "first_pass_total": 6, "first_pass_passed": 5}]}
+{"data": [{"uut_part_number": "PB-100", "test_phase": "development", "total_runs": 7, "unique_serials": 6, "first_pass_total": 6, "first_pass_passed": 5}]}
 ```
 
 5 of 6 units passed at the first try, 83.3 %. SN105 was tested twice and counts once.

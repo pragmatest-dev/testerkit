@@ -569,13 +569,13 @@ class RunScope:
                 project_name = get_project_name(project_dir)
 
         self.test_run = TestRun(
-            id=run_id,
+            run_id=run_id,
             session_id=_session_id,
             uut=UUT(
-                serial=uut_serial,
-                part_number=uut_part_number,
-                revision=uut_revision,
-                lot_number=uut_lot_number,
+                uut_serial_number=uut_serial,
+                uut_part_number=uut_part_number,
+                uut_revision=uut_revision,
+                uut_lot_number=uut_lot_number,
             ),
             uut_identity_source=uut_identity_source,
             station_definition=station_definition,
@@ -595,7 +595,7 @@ class RunScope:
             test_phase=test_phase,
             run_rehearsal=run_rehearsal,
             sequence_id=sequence_id,
-            profile=profile,
+            profile_id=profile,
             session_inputs=session_inputs or {},
             part_definition=part_definition,
             part_name=part_name,
@@ -1066,7 +1066,7 @@ class RunScope:
         if is_start:
             event: StepStarted | StepEnded = StepStarted(
                 session_id=self._session_id,
-                run_id=self.test_run.id,
+                run_id=self.test_run.run_id,
                 step_name=step.name,
                 step_index=self._current_step_index,
                 step_path=step.step_path,
@@ -1097,7 +1097,7 @@ class RunScope:
             )
             event = StepEnded(
                 session_id=self._session_id,
-                run_id=self.test_run.id,
+                run_id=self.test_run.run_id,
                 step_name=step.name,
                 step_index=self._current_step_index,
                 step_path=step.step_path,
@@ -1204,7 +1204,7 @@ class RunScope:
             event_voi: int | None = enc.index if enc is not None else None
             event = MeasurementRecorded(
                 session_id=self._session_id,
-                run_id=self.test_run.id,
+                run_id=self.test_run.run_id,
                 # Step/vector context
                 step_name=step.name,
                 step_index=self._current_step_index,
@@ -1348,7 +1348,7 @@ class RunScope:
         self._event_log.emit(
             VectorEnded(
                 session_id=self._session_id,
-                run_id=self.test_run.id,
+                run_id=self.test_run.run_id,
                 step_name=step.name,
                 step_index=self._current_step_index,
                 step_path=step.step_path,
@@ -1423,7 +1423,7 @@ class RunScope:
         self._event_log.emit(
             VectorStarted(
                 session_id=self._session_id,
-                run_id=self.test_run.id,
+                run_id=self.test_run.run_id,
                 step_name=getattr(step, "name", "") if step else "",
                 step_index=self._current_step_index,
                 step_path=step_path,
@@ -1497,7 +1497,7 @@ class RunScope:
             self._event_log.emit(
                 VectorEnded(
                     session_id=self._session_id,
-                    run_id=self.test_run.id,
+                    run_id=self.test_run.run_id,
                     step_name=getattr(step, "name", "") if step else "",
                     step_index=self._current_step_index,
                     step_path=getattr(step, "step_path", "") if step else "",
@@ -1750,7 +1750,7 @@ class RunScope:
                 self._event_log.emit(
                     RunEnded(
                         session_id=self._session_id,
-                        run_id=self.test_run.id,
+                        run_id=self.test_run.run_id,
                         outcome=Outcome.ABORTED.value,
                         message="the run could not be finalized",
                     )
@@ -1796,7 +1796,7 @@ class RunScope:
                 self._event_log.emit(
                     RunEnded(
                         session_id=self._session_id,
-                        run_id=self.test_run.id,
+                        run_id=self.test_run.run_id,
                         outcome=self.test_run.outcome.value if self.test_run.outcome else None,
                         message=self.run_message,
                         inputs=coerce_dict(self._run_inputs),

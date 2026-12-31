@@ -30,8 +30,8 @@ def test_an_errored_run_without_a_reading_is_lost_time() -> None:
         store.close()
 
     with MeasurementsQuery() as q:
-        passed, errored = q.time_loss(part=part)
-        [alone] = q.time_loss(part=part, since="2026-01-02", until="2026-01-02")
+        passed, errored = q.time_loss(uut_part_number=part)
+        [alone] = q.time_loss(uut_part_number=part, since="2026-01-02", until="2026-01-02")
     assert str(passed.period) == "2026-01-01" and passed.error_time_seconds is None
     assert errored.total_time_seconds and errored.error_time_seconds == errored.total_time_seconds
     assert alone == errored

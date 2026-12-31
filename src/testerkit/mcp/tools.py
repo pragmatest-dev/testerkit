@@ -2345,12 +2345,12 @@ def runs_tool(
             matched exactly, as on ``GET /runs``.
     """
     filters: dict[str, Any] = {
-        "serial": uut_serial_number,
-        "part": uut_part_number,
-        "lot": uut_lot_number,
+        "uut_serial_number": uut_serial_number,
+        "uut_part_number": uut_part_number,
+        "uut_lot_number": uut_lot_number,
         "station_definition": station_definition,
-        "station": station_hostname,
-        "phase": test_phase,
+        "station_hostname": station_hostname,
+        "test_phase": test_phase,
         "outcome": outcome,
     }
     if action != "list" and any(filters.values()):
@@ -2515,14 +2515,14 @@ def metrics_tool(
     data_dir = _resolve_data_dir(project)
 
     kwargs: dict[str, Any] = {
-        "part": uut_part_number,
-        "station": station_hostname,
-        "phase": test_phase,
+        "uut_part_number": uut_part_number,
+        "station_hostname": station_hostname,
+        "test_phase": test_phase,
         "since": since,
         "until": until,
-        "lot": uut_lot_number,
-        "profile": profile_id,
-        "sequence": sequence_id,
+        "uut_lot_number": uut_lot_number,
+        "profile_id": profile_id,
+        "sequence_id": sequence_id,
     }
 
     with MeasurementsQuery(_data_dir=data_dir) as store:
@@ -2769,7 +2769,9 @@ def measurement_identities_tool(
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
     with MeasurementsQuery(_data_dir=data_dir or _resolve_data_dir(project)) as store:
-        rows = store.measurement_identities(part=uut_part_number, station=station_hostname)
+        rows = store.measurement_identities(
+            uut_part_number=uut_part_number, station_hostname=station_hostname
+        )
         return {"data": [r.model_dump(mode="json") for r in rows]}
 
 
@@ -2820,7 +2822,10 @@ def station_day_label_tool(
     first, last = days["since"], days["until"]
     with MeasurementsQuery(_data_dir=data_dir or _resolve_data_dir(project)) as store:
         label = store.station_day_label(
-            part=uut_part_number, station=station_hostname, since=first, until=last
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            since=first,
+            until=last,
         )
         return {"data": label.model_dump()}
 

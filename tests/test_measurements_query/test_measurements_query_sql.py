@@ -207,7 +207,7 @@ def fixture_data() -> dict[str, str]:
 class TestYieldSummary:
     def test_basic_counts(self, fixture_data):
         store = MeasurementsQuery()
-        rows = store.yield_summary(phase="all", part=fixture_data["part"])
+        rows = store.yield_summary(test_phase="all", uut_part_number=fixture_data["part"])
         assert len(rows) >= 1
         total_runs = sum(r.total_runs for r in rows)
         assert total_runs == 4
@@ -215,7 +215,7 @@ class TestYieldSummary:
     def test_fpy_matches_python(self, fixture_data):
         """Gold FPY must match metrics.calculate_fpy on same data."""
         store = MeasurementsQuery()
-        rows = store.yield_summary(phase="all", part=fixture_data["part"])
+        rows = store.yield_summary(test_phase="all", uut_part_number=fixture_data["part"])
         fp_total = sum(r.first_pass_total for r in rows)
         fp_passed = sum(r.first_pass_passed for r in rows)
         gold_fpy = fp_passed / fp_total if fp_total else 0.0
@@ -233,7 +233,7 @@ class TestYieldSummary:
 
     def test_final_yield(self, fixture_data):
         store = MeasurementsQuery()
-        rows = store.yield_summary(phase="all", part=fixture_data["part"])
+        rows = store.yield_summary(test_phase="all", uut_part_number=fixture_data["part"])
         final_passed = sum(r.final_passed for r in rows)
         unique_serials = sum(r.unique_serials for r in rows)
         final_yield = final_passed / unique_serials if unique_serials else 0.0
@@ -241,12 +241,12 @@ class TestYieldSummary:
 
     def test_phase_filter(self, fixture_data):
         store = MeasurementsQuery()
-        rows = store.yield_summary(part=fixture_data["part"])
-        assert all(r.phase != "development" for r in rows)
+        rows = store.yield_summary(uut_part_number=fixture_data["part"])
+        assert all(r.test_phase != "development" for r in rows)
 
     def test_duration_stats(self, fixture_data):
         store = MeasurementsQuery()
-        rows = store.yield_summary(phase="all", part=fixture_data["part"])
+        rows = store.yield_summary(test_phase="all", uut_part_number=fixture_data["part"])
         for r in rows:
             assert r.avg_duration_seconds is not None
             assert r.avg_duration_seconds > 0
@@ -255,7 +255,7 @@ class TestYieldSummary:
 class TestPareto:
     def test_failure_count(self, fixture_data):
         store = MeasurementsQuery()
-        rows = store.pareto(phase="all", part=fixture_data["part"])
+        rows = store.pareto(test_phase="all", uut_part_number=fixture_data["part"])
         assert len(rows) == 1
         assert rows[0].fail_count == 1
         assert rows[0].measurement_name == "vout"
@@ -269,7 +269,7 @@ class TestPareto:
             filename=f"{part}_main.parquet",
         )
         store = MeasurementsQuery()
-        assert store.pareto(phase="all", part=part) == []
+        assert store.pareto(test_phase="all", uut_part_number=part) == []
 
 
 class TestPpk:
@@ -291,7 +291,7 @@ class TestPpk:
         _write_measurements(canonical_runs, rows, filename=f"{part}_main.parquet")
 
         store = MeasurementsQuery()
-        gold_rows = store.ppk(phase="all", part=part, min_samples=5)
+        gold_rows = store.ppk(test_phase="all", uut_part_number=part, min_samples=5)
         assert len(gold_rows) >= 1
         gold_ppk = gold_rows[0].ppk
 
@@ -309,7 +309,7 @@ class TestPpk:
             filename=f"{part}_main.parquet",
         )
         store = MeasurementsQuery()
-        [row] = store.ppk(phase="all", part=part, min_samples=1)
+        [row] = store.ppk(test_phase="all", uut_part_number=part, min_samples=1)
         assert (row.n, row.mean) == (2, 3.3)
         scope = FilterSet(string_filters={"uut_part_number": [part]})
         bins = store.histogram(field="vout", filters=scope, bins=2)
@@ -342,7 +342,7 @@ class TestPpk:
             filename=f"{part}_main.parquet",
         )
         store = MeasurementsQuery()
-        rows = store.ppk(phase="all", part=part, min_samples=1)
+        rows = store.ppk(test_phase="all", uut_part_number=part, min_samples=1)
         found = {r.measurement_unit: (r.n, r.mean, r.lsl) for r in rows}
         assert found == {"V": (3, 3.3, 3.0), "A": (1, 9.0, 3.0)}
 
@@ -370,7 +370,7 @@ class TestPpk:
             filename=f"{part}_main.parquet",
         )
         store = MeasurementsQuery()
-        assert store.ppk(phase="all", part=part, min_samples=10) == []
+        assert store.ppk(test_phase="all", uut_part_number=part, min_samples=10) == []
 
     def test_same_name_different_pin_splits(self):
         """Same measurement_name at two pins yields two Ppk rows, not one pooled."""
@@ -399,7 +399,7 @@ class TestPpk:
         _write_measurements(canonical_runs, rows, filename=f"{part}_main.parquet")
 
         store = MeasurementsQuery()
-        ppk_rows = store.ppk(phase="all", part=part, min_samples=5)
+        ppk_rows = store.ppk(test_phase="all", uut_part_number=part, min_samples=5)
         pins = {r.uut_pin for r in ppk_rows}
         assert pins == {"TP_VOUT", "TP_VAUX"}
         assert all(r.measurement_name == "vout" for r in ppk_rows)
@@ -433,7 +433,7 @@ class TestPpk:
         _write_measurements(canonical_runs, rows, filename=f"{part}_main.parquet")
 
         store = MeasurementsQuery()
-        ppk_rows = store.ppk(phase="all", part=part, min_samples=5)
+        ppk_rows = store.ppk(test_phase="all", uut_part_number=part, min_samples=5)
         bands = {(r.lsl, r.usl) for r in ppk_rows}
         assert bands == {(3.234, 3.366), (3.0, 3.6)}
 
@@ -441,7 +441,7 @@ class TestPpk:
 class TestTrend:
     def test_trend_data(self, fixture_data):
         store = MeasurementsQuery()
-        rows = store.trend(phase="all", part=fixture_data["part"])
+        rows = store.trend(test_phase="all", uut_part_number=fixture_data["part"])
         assert len(rows) >= 1
         for r in rows:
             assert r.period is not None
@@ -450,14 +450,14 @@ class TestTrend:
 
     def test_weekly_period(self, fixture_data):
         store = MeasurementsQuery()
-        rows = store.trend(phase="all", part=fixture_data["part"], period="week")
+        rows = store.trend(test_phase="all", uut_part_number=fixture_data["part"], period="week")
         assert len(rows) >= 1
 
 
 class TestRetest:
     def test_retest_detection(self, fixture_data):
         store = MeasurementsQuery()
-        rows = store.retest(phase="all", part=fixture_data["part"])
+        rows = store.retest(test_phase="all", uut_part_number=fixture_data["part"])
         assert len(rows) >= 1
         total_serials = sum(r.total_serials for r in rows)
         retested = sum(r.retested_count for r in rows)
@@ -468,7 +468,7 @@ class TestRetest:
 class TestTimeLoss:
     def test_time_breakdown(self, fixture_data):
         store = MeasurementsQuery()
-        rows = store.time_loss(phase="all", part=fixture_data["part"])
+        rows = store.time_loss(test_phase="all", uut_part_number=fixture_data["part"])
         assert len(rows) >= 1
         total = sum(r.total_time_seconds or 0 for r in rows)
         fail = sum(r.fail_time_seconds or 0 for r in rows)
@@ -480,38 +480,40 @@ class TestEmptyDataset:
     def test_all_methods_return_empty_for_unknown_part(self):
         unknown = f"TEST-MQS-NONE-{uuid4().hex[:8]}"
         store = MeasurementsQuery()
-        assert store.yield_summary(part=unknown, phase="all") == []
-        assert store.pareto(part=unknown, phase="all") == []
-        assert store.ppk(part=unknown, phase="all") == []
-        assert store.trend(part=unknown, phase="all") == []
-        assert store.retest(part=unknown, phase="all") == []
-        assert store.time_loss(part=unknown, phase="all") == []
+        assert store.yield_summary(uut_part_number=unknown, test_phase="all") == []
+        assert store.pareto(uut_part_number=unknown, test_phase="all") == []
+        assert store.ppk(uut_part_number=unknown, test_phase="all") == []
+        assert store.trend(uut_part_number=unknown, test_phase="all") == []
+        assert store.retest(uut_part_number=unknown, test_phase="all") == []
+        assert store.time_loss(uut_part_number=unknown, test_phase="all") == []
 
 
 class TestFilters:
     def test_part_filter(self, fixture_data):
         store = MeasurementsQuery()
-        rows = store.yield_summary(part=fixture_data["part"], phase="all")
-        assert all(r.part == fixture_data["part"] for r in rows)
+        rows = store.yield_summary(uut_part_number=fixture_data["part"], test_phase="all")
+        assert all(r.uut_part_number == fixture_data["part"] for r in rows)
 
     def test_station_filter(self, fixture_data):
         store = MeasurementsQuery()
         rows = store.yield_summary(
-            station=fixture_data["station"], part=fixture_data["part"], phase="all"
+            station_hostname=fixture_data["station"],
+            uut_part_number=fixture_data["part"],
+            test_phase="all",
         )
-        assert all(r.station == fixture_data["station"] for r in rows)
+        assert all(r.station_hostname == fixture_data["station"] for r in rows)
 
     def test_nonexistent_part(self):
         store = MeasurementsQuery()
-        assert store.yield_summary(part=f"NOPE-{uuid4().hex}", phase="all") == []
+        assert store.yield_summary(uut_part_number=f"NOPE-{uuid4().hex}", test_phase="all") == []
 
     def test_date_filter(self, fixture_data):
         store = MeasurementsQuery()
         rows = store.yield_summary(
             since="2026-01-01",
             until="2026-01-01",
-            phase="all",
-            part=fixture_data["part"],
+            test_phase="all",
+            uut_part_number=fixture_data["part"],
         )
         assert len(rows) >= 1
 
@@ -1221,7 +1223,7 @@ class TestYieldRTY_DPMO:
 
     def test_rty_is_product_of_step_fpy(self, rty_fixture_data):
         store = MeasurementsQuery()
-        rows = store.yield_summary(phase="all", part=rty_fixture_data["part"])
+        rows = store.yield_summary(test_phase="all", uut_part_number=rty_fixture_data["part"])
         assert rows, "expected at least one yield row"
         # Sum across periods (fixture uses a single day).
         rty_val = next((r.rty for r in rows if r.rty is not None), None)
@@ -1231,7 +1233,7 @@ class TestYieldRTY_DPMO:
 
     def test_dpmo_is_failed_measurements_per_million(self, rty_fixture_data):
         store = MeasurementsQuery()
-        rows = store.yield_summary(phase="all", part=rty_fixture_data["part"])
+        rows = store.yield_summary(test_phase="all", uut_part_number=rty_fixture_data["part"])
         assert rows
         dpmo_val = next((r.dpmo for r in rows if r.dpmo is not None), None)
         assert dpmo_val is not None, "dpmo must be populated when measurement data exists"
@@ -1262,8 +1264,8 @@ class TestYieldRTY_DPMO:
             filename=f"{part}_main.parquet",
         )
         store = MeasurementsQuery()
-        [row] = store.yield_summary(phase="all", part=part)
-        overall = store.yield_overall(phase="all", part=part)
+        [row] = store.yield_summary(test_phase="all", uut_part_number=part)
+        overall = store.yield_overall(test_phase="all", uut_part_number=part)
         assert overall is not None
         assert (row.rty, overall.rty) == (0.0, 0.0)
 
@@ -1277,7 +1279,7 @@ class TestYieldRTY_DPMO:
             filename=f"{part}_main.parquet",
         )
         store = MeasurementsQuery()
-        rows = store.yield_summary(phase="all", part=part)
+        rows = store.yield_summary(test_phase="all", uut_part_number=part)
         assert rows
         r = rows[0]
         assert r.rty is None
@@ -1438,14 +1440,14 @@ class TestYieldOverall:
     def test_unique_serials_not_doubled(self, overall_fixture_data):
         """COUNT(DISTINCT uut_serial) must be 2, not 3 (SN001 across 2 stations)."""
         store = MeasurementsQuery()
-        row = store.yield_overall(phase="all", part=overall_fixture_data["part"])
+        row = store.yield_overall(test_phase="all", uut_part_number=overall_fixture_data["part"])
         assert row is not None
         assert row.unique_serials == 2
 
     def test_final_yield_gte_fpy(self, overall_fixture_data):
         """Final Yield >= FPY when all serials eventually pass."""
         store = MeasurementsQuery()
-        row = store.yield_overall(phase="all", part=overall_fixture_data["part"])
+        row = store.yield_overall(test_phase="all", uut_part_number=overall_fixture_data["part"])
         assert row is not None
         fpy = row.first_pass_passed / row.first_pass_total if row.first_pass_total else 0.0
         final_yield = row.final_passed / row.unique_serials if row.unique_serials else 0.0
@@ -1456,7 +1458,7 @@ class TestYieldOverall:
     def test_rty_is_pooled_product(self, overall_fixture_data):
         """RTY = EXP(SUM(LN(per-step FPY))) pooled over all filtered runs."""
         store = MeasurementsQuery()
-        row = store.yield_overall(phase="all", part=overall_fixture_data["part"])
+        row = store.yield_overall(test_phase="all", uut_part_number=overall_fixture_data["part"])
         assert row is not None
         assert row.rty is not None
         # step_a: 3/3=1.0; step_b: 2/3 → RTY = 2/3
@@ -1465,7 +1467,7 @@ class TestYieldOverall:
     def test_dpmo_pooled(self, overall_fixture_data):
         """DPMO = 1 failed measurement / 3 total measurements × 1e6."""
         store = MeasurementsQuery()
-        row = store.yield_overall(phase="all", part=overall_fixture_data["part"])
+        row = store.yield_overall(test_phase="all", uut_part_number=overall_fixture_data["part"])
         assert row is not None
         # 3 measurement records (1 per run): run_x=failed, run_y/z=passed
         # failed_measurements=1, total_measurements=3 → 1/3 * 1e6 ≈ 333333
@@ -1474,20 +1476,20 @@ class TestYieldOverall:
     def test_duration_min_max(self, overall_fixture_data):
         """min_duration_seconds and max_duration_seconds reflect true MIN/MAX over all runs."""
         store = MeasurementsQuery()
-        row = store.yield_overall(phase="all", part=overall_fixture_data["part"])
+        row = store.yield_overall(test_phase="all", uut_part_number=overall_fixture_data["part"])
         assert row is not None
         assert row.min_duration_seconds == pytest.approx(180.0, abs=1.0)  # run_x: 3 min
         assert row.max_duration_seconds == pytest.approx(300.0, abs=1.0)  # run_z: 5 min
 
     def test_returns_none_for_unknown_part(self):
         store = MeasurementsQuery()
-        result = store.yield_overall(phase="all", part=f"NOPE-{uuid4().hex}")
+        result = store.yield_overall(test_phase="all", uut_part_number=f"NOPE-{uuid4().hex}")
         assert result is None
 
     def test_part_station_period_are_all(self, overall_fixture_data):
         store = MeasurementsQuery()
-        row = store.yield_overall(phase="all", part=overall_fixture_data["part"])
+        row = store.yield_overall(test_phase="all", uut_part_number=overall_fixture_data["part"])
         assert row is not None
-        assert row.part == "all"
-        assert row.station == "all"
+        assert row.uut_part_number == "all"
+        assert row.station_hostname == "all"
         assert row.period == "all"

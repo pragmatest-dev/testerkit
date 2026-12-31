@@ -319,7 +319,7 @@ def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ())
     event_log.emit(
         RunStarted(
             session_id=run_scope._session_id,
-            run_id=run_scope.test_run.id,
+            run_id=run_scope.test_run.run_id,
             site_index=run_scope.test_run.site_index,
             site_name=run_scope.test_run.site_name,
             station_definition=run_scope.test_run.station_definition,
@@ -333,10 +333,10 @@ def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ())
             station_timezone=run_scope.test_run.station_timezone,
             machine_id=run_scope.test_run.machine_id,
             config_hash=run_scope.test_run.config_hash,
-            uut_serial_number=run_scope.test_run.uut.serial,
-            uut_part_number=run_scope.test_run.uut.part_number,
-            uut_revision=run_scope.test_run.uut.revision,
-            uut_lot_number=run_scope.test_run.uut.lot_number,
+            uut_serial_number=run_scope.test_run.uut.uut_serial_number,
+            uut_part_number=run_scope.test_run.uut.uut_part_number,
+            uut_revision=run_scope.test_run.uut.uut_revision,
+            uut_lot_number=run_scope.test_run.uut.uut_lot_number,
             uut_identity_source=run_scope.test_run.uut_identity_source,
             part_definition=run_scope.test_run.part_definition,
             part_name=run_scope.test_run.part_name,
@@ -367,7 +367,7 @@ def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ())
         event_log.emit(
             StepsDiscovered(
                 session_id=run_scope._session_id,
-                run_id=run_scope.test_run.id,
+                run_id=run_scope.test_run.run_id,
                 items=[ci.model_dump() for ci in collected],
             )
         )
@@ -462,7 +462,7 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
 
     if scope is not None:
         run_scope.event_log = scope.event_log
-        run_id = run_scope.test_run.id
+        run_id = run_scope.test_run.run_id
         write_run_config(manifest, run_id=run_id, session_id=session_id, data_dir=Path(data_dir))
         write_package_list(run_id=run_id, session_id=session_id, data_dir=Path(data_dir))
         run_pool = session.config.stash.get(RUN_POOL_KEY, None)
@@ -487,7 +487,7 @@ def _bind_pool(pool: InstrumentPool | None, run_scope: RunScope | None) -> None:
     if pool is None:
         return
     if run_scope is not None:
-        pool.bind_run(run_scope.test_run.id)
+        pool.bind_run(run_scope.test_run.run_id)
     set_active_instruments(pool.active)
     set_instrument_pool(pool)
 

@@ -34,8 +34,8 @@ def _make_sites() -> list[ResolvedSite]:
 
 def _make_uuts() -> dict[int, UUT]:
     return {
-        0: UUT(serial="SN001"),
-        1: UUT(serial="SN002"),
+        0: UUT(uut_serial_number="SN001"),
+        1: UUT(uut_serial_number="SN002"),
     }
 
 
@@ -107,7 +107,7 @@ class TestSiteRunnerExecution:
             assert len(result.output_lines) >= 1
             data = json.loads(result.output_lines[0])
             assert data["site"] == str(site_index)
-            assert data["serial"] == uuts[site_index].serial
+            assert data["serial"] == uuts[site_index].uut_serial_number
             assert data["count"] == "2"
             assert data["session"] == str(runner.session_id)
 
@@ -174,7 +174,7 @@ class TestSiteRunnerValidation:
         with pytest.raises(ValueError, match="Missing UUT identity"):
             SiteRunner(
                 sites,
-                {0: UUT(serial="SN001")},  # site 1 missing
+                {0: UUT(uut_serial_number="SN001")},  # site 1 missing
             )
 
     def test_extra_env_vars_passed(self):

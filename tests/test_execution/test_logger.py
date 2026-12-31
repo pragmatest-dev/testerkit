@@ -24,7 +24,7 @@ class TestRunScope:
             uut_serial="SN001",
             station_definition="station_001",
         )
-        assert logger.test_run.uut.serial == "SN001"
+        assert logger.test_run.uut.uut_serial_number == "SN001"
         assert logger.test_run.station_definition == "station_001"
         assert logger.test_run.outcome is None
 

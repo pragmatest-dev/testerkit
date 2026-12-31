@@ -11,7 +11,7 @@ def test_context_members(context) -> None:
     context.observe("ripple", 0.012, unit="V")
     print(context.get_param("vin"), context.get_observation("ripple"))
     print(context.params, context.configured_units)
-    print(context.run.uut.serial, context.station.name, context.part.part_number)
+    print(context.run.uut.uut_serial_number, context.station.name, context.part.part_number)
 ```
 
 This test touches no instrument. It prints:
@@ -184,7 +184,7 @@ The value `key` had in the vector before: a condition or, if there is none of th
 
 `context.run → TestRun | None`
 
-The current run. `run.uut` has `serial`, `part_number`, `revision` and `lot_number`; `run.id` and `run.test_phase` are the run's id and [phase](../profiles/phases.md). Every field: [Data models](data-models.md).
+The current run. `run.uut` has `uut_serial_number`, `uut_part_number`, `uut_revision` and `uut_lot_number`; `run.run_id` and `run.test_phase` are the run's id and [phase](../profiles/phases.md). Every field: [Data models](data-models.md).
 
 ### `context.station`
 

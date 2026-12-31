@@ -11,7 +11,7 @@ Basic usage:
 
     # Start a test run
     run = client.start_run(
-        uut_serial="ABC123",
+        uut_serial_number="ABC123",
         station_definition="station_001",
     )
 
@@ -356,22 +356,26 @@ def _warn_on_unknown_phase(test_phase: str) -> None:
         warn(line, stacklevel=3)
 
 
+_OLD_RUN_KEYWORDS = {"uut_serial": "uut_serial_number", "operator": "operator_id"}
+
+
 class RunBuilder:
     """Builder for a test run.
 
     Use via `TesterKitClient.start_run()`.
     """
 
+    @renamed_keywords(_OLD_RUN_KEYWORDS)
     def __init__(
         self,
         client: "TesterKitClient",
-        uut_serial: str,
+        uut_serial_number: str,
         station_definition: str,
         *,
         uut_part_number: str | None = None,
         uut_revision: str | None = None,
         uut_lot_number: str | None = None,
-        operator: str | None = None,
+        operator_id: str | None = None,
         test_phase: str | None = None,
     ):
         self._client = client
@@ -379,13 +383,13 @@ class RunBuilder:
         _warn_on_unknown_phase(test_phase)
         self._test_run = TestRun(
             uut=UUT(
-                serial=uut_serial.strip(),  # only spaces is no serial
-                part_number=uut_part_number,
-                revision=uut_revision,
-                lot_number=uut_lot_number,
+                uut_serial_number=uut_serial_number.strip(),  # only spaces is no serial
+                uut_part_number=uut_part_number,
+                uut_revision=uut_revision,
+                uut_lot_number=uut_lot_number,
             ),
             station_definition=station_definition,
-            operator_id=operator,
+            operator_id=operator_id,
             test_phase=test_phase,
         )
         self._open_steps: list[StepBuilder] = []
@@ -393,7 +397,7 @@ class RunBuilder:
     @property
     def id(self) -> UUID:
         """The test run ID."""
-        return self._test_run.id
+        return self._test_run.run_id
 
     @contextmanager
     def step(self, name: str, description: str | None = None) -> Generator[StepBuilder, None, None]:
@@ -479,7 +483,7 @@ class TesterKitClient:
         client = TesterKitClient()
 
         run = client.start_run(
-            uut_serial="SN12345",
+            uut_serial_number="SN12345",
             station_definition="bench_1",
         )
 
@@ -503,44 +507,45 @@ class TesterKitClient:
         """
         self._backend = ParquetBackend(data_dir=resolve_data_dir(data_dir))
 
-    @renamed_keywords({"station_id": "station_definition"})
+    @renamed_keywords({"station_id": "station_definition", **_OLD_RUN_KEYWORDS})
     def start_run(
         self,
-        uut_serial: str,
+        uut_serial_number: str,
         station_definition: str,
         *,
         uut_part_number: str | None = None,
         uut_revision: str | None = None,
         uut_lot_number: str | None = None,
-        operator: str | None = None,
+        operator_id: str | None = None,
         test_phase: str | None = None,
     ) -> RunBuilder:
         """Start a new test run.
 
         Args:
-            uut_serial: Device under test serial number.
+            uut_serial_number: Device under test serial number.
             station_definition: The station definition the run used (the
                 ``station_definition`` column).
             uut_part_number: Optional UUT part number.
             uut_revision: Optional UUT revision.
             uut_lot_number: Optional UUT lot/batch number.
-            operator: Optional operator name/ID.
+            operator_id: Optional operator name/ID.
             test_phase: Test phase (e.g. "production", "characterization").
 
         Returns:
             A RunBuilder for adding steps and measurements.
 
         Raises:
-            TypeError: ``station_id`` was passed (use ``station_definition``).
+            TypeError: ``station_id``, ``uut_serial`` or ``operator`` was passed (use
+                ``station_definition``, ``uut_serial_number``, ``operator_id``).
         """
         return RunBuilder(
             self,
-            uut_serial=uut_serial,
+            uut_serial_number=uut_serial_number,
             station_definition=station_definition,
             uut_part_number=uut_part_number,
             uut_revision=uut_revision,
             uut_lot_number=uut_lot_number,
-            operator=operator,
+            operator_id=operator_id,
             test_phase=test_phase,
         )
 

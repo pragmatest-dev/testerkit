@@ -98,7 +98,7 @@ async def load_configuration(
     so the tab is to be loaded again.
     """
     try:
-        found = await run.io_bound(_load, [r.test_run_id for r in runs])
+        found = await run.io_bound(_load, [r.run_id for r in runs])
     except Exception:  # the page says so and offers to try again
         _log.exception("The run's configuration could not be loaded")
         container.clear()
@@ -111,9 +111,7 @@ async def load_configuration(
 
         load_failed(container, "The configuration could not be loaded.", again)
         return not live
-    shown = [
-        (sites.get(r.test_run_id, ""), found[r.test_run_id]) for r in runs if r.test_run_id in found
-    ]
+    shown = [(sites.get(r.run_id, ""), found[r.run_id]) for r in runs if r.run_id in found]
     container.clear()
     with container:
         render_configuration(shown, live=live)

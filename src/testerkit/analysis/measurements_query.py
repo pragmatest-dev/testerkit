@@ -80,6 +80,18 @@ from testerkit.data.read_models import (
 from testerkit.data.run_counts import counts_sql
 from testerkit.models.names_and_units import project_names_and_units, resolve_unit
 from testerkit.models.project import DEVELOPMENT
+from testerkit.utils.renamed_keywords import renamed_keywords
+
+_PART_AND_STATION = {"part": "uut_part_number", "station": "station_hostname"}
+
+# The filters take the names of the saved data (Y278); the old keyword is an error.
+FILTER_RENAMES = {
+    **_PART_AND_STATION,
+    "phase": "test_phase",
+    "lot": "uut_lot_number",
+    "profile": "profile_id",
+    "sequence": "sequence_id",
+}
 
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
@@ -358,14 +370,14 @@ logger = logging.getLogger(__name__)
 
 def _build_filter_clauses(
     *,
-    part: str | list[str] | None = None,
-    station: str | list[str] | None = None,
-    phase: str | list[str] | None = None,
+    uut_part_number: str | list[str] | None = None,
+    station_hostname: str | list[str] | None = None,
+    test_phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
-    lot: str | list[str] | None = None,
-    profile: str | list[str] | None = None,
-    sequence: str | list[str] | None = None,
+    uut_lot_number: str | list[str] | None = None,
+    profile_id: str | list[str] | None = None,
+    sequence_id: str | list[str] | None = None,
     sequence_expr: str = "sequence",
     part_expr: str = "part",
     station_expr: str = "station",
@@ -381,11 +393,11 @@ def _build_filter_clauses(
     values become ``= ...`` clauses.
 
     Phase filtering:
-      - phase=None (default): excludes ``development`` phase (the
+      - test_phase=None (default): excludes ``development`` phase (the
         ``MeasurementsQuery`` methods resolve ``None`` to ``'all'`` first when
         the data in view holds only ``development``)
-      - phase='all' or ['all']: no phase filter (includes development)
-      - phase='<value>' or list: filters to those specific phases
+      - test_phase='all' or ['all']: no phase filter (includes development)
+      - test_phase='<value>' or list: filters to those specific phases
 
     The ``*_expr`` parameters control the SQL column/expression names,
     allowing the same filter logic to work in both subquery-based queries
@@ -393,7 +405,7 @@ def _build_filter_clauses(
     names with COALESCE wrappers are used).
     """
     clauses: list[str] = []
-    phase_values = _coerce_filter_values(phase)
+    phase_values = _coerce_filter_values(test_phase)
     if phase_values and "all" in phase_values:
         # 'all' is a sentinel meaning "no phase filter", also when bundled in a
         # list (e.g. ['all', 'production']).
@@ -403,19 +415,19 @@ def _build_filter_clauses(
     else:
         # Default: hide development phase from analytics
         clauses.append(counts_sql(phase_expr))
-    part_values = _coerce_filter_values(part)
+    part_values = _coerce_filter_values(uut_part_number)
     if part_values:
         clauses.append(_in_or_eq(part_expr, part_values, wildcards=True))
-    station_values = _coerce_filter_values(station)
+    station_values = _coerce_filter_values(station_hostname)
     if station_values:
         clauses.append(_in_or_eq(station_expr, station_values, wildcards=True))
-    lot_values = _coerce_filter_values(lot)
+    lot_values = _coerce_filter_values(uut_lot_number)
     if lot_values:
         clauses.append(_in_or_eq(lot_expr, lot_values))
-    profile_values = _coerce_filter_values(profile)
+    profile_values = _coerce_filter_values(profile_id)
     if profile_values:
         clauses.append(_in_or_eq(profile_expr, profile_values))
-    sequence_values = _coerce_filter_values(sequence)
+    sequence_values = _coerce_filter_values(sequence_id)
     if sequence_values:
         clauses.append(_in_or_eq(sequence_expr, sequence_values, wildcards=True))
     clauses.extend(window_clauses(since, until, day_expr=date_expr))
@@ -505,56 +517,56 @@ def _in_or_eq(column_expr: str, values: list[str], *, wildcards: bool = False) -
 
 def _build_where(
     *,
-    part: str | list[str] | None = None,
-    station: str | list[str] | None = None,
-    phase: str | list[str] | None = None,
+    uut_part_number: str | list[str] | None = None,
+    station_hostname: str | list[str] | None = None,
+    test_phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
-    lot: str | list[str] | None = None,
-    profile: str | list[str] | None = None,
-    sequence: str | list[str] | None = None,
+    uut_lot_number: str | list[str] | None = None,
+    profile_id: str | list[str] | None = None,
+    sequence_id: str | list[str] | None = None,
 ) -> str:
     """Build a SQL ``WHERE`` clause for subquery-based queries.
 
     Uses aliased column names (part, station, phase, sequence, lot, period_day).
     """
     clauses = _build_filter_clauses(
-        part=part,
-        station=station,
-        phase=phase,
+        uut_part_number=uut_part_number,
+        station_hostname=station_hostname,
+        test_phase=test_phase,
         since=since,
         until=until,
-        lot=lot,
-        profile=profile,
-        sequence=sequence,
+        uut_lot_number=uut_lot_number,
+        profile_id=profile_id,
+        sequence_id=sequence_id,
     )
     return (" WHERE " + " AND ".join(clauses)) if clauses else ""
 
 
 def _build_and_clauses(
     *,
-    part: str | list[str] | None = None,
-    station: str | list[str] | None = None,
-    phase: str | list[str] | None = None,
+    uut_part_number: str | list[str] | None = None,
+    station_hostname: str | list[str] | None = None,
+    test_phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
-    lot: str | list[str] | None = None,
-    profile: str | list[str] | None = None,
-    sequence: str | list[str] | None = None,
+    uut_lot_number: str | list[str] | None = None,
+    profile_id: str | list[str] | None = None,
+    sequence_id: str | list[str] | None = None,
 ) -> str:
     """Build SQL ``AND`` clauses for inline queries (pareto, ppk).
 
     Uses raw measurement column names with COALESCE wrappers.
     """
     clauses = _build_filter_clauses(
-        part=part,
-        station=station,
-        phase=phase,
+        uut_part_number=uut_part_number,
+        station_hostname=station_hostname,
+        test_phase=test_phase,
         since=since,
         until=until,
-        lot=lot,
-        profile=profile,
-        sequence=sequence,
+        uut_lot_number=uut_lot_number,
+        profile_id=profile_id,
+        sequence_id=sequence_id,
         sequence_expr=sequence_expr(),
         lot_expr="uut_lot_number",
         profile_expr="profile_id",
@@ -575,13 +587,13 @@ def _build_and_clauses(
 def other_phase_runs_in_view(
     query_dicts: Callable[[str], list[dict[str, Any]]],
     *,
-    part: str | list[str] | None = None,
-    station: str | list[str] | None = None,
+    uut_part_number: str | list[str] | None = None,
+    station_hostname: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
-    lot: str | list[str] | None = None,
-    profile: str | list[str] | None = None,
-    sequence: str | list[str] | None = None,
+    uut_lot_number: str | list[str] | None = None,
+    profile_id: str | list[str] | None = None,
+    sequence_id: str | list[str] | None = None,
 ) -> bool:
     """Whether the runs under the part / station / sequence / lot / date filters hold a phase
     other than ``development``.
@@ -592,13 +604,13 @@ def other_phase_runs_in_view(
     return _runs_in_view(
         query_dicts,
         counts_sql("phase"),
-        part=part,
-        station=station,
+        uut_part_number=uut_part_number,
+        station_hostname=station_hostname,
         since=since,
         until=until,
-        lot=lot,
-        profile=profile,
-        sequence=sequence,
+        uut_lot_number=uut_lot_number,
+        profile_id=profile_id,
+        sequence_id=sequence_id,
     )
 
 
@@ -606,24 +618,24 @@ def _runs_in_view(
     query_dicts: Callable[[str], list[dict[str, Any]]],
     condition: str,
     *,
-    part: str | list[str] | None,
-    station: str | list[str] | None,
+    uut_part_number: str | list[str] | None,
+    station_hostname: str | list[str] | None,
     since: str | None,
     until: str | None,
-    lot: str | list[str] | None,
-    profile: str | list[str] | None,
-    sequence: str | list[str] | None,
+    uut_lot_number: str | list[str] | None,
+    profile_id: str | list[str] | None,
+    sequence_id: str | list[str] | None,
 ) -> bool:
     """Whether a run under these filters meets ``condition``."""
     filters = _build_filter_clauses(
-        part=part,
-        station=station,
-        phase="all",
+        uut_part_number=uut_part_number,
+        station_hostname=station_hostname,
+        test_phase="all",
         since=since,
         until=until,
-        lot=lot,
-        profile=profile,
-        sequence=sequence,
+        uut_lot_number=uut_lot_number,
+        profile_id=profile_id,
+        sequence_id=sequence_id,
         date_expr="run_day",
     )
     history = _HISTORY_CTE.replace("{period_expr}", _period_col("day"))
@@ -637,13 +649,13 @@ def _runs_in_view(
 def other_phase_in_view(
     query_dicts: Callable[[str], list[dict[str, Any]]],
     *,
-    part: str | list[str] | None = None,
-    station: str | list[str] | None = None,
+    uut_part_number: str | list[str] | None = None,
+    station_hostname: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
-    lot: str | list[str] | None = None,
-    profile: str | list[str] | None = None,
-    sequence: str | list[str] | None = None,
+    uut_lot_number: str | list[str] | None = None,
+    profile_id: str | list[str] | None = None,
+    sequence_id: str | list[str] | None = None,
 ) -> bool:
     """Whether the measurements under the part / station / sequence / lot / date filters hold a
     phase other than ``development``.
@@ -652,14 +664,14 @@ def other_phase_in_view(
     measurement): a run that recorded none does not count, and ``until`` is the inclusive day.
     """
     other_filters = _build_and_clauses(
-        part=part,
-        station=station,
-        phase="all",
+        uut_part_number=uut_part_number,
+        station_hostname=station_hostname,
+        test_phase="all",
         since=since,
         until=until,
-        lot=lot,
-        profile=profile,
-        sequence=sequence,
+        uut_lot_number=uut_lot_number,
+        profile_id=profile_id,
+        sequence_id=sequence_id,
     )
     rows = query_dicts(
         "SELECT EXISTS (SELECT 1 FROM measurement_facts "
@@ -775,8 +787,13 @@ def _yield_sql(keys: tuple[str, ...], period_placeholder: str) -> str:
         on = " AND ".join(f"{alias}.{k} IS NOT DISTINCT FROM c.{k}" for k in keys) or "TRUE"
         return f"LEFT JOIN {alias} ON {on}"
 
-    row_fields = {"part": "part", "station": "station", "phase": "phase", "sequence": "sequence"}
-    row_fields["period"] = "period_day"
+    row_fields = {
+        "uut_part_number": "part",
+        "station_hostname": "station",
+        "test_phase": "phase",
+        "sequence_id": "sequence",
+        "period": "period_day",
+    }
     identity = ",\n    ".join(
         f"c.{column} AS {field}" if column in keys else f"'all' AS {field}"
         for field, column in row_fields.items()
@@ -886,8 +903,8 @@ _YIELD_BY_SEQUENCE_SQL = _yield_sql(("sequence",), "day_expr")
 
 _PARETO_SQL = """
 SELECT
-    COALESCE(uut_part_number, 'unknown') AS part,
-    COALESCE(station_hostname, 'unknown') AS station,
+    COALESCE(uut_part_number, 'unknown') AS uut_part_number,
+    COALESCE(station_hostname, 'unknown') AS station_hostname,
     COALESCE(NULLIF(step_path, ''), step_name) AS step_path,
     ANY_VALUE(step_name) AS step_name,
     {step_target} AS step_target,
@@ -899,7 +916,7 @@ SELECT
 FROM measurements
 WHERE true
     {and_clauses}
-GROUP BY part, station, COALESCE(NULLIF(step_path, ''), step_name), {step_target}, measurement_name
+GROUP BY 1, 2, COALESCE(NULLIF(step_path, ''), step_name), {step_target}, measurement_name
 HAVING COUNT(*) FILTER (WHERE measurement_outcome = 'failed') > 0
 ORDER BY fail_count DESC
 LIMIT {top_n}
@@ -924,8 +941,8 @@ WHERE isfinite(measurement_value)
 
 _PPK_ROWS_SQL = """
 SELECT
-    part,
-    station,
+    part AS uut_part_number,
+    station AS station_hostname,
     measurement_name,
     characteristic,
     uut_pin,
@@ -1030,10 +1047,10 @@ kept AS (SELECT * FROM viewed WHERE {kept})
 _TREND_SQL = f"""
 WITH {_RUN_CTES}
 SELECT
-    part,
-    station,
-    phase,
-    sequence,
+    part AS uut_part_number,
+    station AS station_hostname,
+    phase AS test_phase,
+    sequence AS sequence_id,
     period_day AS period,
     COUNT(*) AS total,
     COUNT(*) FILTER (WHERE run_outcome = 'passed') AS passed,
@@ -1066,9 +1083,9 @@ units AS (
     ) = 1
 )
 SELECT
-    part,
-    station,
-    phase,
+    part AS uut_part_number,
+    station AS station_hostname,
+    phase AS test_phase,
     period_day AS period,
     COUNT(*) AS total_serials,
     COUNT(*) FILTER (WHERE retries > 0) AS retested_count,
@@ -1103,9 +1120,9 @@ timed AS (
     {window}
 )
 SELECT
-    part,
-    station,
-    phase,
+    part AS uut_part_number,
+    station AS station_hostname,
+    phase AS test_phase,
     period_day AS period,
     ROUND(SUM(duration_seconds), 2) AS total_time_seconds,
     ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'passed'), 2) AS pass_time_seconds,
@@ -1133,12 +1150,12 @@ class MeasurementsQuery:
     Construct once and reuse — no explicit close needed::
 
         q = MeasurementsQuery()
-        rows = q.yield_summary(part="PN-123", period="week")
+        rows = q.yield_summary(uut_part_number="PN-123", period="week")
 
     Or use as a context manager for deterministic cleanup::
 
         with MeasurementsQuery() as q:
-            rows = q.yield_summary(part="PN-123", period="week")
+            rows = q.yield_summary(uut_part_number="PN-123", period="week")
     """
 
     def __init__(self, *, _data_dir: Path | str | None = None) -> None:
@@ -1160,14 +1177,14 @@ class MeasurementsQuery:
 
     def _effective_phase(
         self,
-        part: str | list[str] | None,
-        station: str | list[str] | None,
-        phase: str | list[str] | None,
+        uut_part_number: str | list[str] | None,
+        station_hostname: str | list[str] | None,
+        test_phase: str | list[str] | None,
         since: str | None,
         until: str | None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
         *,
         readings_only: bool = False,
     ) -> str | list[str] | None:
@@ -1178,33 +1195,34 @@ class MeasurementsQuery:
         resolves ``None`` (hide development) or ``"all"`` (the view holds only development).
         ``readings_only`` is for a metric that counts only readings: it looks at them, not at runs.
         """
-        if _coerce_filter_values(phase):
-            return phase
+        if _coerce_filter_values(test_phase):
+            return test_phase
         check = other_phase_in_view if readings_only else other_phase_runs_in_view
         if check(
             self._query_dicts,
-            part=part,
-            station=station,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         ):
             return None
         return "all"
 
+    @renamed_keywords(FILTER_RENAMES)
     def development_hidden(
         self,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
         readings_only: bool = False,
     ) -> bool:
         """Whether the analytics hide ``development`` for these filters: no phase given and
@@ -1212,36 +1230,45 @@ class MeasurementsQuery:
         Metrics that count runs look at the runs; ``readings_only=True`` answers for those that
         count only readings (Ppk, Pareto by measurement)."""
         found = self._effective_phase(
-            part, station, phase, since, until, lot, profile, sequence, readings_only=readings_only
+            uut_part_number,
+            station_hostname,
+            test_phase,
+            since,
+            until,
+            uut_lot_number,
+            profile_id,
+            sequence_id,
+            readings_only=readings_only,
         )
         return found is None
 
+    @renamed_keywords(FILTER_RENAMES)
     def only_development_in_view(
         self,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
         readings_only: bool = False,
     ) -> bool:
         """Whether, with no phase given, the analytics show ``development`` because it is the
         only phase the data in view holds (and the view holds some). ``readings_only`` as in
         ``development_hidden``."""
-        if _coerce_filter_values(phase):
+        if _coerce_filter_values(test_phase):
             return False  # a phase was given: the rule is not in play
         if self.development_hidden(
-            part=part,
-            station=station,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
             readings_only=readings_only,
         ):
             return False  # another phase exists: development is hidden, not shown alone
@@ -1250,23 +1277,23 @@ class MeasurementsQuery:
             return _runs_in_view(
                 self._query_dicts,
                 counts_sql(None),
-                part=part,
-                station=station,
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
                 since=since,
                 until=until,
-                lot=lot,
-                profile=profile,
-                sequence=sequence,
+                uut_lot_number=uut_lot_number,
+                profile_id=profile_id,
+                sequence_id=sequence_id,
             )
         other_filters = _build_and_clauses(
-            part=part,
-            station=station,
-            phase="all",
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            test_phase="all",
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         rows = self._query_dicts(
             "SELECT EXISTS (SELECT 1 FROM measurement_facts "
@@ -1288,65 +1315,76 @@ class MeasurementsQuery:
     def _yield_where(
         self,
         *,
-        part: str | list[str] | None,
-        station: str | list[str] | None,
-        phase: str | list[str] | None,
+        uut_part_number: str | list[str] | None,
+        station_hostname: str | list[str] | None,
+        test_phase: str | list[str] | None,
         since: str | None,
         until: str | None,
-        lot: str | list[str] | None,
-        profile: str | list[str] | None,
-        sequence: str | list[str] | None,
+        uut_lot_number: str | list[str] | None,
+        profile_id: str | list[str] | None,
+        sequence_id: str | list[str] | None,
     ) -> tuple[str, str]:
         """The two filters of the yield and trend queries. The first names unit results (part,
         phase, sequence) and keeps their whole history. The second (station, lot, profile,
         dates) picks the runs that are counted and which first attempts count; it never makes
         a later attempt into a first one."""
         where = _build_where(
-            part=part,
-            phase=self._effective_phase(part, station, phase, since, until, lot, profile, sequence),
-            sequence=sequence,
+            uut_part_number=uut_part_number,
+            test_phase=self._effective_phase(
+                uut_part_number,
+                station_hostname,
+                test_phase,
+                since,
+                until,
+                uut_lot_number,
+                profile_id,
+                sequence_id,
+            ),
+            sequence_id=sequence_id,
         )
         picks = _build_filter_clauses(
-            phase="all",
-            station=station,
-            lot=lot,
-            profile=profile,
+            test_phase="all",
+            station_hostname=station_hostname,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
             since=since,
             until=until,
             date_expr="run_day",
         )
         return where, (" WHERE " + " AND ".join(picks)) if picks else ""
 
+    @renamed_keywords(FILTER_RENAMES)
     def yield_summary(
         self,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> list[YieldRow]:
         """Yield summary: FPY, final yield, total yield, run counts, duration stats.
 
-        Returns one row per (part, station, phase, sequence, period). A unit is in the row of
+        Returns one row per (uut_part_number, station_hostname, test_phase, sequence_id,
+        period). A unit is in the row of
         its first attempt; ``first_pass_total`` is the units of that row, the denominator of
-        both first-pass and final yield. ``station``, ``lot``, ``profile``, ``since`` and ``until``
-        pick runs, and units by their first attempt; a picked unit's later attempts count
-        even outside them.
+        both first-pass and final yield. ``station_hostname``, ``uut_lot_number``, ``profile_id``,
+        ``since`` and ``until`` pick runs, and units by their first attempt; a picked unit's later
+        attempts count even outside them.
         """
         where, range_where = self._yield_where(
-            part=part,
-            station=station,
-            phase=phase,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            test_phase=test_phase,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         sql = _YIELD_SQL.format(
             period_expr=_period_col(period),
@@ -1356,22 +1394,24 @@ class MeasurementsQuery:
         )
         return [YieldRow(**r) for r in self._query_dicts(sql)]
 
+    @renamed_keywords(FILTER_RENAMES)
     def yield_overall(
         self,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> YieldRow | None:
         """Pooled yield metrics over the entire filtered set — no grouping.
 
-        Returns one :class:`YieldRow` with ``part``, ``station``, ``phase``, ``sequence`` and
-        ``period`` all set to ``"all"``, or ``None`` when no runs match the filters.
+        Returns one :class:`YieldRow` with ``uut_part_number``, ``station_hostname``,
+        ``test_phase``, ``sequence_id`` and ``period`` all set to ``"all"``, or ``None`` when no
+        runs match the filters.
 
         Use this for headline cards (FPY, Final Yield, RTY, DPMO) where
         per-group aggregation would produce incorrect values:
@@ -1383,14 +1423,14 @@ class MeasurementsQuery:
         - ``dpmo`` is pooled over all filtered measurement records.
         """
         where, range_where = self._yield_where(
-            part=part,
-            station=station,
-            phase=phase,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            test_phase=test_phase,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         sql = _YIELD_OVERALL_SQL.format(
             day_expr=_period_col("day"),
@@ -1403,29 +1443,30 @@ class MeasurementsQuery:
             return None
         return YieldRow(**rows[0])
 
+    @renamed_keywords(FILTER_RENAMES)
     def yield_by_sequence(
         self,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> list[YieldRow]:
         """One pooled yield row per sequence, by name. The filters, the development rule
         among them, are those of ``yield_overall`` and decided once for all rows."""
         where, range_where = self._yield_where(
-            part=part,
-            station=station,
-            phase=phase,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            test_phase=test_phase,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         sql = _YIELD_BY_SEQUENCE_SQL.format(
             day_expr=_period_col("day"),
@@ -1435,37 +1476,46 @@ class MeasurementsQuery:
         )
         return [YieldRow(**r) for r in self._query_dicts(sql)]
 
+    @renamed_keywords(FILTER_RENAMES)
     def pareto(
         self,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         top_n: int = 10,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> list[ParetoRow]:
         """Failure pareto analysis: top failure modes by count.
 
-        Returns one row per (part, station, step, measurement). A step is identified by its
-        path, so one that two calls of a sequence share has a row for each.
+        Returns one row per (uut_part_number, station_hostname, step, measurement). A step is
+        identified by its path, so one that two calls of a sequence share has a row for each.
         """
         sql = _PARETO_SQL.format(
             step_target=identity_target_expr(),
             and_clauses=_build_and_clauses(
-                part=part,
-                station=station,
-                phase=self._effective_phase(
-                    part, station, phase, since, until, lot, profile, sequence, readings_only=True
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                test_phase=self._effective_phase(
+                    uut_part_number,
+                    station_hostname,
+                    test_phase,
+                    since,
+                    until,
+                    uut_lot_number,
+                    profile_id,
+                    sequence_id,
+                    readings_only=True,
                 ),
                 since=since,
                 until=until,
-                lot=lot,
-                profile=profile,
-                sequence=sequence,
+                uut_lot_number=uut_lot_number,
+                profile_id=profile_id,
+                sequence_id=sequence_id,
             ),
             top_n=int(top_n),
         )
@@ -1526,19 +1576,20 @@ class MeasurementsQuery:
         in_one_unit AS (SELECT * REPLACE ({converted}) FROM with_shift)
         """
 
+    @renamed_keywords(FILTER_RENAMES)
     def ppk(
         self,
         field: str | FieldRef | None = None,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         min_samples: int = 10,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
         readings: ReadingChoice = "first",
     ) -> list[PpkRow]:
         """Process performance (Ppk/Pp) per measurement.
@@ -1548,15 +1599,15 @@ class MeasurementsQuery:
         is an error (outputs have no limits). ``None`` includes all
         measurements (existing behavior).
 
-        Returns one row per part, station, step, set of conditions (the vector's inputs),
-        measurement name, characteristic, pin and pair of limits, so Ppk is computed over one
-        distribution. Readings and limits are first converted to the unit of the latest
-        reading; a unit that doesn't convert to it has rows of its own.
+        Returns one row per uut_part_number, station_hostname, step, set of conditions (the vector's
+        inputs), measurement name, characteristic, pin and pair of limits, so Ppk is computed over
+        one distribution. Readings and limits are first converted to the unit of the latest reading;
+        a unit that doesn't convert to it has rows of its own.
 
         ``readings`` says which readings of a unit count when it was measured more than once:
         ``first`` (its first ever, for that row, phase and sequence), ``last`` or ``all``.
-        ``station``, ``lot``, ``profile``, ``since`` and ``until`` choose which of those are
-        counted. Readings of a run that has not ended are not used.
+        ``station_hostname``, ``uut_lot_number``, ``profile_id``, ``since`` and ``until`` choose
+        which of those are counted. Readings of a run that has not ended are not used.
         """
         if readings not in get_args(ReadingChoice):
             raise ValueError(f"readings must be 'first', 'last' or 'all', not {readings!r}")
@@ -1574,14 +1625,26 @@ class MeasurementsQuery:
                         "Outputs and inputs have no limits — use histogram() for distributions."
                     )
                 name_clause = f"\n    AND measurement_name = '{sql_escape(ref.name)}'"
-        phase = self._effective_phase(
-            part, station, phase, since, until, lot, profile, sequence, readings_only=True
+        test_phase = self._effective_phase(
+            uut_part_number,
+            station_hostname,
+            test_phase,
+            since,
+            until,
+            uut_lot_number,
+            profile_id,
+            sequence_id,
+            readings_only=True,
         )
-        history: dict[str, Any] = {"part": part, "phase": phase, "sequence": sequence}
+        history: dict[str, Any] = {
+            "uut_part_number": uut_part_number,
+            "test_phase": test_phase,
+            "sequence_id": sequence_id,
+        }
         picks: dict[str, Any] = {
-            "station": station,
-            "lot": lot,
-            "profile": profile,
+            "station_hostname": station_hostname,
+            "uut_lot_number": uut_lot_number,
+            "profile_id": profile_id,
             "since": since,
             "until": until,
         }
@@ -1598,7 +1661,7 @@ class MeasurementsQuery:
             in_view = " AND ".join(
                 _build_filter_clauses(
                     **picks,
-                    phase="all",
+                    test_phase="all",
                     lot_expr="uut_lot_number",
                     profile_expr="profile_id",
                     station_expr="COALESCE(station_hostname, 'unknown')",
@@ -1674,99 +1737,113 @@ class MeasurementsQuery:
                 out.append(PpkRow(**row, conditions=labels[code]))
         return out
 
+    @renamed_keywords(FILTER_RENAMES)
     def trend(
         self,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> list[TrendRow]:
         """Yield trend over time.
 
-        Returns one row per (part, station, phase, sequence, period). ``total`` and ``yield_pct``
+        Returns one row per (uut_part_number, station_hostname, test_phase, sequence_id,
+        period). ``total`` and ``yield_pct``
         count attempts (runs that passed, failed or errored).
         """
         where, range_where = self._yield_where(
-            part=part,
-            station=station,
-            phase=phase,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            test_phase=test_phase,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         sql = _TREND_SQL.format(
             period_expr=_period_col(period), where=where, range_where=range_where
         )
         return [TrendRow(**r) for r in self._query_dicts(sql)]
 
+    @renamed_keywords(FILTER_RENAMES)
     def retest(
         self,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> list[RetestRow]:
         """Retest rates: the units that were attempted more than once.
 
-        Returns one row per (part, station, phase, period). A unit is in the row of its first
-        attempt, and counts once however many sequences it ran; it is retested when any of them
-        was attempted again. ``station``, ``lot``, ``profile``, ``since`` and ``until`` pick units
-        by their first attempt; a picked unit's later attempts count even outside them.
+        Returns one row per (uut_part_number, station_hostname, test_phase, period). A unit is in
+        the row of its first attempt, and counts once however many sequences it ran; it is retested
+        when any of them was attempted again. ``station_hostname``, ``uut_lot_number``,
+        ``profile_id``, ``since`` and ``until`` pick units by their first attempt; a picked unit's
+        later attempts count even outside them.
         """
         where, range_where = self._yield_where(
-            part=part,
-            station=station,
-            phase=phase,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            test_phase=test_phase,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         sql = _RETEST_SQL.format(
             period_expr=_period_col(period), where=where, range_where=range_where
         )
         return [RetestRow(**r) for r in self._query_dicts(sql)]
 
+    @renamed_keywords(FILTER_RENAMES)
     def time_loss(
         self,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         period: str = "day",
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> list[TimeLossRow]:
         """Time lost to failures and errors.
 
-        Returns one row per (part, station, phase, period), over every run that has ended,
-        also one without a reading.
+        Returns one row per (uut_part_number, station_hostname, test_phase, period), over every run
+        that has ended, also one without a reading.
         """
         where = _build_where(
-            part=part,
-            station=station,
-            phase=self._effective_phase(part, station, phase, since, until, lot, profile, sequence),
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            test_phase=self._effective_phase(
+                uut_part_number,
+                station_hostname,
+                test_phase,
+                since,
+                until,
+                uut_lot_number,
+                profile_id,
+                sequence_id,
+            ),
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         window = window_clauses(since, until, day_expr=_STATION_DAY)
         sql = _TIME_LOSS_SQL.format(
@@ -2097,15 +2174,16 @@ class MeasurementsQuery:
         sql = input_sets_for_identity_select(identity, "input_sets_catalog")
         return [InputSetsCatalogRow.model_validate(row) for row in self._query_dicts(sql)]
 
+    @renamed_keywords(_PART_AND_STATION)
     def measurement_identities(
-        self, *, part: str | None = None, station: str | None = None
+        self, *, uut_part_number: str | None = None, station_hostname: str | None = None
     ) -> list[MeasurementCombinationsCatalogRow]:
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``part`` and ``station`` when given. Count-free and
-        all-time; the picker's catalog."""
+        and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
+        Count-free and all-time; the picker's catalog."""
         sql = local_measurement_combinations_select(
-            part=part,
-            station=station,
+            part=uut_part_number,
+            station=station_hostname,
             measurements="measurements_materialized",
             runs="runs_materialized",
         )
@@ -2113,17 +2191,18 @@ class MeasurementsQuery:
             MeasurementCombinationsCatalogRow.model_validate(row) for row in self._query_dicts(sql)
         ]
 
+    @renamed_keywords(_PART_AND_STATION)
     def station_day_label(
         self,
         *,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
     ) -> StationDayLabel:
-        """The label for the station days of the runs of ``part`` and ``station`` (each a value
-        or a list of values; each narrows when given and non-empty; exact match) whose
-        station day falls in ``since`` .. ``until``
+        """The label for the station days of the runs of ``uut_part_number`` and
+        ``station_hostname`` (each a value or a list of values; each narrows when given and
+        non-empty; exact match) whose station day falls in ``since`` .. ``until``
         (``YYYY-MM-DD``, inclusive; the same station days as the view's window):
         ``Day (station time, America/Los_Angeles)`` for one zone name,
         ``Day (station time, UTC−07:00)`` for one offset and no name, ``Day (station
@@ -2134,7 +2213,11 @@ class MeasurementsQuery:
         add nothing, so older runs before ``since`` do not add that suffix. All-time when no
         bound is given."""
         sql = local_station_time_select(
-            part=part, station=station, runs="runs", since=since or None, until=until or None
+            part=uut_part_number,
+            station=station_hostname,
+            runs="runs",
+            since=since or None,
+            until=until or None,
         )
         rows = [StationTimeRow.model_validate(row) for row in self._query_dicts(sql)]
         return station_day_label(rows)

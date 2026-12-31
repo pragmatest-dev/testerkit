@@ -12,7 +12,7 @@ from testerkit import TesterKitClient
 
 client = TesterKitClient()
 run = client.start_run(
-    uut_serial="SN001",
+    uut_serial_number="SN001",
     station_definition="labview_bench",
     uut_part_number="PB-100",
     test_phase="production",
@@ -30,7 +30,7 @@ except BaseException as error:
     raise
 
 saved = run.finish()
-print(saved.outcome, saved.id)
+print(saved.outcome, saved.run_id)
 ```
 
 The readings are typed in, so the script reaches no instrument. Replace the serial number, the readings and the limits with your own. Start it in the project folder:
@@ -120,7 +120,7 @@ with open(sys.argv[1]) as file:
     result = json.load(file)
 
 run = TesterKitClient().start_run(
-    uut_serial=result["serial"],
+    uut_serial_number=result["serial"],
     station_definition=result["station"],
     uut_part_number=result.get("part_number"),
     test_phase="production",
@@ -135,7 +135,7 @@ except BaseException as error:
     raise
 
 saved = run.finish()
-print(saved.outcome, saved.id)
+print(saved.outcome, saved.run_id)
 ```
 
 ```bash

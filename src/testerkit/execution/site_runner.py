@@ -107,13 +107,13 @@ def _build_site_env(
     # A launcher's run id names the launched run; every site records its own run.
     env.pop("_TESTERKIT_RUN_ID", None)
     env["_TESTERKIT_SITE_INDEX"] = str(site_index)
-    env["TESTERKIT_UUT_SERIAL_NUMBER"] = uut.serial
-    if uut.part_number:
-        env["TESTERKIT_UUT_PART_NUMBER"] = uut.part_number
-    if uut.revision:
-        env["TESTERKIT_UUT_REVISION"] = uut.revision
-    if uut.lot_number:
-        env["TESTERKIT_UUT_LOT_NUMBER"] = uut.lot_number
+    env["TESTERKIT_UUT_SERIAL_NUMBER"] = uut.uut_serial_number
+    if uut.uut_part_number:
+        env["TESTERKIT_UUT_PART_NUMBER"] = uut.uut_part_number
+    if uut.uut_revision:
+        env["TESTERKIT_UUT_REVISION"] = uut.uut_revision
+    if uut.uut_lot_number:
+        env["TESTERKIT_UUT_LOT_NUMBER"] = uut.uut_lot_number
     return env
 
 
@@ -528,7 +528,7 @@ class SiteRunner:
                 logger.info(
                     "Spawning site %d (UUT %s): %s",
                     site.site_index,
-                    uut.serial,
+                    uut.uut_serial_number,
                     " ".join(cmd),
                 )
 
@@ -555,7 +555,7 @@ class SiteRunner:
                             session_id=self._session_id,
                             site_index=site.site_index,
                             site_name=site.site_name,
-                            uut_serial_number=uut.serial,
+                            uut_serial_number=uut.uut_serial_number,
                         )
                     )
 

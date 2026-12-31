@@ -151,6 +151,7 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
         "table_from_rows",
     ),
     "testerkit.execution.verify": ("_compute_outcome",),
+    "testerkit.models.config_problem": ("problem",),
     "testerkit.models.test_config": ("Limit",),
     "testerkit.queries": ("RunsQuery",),
     "testerkit.replication": (

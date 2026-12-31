@@ -30,7 +30,7 @@ def wait_for_run_file(
             if session_id is not None:
                 runs = q.list_for_session(session_id, include_incomplete=True)
             else:
-                runs = q.list_recent(1, include_incomplete=True, serial=serial)
+                runs = q.list_recent(1, include_incomplete=True, uut_serial_number=serial)
             for run in runs:
                 if run.file_path and Path(run.file_path).exists():
                     return Path(run.file_path)

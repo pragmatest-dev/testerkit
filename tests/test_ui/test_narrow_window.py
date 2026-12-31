@@ -75,7 +75,7 @@ def _rows(*measured: tuple[str, str, object, float | None, float | None]) -> lis
         | {"measurement_value": value, "limit_low": low, "limit_high": high}
         for i, (step, name, value, low, high) in enumerate(measured)
     ]
-    run = RunSummary(test_run_id="a", session_id="s", started_at=datetime(2026, 1, 1, tzinfo=UTC))
+    run = RunSummary(run_id="a", session_id="s", started_at=datetime(2026, 1, 1, tzinfo=UTC))
     return detail._site_meas_rows(
         [detail._RunData(run, [], measurements, detail._saved([], []))], {}
     )

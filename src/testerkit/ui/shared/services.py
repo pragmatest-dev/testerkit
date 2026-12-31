@@ -1385,11 +1385,11 @@ def count_recent_runs(
     with RunsQuery() as q:
         return q.count(
             include_incomplete=include_incomplete,
-            phase=phase,
-            part=part,
-            station=station,
-            lot=lot,
-            profile=profile,
+            test_phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            uut_lot_number=lot,
+            profile_id=profile,
             outcome=outcome,
             since=since,
             until=until,
@@ -1448,7 +1448,7 @@ def _run_row_to_summary(row: Any) -> RunSummary:
     the only place that names every field.
     """
     return RunSummary(
-        test_run_id=row.run_id or "",
+        run_id=row.run_id or "",
         session_id=row.session_id,
         site_index=row.site_index,
         site_name=row.site_name,
@@ -1465,7 +1465,7 @@ def _run_row_to_summary(row: Any) -> RunSummary:
         test_phase=row.test_phase,
         run_rehearsal=row.run_rehearsal,
         project_name=row.project_name,
-        operator=row.operator_id,
+        operator_id=row.operator_id,
         outcome=row.outcome,
         total_measurements=row.num_measurements or 0,
         total_steps=row.num_steps or 0,
@@ -1774,15 +1774,15 @@ def list_all_runs(
             limit=limit,
             offset=offset,
             include_incomplete=include_incomplete,
-            phase=phase,
-            part=part,
-            station=station,
-            lot=lot,
-            profile=profile,
+            test_phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            uut_lot_number=lot,
+            profile_id=profile,
             outcome=outcome,
             since=since,
             until=until,
-            serial=serial,
+            uut_serial_number=serial,
             without_part=without_part,
         )
     return [_run_row_to_summary(r) for r in rows]

@@ -424,7 +424,12 @@ def test_view_reads_the_day_label_for_its_window(
     monkeypatch.setattr(page.MeasurementsQuery, "station_day_label", spy)
     _view(explore_part, since="2026-09-20", until="2026-09-30")
     assert seen == [
-        {"part": explore_part, "station": None, "since": "2026-09-20", "until": "2026-09-30"}
+        {
+            "uut_part_number": explore_part,
+            "station_hostname": None,
+            "since": "2026-09-20",
+            "until": "2026-09-30",
+        }
     ]
 
 
