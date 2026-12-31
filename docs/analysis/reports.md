@@ -18,7 +18,7 @@ Open the file in a browser. It shows the unit, the run and the station, a summar
 
 - A measurement has its value and unit, its conditions, its limit and its outcome. The conditions are the inputs of its [vector](../data/data-model.md#vector), such as `vin=5`, followed by `retry 1` for a repeated attempt. A limit that nothing checked says `(not judged)`.
 - Every step is listed with its outcome, its message and its observed values. A vector that did not start is listed after its step.
-- An instrument that no test connected says `not connected`.
+- A [mock instrument](../stations/mocks.md) has `(mock)` beside its role. An instrument that no test connected says `not connected`.
 - Each outcome has a colour, the same as on the [run page](../operator-ui/run-page.md), and its word beside it. `done` is grey, because nothing was judged. A grey outline marks a step that did not run.
 
 Without `-o`, the report goes to the current folder. `-o out/` puts it in the folder `out`, and `-o board.html` gives it a name.

@@ -185,7 +185,7 @@
   <tbody>
     {% for inst in data.instruments %}
     <tr>
-      <td>{{ inst.get('role', '') }}</td>
+      <td>{{ inst.get('role', '') }}{% if inst.get('mocked') %} (mock){% endif %}</td>
       {% if inst.get('connected') %}
       <td>{{ inst.get('manufacturer') or '—' }}</td>
       <td>{{ inst.get('model') or '—' }}</td>

@@ -12,6 +12,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- The pytest header names configured mock instruments. `testerkit show`, the HTML report
+  and the run page identify mock roles from the saved run, including a single mock on an
+  otherwise real station.
 - Docs, examples, the `testerkit init` test and error messages loop over the `connections` argument (Y394). It is the same object as `context.connections`, which keeps working.
 - **Breaking:** a limit of a test or step that names a characteristic the run's part doesn't have stops the run before its first step, with the name that is close to it. At the top of a sequence, and in a marker on a class or module, it is a warning, and the test that judges by it is errored. `testerkit validate` says the same.
 - **Breaking:** `len(connections)`, `connections.keys()`, `connections.values()` and `if connections:` are errors where a loop over `connections` is one, instead of giving nothing.

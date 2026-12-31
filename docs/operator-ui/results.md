@@ -14,7 +14,7 @@ The list updates when a run starts or ends.
 
 ### Runs with mocks
 
-**No screen marks a run with [mocks](../stations/mocks.md).** Mocks take the place of the instruments and return preset values. A pass made with **Mock Hardware** checked looks like a real one here. Runs with mocks are always in the `development` phase, but `development` can also have runs with real instruments. To find out, open the run and its [Configuration tab](run-page.md#configuration-tab): **Command line** lists `--mock-instruments` for a run launched with the box checked.
+The list includes runs with [mocks](../stations/mocks.md). Mocks take the place of instruments and return preset values. Open the [run page](run-page.md) and look for **Mock instruments** to see which roles the run recorded as mocks. This includes a role set to `mock: true` in the station even when **Mock Hardware** was unchecked. The `development` phase can have both mocked and real instruments.
 
 ## Actions
 

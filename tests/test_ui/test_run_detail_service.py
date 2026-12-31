@@ -22,10 +22,11 @@ import pytest
 
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import MeasurementRecorded, RunEnded, RunStarted
+from testerkit.data.events import InstrumentConnected, MeasurementRecorded, RunEnded, RunStarted
 from testerkit.data.run_store import RunStore
 from testerkit.data.schemas import RUN_ROW_SCHEMA
-from testerkit.ui.shared.services import aggregate_run_stats, get_run_detail
+from testerkit.ui.shared.services import aggregate_run_stats, get_run_detail, get_run_mocked_roles
+from tests.polling import wait_until
 
 
 def test_aggregate_run_stats_counts_measurement_outcome() -> None:
@@ -192,6 +193,37 @@ def test_launch_sites_lists_every_run_of_the_launch_session(runs_store: RunStore
     assert [(s.run_id, s.uut_serial) for s in sites] == [(run_a, "SN020"), (run_b, "SN021")]
     assert resolve_launch_id(session_id) == session_id
     assert resolve_launch_id(run_b) == session_id
+
+
+def test_mock_roles_are_visible_per_site_before_the_run_is_archived() -> None:
+    session, left, right = uuid4(), uuid4(), uuid4()
+    store = EventStore()
+    try:
+        for site, run_id in enumerate((left, right)):
+            store.emit(RunStarted(session_id=session, run_id=run_id, site_index=site))
+            for connected in (False, True):
+                store.emit(
+                    InstrumentConnected(
+                        session_id=session,
+                        run_id=run_id,
+                        role="dmm",
+                        resource_name="SIM::1",
+                        mocked=run_id == right,
+                        connected=connected,
+                    )
+                )
+        store.flush()
+        wait_until(
+            lambda: len(store.events(run_id=right, event_type="instrument.connected")) == 2,
+            timeout=10.0,
+            what="both instrument events for the second site",
+        )
+        roles = get_run_mocked_roles([str(left), str(right)])
+        assert roles == {str(left): (), str(right): ("dmm",)}
+    finally:
+        for run_id in (left, right):
+            store.emit(RunEnded(session_id=session, run_id=run_id, outcome="passed"))
+        store.close()
 
 
 def test_a_run_that_is_still_going_shows_the_measurements_taken_so_far() -> None:

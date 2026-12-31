@@ -729,6 +729,44 @@ def test_a_failure_that_is_not_a_config_error_still_disconnects_what_connected(
     assert (pytester.path / "disconnected_dmm.txt").exists()
 
 
+def test_one_station_mock_is_named_alongside_a_real_role(pytester: pytest.Pytester) -> None:
+    from click.testing import CliRunner
+
+    from testerkit.cli import main
+    from testerkit.data.run_store import RunStore
+    from testerkit.reports.core import generate_report, load_run_data
+    from testerkit.ui.shared.services import get_run_mocked_roles
+
+    _project(
+        pytester,
+        [_role(_DMM) + "    mock: true\n", _role(_PSU)],
+        """
+        def test_x(dmm, psu):
+            assert dmm is not None and psu is not None
+        """,
+    )
+    result, serial = _run(pytester)
+    result.assert_outcomes(passed=1)
+    result.stdout.fnmatch_lines(["mock instruments:  dmm   (*)"])
+
+    run_id = str(_run_id(serial))
+    # The run can appear in the index before its instrument rows do.
+    with RunStore() as store:
+        wait_until(
+            lambda: len(store.get_instruments(run_id)) == 2,
+            timeout=30.0,
+            what="both instruments in the run index",
+        )
+    shown = CliRunner().invoke(main, ["show", run_id])
+    assert shown.exit_code == 0, shown.output
+    assert "  Mock instruments: dmm" in shown.output.splitlines()
+    report = generate_report(load_run_data(run_id), pytester.path / "report.html")
+    html = report.read_text(encoding="utf-8")
+    assert "dmm (mock)" in html
+    assert "psu (mock)" not in html
+    assert get_run_mocked_roles([run_id]) == {run_id: ("dmm",)}
+
+
 def test_a_mocked_role_with_neither_is_not_an_error(pytester: pytest.Pytester) -> None:
     _project(
         pytester,

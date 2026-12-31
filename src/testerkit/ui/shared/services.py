@@ -20,6 +20,7 @@ from testerkit.analysis.steps_query import StepRow, StepsQuery
 from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.copies import StationChoiceRule, choose_station
+from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data._sql_helpers import sql_escape
 from testerkit.data.backends.parquet import ParquetBackend, link_notice
 from testerkit.data.channels.client import channel_query_client
@@ -1515,6 +1516,28 @@ def get_run_detail(run_id: str):
         steps = q.list_for_run(run_id, include_incomplete=True)
 
     return run, steps, measurements, is_multi_site
+
+
+def get_run_mocked_roles(run_ids: list[str]) -> dict[str, tuple[str, ...]]:
+    """The roles each run recorded as mocks, independent of today's station settings."""
+    from testerkit.data.run_store import RunStore
+
+    roles: dict[str, tuple[str, ...]] = {}
+    data_dir = resolve_data_dir()
+    with RunStore(_data_dir=data_dir) as store:
+        for run_id in run_ids:
+            rows = store.get_instruments(run_id)
+            if not rows:
+                # The instruments table is built only when the run file arrives.
+                # A role can have a start event and a later connection event.
+                try:
+                    rows = EventStore.get_shared(data_dir).events(
+                        run_id=UUID(run_id), event_type="instrument.connected"
+                    )
+                except (ValueError, FlightQueryError, OSError, RuntimeError):
+                    logger.warning("Could not read instrument events for %s", run_id, exc_info=True)
+            roles[run_id] = tuple(sorted({row["role"] for row in rows if row.get("mocked")}))
+    return roles
 
 
 def get_run_vectors(run_id: str) -> list[StepRow]:

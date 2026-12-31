@@ -118,7 +118,7 @@ ERROR: phase 'production': the run does not start:
 
 `mock: true` on a role the run uses and `mocks` on a step are refused in the same way. A mocked role that a test asks for only while it runs, with TesterKit's fixture `instrument`, as in `instrument("dmm")`, stops the run at that step. A `Mock` that your own code makes without asking `mock_instruments` isn't noticed.
 
-Each run saves which instruments were mocked.
+The pytest header lists the mock roles configured for the station before the tests start. Each run saves which instruments were mocked. Look for **Mock instruments** in `testerkit show` or on the [run page](../operator-ui/run-page.md). The HTML report marks each of those roles with **(mock)** in the Instruments table.
 
 ## Related pages
 

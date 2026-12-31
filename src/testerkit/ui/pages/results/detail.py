@@ -62,6 +62,7 @@ from testerkit.ui.shared.services import (
     get_run_channels,
     get_run_detail,
     get_run_events,
+    get_run_mocked_roles,
     get_run_vectors,
     get_run_warnings,
     get_session_steps,
@@ -74,6 +75,7 @@ logger = logging.getLogger(__name__)
 _LIVE_EVENT_TYPES = [
     "run.started",  # another site of the launch
     "run.ended",
+    "instrument.connected",
     "step.started",
     "step.ended",
     "measurement.recorded",
@@ -151,6 +153,7 @@ async def result_detail_page(
             "launch": launch,
             # Plain string for bind_text_from on the "Ended" label.
             "ended_text": _ended_text(data),
+            "mock_text": _mock_text(data, shown_sites),
             # Steps tab "Show" filter (mirrored in the URL) and the expanded summary rows.
             "show": _normalize_show(show),
             "expanded": frozenset(),
@@ -352,6 +355,10 @@ async def result_detail_page(
             with ui.card_section().classes("py-1 px-0.5"):
                 if run_obj.run_rehearsal and run_obj.test_phase:
                     ui.label(rehearsal_line(run_obj.test_phase)).classes("text-sm text-warn")
+                mocks = ui.label().classes("text-sm text-warn")
+                mocks.bind_text_from(state, "mock_text").bind_visibility_from(
+                    state, "mock_text", bool
+                )
                 with ui.row().classes("flex-wrap gap-x-10 gap-y-2 w-full"):
                     info_field("Part Number", run_obj.uut_part_number or "")
                     if not several:  # the site filter names each unit
@@ -627,6 +634,7 @@ async def result_detail_page(
 
                 # bind_text_from polling picks this up automatically.
                 state["ended_text"] = _ended_text(new)
+                state["mock_text"] = _mock_text(new, shown_sites)
                 if all(r.ended_at is not None for r in now) and unsubscribe_ref:
                     unsubscribe_ref[0]()  # stop receiving events
 
@@ -860,20 +868,35 @@ class _RunData(NamedTuple):
     measurements: list
     saved: _Saved
     unrun: list | tuple = ()
+    mocked_roles: tuple[str, ...] = ()
 
     def step_records(self) -> list:
         """The steps, each followed by its vectors that did not start."""
         return [r for s in self.steps for r in (s, *not_started_vectors(s, self.steps, self.unrun))]
 
 
+def _mock_text(data: list[_RunData], shown_sites: dict[str, str]) -> str:
+    """Name only the sites and roles that recorded a mock."""
+    groups = []
+    for item in data:
+        if item.mocked_roles:
+            site = shown_sites.get(item.run.test_run_id)
+            roles = ", ".join(item.mocked_roles)
+            groups.append(f"{roles} ({site})" if site else roles)
+    return "Mock instruments: " + " · ".join(groups) if groups else ""
+
+
 def _load_runs(runs: list[RunSummary]) -> list[_RunData]:
     loaded = []
+    mocked = get_run_mocked_roles([r.test_run_id for r in runs])
     for r in runs:
         summary, steps, measurements, _ = get_run_detail(r.test_run_id)
         vectors = get_run_vectors(r.test_run_id)
         saved = _saved(steps, vectors)
         unrun = [v for v in vectors if _did_not_run(v)]
-        loaded.append(_RunData(summary or r, steps, measurements, saved, unrun))
+        loaded.append(
+            _RunData(summary or r, steps, measurements, saved, unrun, mocked[r.test_run_id])
+        )
     return loaded
 
 

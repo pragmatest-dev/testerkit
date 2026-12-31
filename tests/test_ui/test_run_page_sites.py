@@ -52,6 +52,16 @@ def _data(run: RunSummary, vout: float) -> detail._RunData:
     return detail._RunData(run, [], measured, detail._saved([], vectors))
 
 
+def test_only_sites_with_mock_instruments_are_named() -> None:
+    left = _data(_LEFT, 3.3)
+    right = _data(_RIGHT, 2.9)
+    sites = {"a": "left", "b": "right"}
+    assert detail._mock_text([left, right], sites) == ""
+    right = right._replace(mocked_roles=("dmm", "psu"))
+    assert detail._mock_text([right], {}) == "Mock instruments: dmm, psu"
+    assert detail._mock_text([left, right], sites) == "Mock instruments: dmm, psu (right)"
+
+
 def test_the_same_step_of_every_site_is_side_by_side_and_links_to_its_own_files() -> None:
     data = [_data(_LEFT, 3.3), _data(_RIGHT, 2.9)]
     sites = {"a": "left", "b": "right"}

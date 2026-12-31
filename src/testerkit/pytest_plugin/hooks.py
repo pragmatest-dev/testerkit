@@ -919,6 +919,12 @@ def pytest_configure(config):
 
     instruments_map = station_model.instruments or {}
     set_registered_instrument_roles(frozenset(instruments_map.keys()))
+    # Collection has not happened yet. Name the configured mocks here and
+    # report the run's recorded roles in the results.
+    mock_all = mocks_active(config)
+    mocked = sorted(role for role, spec in instruments_map.items() if spec.is_mocked(mock_all))
+    if mocked:
+        add_selection_line("mock instruments", ", ".join(mocked), "configured")
 
     # Clear any per-test alias / config state an earlier session left behind.
     set_test_node_aliases({})

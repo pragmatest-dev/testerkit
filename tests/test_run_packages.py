@@ -86,6 +86,7 @@ def _saved_run(data: Path, monkeypatch: pytest.MonkeyPatch, run_id: UUID, sessio
         ended_at=now,
         total_measurements=0,
         failed_measurements=0,
+        instruments=[],
         measurements=[],
         warnings=[],
     )

@@ -8,6 +8,8 @@ The run page shows everything one run recorded. Open it with a click on a run in
 
 The top has the outcome, part number, serial number, station, hostname, project and times. While the run goes on, it says **Live** and the page updates. A run with [warnings](../data/events.md#warnings) of TesterKit also has their number there, such as **2 warnings**. A click opens them on the **Events** tab.
 
+**Mock instruments** names the [mock roles](../stations/mocks.md) the run recorded. When several sites are shown together, each group of roles includes its site.
+
 | Tab | Content |
 |---|---|
 | **Overview** | Counts of measurements, and of steps by [outcome](../runs/outcomes.md). A retried step counts once, by its last attempt. The pass rate of steps counts only those that passed or failed. |

@@ -28,7 +28,7 @@ The Metrics screen shows how a product or a line is doing over many runs. Open i
 
 **[Rehearsals](../profiles/rehearsals.md) are always left out. Development runs are left out when the data has runs of another phase.** A note, **development hidden**, says so, and a click on it includes them. If all runs are development, they are shown.
 
-**No screen marks a run with [mocks](../stations/mocks.md),** objects that take the place of the instruments and return preset values. Such runs are always `development` runs, so they count here whenever development runs are shown. To leave them out, choose another **Phase**. See [Runs with mocks](results.md#runs-with-mocks).
+Runs with [mocks](../stations/mocks.md) count here whenever development runs are shown. To leave them out, choose another **Phase**. To check which instruments a particular run recorded as mocks, see [Runs with mocks](results.md#runs-with-mocks).
 
 **Sequence** is shown when the runs hold at least two choices; runs without a sequence are the choice `(no sequence)`. **Phase** offers `development` and the phases found in the runs.
 
