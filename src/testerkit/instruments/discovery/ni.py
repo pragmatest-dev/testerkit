@@ -23,7 +23,8 @@ def _check_nisyscfg() -> None:
     """Check if NI System Configuration is available."""
     check_import(
         "nisyscfg",
-        "Protocol 'ni' requires nisyscfg. Install NI System Configuration from ni.com",
+        "Protocol 'ni' requires nisyscfg, for National Instruments hardware only. Install with: "
+        'pip install "testerkit[ni]", and NI System Configuration from ni.com',
     )
 
 
@@ -36,10 +37,11 @@ def discover_ni() -> list[str]:
         List of NI device names (e.g., ["Dev1", "PXI1Slot2"])
 
     Raises:
-        ImportError: If nisyscfg is not installed
+        ImportError: If nisyscfg or NI System Configuration is not installed
     """
     _check_nisyscfg()
     import nisyscfg
+    import nisyscfg.errors
 
     devices = []
     try:
@@ -48,6 +50,9 @@ def discover_ni() -> list[str]:
                 name = getattr(resource, "name", None) or getattr(resource, "user_alias", None)
                 if name:
                     devices.append(name)
+    except nisyscfg.errors.LibraryNotInstalledError as exc:
+        # The package is there and NI's own software is not: nothing was searched.
+        raise ImportError(str(exc)) from exc
     except (OSError, RuntimeError) as exc:
         logger.debug("NI discovery failed: %s", exc)
     return devices

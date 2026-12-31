@@ -33,6 +33,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword or an old field name, passed or read, is an error that gives the new one. The rows of the metrics have the new names also in the answers of the HTTP API and the AI tools and in `--json`, where a program that reads them has to change. This change itself leaves saved data, requests, the column headings and the commands' options as they are; other entries rename some of those, such as `--uut-serial` to `--uut-serial-number`.
 - **Breaking:** inputs and outputs read back from saved results have the type they were saved with. Before, the type was guessed from how the value looked: the text `"0012"` came back as 12.0, the text `"true"` as `True`, and the whole number 5 as 5.0. Change a script, or a program that reads the HTTP API or the AI tools, that counts on the guess, such as one that does arithmetic on a number that was recorded as text. A list or a dictionary now comes back as one, not as text, and `0`, `False` and an empty text are no longer missing while a run is running. This is so for `get_measurements`, the steps and vectors, the input values of measurement rows, and the reports and pages that show them. A date and time, a `Decimal` or `None` that a test gives as an input is saved as text, and a tuple as a list, so they come back that way. Results saved by 0.7 come back the same way. The saved files are unchanged; the index of runs is built again the first time.
+- In a project with a `testerkit.yaml`, the project folder is importable in a test run and in every command, so `drivers/` and other modules there need no `pythonpath = ["."]` ([#185](https://github.com/pragmatest-dev/testerkit/issues/185)). The folder is searched last, after the `pythonpath` entries, the installed packages and the standard library, so a project imports the same modules as before. A module in another folder, such as `src/`, still needs `pythonpath`.
+- `testerkit discover` says when a source could not search because a package is missing, and gives the install command, where it said `No instruments found` ([#417](https://github.com/pragmatest-dev/testerkit/issues/417)). It also says when `pyvisa-py` can't search for HiSLIP instruments for want of `zeroconf`. HTTP and MCP have it in a new field, `problems`; `--json` writes it to standard error.
+- **Breaking:** the settings `files.frame_push_max_rows`, `files.frame_push_max_wait` and `files.frame_push_queue_max` are removed ([#306](https://github.com/pragmatest-dev/testerkit/issues/306)). They did nothing, and nothing works differently. A `testerkit.yaml` that has one of them is an error: delete the line.
 
   | Where | Old | New |
   |---|---|---|
@@ -318,6 +321,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - **Breaking:** in a `for v in vectors` loop, a vector that passed a reading and then raised or was stopped is saved with what ended it (`errored`, `failed` or `terminated`), not as `passed` ([#312](https://github.com/pragmatest-dev/testerkit/issues/312)).
 - **Breaking:** a whole number between 2⁵³ and 2⁶³, either sign, among a run's inputs or outputs is given out exactly, not as a rounded decimal number: `9007199254740993` was `9007199254740992.0` ([#343](https://github.com/pragmatest-dev/testerkit/issues/343)). This is so in `StepsQuery`, `testerkit steps` and `show`, the reports, the HTTP API and MCP, also for the values that `include` adds to the values of an input set. Charts, and groups of `parametric` and `histogram` by an input or output, still round it.
 
+### Removed
+
+- The System Designer (`/designer`) has no **Auto-Match** button any more. It guessed the wiring from pin names and could tie the grounds of isolated supplies together. Wire by clicking a pin, then a terminal.
+
 ### Fixed
 
 - The runs index keeps inputs and outputs with names such as `switch_channel` and `heater_resource`. Reading vectors from Parquet also keeps those inputs ([#412](https://github.com/pragmatest-dev/testerkit/issues/412)).
@@ -473,6 +480,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- The units `%/V`, `%/A`, `%/degC` and `ppm/degC`, also written `%/°C` and `ppm/°C`, for line and load regulation and temperature coefficients ([#184](https://github.com/pragmatest-dev/testerkit/issues/184)). If your `testerkit.yaml` has one of them under `units:`, delete that line: it is an error now.
+- `testerkit show <run_id> --json` prints the run's results as JSON to standard output and writes no file ([#183](https://github.com/pragmatest-dev/testerkit/issues/183)). It is what `-f json` writes into its file. `-f` still writes a file.
 - A **Configuration** tab on a run's page: each settings file the run used, compared with the run's git commit, with the settings that differ when a file wasn't committed, then the test code and the command line. It needs `testerkit serve` to be started in the project's folder.
 - A **Versions** tab for stations, fixtures, parts, instrument definitions, profiles, sequences and `testerkit.yaml`: each commit of the file and each version that runs used and git does not have, with what changed, the units that ran with it, and **Use this version**, which fills the editor and saves nothing. Observed stations and fixtures now have a page. It needs `testerkit serve` to be started in the project's folder.
 - `Waveform` takes `unit=`, saved with the curve ([#124](https://github.com/pragmatest-dev/testerkit/issues/124), Y337). Before, it was dropped without a message. `attributes={"unit": ...}` still works.

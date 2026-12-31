@@ -13,5 +13,5 @@ Claims:
 Runs (copies of examples/07-profiles and examples/10-artifacts-and-byte-streams with their own data, simulated instruments, screens opened in a browser):
 - TP_GND wired by clicks to the LO terminal of dmm: 3/3 pins wired
 - a click on a line opens its properties with the button Delete Connection (the button itself: properties.py, not clicked)
-- Auto-Match, YAML Preview, Clear All
+- YAML Preview, Clear All
 - an empty project: the empty state

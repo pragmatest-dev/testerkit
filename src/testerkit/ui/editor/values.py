@@ -6,12 +6,15 @@ import re
 from collections.abc import Collection
 from typing import Any
 
-UNITS = "V mV uV kV A mA uA ohm kohm Mohm W mW dBm Hz kHz MHz s ms us degC % F uF nF H".split()
+UNITS = [
+    *"V mV uV kV A mA uA ohm kohm Mohm W mW dBm Hz kHz MHz s ms us degC % F uF nF H".split(),
+    *"%/V %/A %/degC ppm/degC".split(),
+]
 """The units a unit dropdown offers; a file's other unit is kept and listed."""
 
 
 _SHOWN = {"degC": "°C", "ohm": "Ω", "uA": "µA", "uV": "µV", "us": "µs", "kohm": "kΩ"}
-_SHOWN |= {"Mohm": "MΩ", "uF": "µF"}
+_SHOWN |= {"Mohm": "MΩ", "uF": "µF", "%/degC": "%/°C", "ppm/degC": "ppm/°C"}
 
 
 def unit_text(unit: Any) -> str:

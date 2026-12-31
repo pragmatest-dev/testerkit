@@ -9,7 +9,7 @@ Paths in the messages are shortened.
 If `pytest` prints a line that starts with `ERROR:` and ends without running a test, there is no run to look up. Most messages have a `Fix:` line.
 
 **`could not be loaded: No module named 'drivers'`**
-pytest doesn't look for modules in your project folder. Add it to [`pythonpath`](../stations/drivers.md#driver-path). `testerkit validate` doesn't find this one.
+There is no `drivers` folder in the project folder, the one with `testerkit.yaml`. Move it there, or name its parent folder in [`pythonpath`](../stations/drivers.md#driver-path).
 
 **`could not be loaded: module 'drivers' has no attribute 'DMMM'`**
 The class name in the station file is misspelled. Correct `driver`.

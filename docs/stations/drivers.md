@@ -62,15 +62,19 @@ A role with a `resource_name` and no driver, on the role or in its definition, g
 
 Write it in the station file, or in the [instrument definition](instrument-definitions.md) to use it for every instrument of that model. The station file wins if both have one.
 
-pytest has to find your `drivers` folder. Add the project folder to its search path, [`pythonpath`](https://docs.pytest.org/en/stable/reference/reference.html#confval-pythonpath):
+In a project with a [`testerkit.yaml`](../reference/project-file.md), the project folder is importable, so `drivers/` needs no setting, and neither does any other module or package in that folder. This holds in a test run and in every `testerkit` command.
+
+The project folder is searched last, after the `pythonpath` entries, the installed packages and the standard library. A module of yours with the name of one of those, such as `serial.py`, is not the one that is imported: give it another name.
+
+A module in another folder, such as `src/`, needs pytest's [`pythonpath`](https://docs.pytest.org/en/stable/reference/reference.html#confval-pythonpath):
 
 ```toml
 # pyproject.toml
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = ["src"]
 ```
 
-Otherwise the run stops before the first test (the path is shortened):
+A driver that can't be found stops the run before the first test (the path is shortened):
 
 ```text
 ERROR: stations/bench_01.yaml: instruments.dmm.driver: driver 'drivers.bench.DMM' could not be loaded: No module named 'drivers'

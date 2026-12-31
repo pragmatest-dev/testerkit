@@ -86,7 +86,7 @@ fixtures/buck_3v3_bench.yaml: fixture 'buck_3v3_bench' connection 'vout_measure'
 | `ground` | the return |
 | `reference` | a voltage reference |
 
-A run doesn't use the type. The [System designer](../operator-ui/designer.md), the page for drawing a fixture's wiring, does: it connects `ground` pins to the low terminals of the instruments, and treats the other types alike.
+A run doesn't use the type, and neither does the [System designer](../operator-ui/designer.md), the page for drawing a fixture's wiring: you connect each pin yourself, a `ground` pin too.
 
 ## Pins in results
 

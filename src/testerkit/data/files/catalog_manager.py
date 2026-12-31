@@ -39,7 +39,11 @@ from testerkit.data.files.catalog import (
 )
 from testerkit.data.files.models import FILE_METADATA_SCHEMA_VERSION
 from testerkit.data.page_cursor import CursorKey
-from testerkit.models.data_options import FileOptions
+
+# The live stream-frame relay: how frames are batched on their way to the catalog service.
+_FRAME_BATCH_ROWS = 256  # batch size: a batch is sent when it has this many frames
+_FRAME_MAX_WAIT_SECONDS = 0.05  # longest time a frame waits for its batch to fill
+_FRAME_QUEUE_MAX = 1024  # frames waiting to be sent before the oldest is dropped
 
 
 class FilesCatalogManager(DaemonManager):
@@ -303,25 +307,23 @@ class _FrameTransport:
             warn(f"Files frame relay do_put failed (non-fatal): {exc}", stacklevel=2)
 
 
-def open_frame_relay(files_dir: Path, options: FileOptions | None = None) -> PushRelay | None:
+def open_frame_relay(files_dir: Path) -> PushRelay | None:
     """Start a non-blocking frame relay iff a catalog daemon is already serving.
 
     Resolved ONCE per stream (not per chunk). Returns ``None`` when no daemon
     runs — the common no-subscriber / benchmark case — so the writer's hot path
     skips all frame work. Never spawns a daemon. The shared :class:`PushRelay`
     owns the queue + drain + drop-oldest overflow; :class:`_FrameTransport`
-    supplies the frame codec + held ``do_put``. Coalescing tuning comes from
-    ``options`` (testerkit.yaml ``files:``).
+    supplies the frame codec + held ``do_put``.
     """
     if not is_running(files_dir):
         return None
-    opts = options or FileOptions()
     transport = _FrameTransport(acquire(files_dir))
     return PushRelay(
         flush=transport.flush,
-        max_weight=opts.frame_push_max_rows,
-        max_wait=opts.frame_push_max_wait,
-        queue_max=opts.frame_push_queue_max,
+        max_weight=_FRAME_BATCH_ROWS,
+        max_wait=_FRAME_MAX_WAIT_SECONDS,
+        queue_max=_FRAME_QUEUE_MAX,
         thread_name="files-frame-relay",
         on_close=lambda: release(files_dir),
     )

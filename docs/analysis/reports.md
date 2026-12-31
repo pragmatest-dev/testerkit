@@ -37,6 +37,14 @@ if a reading must differ from 3.3 V, look for `3.3` in `limit_nominal` and
 `NE` (not equal) in `limit_comparator`. A blank `limit_low` and `limit_high`
 doesn't mean there was no limit.
 
+`-f` always writes a file. For a script, `--json` prints what `-f json` writes to standard output and makes no file:
+
+```bash
+testerkit show ec0b3300 --json
+```
+
+It can't be combined with `-f` or `-o`.
+
 PDF needs an extra package:
 
 ```bash

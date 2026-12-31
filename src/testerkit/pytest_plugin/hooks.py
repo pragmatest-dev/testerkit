@@ -446,6 +446,7 @@ from testerkit.store import (
     read_yaml,
     station_base_chain,
 )
+from testerkit.utils.paths import make_importable
 
 if TYPE_CHECKING:
     from testerkit.execution.sites import ResolvedSite
@@ -2918,6 +2919,8 @@ _FOLDER_KEPT: pytest.StashKey[bool] = pytest.StashKey()
 def _keep_project_folder(config: pytest.Config) -> None:
     """Find the run's one project folder and keep it for everything the run does (Y284).
 
+    The folder is importable for the run, behind everything else in ``sys.path``.
+
     The nearest ``testerkit.yaml`` at or above the folder pytest was started in, else at or
     above pytest's root folder. Two different projects stop the run. Both are put back when
     pytest is done with *config*, also after a start that failed. A second call does nothing.
@@ -2937,7 +2940,16 @@ def _keep_project_folder(config: pytest.Config) -> None:
     _restore_env(PROJECT_FOLDER_ENV, None if folder is None else str(folder))
     token = set_project_root(folder)
     config.add_cleanup(lambda: reset_project_root(token))
+    # pytest's own ``pythonpath`` has been added by now, so nothing is added twice.
+    # The folder is appended: whatever was found before is still found first.
+    if folder is not None and make_importable(folder):
+        config.add_cleanup(lambda: _drop_import_folder(folder))
     config.stash[_FOLDER_KEPT] = True
+
+
+def _drop_import_folder(folder: Path) -> None:
+    with suppress(ValueError):
+        sys.path.remove(str(folder))
 
 
 @pytest.hookimpl(tryfirst=True)

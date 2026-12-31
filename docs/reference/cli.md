@@ -478,6 +478,7 @@ Show details for a specific test run.
 | `--data-dir` | `text` | Results directory |
 | `-f`/`--format` | `{html, pdf, json, csv}` | Generate report in format |
 | `-o`/`--output` | `text` | Output file or directory |
+| `--json` | `flag` | Print the JSON report to standard output; writes no file. |
 | `-t`/`--template` | `text` | Report template name  *(default: `default`)* |
 | `--env` | `flag` | Show environment snapshot |
 | `-v`/`--verbose` | `flag` | Show each step's full step_path (and the run's parquet file) as a location locator |

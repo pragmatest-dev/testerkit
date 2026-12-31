@@ -52,8 +52,6 @@ These keys work in tests started with `pytest` and in scripts that connect to a 
 
 TesterKit looks for files only in the current place. Files saved before a change stay where they are, and their links stop working until you set the old place again or move the files.
 
-The keys `frame_push_max_rows`, `frame_push_max_wait` and `frame_push_queue_max` are accepted, but have no effect today.
-
 ## Session settings
 
 A [session](sessions.md) is the period from when a program starts using TesterKit until it finishes. If the program dies, TesterKit closes the session for it. On the same computer it does so when no process of the session is alive, and these settings are not used. An unfinished run is ended separately: see [Crash behavior](data-stores.md#crash-behavior).

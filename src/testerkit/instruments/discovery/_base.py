@@ -29,7 +29,7 @@ import abc
 import logging
 from typing import Any
 
-from testerkit.models.instrument import InstrumentInfo
+from testerkit.models.instrument import InstrumentInfo, SearchProblem
 
 logger = logging.getLogger(__name__)
 
@@ -65,6 +65,10 @@ class _Discovery(abc.ABC):
     def get_info(self, resource_name: str) -> InstrumentInfo | None:
         """Query identity for a specific resource."""
 
+    def _search_problem(self, found: list[str]) -> SearchProblem | None:
+        """What kept a scan that returned *found* from searching all it should."""
+        return None
+
 
 class InstrumentDiscovery(_Discovery):
     """Discovery plugin for instruments; ``station setup`` and ``testerkit discover`` scan it."""
@@ -90,11 +94,17 @@ def list_protocols() -> list[str]:
 
 
 def check_import(module: str, install_hint: str) -> None:
-    """Check if an optional dependency is available."""
+    """Check if an optional dependency is available.
+
+    *install_hint* is the error only when *module*'s own package is not installed; any other
+    failure of the import is raised as it is.
+    """
     try:
         __import__(module)
-    except ImportError as e:
-        raise ImportError(install_hint) from e
+    except ModuleNotFoundError as e:
+        if e.name and (module == e.name or module.startswith(f"{e.name}.")):
+            raise ImportError(install_hint) from e
+        raise
 
 
 def is_standard_idn(idn_response: str) -> bool:
@@ -147,9 +157,16 @@ def _iter_protocols(
     return result
 
 
+def _not_searched(exc: ImportError) -> SearchProblem:
+    """The problem of a source whose package is missing."""
+    return SearchProblem(searched=False, message=f"Not searched. {exc}")
+
+
 def discover(
     protocols: list[str] | None = None,
     plugin_class: type[_Discovery] = InstrumentDiscovery,
+    *,
+    problems: dict[str, SearchProblem] | None = None,
 ) -> dict[str, list[str]]:
     """Scan the discovery plugins for resource names.
 
@@ -157,6 +174,7 @@ def discover(
         protocols: Plugin names to scan, or None for every registered plugin of
             *plugin_class*.
         plugin_class: ``InstrumentDiscovery`` (default) or ``FixtureDiscovery``.
+        problems: Filled with plugin name to why it could not search.
 
     Returns:
         Dict mapping plugin name to the resource names found.
@@ -165,7 +183,11 @@ def discover(
     for name, proto in _iter_protocols(protocols, plugin_class):
         try:
             results[name] = proto.discover()
+            if problems is not None and (problem := proto._search_problem(results[name])):
+                problems[name] = problem
         except Exception as exc:
+            if problems is not None and isinstance(exc, ImportError):
+                problems[name] = _not_searched(exc)
             logger.debug("Discovery protocol %s failed: %s", name, exc)
             results[name] = []
     return results
@@ -186,6 +208,8 @@ def get_info(protocol: str, resource_name: str) -> InstrumentInfo | None:
 def discover_and_identify(
     protocols: list[str] | None = None,
     plugin_class: type[_Discovery] = InstrumentDiscovery,
+    *,
+    problems: dict[str, SearchProblem] | None = None,
 ) -> dict[str, list[tuple[str, InstrumentInfo | None]]]:
     """Scan the discovery plugins and query each resource's identity.
 
@@ -195,8 +219,30 @@ def discover_and_identify(
     for name, proto in _iter_protocols(protocols, plugin_class):
         try:
             resources = proto.discover()
-            results[name] = [(r, proto.get_info(r)) for r in resources]
+            if problems is not None and (problem := proto._search_problem(resources)):
+                problems[name] = problem
+        except Exception as exc:
+            if problems is not None and isinstance(exc, ImportError):
+                problems[name] = _not_searched(exc)
+            logger.debug("Discovery protocol %s failed: %s", name, exc)
+            results[name] = []
+            continue
+        try:
+            results[name] = [(r, _identify(proto, r, problems)) for r in resources]
         except Exception as exc:
             logger.debug("Discovery protocol %s failed: %s", name, exc)
             results[name] = []
     return results
+
+
+def _identify(
+    proto: _Discovery, resource_name: str, problems: dict[str, SearchProblem] | None
+) -> InstrumentInfo | None:
+    """The identity of a resource that was found. A missing package leaves it unidentified."""
+    try:
+        return proto.get_info(resource_name)
+    except ImportError as exc:
+        if problems is not None:
+            problems[proto.name] = SearchProblem(searched=True, message=f"Not identified. {exc}")
+        logger.debug("Discovery protocol %s could not identify: %s", proto.name, exc)
+        return None

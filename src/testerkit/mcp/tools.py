@@ -102,6 +102,7 @@ from testerkit.models.config_problem import (
     problem,
 )
 from testerkit.models.definition_files import SaveResult
+from testerkit.models.instrument import SearchProblem
 from testerkit.models.names_and_units import (
     find_project_root,
     project_folder,
@@ -1357,12 +1358,14 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
             None scans all registered protocols.
 
     Returns:
-        Discovered instruments grouped by protocol with identity info.
+        Discovered instruments with identity info, and under ``problems`` each protocol
+        that could not search.
     """
     try:
         from testerkit.instruments.discovery import discover_and_identify, list_protocols
 
-        results = discover_and_identify(protocols)
+        problems: dict[str, SearchProblem] = {}
+        results = discover_and_identify(protocols, problems=problems)
 
         from testerkit.store import list_catalog_entries
 
@@ -1403,6 +1406,7 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
             "protocols_scanned": list(results.keys()),
             "available_protocols": list_protocols(),
             "resources": discovered,
+            "problems": {name: problem.model_dump() for name, problem in problems.items()},
         }
 
     except ConfigError as exc:
