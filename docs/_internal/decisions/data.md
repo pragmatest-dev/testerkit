@@ -203,13 +203,16 @@ Event files are named by writer (#356), not process, so each new file records it
 its header when it is created. The header entry is `testerkit.process`, holding `{"pid": 41872, "started_at":
 "2026-12-30T14:03:07.250000+00:00"}`; *why (owner, 2026-12-31):* one entry like the header's other structured
 entries, and `testerkit.` says TesterKit reports it. A file with the Arrow end marker (written when its log closes
-and at the UTC date change) is finished. A file without one may still grow only while that process runs and is no
-younger than the file; otherwise its writer crashed and the file is finished as far as it got. 0.7 files keep the
-process id in their names, e.g. `…-41872_0001.arrow`, and are checked by it as before. The forwarder still sends a
-growing file's complete batches as they come; the check only decides whether to come back for more (forwarder) and
-whether a folder is kept as "being written" or "unreadable" (`data prune`).
+and when it moves to a new file after the UTC date change) is finished. A file without one may still grow only
+while that process runs and is no younger than the file; otherwise its writer crashed and the file is finished as
+far as it got. 0.7 files keep the process id in their names, e.g. `…-41872_0001.arrow`, and are checked by it as
+before. The forwarder still sends a growing file's complete batches as they come; the check only decides whether to
+come back for more (forwarder) and whether a folder is kept as "being written" or "unreadable" (`data prune`).
 *Why (owner, A):* the same test as today, read from the header instead of the name; names stay short with one
-identity, and it works for a folder copied from another computer. *Not built yet: #356.*
+identity, and it works for a folder copied from another computer.
+*Note (2026-12-31, review):* a folder copied from another computer whose writer's process id is in use there stays
+"may be written" until that process ends or the writer's next file exists; it costs a kept folder and a later note,
+never rows.
 
 **Y362 – A 0.7 event file and a new one are told apart by the file's header, not its name.** A file whose header
 holds the process entry (Y361) is new; one without it is a 0.7 file, and its process id comes from its name. Names
@@ -217,7 +220,7 @@ stay `{session}-{writer8}_{n}.arrow`, e.g. `3f2a1b0c-…-9c1b7e22_0.arrow`, even
 digits (`…-12345678_0.arrow`, which also fits a 0.7 process id). Prune, promote, the clean-up sweep and the
 forwarder's order read only the session and the order, so they treat both kinds alike.
 *Why (owner, A):* no new naming rule, one small read only for files without an end marker, and the header is
-already written for Y361. *Not built yet: #356.*
+already written for Y361.
 
 **Y367 – A channel sample names the driver method it came from: `driver_method` (2026-12-29).** It replaces
 `source_method` in channel files and in the event that starts a channel. It holds the method or attribute the
