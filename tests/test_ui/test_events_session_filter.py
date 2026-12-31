@@ -107,15 +107,18 @@ def test_a_limit_of_nothing_returns_no_events(limit: int, monkeypatch: pytest.Mo
         def __init__(self, **_: Any) -> None:
             pass
 
-        def events(self, **_: Any) -> list[dict[str, Any]]:
-            return [{"event_type": "session.started"}]
+        def _page(self, *, limit: int, **_: Any) -> tuple[list[dict[str, Any]], None]:
+            return ([{"event_type": "session.started"}] if limit > 0 else []), None
+
+        def _count(self, **_: Any) -> int:
+            return 1
 
         def close(self) -> None:
             pass
 
     monkeypatch.setattr(event_store, "EventStore", Store)
 
-    assert events_query(limit=limit) == {"events": [], "count": 0}
+    assert events_query(limit=limit) == {"events": [], "total": 1}
 
 
 async def test_the_first_visit_reads_since_in_the_browser_zone(

@@ -11,7 +11,7 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.index_wait import IndexStatus, indexes_being_built
 from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_prompts, prompts_ready
 from testerkit.ui.shared.services import LaunchSite, get_running_runs, get_running_sites
-from testerkit.ui.shared.theme import load_theme
+from testerkit.ui.shared.theme import load_theme, theme_switch
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +121,7 @@ def create_sidebar() -> ui.left_drawer:
 
         # Navigation
         with ui.column().classes("pt-2 gap-0 w-full"):
-            ui.label("Navigation").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
+            ui.label("Navigation").classes("text-xs text-menu-muted px-3 pb-0.5")
 
             _nav_item("/", "dashboard", "Dashboard")
             _nav_item("/launch", "play_arrow", "Launch Test")
@@ -129,15 +129,15 @@ def create_sidebar() -> ui.left_drawer:
             _nav_item("/metrics", "analytics", "Metrics")
             _nav_item("/explore", "scatter_plot", "Measurements")
 
-            ui.separator().classes("bg-menu-line my-1.5")
-            ui.label("Data stores").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
+            ui.separator().classes("bg-menu-line my-1")
+            ui.label("Data stores").classes("text-xs text-menu-muted px-3 pb-0.5")
 
             _nav_item("/events", "notifications", "Events")
             _nav_item("/channels", "signal_cellular_alt", "Channels")
             _nav_item("/files", "folder", "Files")
 
-            ui.separator().classes("bg-menu-line my-1.5")
-            ui.label("Configuration").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
+            ui.separator().classes("bg-menu-line my-1")
+            ui.label("Configuration").classes("text-xs text-menu-muted px-3 pb-0.5")
 
             _nav_item("/designer", "design_services", "System Designer", experimental=True)
             _nav_item("/stations", "settings_input_hdmi", "Stations")
@@ -150,10 +150,12 @@ def create_sidebar() -> ui.left_drawer:
             _nav_item("/profiles", "layers", "Profiles")
             _nav_item("/project/edit", "tune", "Project")
 
-            ui.separator().classes("bg-menu-line my-1.5")
-            ui.label("Documentation").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
+            ui.separator().classes("bg-menu-line my-1")
+            ui.label("Documentation").classes("text-xs text-menu-muted px-3 pb-0.5")
 
             _nav_item("/docs", "menu_book", "Documentation")
+
+        theme_switch()
 
     return drawer
 

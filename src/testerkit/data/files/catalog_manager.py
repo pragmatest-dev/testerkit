@@ -31,12 +31,14 @@ from testerkit.data._flight_query import (
 )
 from testerkit.data._flight_subscribe import subscribe
 from testerkit.data._push_relay import PushRelay
+from testerkit.data._sql_helpers import older_than
 from testerkit.data.files.catalog import (
     CATALOG_ARROW_SCHEMA,
     FRAME_ARROW_SCHEMA,
     FRAMES_DB,
 )
 from testerkit.data.files.models import FILE_METADATA_SCHEMA_VERSION
+from testerkit.data.page_cursor import CursorKey
 from testerkit.models.data_options import FileOptions
 
 
@@ -149,14 +151,42 @@ def list_artifacts(
     session_id: str | None = None,
     run_id: str | None = None,
     limit: int = 50,
+    after: CursorKey | None = None,
 ) -> list[dict[str, Any]]:
     """Return catalog rows newest-first, optionally filtered.
 
     ``uri`` returns the single matching artifact; ``session_id`` /
     ``run_id`` filter the listing. SQL is built here, inside the files
     store, so callers (HTTP API, MCP tool) never touch the catalog
-    table directly.
+    table directly. ``after`` gives only the rows after that one in the list: its
+    ``created_at`` and uri.
     """
+    clauses = _artifact_clauses(uri, session_id, run_id)
+    if after is not None:
+        clauses.append(older_than("created_at", "uri", after[0], str(after[1])))
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    return query_catalog(
+        files_dir,
+        f"SELECT * FROM file_catalog {where} "
+        f"ORDER BY created_at DESC NULLS LAST, uri DESC LIMIT {int(limit)}",
+    )
+
+
+def count_artifacts(
+    files_dir: Path,
+    *,
+    uri: str | None = None,
+    session_id: str | None = None,
+    run_id: str | None = None,
+) -> int:
+    """How many catalog rows match the filters of :func:`list_artifacts`."""
+    clauses = _artifact_clauses(uri, session_id, run_id)
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    rows = query_catalog(files_dir, f"SELECT COUNT(*) AS n FROM file_catalog {where}")
+    return int(rows[0]["n"]) if rows else 0
+
+
+def _artifact_clauses(uri: str | None, session_id: str | None, run_id: str | None) -> list[str]:
     clauses = []
     if uri:
         clauses.append(f"uri = '{_sql_str(uri)}'")
@@ -164,11 +194,7 @@ def list_artifacts(
         clauses.append(f"session_id = '{_sql_str(session_id)}'")
     if run_id:
         clauses.append(f"run_id = '{_sql_str(run_id)}'")
-    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
-    return query_catalog(
-        files_dir,
-        f"SELECT * FROM file_catalog {where} ORDER BY created_at DESC LIMIT {int(limit)}",
-    )
+    return clauses
 
 
 def push_artifact(files_dir: Path, row: dict[str, Any]) -> None:

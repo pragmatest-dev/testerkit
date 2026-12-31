@@ -1858,6 +1858,9 @@ _HTTP_CONVENTIONS = [
     "`18446744073709551615`, is sent as text with its digits.",
     "A query parameter the route does not list is refused with `400`.",
     "A list that takes `limit` returns at most that many rows.",
+    "A list that takes `cursor` gives the newest entries first. Its `total` says how many match "
+    "the filters, and its `next_cursor`, sent back as `cursor` with the same filters, reads the "
+    "older ones. The last page has no `next_cursor`.",
     "Every error is an `application/problem+json` body (RFC 9457).",
     "While an index is built, a route that reads it waits up to 10 seconds, then answers `503` "
     "with `Retry-After`, `files_read` and `files_total`.",

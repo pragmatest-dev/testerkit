@@ -1875,7 +1875,7 @@ def query_events(
 ) -> dict[str, Any]:
     """Browse the event log with optional filters.
 
-    Returns ``{"events": [...], "count": int}``. See
+    Returns ``{"events": [...]}``, with ``next_cursor`` when there are older ones. See
     :func:`testerkit.mcp.tools.events_query` for filter semantics.
     """
     from testerkit.mcp.tools import events_query
@@ -1886,6 +1886,7 @@ def query_events(
         role,
         since,
         limit,
+        with_total=False,
         data_dir=resolve_data_dir(),
     )
 
@@ -1903,7 +1904,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
 def query_sessions() -> dict[str, Any]:
     """List known sessions (``session.started`` events).
 
-    Returns ``{"sessions": [...], "count": int}``. Each entry is a
+    Returns ``{"sessions": [...]}``, the newest 100. Each entry is a
     SessionStarted event dict — ``session_id``, ``client``,
     ``occurred_at``, ``station_hostname``, ``operator_name``, etc.
     See :func:`format_session_label` for the operator-readable
@@ -1911,7 +1912,7 @@ def query_sessions() -> dict[str, Any]:
     """
     from testerkit.mcp.tools import sessions_query
 
-    return sessions_query(data_dir=resolve_data_dir())
+    return sessions_query(with_total=False, data_dir=resolve_data_dir())
 
 
 def list_channels() -> list[ChannelDescriptor]:

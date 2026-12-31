@@ -92,7 +92,7 @@ def test_every_day_cell_drills_to_exactly_its_row_count_at_a_non_zero_offset(
                     "input_set_code": cell.input_set_code,
                     "day": cell.day,
                     "station_hostname": cell.station_hostname,
-                    "outcome": cell.measurement_outcome,
+                    "measurement_outcome": cell.measurement_outcome,
                 }
             )
             rows = q.input_set_values(request)

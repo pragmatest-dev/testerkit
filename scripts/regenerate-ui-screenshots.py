@@ -392,7 +392,7 @@ def _main_pages() -> int:
                     [TESTERKIT, "runs", "--json", "--outcome", "failed", "--limit", "1"],
                     cwd=project,
                 )
-            )
+            )["runs"]
             shots = [
                 replace(s, url=s.url.replace("{FAILED_RUN}", runs[0]["run_id"])) for s in PAGE_SHOTS
             ]

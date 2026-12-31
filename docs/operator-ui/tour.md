@@ -49,6 +49,8 @@ The sidebar has these groups:
 
 The sidebar marks the section of the page you are on. In a window 1180 pixels wide or narrower it is folded away, and the menu button at the top left opens it. Many files can be [changed in the browser](editing.md).
 
+The last line of the sidebar switches between light and dark: **Device** follows the setting of your computer or phone, **Light** and **Dark** stay as chosen. It starts on **Light**. The browser remembers the choice, so each computer has its own, and nothing is saved in the project. Reports and their PDFs are always light, and a dark page turns light while it prints.
+
 ## File status
 
 The lists under **Configuration** use the same words:

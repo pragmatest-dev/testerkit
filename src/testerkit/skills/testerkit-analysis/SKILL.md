@@ -32,7 +32,7 @@ are evidence, not proof of a cause. Use `testerkit show` for an individual run's
 
 ```bash
 testerkit metrics yield --station-hostname bench_01 --since 7d --json
-testerkit metrics pareto --group-by step --top 5
+testerkit metrics pareto --group-by step --top-n 5
 testerkit metrics ppk --uut-part-number PN-1042 --min-samples 30
 testerkit metrics trend --period week
 testerkit metrics retest

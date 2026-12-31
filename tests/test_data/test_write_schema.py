@@ -157,6 +157,21 @@ class TestRoundTripExplicitSchema:
         assert meas_struct.field("value").type == pa.float64()
         assert meas_struct.field("limit_low").type == pa.float64()
 
+    def test_get_vectors_preserves_input_names(self, tmp_path, monkeypatch):
+        params = {
+            "vin": 3.3,
+            "reference_instrument": "meter",
+            "heater_resource": "load",
+            "switch_channel": 2,
+            "sense_uut_pin": "A1",
+            "supply_fixture_connection": "J4",
+        }
+        backend = ParquetBackend(data_dir=tmp_path)
+        monkeypatch.setattr(backend, "get_measurements", lambda run_id: [{"inputs": params.copy()}])
+
+        [stored] = backend.get_vectors("r1")
+        assert stored["params"] == params
+
     def test_dynamic_columns_round_trip(self, tmp_path):
         """Vector params survive the write path in the nested inputs IO list."""
         from testerkit.data.backends._row_helpers import decode_io_structs
@@ -170,7 +185,7 @@ class TestRoundTripExplicitSchema:
         v = TestVector(
             index=0,
             measurements=[m],
-            params={"voltage": 5.0, "mode": "fast"},
+            params={"voltage": 5.0, "mode": "fast", "switch_channel": 2},
         )
         s = TestStep(name="test_v", vectors=[v])
         run = TestRun(
@@ -193,7 +208,7 @@ class TestRoundTripExplicitSchema:
         assert len(rows) == 3
         vec_rows = [r for r in rows if r["record_type"] == "vector"]
         assert len(vec_rows) == 1
-        assert decode_io_structs(vec_rows[0]["inputs"]) == {"voltage": 5.0, "mode": "fast"}
+        assert decode_io_structs(vec_rows[0]["inputs"]) == v.params
         assert [m["name"] for m in vec_rows[0]["measurements"]] == ["voltage"]
         for rt in ("run", "step"):
             rt_rows = [r for r in rows if r["record_type"] == rt]

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
 
 from testerkit.execution._state import SessionInput, set_session_inputs
+from testerkit.execution.identity import ReportedIdentity
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.profiles import (
     install_session_inputs,
@@ -21,7 +22,8 @@ from testerkit.execution.value_sources import VALUE_SOURCES_ENV, read_value_sour
 from testerkit.models.project import ProjectConfig
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import set_prompt_handler
-from testerkit.pytest_plugin.helpers import VALUE_SOURCES_KEY
+from testerkit.pytest_plugin import hooks
+from testerkit.pytest_plugin.helpers import UNIT_IDENTITY_KEY, VALUE_SOURCES_KEY
 
 _PROJECT = ProjectConfig(
     name="p", required_inputs={"cable": PromptConfig(message="Cable?", prompt_type="text")}
@@ -126,25 +128,41 @@ def _identity_source(tmp_path: Path, sent: dict[str, Any], **given: Any) -> str 
 
 
 @pytest.mark.parametrize("word", ["agent", "agent_relayed"])
-def test_a_serial_or_part_number_an_agent_sent_is_not_saved_as_entered(
-    tmp_path: Path, word: str
-) -> None:
-    typed = {"uut_serial_entered": True}
-    assert _identity_source(tmp_path, {"uut_serial_number": word}, **typed) == word
-    assert _identity_source(tmp_path, {"uut_serial_numbers": word}, **typed) == word  # a site
+def test_a_part_number_an_agent_sent_is_saved_with_its_word(tmp_path: Path, word: str) -> None:
     assert _identity_source(tmp_path, {"uut_part_number": word}, uut_part_number="PN") == word
 
 
 def test_the_serial_decides_the_one_word_for_both_numbers(tmp_path: Path) -> None:
-    both = {"uut_serial_number": "agent_relayed", "uut_part_number": "agent"}
-    typed: dict[str, Any] = {"uut_serial_entered": True, "uut_part_number": "PN"}
-    assert _identity_source(tmp_path, both, **typed) == "agent_relayed"
-    # A person gave the serial number; the agent sent only the part number.
-    assert _identity_source(tmp_path, {"uut_part_number": "agent"}, **typed) == "entered"
+    sent = {"uut_part_number": "agent"}
+    given: dict[str, Any] = {"uut_serial_source": "operator", "uut_part_number": "PN"}
+    assert _identity_source(tmp_path, sent, **given) == "operator"
 
 
-def test_entered_and_reported_stay_as_they_were(tmp_path: Path) -> None:
-    assert _identity_source(tmp_path, {}, uut_serial_entered=True) == "entered"
-    assert _identity_source(tmp_path, {}, uut_part_number="PN") == "entered"
-    sent = {"uut_serial_number": "agent", "uut_part_number": "agent"}
+@pytest.mark.parametrize(("ci", "word"), [(None, "operator"), ("1", "config")])
+def test_a_given_part_number_is_the_operators_or_in_ci_the_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ci: str | None, word: str
+) -> None:
+    set_prompt_handler(lambda config: "asked")  # never reached: nothing here asks
+    if ci is not None:
+        monkeypatch.setenv("CI", ci)
+    assert _identity_source(tmp_path, {}, uut_part_number="PN") == word
+
+
+def test_a_reported_identity_stays_reported(tmp_path: Path) -> None:
+    sent = {"uut_part_number": "agent"}
     assert _identity_source(tmp_path, sent, uut_reported=True, uut_part_number="PN") == "reported"
+
+
+@pytest.mark.parametrize("word", ["agent", "operator"])
+def test_a_site_saves_who_answered_its_serial_prompt_in_the_parent(
+    monkeypatch: pytest.MonkeyPatch, word: str
+) -> None:
+    monkeypatch.setenv("CI", "1")  # the site gets a variable: it must not turn into "config"
+    monkeypatch.setenv("TESTERKIT_UUT_SERIAL_NUMBER", "SN-SITE")
+    monkeypatch.setattr(hooks, "is_worker_mode", lambda: True)
+    monkeypatch.setattr(hooks, "get_current_site_index", lambda: 1)
+    config = _Config(stash={VALUE_SOURCES_KEY: {"uut_serial_numbers.1": word}})
+
+    hooks._resolve_unit_serial(cast(Any, config), None, ReportedIdentity(), orchestrator=False)
+
+    assert config.stash[UNIT_IDENTITY_KEY].serial_source == word

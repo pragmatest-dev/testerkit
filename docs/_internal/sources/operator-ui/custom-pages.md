@@ -7,9 +7,10 @@ Code:
 - src/testerkit/ui/shared/layout.py
 - src/testerkit/cli/serve_cmd.py
 - src/testerkit/connect.py
-Decisions: Y258, Y298, Y403
+Decisions: Y258, Y298, Y403, Y406
 Claims:
 - the names, the classes made from them, the chart theme and the defaults for tabs and fields: src/testerkit/ui/shared/theme.py and ui/static/theme.css; which functions bring the styles: tests/test_ui/test_theme.py
+- the light and dark switch comes with create_layout (create_sidebar calls theme_switch); a page without it has no saved choice applied, so it stays light: src/testerkit/ui/shared/layout.py and theme.py
 - the white cards on a grey page, the radius and shadow names, which have no Tailwind class: theme.css and class_names() in theme.py
 - which files are loaded, and what happens to a page that fails: custom.py, load_project_pages
 - "the readings of both": event_binding.py, ui_channel_data (keyed by the channel name only)

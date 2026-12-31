@@ -10,10 +10,29 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Added
+
+- The operator UI can be dark. The last line of the sidebar chooses **Device**, **Light** or **Dark**; it starts on Light, and the browser remembers the choice. A page of your own with fixed colours can be hard to read in dark: use the [named colours](docs/operator-ui/custom-pages.md#colours-and-fonts).
+
 ### Changed
 
 - Event files are named `{session_id}-{writer8}_{n}.arrow` in place of `{session_id}-{pid}.arrow`: one set of files for each writer, so a writer never overwrites another's. A file now also ends at the UTC date change, and its header entry `testerkit.process` names the writing process. Files saved by 0.7 are still read ([#356](https://github.com/pragmatest-dev/testerkit/issues/356), Y360, Y361, Y362).
-- **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword or an old field name, passed or read, is an error that gives the new one. The rows of the metrics have the new names also in the answers of the HTTP API and the AI tools and in `--json`, where a program that reads them has to change. Saved data, requests, the column headings and the commands' options stay as they are.
+- **Breaking:** `uut_identity_source` says who or what gave the serial number or part number, in the same words as other saved values ([#231](https://github.com/pragmatest-dev/testerkit/issues/231), Y280): `operator`, `agent_relayed`, `agent`, `config` or `reported`, no longer `entered`. A number given by an option or a variable in a CI job is `config`, and a prompt that an AI agent answers is `agent_relayed` or `agent`. Runs saved before still say `entered`, so a filter for `operator` doesn't find them.
+- **Breaking:** the queries of runs, events, sessions, files and metrics are closer over the HTTP API, the AI tools and the commands ([#382](https://github.com/pragmatest-dev/testerkit/issues/382), Y144, Y218). Runs, events, sessions and files have `total`, and a `next_cursor` that reads the older entries as `cursor` with the same filters; sessions take `limit`. Events take `until`, in UTC. Runs take `since`, `until`, `profile_id` and `sequence_id` over the HTTP API and the AI tools too, and `testerkit runs` takes `--profile-id` and `--sequence-id`. Events are listed in the order they were saved. They still differ in how a command reads a date or a time without an offset (local time), in what `testerkit metrics pareto` shows, and in how many runs a command lists. What scripts and programs have to change:
+
+  | Where | Old | New |
+  |---|---|---|
+  | `testerkit runs --json` | a list | `{"runs": [...], "total": ...}` |
+  | `testerkit runs --refused --json` | a list | `{"summary": ..., "runs": [...]}` |
+  | answers of events and sessions | `count` | `total` |
+  | `GET /api/active` | had `count` | only `active_runs` |
+  | times in `testerkit runs --json` | `2026-12-25 20:41:19-07:00` | `2026-12-25T20:41:19-07:00` |
+  | `testerkit metrics pareto` | `--top` | `--top-n` |
+  | the raw readings of a cell (`input-set-values`), and `InputSetValuesRequest` | `outcome` | `measurement_outcome` |
+  | `testerkit_runs` action `get` | `{"run": {...}}`, the run's facts and its file's path | what `GET /api/runs/{run_id}` returns: the run with its steps and readings, without `run` around it and without the path |
+  | `testerkit_runs` action `get` for a run that doesn't exist | `{"run": null}` | an error, as over the HTTP API |
+
+- **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword or an old field name, passed or read, is an error that gives the new one. The rows of the metrics have the new names also in the answers of the HTTP API and the AI tools and in `--json`, where a program that reads them has to change. This change itself leaves saved data, requests, the column headings and the commands' options as they are; other entries rename some of those, such as `--uut-serial` to `--uut-serial-number`.
 
   | Where | Old | New |
   |---|---|---|
@@ -218,7 +237,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - **Breaking:** `testerkit.connect()` uses the same station and addresses as a test run on that computer. Before, it took the station file's addresses also on a second bench, so a script could control the first bench's instrument. Now the station asset with this computer's `hostname` replaces them, and an asset that leaves out an address stops it, also with `mock=True`. Without a name, it chooses as a run does: the computer's `hostname` before `default_station`, or the only station. Refused now, as in a run: a station that is only a base, a mistake in any station or asset file of the project, and, without a name, a mistake in any profile and files that disagree about this computer. These raise `ConfigError`, also when no station can be chosen. A name with no station file still raises `FileNotFoundError`.
 - **Breaking:** an AI agent's start that sends `inputs`, a serial number or a part number has to say in `relayed` which of them it only passes on from a person (`testerkit_run`, and `POST /api/runs` with `started_by: agent`). `[]` means the agent chose them all. Without it the start is refused ([#250](https://github.com/pragmatest-dev/testerkit/issues/250), Y282).
 - **Breaking:** `testerkit_prompts` needs `answered_by` to answer a prompt: `agent_relayed` for a person's answer that the agent passes on, `agent` for its own. There is no default, and `operator` is refused over MCP ([#250](https://github.com/pragmatest-dev/testerkit/issues/250)).
-- **Breaking:** a saved value says who or what gave it: `operator`, `agent_relayed`, `agent`, `auto_answer`, `code` or `config`. Required inputs were all saved as `operator`; one given by a CI job is now `config`, and an answer an agent passes on is `agent_relayed`. In a run an agent started, `uut_identity_source` is `agent` or `agent_relayed` instead of `entered` for a serial or part number the agent sent, so a filter on `entered` finds fewer runs ([#250](https://github.com/pragmatest-dev/testerkit/issues/250), Y280).
+- **Breaking:** a saved value says who or what gave it: `operator`, `agent_relayed`, `agent`, `auto_answer`, `code` or `config`. Required inputs were all saved as `operator`; one given by a CI job is now `config`, and an answer an agent passes on is `agent_relayed`. In a run an agent started, `uut_identity_source` is `agent` or `agent_relayed` for a serial or part number the agent sent ([#250](https://github.com/pragmatest-dev/testerkit/issues/250), Y280).
 - **Breaking:** a value from `params:` or `sweeps:` of a sequence or a profile is saved with the source `config`, where it was saved as `code`, so a filter on `source_method = "code"` finds fewer values. A value that `configure()` replaces is `code`, and an answer handed to a step with `{output: ...}` keeps the source of the answer. Data saved by 0.7 keeps what it says ([#349](https://github.com/pragmatest-dev/testerkit/issues/349), Y280).
 - A cleanup step that waits for an instrument says which run holds it, and that `reserve:` keeps the instrument until cleanup has ended. Before, it waited without a word while the output stayed on. Messages about an instrument in use also give the run ID of the holder when it is known.
 - **Breaking:** a `limit` on one of the `required_inputs` in `testerkit.yaml` is an error. It was accepted and never checked, so any answer passed. Remove it; to judge an answer, ask for it in a step with `prompt:`.
@@ -301,6 +320,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- The runs index keeps inputs and outputs with names such as `switch_channel` and `heater_resource`. Reading vectors from Parquet also keeps those inputs ([#412](https://github.com/pragmatest-dev/testerkit/issues/412)).
 - A chart's axis no longer starts or ends with a number of 16 digits, such as `3.1073973343483576` on **Measurements** ([#414](https://github.com/pragmatest-dev/testerkit/issues/414)). An end worked out from the data has no label.
 - A station or fixture given by file path (`--station-definition config/bench2.yaml`) has its section in the run configuration, with the files of that path and its `base:` files. Before, a file outside `stations/` or `fixtures/` had no section, and a file with the name of one inside was recorded as that one ([#409](https://github.com/pragmatest-dev/testerkit/issues/409)).
 - A record in a channel keeps every field ([#175](https://github.com/pragmatest-dev/testerkit/issues/175), Y311). A field that a later write added was lost without a message, a write that left one out stopped the test with a `KeyError`, and an empty first value fixed the field as text.

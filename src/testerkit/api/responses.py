@@ -63,7 +63,17 @@ class RunResponse(RunRow):
     )
 
 
-class RunsListResponse(BaseModel):
+class PageResponse(BaseModel):
+    """What every list that is answered in pages carries beside its entries (Y218 (182))."""
+
+    total: int = Field(description="How many entries match the filters, over all pages.")
+    next_cursor: str | None = Field(
+        default=None,
+        description="Give it as `cursor` to get the next page; left out on the last page.",
+    )
+
+
+class RunsListResponse(PageResponse):
     """``GET /runs`` — list of recent runs (denormalized run-level summaries)."""
 
     runs: list[RunResponse]
@@ -128,7 +138,6 @@ class ActiveRunsResponse(BaseModel):
     """``GET /active`` — currently-tracked runs."""
 
     active_runs: list[ActiveRun]
-    count: int
 
 
 # ---------------------------------------------------------------------------
@@ -512,26 +521,24 @@ class FileCatalogRow(BaseModel):
     attributes: str | None
 
 
-class FilesCatalogResponse(BaseModel):
+class FilesCatalogResponse(PageResponse):
     """``GET /files/catalog`` — catalog rows, newest first."""
 
     files: list[FileCatalogRow]
 
 
-class EventsResponse(BaseModel):
-    """``GET /events`` — matching events, oldest first."""
+class EventsResponse(PageResponse):
+    """``GET /events`` — the newest matching events, oldest first."""
 
     # Free-form: each event type has its own payload fields.
     events: Annotated[list[dict[str, Any]], SPELLED]
-    count: int
 
 
-class SessionsResponse(BaseModel):
+class SessionsResponse(PageResponse):
     """``GET /sessions`` — the ``session.started`` event of each listed session."""
 
     # Free-form: an event, payload fields and all.
     sessions: Annotated[list[dict[str, Any]], SPELLED]
-    count: int
 
 
 class SessionDetailResponse(BaseModel):

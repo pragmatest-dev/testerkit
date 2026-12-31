@@ -54,7 +54,7 @@ An AI agent [connected to TesterKit](../ai-agents/connect-an-agent.md) reads eve
 }
 ```
 
-The answer has the matching events under `events` and their number under `count`. Without a `limit`, it has the latest 100. If `count` is 100, set a higher `limit`.
+The answer has the events under `events` and the number that match under `total`. Without a `limit`, it has the latest 100. When there are older ones, the answer has a `next_cursor`: the same call with it as `cursor` reads them.
 
 The [HTTP API](../reference/http-api.md) has the same filters at `/api/events`.
 

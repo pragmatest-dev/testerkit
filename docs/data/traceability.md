@@ -30,9 +30,11 @@ A run has the unit's serial number, part number, revision and lot number. If nob
 `uut_identity_source` says where the identity came from:
 
 - `reported`: the unit's own driver read it.
-- `entered`: it was scanned, typed or given on the command line.
-- `config`: only the part number is known, copied from the part file.
-- `agent_relayed` or `agent`: an AI assistant sent the number when it [started the run](../ai-agents/agent-runs.md#values-from-an-assistant). It passed on your number, or chose it itself. The serial number decides when it was given, else the part number.
+- `operator`: a person scanned it, typed it or gave it on the command line or in a variable.
+- `config`: only the part number is known, copied from the part file, or a CI job gave the number with an option or a variable.
+- `agent_relayed` or `agent`: an AI assistant sent the number when it [started the run](../ai-agents/agent-runs.md#values-from-an-assistant), or answered the prompt for it. It passed on your number, or chose it itself.
+
+A serial number that was given decides the word, else the part number does. Runs saved by 0.7 say `entered` where a person or a CI job gave the number.
 
 [Unit identity](../runs/unit-identity.md) explains how the serial number is found.
 

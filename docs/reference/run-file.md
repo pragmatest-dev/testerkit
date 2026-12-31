@@ -35,7 +35,7 @@ These have the same value on every row of the file. A column without a type is t
 | `run_outcome`, `run_message` | the [outcome](../runs/outcomes.md), and the reason if there is one |
 | `site_index` (int64), `site_name` | the [site](../fixtures/sites.md), counted from 0 |
 | `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` | the [unit](../runs/unit-identity.md) |
-| `uut_identity_source` | where its identity came from: `reported`, `entered`, `config`, `agent_relayed` or `agent` |
+| `uut_identity_source` | where its identity came from: `reported`, `operator`, `agent_relayed`, `agent` or `config`; `entered` in runs saved by 0.7 |
 | `part_definition`, `part_name`, `part_revision` | the [part](../parts/parts.md) file |
 | `station_definition`, `station_name`, `station_location`, `station_manufacturer`, `station_model` | the [station](../stations/stations.md) file |
 | `station_serial_number` | the station's [asset](../stations/assets.md) |

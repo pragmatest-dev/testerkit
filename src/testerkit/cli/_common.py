@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import configparser
+import re
 import shlex
 import sys
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Protocol, TypeVar
+from typing import Annotated, Any, Protocol, TypeVar, get_args, get_origin
 
 import click
+from pydantic.fields import FieldInfo
 
 from testerkit.config_errors import ConfigError
 from testerkit.store import definition_snapshot
@@ -28,6 +30,19 @@ class Argument(click.Argument):
 
     def get_help_record(self, ctx: click.Context) -> tuple[str, str]:
         return self.make_metavar(ctx), self.help or ""
+
+
+def plain_text(text: str) -> str:
+    """*text* without its Markdown marks, which a terminal shows as they are."""
+    return re.sub(r"^ *```.*\n", "", text, flags=re.MULTILINE).replace("``", "").replace("`", "")
+
+
+def help_of(annotation: Any) -> str:
+    """The description of a parameter, from its annotation (:mod:`testerkit.api.params`)."""
+    for extra in get_args(annotation)[1:] if get_origin(annotation) is Annotated else ():
+        if isinstance(extra, FieldInfo) and extra.description:
+            return plain_text(extra.description)
+    return ""
 
 
 def argument(name: str, **attrs: Any) -> Callable[[_Command], _Command]:

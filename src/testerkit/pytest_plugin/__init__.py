@@ -256,7 +256,7 @@ def _build_run_metadata(config: pytest.Config, get: Callable[[str], Any]) -> dic
     identity = config.stash.get(UNIT_IDENTITY_KEY, UnitIdentity())
     return build_run_metadata(
         uut_reported=identity.reported,
-        uut_serial_entered=identity.serial_entered,
+        uut_serial_source=identity.serial_source,
         value_sources=config.stash.get(VALUE_SOURCES_KEY, {}),
         uut_serial=config.getoption("--uut-serial-number"),
         uut_part_number=config.getoption("--uut-part-number"),
@@ -643,8 +643,9 @@ def _part_for(
 def mock_instruments(_testerkit_mock_instruments) -> bool:
     """Return whether to use mock instruments instead of real hardware.
 
-    A run with mocks on starts only in ``development``; ``--test-phase development`` runs a
-    profile of another phase with them.
+    A run with mocks on starts only in a phase with ``require_real_hardware: false``, as
+    ``development`` is by default; ``--test-phase development`` runs a profile of another phase
+    with them.
     """
     return _testerkit_mock_instruments
 
