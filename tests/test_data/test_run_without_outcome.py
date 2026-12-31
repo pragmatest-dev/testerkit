@@ -122,7 +122,7 @@ def test_every_reader_gives_the_same_outcome(
 
     only = ("--uut-serial-number", serial)
     assert listed in _cli("runs", *only).split()
-    assert json.loads(_cli("runs", "--json", *only))[0]["outcome"] == stored
+    assert json.loads(_cli("runs", "--json", *only))["runs"][0]["outcome"] == stored
     assert (serial in _cli("runs", "--outcome", "done", *only)) == (stored == "done")
     printed = _cli("show", run_id)
     assert f"  Outcome: {shown}\n" in printed

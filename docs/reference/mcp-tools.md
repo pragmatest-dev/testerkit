@@ -167,12 +167,14 @@ Query events from the event store.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
+| <a id="cursor"></a>`cursor` | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 | <a id="event_type"></a>`event_type` | string |  |  | Only events of this type, such as `session.started`. |
 | <a id="limit"></a>`limit` | integer | `100` |  | How many entries the answer has at most; the newest ones are given. |
 | <a id="testerkit_events-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="role"></a>`role` | string |  |  | Only events of the instrument with this role. |
 | <a id="testerkit_events-session_id"></a>`session_id` | string |  |  | Only events of this session, by its full id. |
 | <a id="since"></a>`since` | string |  |  | Only events after this time, as an ISO 8601 time. |
+| <a id="until"></a>`until` | string |  |  | Only events up to this time, itself included, as an ISO 8601 time; a date includes that day. |
 
 ### `testerkit_files`
 
@@ -180,6 +182,7 @@ List FileStore artifacts (blobs, waveforms, streaming captures).
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
+| <a id="testerkit_files-cursor"></a>`cursor` | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 | <a id="testerkit_files-limit"></a>`limit` | integer | `50` |  | How many entries the answer has at most; the newest ones are given. |
 | <a id="testerkit_files-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_files-run_id"></a>`run_id` | string |  |  | Only files of this run. |
@@ -198,18 +201,24 @@ The evidence for why a reading failed.
 
 ### `testerkit_runs`
 
-Query the runs table — denormalized run-level summaries.
+Query the runs table — denormalized run-level summaries, newest first.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="testerkit_runs-action"></a>`action` | string | `list` |  | What to do: `list` the runs, `get` one, or list the `refused` ones that could not be shown. |
+| <a id="testerkit_runs-cursor"></a>`cursor` | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
+| <a id="testerkit_runs-include_incomplete"></a>`include_incomplete` | boolean | `false` |  | Also gives the steps that are running or have not started. |
 | <a id="testerkit_runs-limit"></a>`limit` | integer | `50` |  | How many entries the answer has at most; the newest ones are given. |
 | <a id="outcome"></a>`outcome` | object |  |  | Only runs with this result: `passed`, `failed`, `errored`, `skipped`, `done`, `terminated` or `aborted`. |
+| <a id="profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |
 | <a id="testerkit_runs-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_runs-run_id"></a>`run_id` | string |  |  | For `get`: the run's id, or a start of it that only one run has. |
+| <a id="sequence_id"></a>`sequence_id` | string |  |  | Only runs of this sequence. |
+| <a id="testerkit_runs-since"></a>`since` | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_runs-station_definition"></a>`station_definition` | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
 | <a id="station_hostname"></a>`station_hostname` | string |  |  | Only runs on the station with this computer name. |
 | <a id="testerkit_runs-test_phase"></a>`test_phase` | string |  |  | Only runs of this phase. |
+| <a id="testerkit_runs-until"></a>`until` | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_runs-uut_lot_number"></a>`uut_lot_number` | string |  |  | Only runs of this lot. |
 | <a id="testerkit_runs-uut_part_number"></a>`uut_part_number` | string |  |  | Only runs of this part number. |
 | <a id="testerkit_runs-uut_serial_number"></a>`uut_serial_number` | string |  |  | Only runs of this unit. |
@@ -220,6 +229,8 @@ List known sessions with metadata.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
+| <a id="testerkit_sessions-cursor"></a>`cursor` | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
+| <a id="testerkit_sessions-limit"></a>`limit` | integer | `100` |  | How many entries the answer has at most; the newest ones are given. |
 | <a id="testerkit_sessions-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 
 ### `testerkit_steps`
@@ -246,15 +257,15 @@ Query manufacturing-test analytics.
 | <a id="testerkit_metrics-action"></a>`action` | string | required |  | What to compute: `yield`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`. |
 | <a id="min_samples"></a>`min_samples` | integer | `10` |  | How many readings a measurement must have to be listed. |
 | <a id="period"></a>`period` | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
-| <a id="profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |
+| <a id="testerkit_metrics-profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |
 | <a id="testerkit_metrics-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="readings"></a>`readings` | string | `first` | `first`, `last`, `all` | Which readings count when a unit was measured more than once: its `first` ever, its `last` or `all`. |
-| <a id="sequence_id"></a>`sequence_id` | string |  |  | Only runs of this sequence. |
+| <a id="testerkit_metrics-sequence_id"></a>`sequence_id` | string |  |  | Only runs of this sequence. |
 | <a id="testerkit_metrics-since"></a>`since` | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_metrics-station_hostname"></a>`station_hostname` | string |  |  | Only runs on the station with this computer name. |
 | <a id="testerkit_metrics-test_phase"></a>`test_phase` | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="top_n"></a>`top_n` | integer | `10` |  | How many of the most frequent failures are listed. |
-| <a id="until"></a>`until` | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
+| <a id="testerkit_metrics-until"></a>`until` | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_metrics-uut_lot_number"></a>`uut_lot_number` | string |  |  | Only runs of this lot. |
 | <a id="testerkit_metrics-uut_part_number"></a>`uut_part_number` | string |  |  | Only runs of this part number. |
 
@@ -320,7 +331,7 @@ Raw measurement rows of one cell, from a `testerkit_input_set_cells` row.
 | <a id="limit_high"></a>`limit_high` | number |  |  | Only readings that were judged with this upper limit. |
 | <a id="limit_low"></a>`limit_low` | number |  |  | Only readings that were judged with this lower limit. |
 | <a id="testerkit_input_set_values-measurement_name"></a>`measurement_name` | string | required |  | Name of the measurement. |
-| <a id="testerkit_input_set_values-outcome"></a>`outcome` | string |  |  | Only readings with this result, such as `failed`. |
+| <a id="measurement_outcome"></a>`measurement_outcome` | string |  |  | Only readings with this result, such as `failed`. |
 | <a id="testerkit_input_set_values-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_input_set_values-sequence_id"></a>`sequence_id` | string |  |  | Only this sequence. |
 | <a id="testerkit_input_set_values-since"></a>`since` | string | required |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |

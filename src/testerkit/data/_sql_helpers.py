@@ -11,6 +11,19 @@ _ESCAPE = "\\"
 _WILDCARD_CHARS = frozenset({"*", "?"})
 
 
+def older_than(time_column: str, key_column: str, time: str | None, key: str) -> str:
+    """The rows that come after ``(time, key)`` in a list ordered
+    ``time_column DESC NULLS LAST, key_column DESC``."""
+    value = f"'{sql_escape(key)}'"
+    if time is None:
+        return f"({time_column} IS NULL AND {key_column} < {value})"
+    at = f"'{sql_escape(time)}'"
+    return (
+        f"({time_column} < {at} OR ({time_column} = {at} AND {key_column} < {value}) "
+        f"OR {time_column} IS NULL)"
+    )
+
+
 def sql_escape(value: str) -> str:
     """Escape single quotes in SQL string literals."""
     return value.replace("'", "''")

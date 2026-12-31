@@ -11,6 +11,7 @@ See [Launch requests](../runs/launch-requests.md).
 - A whole number outside the signed 64-bit range, such as a register value of `18446744073709551615`, is sent as text with its digits.
 - A query parameter the route does not list is refused with `400`.
 - A list that takes `limit` returns at most that many rows.
+- A list that takes `cursor` gives the newest entries first. Its `total` says how many match the filters, and its `next_cursor`, sent back as `cursor` with the same filters, reads the older ones. The last page has no `next_cursor`.
 - Every error is an `application/problem+json` body (RFC 9457).
 - While an index is built, a route that reads it waits up to 10 seconds, then answers `503` with `Retry-After`, `files_read` and `files_total`.
 
@@ -291,11 +292,11 @@ See [Launch requests](../runs/launch-requests.md).
 
 List currently running tests.
 
-Returns: an object with `active_runs`, `count`.
+Returns: an object with `active_runs`.
 
 ### `GET /api/runs`
 
-List recent test runs, newest first.
+List test runs, newest first.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
@@ -306,9 +307,14 @@ List recent test runs, newest first.
 | <a id="get-apiruns-station_definition"></a>`station_definition` | query | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
 | <a id="station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apiruns-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase. |
-| <a id="outcome"></a>`outcome` | query | object |  |  | Only runs with this result. |
+| <a id="outcome"></a>`outcome` | query | object |  |  | Only runs with this result: `passed`, `failed`, `errored`, `skipped`, `done`, `terminated` or `aborted`. |
+| <a id="get-apiruns-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
+| <a id="sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
+| <a id="since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
+| <a id="until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
+| <a id="cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 
-Returns: an object with `runs`.
+Returns: an object with `total`, `next_cursor`, `runs`.
 
 ### `POST /api/runs`
 
@@ -468,8 +474,8 @@ Query channel data.
 |---|---|---|---|---|---|
 | <a id="channel_id"></a>`channel_id` | path | string | required |  | Name of the channel, such as `scope.ch1_waveform`. |
 | <a id="get-apichannelschannel_id-session_id"></a>`session_id` | query | string |  |  | Only samples of this session. |
-| <a id="since"></a>`since` | query | string |  |  | Only samples from this time on, as an ISO 8601 time. |
-| <a id="until"></a>`until` | query | string |  |  | Only samples up to this time, as an ISO 8601 time. |
+| <a id="get-apichannelschannel_id-since"></a>`since` | query | string |  |  | Only samples from this time on, as an ISO 8601 time. |
+| <a id="get-apichannelschannel_id-until"></a>`until` | query | string |  |  | Only samples up to this time, as an ISO 8601 time. |
 | <a id="get-apichannelschannel_id-last_n"></a>`last_n` | query | integer |  |  | Only the newest samples, at most this many. |
 | <a id="max_points"></a>`max_points` | query | integer |  |  | Reduce the answer to at most this many samples that keep the shape of the curve. |
 | <a id="instrument_role"></a>`instrument_role` | query | string |  |  | Only samples that the instrument with this role read. |
@@ -491,8 +497,10 @@ Query events from the event store.
 | <a id="role"></a>`role` | query | string |  |  | Only events of the instrument with this role. |
 | <a id="get-apievents-since"></a>`since` | query | string |  |  | Only events after this time, as an ISO 8601 time. |
 | <a id="get-apievents-limit"></a>`limit` | query | integer | `100` |  | How many entries the answer has at most; the newest ones are given. |
+| <a id="get-apievents-cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
+| <a id="get-apievents-until"></a>`until` | query | string |  |  | Only events up to this time, itself included, as an ISO 8601 time; a date includes that day. |
 
-Returns: an object with `events`, `count`.
+Returns: an object with `total`, `next_cursor`, `events`.
 
 ### `GET /api/files`
 
@@ -512,14 +520,20 @@ List FileStore artifacts from the catalog.
 | <a id="get-apifilescatalog-session_id"></a>`session_id` | query | string |  |  | Only files that this session saved. |
 | <a id="get-apifilescatalog-run_id"></a>`run_id` | query | string |  |  | Only files of this run. |
 | <a id="get-apifilescatalog-limit"></a>`limit` | query | integer | `50` |  | How many entries the answer has at most; the newest ones are given. |
+| <a id="get-apifilescatalog-cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 
-Returns: an object with `files`.
+Returns: an object with `total`, `next_cursor`, `files`.
 
 ### `GET /api/sessions`
 
 List known sessions.
 
-Returns: an object with `sessions`, `count`.
+| Parameter | In | Type | Default | Allowed | Meaning |
+|---|---|---|---|---|---|
+| <a id="get-apisessions-limit"></a>`limit` | query | integer | `100` |  | How many entries the answer has at most; the newest ones are given. |
+| <a id="get-apisessions-cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
+
+Returns: an object with `total`, `next_cursor`, `sessions`.
 
 ### `GET /api/sessions/{session_id}`
 
@@ -596,7 +610,7 @@ Top failure modes.
 | <a id="get-apimetricspareto-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
 | <a id="get-apimetricspareto-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricspareto-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
-| <a id="sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
+| <a id="get-apimetricspareto-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="get-apimetricspareto-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="get-apimetricspareto-since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="get-apimetricspareto-until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -795,7 +809,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="inputsetvaluesrequest-limit_high"></a>`limit_high` | float or None |  | Only readings that were judged with this upper limit. |
 | <a id="inputsetvaluesrequest-limit_low"></a>`limit_low` | float or None |  | Only readings that were judged with this lower limit; when any of the three limit fields is given, one that is left out must be empty in the reading. |
 | <a id="inputsetvaluesrequest-measurement_name"></a>`measurement_name` | str | required | Name of the measurement. |
-| <a id="inputsetvaluesrequest-outcome"></a>`outcome` | str or None |  | Only readings with this result, such as `failed`. |
+| <a id="inputsetvaluesrequest-measurement_outcome"></a>`measurement_outcome` | str or None |  | Only readings with this result, such as `failed`. |
 | <a id="inputsetvaluesrequest-sequence_id"></a>`sequence_id` | str or None |  | Only this sequence. |
 | <a id="inputsetvaluesrequest-since"></a>`since` | date | required | First day of the period, `YYYY-MM-DD`, in the local time of each station. |
 | <a id="inputsetvaluesrequest-station_hostname"></a>`station_hostname` | str or None |  | Only the station with this computer name. |

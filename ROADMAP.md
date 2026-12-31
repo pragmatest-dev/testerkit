@@ -117,13 +117,10 @@ case there.
 - **Just-ended runs.** For about 0.2 s after `/runs/{run_id}/status` says `ended`,
   `/runs/{run_id}` can be a 404 or lack inputs, outputs and instruments. Decide: status says
   `ended` only once the run is stored, or the run route waits.
-- **Errors.** Negative `limit` or `top_n` and extreme dates are a 500; MCP `testerkit_runs(action="get")` answers
-  `null` for an unknown run; a launch naming a sequence that does not exist returns 200 and later
+- **Errors.** Negative `limit` or `top_n` and extreme dates are a 500; a launch naming a sequence that does not exist returns 200 and later
   says only "usage error".
-- **One convention (Y144).** Paging everywhere as `limit` + `cursor` in, `next_cursor` + `total` out
-  (Y218 (182)); `since` / `until` meaning the same day on every route, then on `/runs`; the `outcome`
-  filter on input-set values named as the field it filters; no `file_path` in MCP
-  `testerkit_runs(action="get")`.
+- **One convention (Y144).** `since` / `until` meaning the same day on every route and command,
+  then `since` / `until` on sessions and files (#382).
 
 ### Later — strategic but not pre-1.0
 

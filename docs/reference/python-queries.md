@@ -29,7 +29,7 @@ The ended runs of one project, grouped by what they used and by unit.
 
 #### `RunsQuery.count`
 
-`RunsQuery.count(*, include_incomplete: bool = False, test_phase: str | list[str] | None = None, uut_part_number: str | list[str] | None = None, station_hostname: str | list[str] | None = None, uut_lot_number: str | list[str] | None = None, profile_id: str | list[str] | None = None, sequence_id: str | list[str] | None = None, outcome: str | list[str] | None = None, since: str | None = None, until: str | None = None) → int`
+`RunsQuery.count(*, include_incomplete: bool = False, test_phase: str | list[str] | None = None, uut_part_number: str | list[str] | None = None, station_hostname: str | list[str] | None = None, uut_lot_number: str | list[str] | None = None, profile_id: str | list[str] | None = None, sequence_id: str | list[str] | None = None, outcome: str | list[str] | None = None, since: str | None = None, until: str | None = None, uut_serial_number: str | list[str] | None = None, station_definition: str | list[str] | None = None) → int`
 
 Total number of runs matching the same filters as `list_recent`.
 

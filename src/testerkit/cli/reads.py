@@ -8,20 +8,19 @@ from __future__ import annotations
 
 import inspect
 import json
-import re
 import types
 from collections.abc import Callable
 from typing import Annotated, Any, Literal, Union, get_args, get_origin
 
 import click
 from pydantic import TypeAdapter, ValidationError
-from pydantic.fields import FieldInfo
 from pydantic_core import to_jsonable_python
 
-from testerkit.cli._common import Argument
+from testerkit.cli._common import Argument, help_of, plain_text
 from testerkit.cli._time import (
     format_ts,
     resolve_since_until,
+    resolve_until,
     utc_from_variable,
     utc_or_variable,
 )
@@ -30,6 +29,7 @@ from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.measurement_text import number_text
+from testerkit.data.page_cursor import CursorError
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
 from testerkit.data.step_names import with_files
 from testerkit.mcp.reads import READ_TOOLS
@@ -38,14 +38,21 @@ from testerkit.models.config_problem import is_problem
 # A required one of these is the command's argument; every other parameter is an option.
 _ARGUMENTS = frozenset({"run_id", "channel_id", "type", "id"})
 
-# The one option that is an instant. The others named ``since``/``until`` are station calendar
+# The options that are instants. The others named ``since``/``until`` are station calendar
 # days and pass through as given.
-_INSTANTS = {("events", "since")}
+_INSTANTS = {("events", "since"): resolve_since_until, ("events", "until"): resolve_until}
 
-_INSTANT_HELP = (
-    "Only events after this time.  Accepts a relative duration (e.g. '7d', '4h', '30m') or an "
-    "ISO date/datetime.  Bare values are local time unless --utc is set."
+# The reads whose answer has a ``total``, which only ``--json`` prints.
+_COUNTED = ("events", "sessions", "files")
+
+_INSTANT_FORMS = (
+    "Accepts a relative duration (e.g. '7d', '4h', '30m') or an ISO date/datetime.  Bare values "
+    "are local time unless --utc is set."
 )
+_INSTANT_HELP = {
+    "since": f"Only events after this time.  {_INSTANT_FORMS}",
+    "until": f"Only events up to this time; a date alone includes that day.  {_INSTANT_FORMS}",
+}
 
 # A long list is cut here in the plain output, with a line saying how many are left.
 _ROWS = 40
@@ -112,19 +119,6 @@ _TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
         ),
     ),
 }
-
-
-def _plain(text: str) -> str:
-    """*text* without its Markdown marks, which a terminal shows as they are."""
-    return re.sub(r"^ *```.*\n", "", text, flags=re.MULTILINE).replace("``", "").replace("`", "")
-
-
-def _help_of(annotation: Any) -> str:
-    """The description of a parameter, from its annotation."""
-    for extra in get_args(annotation)[1:] if get_origin(annotation) is Annotated else ():
-        if isinstance(extra, FieldInfo) and extra.description:
-            return _plain(extra.description)
-    return ""
 
 
 def _help_text(description: str) -> str:
@@ -203,7 +197,7 @@ def _parameter(
 
 def _command(tool: str, function: Callable[..., Any]) -> click.Command:
     name = tool.removeprefix("testerkit_").replace("_", "-")
-    description = _plain(inspect.getdoc(function) or "").partition("\nReturns:\n")[0].strip()
+    description = plain_text(inspect.getdoc(function) or "").partition("\nReturns:\n")[0].strip()
     signature = inspect.signature(function, eval_str=True)
     # ``match`` and ``open`` take a project root, where its definitions are; the other tools take
     # a project only to find its data folder, which the command line names with ``--data-dir``.
@@ -215,10 +209,10 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
         if parameter.name == "project" and reads_data:
             params.append(click.Option(["--data-dir", "data_dir"], help="Results directory"))
             continue
-        help_text = _help_of(parameter.annotation)
+        help_text = help_of(parameter.annotation)
         instant = (name, parameter.name) in _INSTANTS
         param, readers[parameter.name] = _parameter(
-            name, parameter, _INSTANT_HELP if instant else help_text
+            name, parameter, _INSTANT_HELP[parameter.name] if instant else help_text
         )
         params.append(param)
     if any(command == name for command, _ in _INSTANTS):
@@ -227,7 +221,7 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
                 ["--utc", "utc_mode"],
                 is_flag=True,
                 callback=utc_or_variable,
-                help="Display timestamps in UTC and read bare --since values as UTC.",
+                help="Display timestamps in UTC and read bare --since and --until values as UTC.",
             )
         )
     params.append(click.Option(["--json", "as_json"], is_flag=True, help="Output as JSON"))
@@ -237,21 +231,31 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
         utc = given.pop("utc_mode", None)
         if utc is None:  # a command without --utc
             utc = utc_from_variable()
-        for command, parameter_name in _INSTANTS:
+        asked: dict[str, str | None] = {}
+        for (command, parameter_name), resolve in _INSTANTS.items():
+            if command == name:
+                asked[parameter_name] = given[parameter_name]
             if command == name and given[parameter_name]:
                 try:
-                    given[parameter_name] = resolve_since_until(given[parameter_name], utc=utc)
+                    given[parameter_name] = resolve(given[parameter_name], utc=utc)
                 except ValueError as exc:
                     raise click.BadParameter(str(exc)) from None
         data_dir = given.pop("data_dir", None)
         arguments = {key: readers[key](value) for key, value in given.items()}
+        extra: dict[str, Any] = {"asked": asked} if asked else {}
+        if name in _COUNTED:
+            extra["with_total"] = as_json
         try:
-            result = _read(name, function, arguments, reads_data, data_dir)
+            result = _read(name, function, arguments, reads_data, data_dir, extra)
+        except CursorError as exc:
+            raise click.BadParameter(str(exc), param_hint="--cursor") from None
         except AmbiguousRunIdError as exc:
             raise click.ClickException(str(exc)) from None
         _answer(name, result, as_json=as_json, utc=utc)
 
     command = click.Command(name, params=params, callback=run, help=_help_text(description))
+    if name == "input-set-values":
+        command = _renamed("--outcome", "--measurement-outcome")(command)
     if "site_index" in signature.parameters:
         note = ", the number of the site (the first is 0)"
         command = _renamed("--site", "--site-index", note)(command)
@@ -264,6 +268,7 @@ def _read(
     arguments: dict[str, Any],
     reads_data: bool,
     data_dir: str | None,
+    extra: dict[str, Any],
 ) -> dict[str, Any]:
     """What the MCP tool returns: its own function, or for a data folder the same ``*_tool``."""
     from testerkit.data._flight_errors import FlightPermanentError
@@ -275,7 +280,7 @@ def _read(
 
         folder = resolve_data_dir(data_dir)
         read = getattr(tools, f"{function.__name__}_tool")
-        return read(**arguments, data_dir=folder)
+        return read(**arguments, **extra, data_dir=folder)
     except FlightPermanentError as exc:
         raise click.ClickException(str(exc)) from None
 

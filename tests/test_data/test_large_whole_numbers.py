@@ -236,7 +236,7 @@ def test_json_that_is_sent_has_the_digits_as_text() -> None:
     for answer in (row.model_dump(mode="json"), json.loads(row.model_dump_json())):
         assert answer["inputs"] == answer["outputs"] == sent
     assert row.model_dump()["outputs"] == values
-    events = EventsResponse(events=[{"outputs": values}], count=1)
+    events = EventsResponse(events=[{"outputs": values}], total=1)
     assert events.model_dump(mode="json")["events"] == [{"outputs": sent}]
 
 

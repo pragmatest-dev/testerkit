@@ -119,6 +119,23 @@ AttributeError: YieldRow has no 'part'; it is now 'uut_part_number'
 
 Some options and environment variables of `pytest` and `testerkit` have new names too, such as `--station-definition` and `--uut-serial-number`. An old one is an error that gives the new one.
 
+## Queries
+
+0.8.0 brings the queries of the HTTP API, the AI tools and the commands closer together. Change the scripts and programs that read these:
+
+| Where | 0.7 | 0.8.0 |
+|---|---|---|
+| `testerkit runs --json` | a list of runs | an object with the list under `runs`, and `total` |
+| `testerkit runs --refused --json` | a list of runs | an object with `summary` and `runs` |
+| answers of events and sessions | `count`, the number of entries returned | `total`, the number that match the filters |
+| `GET /api/active` | had `count` | only `active_runs` |
+| times in `testerkit runs --json` | `2026-12-25 20:41:19-07:00` | `2026-12-25T20:41:19-07:00` |
+| `testerkit_runs` action `get` | `{"run": {...}}` | the run with its steps and readings, as `GET /api/runs/{run_id}` returns it; an unknown run is an error |
+| `testerkit metrics pareto` | `--top` | `--top-n` |
+| the raw readings of a cell (`input-set-values`) | `outcome`, `--outcome` | `measurement_outcome`, `--measurement-outcome` |
+
+An old option or parameter is an error that gives the new one.
+
 ## Limits and numbers
 
 From 0.8.0, these change what a file means. Check them even when `validate` passes:
