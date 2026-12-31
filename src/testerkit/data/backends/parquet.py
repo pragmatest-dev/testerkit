@@ -85,11 +85,6 @@ from testerkit.data.schemas import (
 
 logger = logging.getLogger(__name__)
 
-# Suffix patterns that identify signal-path metadata keys among an
-# inputs/outputs IO entry name. A key ending in one of these suffixes is
-# metadata, not a stimulus value.
-_STIMULUS_SUFFIXES = ("_instrument", "_resource", "_channel", "_uut_pin", "_fixture_connection")
-
 # Outcome priority for deterministic worst-case selection from a set.
 # Lower rank = worse outcome. Ties (same rank) pick the same "worst" value.
 OUTCOME_RANK: dict[str, int] = {"failed": 0, "errored": 1, "skipped": 2, "passed": 3}
@@ -132,16 +127,6 @@ def _earlier_run_file(date_dir: Path, timestamp: str, run_id: str, serial: str) 
     except (OSError, pa.ArrowException):
         return None
     return old if run_id in ids else None
-
-
-def _is_stimulus_key(name: str) -> bool:
-    """True if ``name`` is stimulus signal-path metadata, not a param value."""
-    return any(name.endswith(s) for s in _STIMULUS_SUFFIXES)
-
-
-def _params_from_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
-    """Split decoded inputs into vector params (drop stimulus signal-path keys)."""
-    return {k: v for k, v in inputs.items() if not _is_stimulus_key(k)}
 
 
 def _build_parquet_metadata(
@@ -541,7 +526,7 @@ class ParquetBackend:
                     "part_definition": m.get("part_definition"),
                     "station_definition": m.get("station_definition"),
                 }
-                vector_info["params"] = _params_from_inputs(m.get("inputs") or {})
+                vector_info["params"] = dict(m.get("inputs") or {})
                 vectors_seen[key] = vector_info
 
         return list(vectors_seen.values())
