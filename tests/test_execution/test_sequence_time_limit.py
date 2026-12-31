@@ -44,7 +44,7 @@ TESTS = textwrap.dedent(
             with subtests.test(i=i):
                 with open("log", "a") as handle:
                     handle.write(str(i))
-                time.sleep(1.5)
+                time.sleep(30)
 
     def test_ok(context):
         pass
@@ -351,7 +351,7 @@ def test_a_debugger_turns_a_sequences_clock_off(sequence_clock: SequenceClock) -
 
 def test_a_sequences_time_limit_leaves_a_loop_of_subtests(pytester: pytest.Pytester) -> None:
     test = "tests/test_rail.py::test_blocks"
-    write(pytester, f"timeout_seconds: 0.4\nsteps:\n{step('a', test)}")
+    write(pytester, f"timeout_seconds: 1.5\nsteps:\n{step('a', test)}")
     _, _, rows = run(pytester, want=1)
     assert outcomes(rows) == {"a": "errored"}
     assert (pytester.path / "log").read_text() == "0"
