@@ -201,6 +201,11 @@ def format_file_size(size_bytes: int) -> str:
     return f"{size_bytes / (1024 * 1024 * 1024):.2f} GB"
 
 
+def format_percent(part: int, whole: int) -> str:
+    """``part`` of ``whole`` as a whole percentage, rounded; "—" when there is no whole."""
+    return f"{part / whole:.0%}" if whole else "—"
+
+
 def format_number(value: Any, *, precision: int = 6) -> str:
     """Render a measurement/limit number without IEEE-754 display noise.
 
@@ -1784,6 +1789,27 @@ def status_row_fields(
     }
 
 
+TableSort = tuple[str, bool]
+"""A sorted column's name and whether it is descending."""
+
+
+def table_sort(table: ui.table) -> TableSort | None:
+    """The sort the viewer chose on a :func:`data_table`; ``None`` for the default order."""
+    by = table.pagination.get("sortBy")
+    return (str(by), bool(table.pagination.get("descending"))) if by else None
+
+
+def sort_from_url(column: str, direction: str, allowed: Collection[str]) -> TableSort | None:
+    """``?sort=<column>&dir=asc|desc``; ``None`` for a column that does not sort."""
+    return (column, direction == "desc") if column in allowed else None
+
+
+def sort_url_params(sort: TableSort | None) -> dict[str, str]:
+    """A sort as :func:`push_url_state` takes it."""
+    column, descending = sort or ("", False)
+    return {"sort": column, "dir": ("desc" if descending else "asc") if column else ""}
+
+
 def data_table(
     columns: list[dict],
     rows: list[dict],
@@ -1792,7 +1818,9 @@ def data_table(
     on_row_click: Callable[[dict], Any] | None = None,
     time_columns: list[str] | None = None,
     total_rows: int | None = None,
-    fetch_page: Callable[[int, int], tuple[list[dict], int]] | None = None,
+    fetch_page: Callable[[int, int, TableSort | None], tuple[list[dict], int]] | None = None,
+    sort: TableSort | None = None,
+    on_sort: Callable[[TableSort | None], None] | None = None,
 ) -> ui.table:
     """Canonical TesterKit table — every list view goes through this.
 
@@ -1819,6 +1847,10 @@ def data_table(
             we install a ``v-html`` body-cell slot for these so the
             global browser-local-time sweep can pick them up.
 
+    With ``fetch_page``, a click on a sortable heading sorts all rows: it is called with
+    ``(page, rows_per_page, sort)`` and a new sort starts at page 1. ``sort`` is the one
+    the table opens with; ``on_sort`` is told each new one.
+
     Returns the underlying ``ui.table`` so callers can attach extra
     slots (badge cells, etc.) when needed.
     """
@@ -1834,11 +1866,13 @@ def data_table(
     # Two modes:
     #   * ``fetch_page`` provided → true server-side pagination.
     #     ``rows`` is the first page; later pages come from the
-    #     callback ``(page, rows_per_page) -> (rows, total)``.
+    #     callback ``(page, rows_per_page, sort) -> (rows, total)``.
     #   * ``fetch_page`` None → client-side pagination over ``rows``;
     #     ``total_rows`` (if passed) seeds the footer's "of N".
     load_theme()
-    pagination: dict[str, int] = {"page": 1, "rowsPerPage": 50}
+    pagination: dict[str, Any] = {"page": 1, "rowsPerPage": 50}
+    if sort is not None:
+        pagination["sortBy"], pagination["descending"] = sort
     if total_rows is not None:
         pagination["rowsNumber"] = int(total_rows)
     elif fetch_page is not None:
@@ -1861,13 +1895,20 @@ def data_table(
             new_p = dict(e.args.get("pagination", {}))
             page = int(new_p.get("page", 1) or 1)
             rpp = int(new_p.get("rowsPerPage", 50) or 50)
+            by = new_p.get("sortBy")
+            new_sort = (str(by), bool(new_p.get("descending"))) if by else None
+            resorted = new_sort != table_sort(table)
+            if resorted:
+                page = new_p["page"] = 1
             try:
-                page_rows, total = fetch_page(page, rpp)
+                page_rows, total = fetch_page(page, rpp, new_sort)
             except Exception:  # noqa: BLE001 — keep table responsive on transient daemon errors
                 return
             new_p["rowsNumber"] = int(total)
             table.pagination.update(new_p)
             table.update_rows(page_rows)
+            if resorted and on_sort is not None:
+                on_sort(new_sort)
 
         table.on("request", _on_request)
 

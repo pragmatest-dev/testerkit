@@ -85,10 +85,6 @@ from testerkit.data.schemas import (
 
 logger = logging.getLogger(__name__)
 
-# Outcome priority for deterministic worst-case selection from a set.
-# Lower rank = worse outcome. Ties (same rank) pick the same "worst" value.
-OUTCOME_RANK: dict[str, int] = {"failed": 0, "errored": 1, "skipped": 2, "passed": 3}
-
 
 def _run_parquet_filename(timestamp: str, run_id: str, serial: str) -> str:
     """Per-run parquet filename: ``{timestamp}_{run_id8}[_{serial}]``.

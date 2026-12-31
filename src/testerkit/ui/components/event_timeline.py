@@ -56,10 +56,6 @@ def _detail_measurement(e: dict) -> str:
     return f"{e.get('measurement_name', '')} = {val_str} {unit} [{e.get('outcome', '')}]"
 
 
-def _detail_read(e: dict) -> str:
-    return f"{e.get('channel_id', '')} → {e.get('value', '')} {e.get('unit', '')}"
-
-
 def _detail_set(e: dict) -> str:
     return f"{e.get('channel_id', '')} . {e.get('attribute', '')} = {e.get('value', '')}"
 
@@ -106,7 +102,6 @@ def _detail_stream_ended(e: dict) -> str:
 _DETAIL_FORMATTERS: dict[str, Callable[[dict], str]] = {
     "measurement.recorded": _detail_measurement,
     "output.recorded": _detail_observation,
-    "instrument.read": _detail_read,
     "instrument.set": _detail_set,
     "session.started": _detail_session_started,
     "run.started": _detail_run_started,

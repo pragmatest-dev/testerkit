@@ -14,6 +14,13 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 - The operator UI can be dark. The last line of the sidebar chooses **Device**, **Light** or **Dark**; it starts on Light, and the browser remembers the choice. A page of your own with fixed colours can be hard to read in dark: use the [named colours](docs/operator-ui/custom-pages.md#colours-and-fonts).
 
+### Fixed in the pages of `testerkit serve`
+
+- The lists of values come from their source ([#244](https://github.com/pragmatest-dev/testerkit/issues/244)). The **Event type** filter of **Events** offers every type, not 15, and can be searched. The **Phase** lists of **Metrics**, **Measurements** and the profile editor offer `development`, the project's `phases:` and the phases of the saved runs, and a phase named in the address is kept. The pages no longer listen for `instrument.read`, an event removed in 0.2.0.
+- Nothing says **Ready** any more on the Dashboard's station cards or for an instrument on a station's page, where nothing was checked ([#274](https://github.com/pragmatest-dev/testerkit/issues/274)). `testerkit station check` checks a station.
+- **Pass Rate (page)** on **Results** counts only runs that passed, failed or errored, and is rounded instead of cut off ([#273](https://github.com/pragmatest-dev/testerkit/issues/273)).
+- A click on a column heading of **Results** and **UUTs** sorts all rows, not only the page ([#273](https://github.com/pragmatest-dev/testerkit/issues/273)). **Ended** sorts too. **Steps** of Results no longer has an arrow. The order is in the address.
+
 ### Changed
 
 - Event files are named `{session_id}-{writer8}_{n}.arrow` in place of `{session_id}-{pid}.arrow`: one set of files for each writer, so a writer never overwrites another's. A file now also ends at the UTC date change, and its header entry `testerkit.process` names the writing process. Files saved by 0.7 are still read ([#356](https://github.com/pragmatest-dev/testerkit/issues/356), Y360, Y361, Y362).

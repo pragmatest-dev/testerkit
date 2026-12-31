@@ -54,7 +54,7 @@ from testerkit.data._sql_helpers import (
 from testerkit.data.backends._row_helpers import int_value, is_json_kind
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.measurement_projection import identity_target_expr
-from testerkit.data.models import ensure_utc
+from testerkit.data.models import Outcome, ensure_utc
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
@@ -728,7 +728,8 @@ def _period_col(period: str) -> str:
 # What counts as an attempt: a run that passed, failed or errored (an errored run is an attempt
 # that did not pass). A run that was stopped, or in which nothing was judged, is not one. This,
 # ``_RUN_CTES`` and ``_yield_sql`` are the whole counting rule of the yield and trend queries.
-_ATTEMPT = "run_outcome IN ('passed', 'failed', 'errored')"
+ATTEMPT_OUTCOMES = (Outcome.PASSED, Outcome.FAILED, Outcome.ERRORED)
+_ATTEMPT = f"run_outcome IN ({', '.join(repr(o.value) for o in ATTEMPT_OUTCOMES)})"
 
 # One row per run, from the run index, so a run that recorded no measurement counts too.
 # ``scoped`` is every run of the unit results in view: a unit's first attempt is its first

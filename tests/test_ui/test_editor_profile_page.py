@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
+import pytest
 from nicegui import ui
 from nicegui.testing import User, user_simulation
 
 from testerkit.editing import SetValue, Workspace
 from testerkit.schema_export import FileType
 from testerkit.ui.pages.profiles import detail
-from testerkit.ui.pages.sequences import editor
+from testerkit.ui.pages.sequences import editor, readings
 from tests.test_ui.test_editor_sequence_profile_layer import (
     _click_tab,
     _root,
@@ -105,6 +107,32 @@ async def test_mocks_in_a_phase_that_allows_them_give_no_note(page) -> None:  # 
         _press(user, "phase back to the sequence")
         await user.should_not_see("does not run with mock instruments")
         assert "test_phase" not in _profile(ws)
+
+
+async def test_the_phase_list_offers_the_phases_of_saved_runs(
+    page,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page("test_phase: production\n")
+    monkeypatch.setattr(readings, "past_phases", lambda: ["burn_in"])
+    async with user_simulation(root=_root) as user:
+        _open(user)
+        await user.open("/sequences/seq/edit?profile=p&select=settings")
+
+        def offered() -> list[str]:
+            assert user.client is not None
+            return [
+                option
+                for e in user.client.elements.values()
+                if isinstance(e, ui.select) and e.props.get("aria-label") == "Phase"
+                for option in e.options
+            ]
+
+        for _ in range(250):
+            if "burn_in" in offered():
+                break
+            await asyncio.sleep(0.02)
+        assert {"development", "production", "burn_in"} <= set(offered())
 
 
 async def test_the_default_profile_says_why_it_is_not_deleted(page) -> None:  # noqa: F811

@@ -97,9 +97,7 @@ async def dashboard_page():
 def _station_card(station):
     """Render a station card."""
     with ui.card().classes("w-80"):
-        with ui.row().classes("items-start justify-between"):
-            ui.label(station.name or station.id).classes("testerkit-title")
-            ui.badge("Ready", color="positive").props("outline")
+        ui.label(station.name or station.id).classes("testerkit-title")
         ui.label(station.description or "").classes("text-sm text-muted")
         with ui.row().classes("text-xs text-muted gap-4"):
             with ui.row().classes("items-center gap-1"):
