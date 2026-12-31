@@ -267,6 +267,6 @@ the first retry. Decided earlier in conversation and confirmed by the owner on 2
 
 **Y407 – A run saves the address of its `run_config.yaml` as the run field `run_config_uri` (2026-12-31).** Like
 every run field it is on every row of the run file, e.g. `file://2026-12-30/3f2a1b0c-…/run_config.yaml`, so a
-query on any row kind returns it, and prune and promote keep the file as they keep a run's other linked files.
+run, step or vector row read from the run file carries it, and prune and promote keep the file as they keep a run's other linked files.
 *Why (owner):* runs already link files by address; one run field costs the same on every row as on the run row
 alone (≈0.6 KB on a 6461-row run), and `_uri` is the word for a file address (Y368).
