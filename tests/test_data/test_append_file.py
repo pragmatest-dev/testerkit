@@ -6,10 +6,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pyarrow as pa
-import pyarrow.ipc as ipc
 import pytest
 
-from testerkit.data._append_file import open_exclusive, read_append, utc_today
+from testerkit.data._append_file import AppendWriter, open_exclusive, read_append, utc_today
 
 _SCHEMA = pa.schema([("v", pa.int64())])
 
@@ -18,7 +17,7 @@ def _batch(value: int) -> pa.RecordBatch:
     return pa.record_batch({"v": [value]}, schema=_SCHEMA)
 
 
-def _write(path: Path, *values: int, close: bool) -> ipc.RecordBatchStreamWriter:
+def _write(path: Path, *values: int, close: bool) -> AppendWriter:
     writer = open_exclusive(path, _SCHEMA)
     for value in values:
         writer.write_batch(_batch(value))
@@ -102,3 +101,59 @@ def test_today_is_the_utc_date() -> None:
     before = datetime.now(UTC).date().isoformat()
     today = utc_today()
     assert today in (before, datetime.now(UTC).date().isoformat())
+
+
+def test_a_message_that_is_no_batch_stops_the_read_there(tmp_path: Path) -> None:
+    path = tmp_path / "a.arrow"
+    _write(path, 1, 2, close=False).close()
+    whole = read_append(path)
+    assert whole is not None
+    first_end = whole.offsets[0]
+    data = path.read_bytes()
+    stray = _SCHEMA.serialize().to_pybytes()  # a whole message, but not a record batch
+    path.write_bytes(data[:first_end] + stray + data[first_end:])
+    found = read_append(path)
+    assert found is not None
+    assert found.table().column("v").to_pylist() == [1]
+    assert found.offset == first_end
+    assert not found.closed
+
+
+def test_a_dictionary_column_gives_the_schema_and_no_batches(tmp_path: Path) -> None:
+    schema = pa.schema([("d", pa.dictionary(pa.int32(), pa.string()))])
+    writer = open_exclusive(tmp_path / "a.arrow", schema)
+    writer.write_batch(pa.record_batch([pa.array(["a"]).dictionary_encode()], schema=schema))
+    writer.close()
+    found = read_append(tmp_path / "a.arrow")
+    assert found is not None
+    assert found.schema == schema
+    assert found.batches == []
+    assert not found.closed
+
+
+def test_a_tail_of_zeros_reads_as_closed(tmp_path: Path) -> None:
+    path = tmp_path / "a.arrow"
+    writer = _write(path, 1, close=False)
+    with path.open("ab") as tail:
+        tail.write(bytes(64))
+    found = read_append(path)
+    writer.close()
+    assert found is not None
+    assert found.table().column("v").to_pylist() == [1]
+    assert found.closed
+
+
+def test_close_releases_the_file_and_can_be_repeated(tmp_path: Path) -> None:
+    writer = _write(tmp_path / "a.arrow", 1, close=False)
+    assert not writer.closed
+    writer.close()
+    assert writer.closed
+    writer.close()
+
+
+def test_a_stream_that_cannot_start_leaves_the_name_free(tmp_path: Path) -> None:
+    path = tmp_path / "a.arrow"
+    with pytest.raises(TypeError):
+        open_exclusive(path, "not a schema")  # pyright: ignore[reportArgumentType]
+    assert not path.exists()
+    open_exclusive(path, _SCHEMA).close()
