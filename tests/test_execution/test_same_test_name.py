@@ -6,10 +6,12 @@ a part number of its own.
 
 from __future__ import annotations
 
+import csv
 import json
 import textwrap
 import uuid
 from datetime import date
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -146,3 +148,35 @@ def _the_input_set_reads_take_a_row_of_one_test(part: str, *targets: str | None)
     )
     assert shown.exit_code == 0, shown.output
     assert {c["step_target"] for c in json.loads(shown.output)["data"]} == {target}
+
+
+def test_the_csv_and_json_exports_say_which_file_a_reading_is_from(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    _project(pytester)
+    run_id = _run(pytester, f"PN-{uuid.uuid4().hex[:12]}")
+    for fmt in ("csv", "json"):
+        exported = CliRunner().invoke(main, ["export", run_id, "-f", fmt, "-o", str(tmp_path)])
+        assert exported.exit_code == 0, exported.output
+    a = "tests/test_a.py::TestRail::test_voltage"
+    b = "tests/test_b.py::TestRail::test_voltage"
+
+    (csv_file,) = tmp_path.glob("*.csv")
+    with csv_file.open(newline="") as f:
+        reader = csv.DictReader(f)
+        columns = list(reader.fieldnames or [])
+        rows = list(reader)
+    # Last of the fixed columns, so the others keep their names and places.
+    assert columns[columns.index("run_rehearsal") + 1] == "step_target"
+    assert columns.index("step_target") == 23
+    assert {(row["step_target"], float(row["value"])) for row in rows} == {(a, 9.0), (b, 3.3)}
+
+    (json_file,) = tmp_path.glob("*.json")
+    steps = json.loads(json_file.read_text())["steps"]
+    read = {
+        (step["step_target"], step["step_path"], measurement["value"])
+        for step in steps
+        for vector in step["vectors"]
+        for measurement in vector["measurements"]
+    }
+    assert read == {(a, "TestRail/test_voltage", 9.0), (b, "TestRail/test_voltage", 3.3)}

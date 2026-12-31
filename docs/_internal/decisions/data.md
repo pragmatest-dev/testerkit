@@ -136,6 +136,12 @@ In a table the user chooses the grouping. *Why:* one line that mixes two tests l
 that belong together are easy to see. The number in an STDF file still leaves out the file (Y304).
 *Completes Y76. Not built yet: #256.*
 
+**Y405 – The CSV and JSON exports say which test a reading is from, in `step_target` (2026-12-30).** The CSV
+export has it as a column, the last of the fixed ones, so the others keep their names and places; the JSON
+export has it on each step, beside `step_path`. The value is the one saved in the run, empty or left out
+where a step has none. *Why (owner):* two tests of one name in two files looked the same in Excel; HDF5 and
+TDMS already tell them apart by the file. *Completes Y310.*
+
 **Y311 – A record in a channel keeps every field.** A new field is saved from then on, in a new file;
 files already written don't change. When read, a field that a sample didn't have is empty. A write that
 leaves out a field is saved. The fields join within one channel name only, so each kind of record has a

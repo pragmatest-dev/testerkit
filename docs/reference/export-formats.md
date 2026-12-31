@@ -46,6 +46,7 @@ Exports:
 | address and driver of the instruments | no | no | no | yes | no | no |
 
 - **CSV:** columns that begin with `input_` are conditions and those with `output_` are [outputs](../tests/inputs-and-outputs.md). `run_input_` and `run_output_` are values of the sequence.
+- **What a step runs:** the CSV column `step_target` and the field `step_target` of each step in JSON hold it, such as the file and function of a test. Without one, the CSV cell is empty and JSON leaves the field out.
 - **Rehearsals:** CSV, JSON, HDF5 and TDMS hold them under their phase, marked in [`run_rehearsal`](../profiles/rehearsals.md#saved-phase), which a program that reads them has to check. In STDF, `MODE_COD` is `D` for a rehearsal, as for `development`. An MDF4 file has neither the phase nor a mark.
 - **STDF:** see [STDF](#stdf).
 - **TDMS:** conditions are channels that begin with `in_`, and outputs begin with `out_`. Such a channel holds numbers, or text when a value can't be read as a number, so a text such as `007` becomes the number 7; a list or a group of values is written as JSON.
@@ -164,7 +165,7 @@ No export holds samples of [channels](../data/channels.md), [files](../data/file
 
 Some values differ from the saved run:
 
-- **Tests of one name in two files,** in a run without a sequence: HDF5 and TDMS give each its own step group, named with its file, such as `test_voltage (tests.test_a.py)`. CSV and JSON don't say which file a reading is from.
+- **Tests of one name in two files,** in a run without a sequence: HDF5 and TDMS give each its own step group, named with its file, such as `test_voltage (tests.test_a.py)`. CSV and JSON keep the name and say which test it is in [`step_target`](../data/step-records.md), such as `tests/test_a.py::test_voltage`.
 - **Step with several vectors, or in a swept class:** JSON, HDF5 and TDMS have it once, with the most severe outcome of its vectors and passes.
 - **Retried step in JSON:** it is there once, with the outcome of its last attempt. Each attempt that took a reading has a vector of its own, with its attempt in `retry`, as in the CSV column.
 - **Vectors in JSON, HDF5 and MDF4:** every vector is kept. In a swept class, the vectors count on through its passes: two passes of two vectors are 0 to 3, and a test without its own sweep has one vector for each pass.
