@@ -322,8 +322,10 @@ def test_one_message_everywhere_and_the_file_can_be_repaired(
     line = said(path.resolve(), case.field, case.problem, fix)
     failed = {r.file: r.errors for r in validate_project(tmp_path).files if r.status == "failed"}
     assert failed[str(shown)] == [line], failed
-    # a station that uses a broken instrument definition fails with the same line
-    assert all(errors == [line] for errors in failed.values()), failed
+    # a station that uses a broken instrument definition fails too, and names the file to fix
+    others = [errors for file, errors in failed.items() if file != str(shown)]
+    waits = f"fix {shown.as_posix()} first: this file needs it"
+    assert all(len(errors) == 1 and waits in errors[0] for errors in others), failed
     with pytest.raises(ConfigError) as ran:
         _as_a_run_loads(tmp_path, case)
     assert str(ran.value) == line

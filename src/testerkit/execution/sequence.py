@@ -26,7 +26,7 @@ import os
 import re
 import unittest
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -35,7 +35,10 @@ from unittest import mock
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import (
+    ConfigError,
+    raise_all,
+)
 from testerkit.data.models import Outcome
 from testerkit.execution.connections import (
     ConnectionResolutionError,
@@ -1748,8 +1751,9 @@ def check_sequence(
     roles = {*(station_roles or ()), *sequence.roles}
     prompt_names: set[str] = set()
     all_read = True
+    failed: list[ConfigError] = []  # each step is checked, whatever another one says
     for step in sequence.all_steps:
-        with _blaming(layer):
+        with _collecting(failed), _blaming(layer):
             if isinstance(step, PromptStep):
                 vectors: list[_Vectors] = []
                 for p in passes:
@@ -1877,6 +1881,7 @@ def check_sequence(
             else:
                 counted.append(_preview(step.name, vectors, [*loop_written, *written]))
             previews.extend(counted[-1].lines())
+    raise_all(failed)
     if all_read:
         check_auto_answer_names(sequence, file, prompt_names)
     # A limit at the top may be for steps of one of the sequence's parts only: a warning.
@@ -1920,6 +1925,15 @@ def _as_the_params_give(limit: SequenceLimit, sequence: SequenceConfig) -> Measu
 
     bands = [band.model_copy(update={"characteristic": named(band)}) for band in limit.bands]
     return limit.model_copy(update={"characteristic": named(limit), "bands": bands})
+
+
+@contextmanager
+def _collecting(failed: list[ConfigError]) -> Iterator[None]:
+    """Keep the ``ConfigError`` of the block in *failed* and carry on."""
+    try:
+        yield
+    except ConfigError as exc:
+        failed.append(exc)
 
 
 def _blaming(layer: Layer | None, within: str = "") -> AbstractContextManager[None]:

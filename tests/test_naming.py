@@ -22,7 +22,7 @@ from testerkit.cli import main
 from testerkit.data import events
 from testerkit.mcp.server import create_mcp_server
 from testerkit.models.project import PolicyName
-from tests.dead_names import RENAMED_NAMES
+from tests.dead_names import RENAMED_NAMES, without_guide_lines
 
 _REPO = Path(__file__).resolve().parent.parent
 _SRC = _REPO / "src" / "testerkit"
@@ -193,7 +193,10 @@ def _scanned_files() -> Iterator[Path]:
 
 
 def _code(path: Path) -> str:
-    return _REFUSES_AN_OLD_OPTION.sub("", path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    if path == _REPO / "docs/deployment/upgrades.md":
+        text = without_guide_lines(text)
+    return _REFUSES_AN_OLD_OPTION.sub("", text)
 
 
 def test_every_policy_name_starts_with_require() -> None:

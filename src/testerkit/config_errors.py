@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import difflib
 import warnings
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -20,6 +20,10 @@ class ConfigError(ValueError):
     gap_names: frozenset[str] = frozenset()
     #: Whether a profile's layer has said whose the error is.
     judged: bool = False
+    #: Further problems that the same check found, for ``validate`` (:func:`raise_all`).
+    also: tuple[ConfigError, ...] = ()
+    #: Every problem of the load this one stopped, itself included, for ``validate``.
+    listed: tuple[ConfigError, ...] = ()
 
     def __init__(
         self,
@@ -39,9 +43,12 @@ class ConfigError(ValueError):
 
     def relocated(self, *, file: Path | None) -> Self:
         """This error naming *file*, of the same class."""
-        return type(self)(
+        found = type(self)(
             file=file, line=self.line, field=self.field, problem=self.problem, fix=self.fix
         )
+        found.also = tuple(with_file(e, file) if file else e for e in self.also)
+        found.listed = tuple(with_file(e, file) if file else e for e in self.listed)
+        return found
 
     def _render(self) -> str:
         location = ""
@@ -103,6 +110,14 @@ def with_file(exc: ConfigError, file: Path) -> ConfigError:
     if exc.file is not None:
         return exc
     return exc.relocated(file=file)
+
+
+def raise_all(found: Sequence[ConfigError]) -> None:
+    """Raise the first of *found*, carrying the others, when there is one."""
+    if found:
+        first, *rest = [one for error in found for one in error.listed or (error, *error.also)]
+        first.also, first.listed = tuple(rest), ()
+        raise first
 
 
 class ConfigWarning(UserWarning):
@@ -190,6 +205,7 @@ def refuse_old_durations(data: Any, renamed: Mapping[str, tuple[str, float]]) ->
     """
     if not isinstance(data, dict):
         return
+    found: list[ConfigError] = []
     for old, (new, factor) in renamed.items():
         if old not in data:
             continue
@@ -200,4 +216,5 @@ def refuse_old_durations(data: Any, renamed: Mapping[str, tuple[str, float]]) ->
             fix = f"write `{new}: {number}`"
         else:
             fix = f"write `{new}:`, in seconds"
-        raise ConfigError(field=old, problem=f"`{old}:` is now `{new}:`", fix=fix)
+        found.append(ConfigError(field=old, problem=f"`{old}:` is now `{new}:`", fix=fix))
+    raise_all(found)
