@@ -98,7 +98,7 @@ def _assert_every_row_links(run_id: str, field: str, text: str) -> None:
     uri = getattr(row, field)
     rows = pq.read_table(row.file_path, columns=["record_type", field]).to_pylist()
     assert {r[field] for r in rows} == {uri}
-    assert {"run", "step"} <= {r["record_type"] for r in rows}
+    assert {"run", "step", "vector"} <= {r["record_type"] for r in rows}
     assert (resolve_data_dir() / "files" / uri.removeprefix("file://")).read_text() == text
 
 
@@ -117,6 +117,11 @@ def test_a_run_saves_the_files_it_used_as_written(pytester: pytest.Pytester) -> 
     (project / "stations" / "unused.yaml").write_text("name: Unused\n")
     sections = resolve_data_dir() / "files" / "_sections"
     before = set(sections.rglob("*.json"))
+    # A sweep, so that the run file has vector rows too.
+    (project / "test_x.py").write_text(
+        "import pytest\n\n\n@pytest.mark.parametrize('v', [1, 2])\n"
+        "def test_ok(context, v):\n    pass\n"
+    )
     run_id = str(uuid.uuid4())
     text, files, config_hash = saved_run(pytester, "--station-definition=bench_a", run_id=run_id)
     _assert_every_row_links(run_id, "run_config_uri", text)
