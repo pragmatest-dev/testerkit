@@ -1,6 +1,6 @@
 # Context
 
-Every member of `context`, the [fixture](pytest-fixtures.md#context) that gives a test what is active now. [Context](../tests/context.md) explains it with examples.
+Every member of `context`, the [fixture](pytest-fixtures.md#context) that gives a test what is active now. `inputs`, `outputs`, `configure`, `run`, `observe`, `measure`, `verify`, `stream`, `part` and `connections` are also [fixtures](pytest-fixtures.md) of the same name. [Context](../tests/context.md) explains it with examples.
 
 ```python
 # tests/test_context_members.py
@@ -9,8 +9,8 @@ def test_context_members(context) -> None:
     context.configure("vin", 5.0, unit="V")
     context.configure("ambient", 23.5, unit="degC", level="run")
     context.observe("ripple", 0.012, unit="V")
-    print(context.get_param("vin"), context.get_observation("ripple"))
-    print(context.params, context.configured_units)
+    print(context.inputs["vin"], context.outputs["ripple"])
+    print(context.inputs, context.configured_units)
     print(context.run.uut.uut_serial_number, context.station.name, context.part.part_number)
 ```
 
@@ -72,27 +72,29 @@ The same as [`stream`](python-verbs.md#stream).
 
 `context.set_params(values: dict[str, Any]) → None`
 
-Sets values that `get_param` and `params` return, without marking them as configured.
+Sets values that `inputs` returns, without marking them as configured.
 
 ### `context.set_observations`
 
 `context.set_observations(values: dict[str, Any]) → None`
 
-Sets values that `get_observation` and `observations` return, as they are: an array or a file is not moved to a channel or a file as `observe` does.
+Sets values that `outputs` returns, as they are: an array or a file is not moved to a channel or a file as `observe` does.
 
 ## Reading
 
-### `context.get_param`
+### `context.inputs`
 
-`context.get_param(key: str, default: Any = None) → Any`
+`context.inputs → Mapping[str, Any]`
 
-The value of a condition: a swept value, a sequence parameter or an input configured in this test. `default` when there is none. An input saved on the run, with `level="run"` or in a session fixture, is not found; the same goes for `params` and `configured_params`.
+The inputs of the test, read-only: swept values, sequence parameters and what `configure` saved. An input saved on the run, with `level="run"` or in a session fixture, is not found; the same goes for `configured_params`.
 
-### `context.params`
+```python
+context.inputs["vin"]
+context.inputs.get("temperature", 25)
+"temperature" in context.inputs
+```
 
-`context.params → dict[str, Any]`
-
-All of them.
+A name that isn't there, in brackets, is a `KeyError` that names it, gives the closest name there is, and says so when it is saved on the run. It is a view: it always shows the current step or vector.
 
 ### `context.configured_params`
 
@@ -112,17 +114,11 @@ Their units. A name without a unit is absent.
 
 How each was captured, for those that didn't come from code, such as an operator's answer.
 
-### `context.get_observation`
+### `context.outputs`
 
-`context.get_observation(key: str, default: Any = None) → Any`
+`context.outputs → Mapping[str, Any]`
 
-A value saved with `observe` in this test, without `level="run"`, or `default`. For a waveform or a file it is the address, which starts with `channel://` or `file://`.
-
-### `context.observations`
-
-`context.observations → dict[str, Any]`
-
-All of them.
+The values saved with `observe` in this test, without `level="run"`, read-only, with the same lookups as `inputs`. For a waveform or a file the value is the address, which starts with `channel://` or `file://`.
 
 ### `context.observed_units`
 
@@ -170,13 +166,17 @@ A new context that starts with these values. A value set on it is not returned b
 
 `context.changed(key: str) → bool`
 
-`True` when the value of `key` differs from the one in the last vector that asked about it, and the first time. A vector that was told `True` and then stops with an error, a skip or a failed `assert` is forgotten, so the next one is told `True` again. A name that doesn't exist is not an error. [Change detection](../tests/context.md#change-detection) has the details and an example.
+`True` when the value of `key` differs from the one in the last vector that asked about it, and the first time. A vector that was told `True` and then stops with an error, a skip or a failed `assert` is forgotten, so the next one is told `True` again.
+
+For a name that was never set in this test, now or in an earlier vector, it is `False`, with a warning that names the line. A value of `None` counts as set. A helper that runs in several tests can ask first: `if "temperature" in context.inputs:`. [Change detection](../tests/context.md#change-detection) has the details and an example.
 
 ### `context.last`
 
 `context.last(key: str, default: Any = None) → Any`
 
-The value `key` had in the vector before: a condition or, if there is none of that name, an output. `default` in the first vector and if that vector didn't have it. In a loop over `vectors`, it finds only the swept values, not what the loop saved with `configure` or `observe`.
+The value `key` had in the vector before: an input or, if there is none of that name, an output. `default` in the first vector and if that vector didn't have it. In a loop over `vectors`, it finds only the swept values, not what the loop saved with `configure` or `observe`.
+
+Without a `default`, a name that is neither an input nor an output of the test gives a warning, once a vector has run to its end.
 
 ## Run information
 

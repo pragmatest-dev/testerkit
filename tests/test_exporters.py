@@ -60,7 +60,7 @@ def sample_test_run() -> TestRun:
                     TestVector(
                         index=0,
                         retry=0,
-                        params={"vin": 5.0},
+                        inputs={"vin": 5.0},
                         outcome=Outcome.PASSED,
                         measurements=[
                             Measurement(
@@ -259,7 +259,7 @@ class TestExporterRobustness:
                         TestVector(
                             index=0,
                             retry=0,
-                            params={},
+                            inputs={},
                             outcome=Outcome.ERRORED,
                             measurements=[
                                 Measurement(

@@ -55,6 +55,7 @@ from testerkit.models.test_config import (
     MockEntry,
 )
 from testerkit.pytest_plugin.helpers import (
+    STEP_PINNED,
     item_conditions,
     item_value_sources,
     safe_get_session_fixture,
@@ -84,6 +85,8 @@ _PREV_STASH_KEY: pytest.StashKey[dict[str, Context]] = pytest.StashKey()
 _MEMORIES_KEY: pytest.StashKey[dict[str, ChangeMemory]] = pytest.StashKey()
 _MEMORY_KEY: pytest.StashKey[ChangeMemory] = pytest.StashKey()
 _BROKE_KEY: pytest.StashKey[bool] = pytest.StashKey()
+# Whether an exception left this attempt, a missed limit included.
+_CUT_SHORT_KEY: pytest.StashKey[bool] = pytest.StashKey()
 # Set by the run's report hook once the test body has passed.
 CALL_PASSED: pytest.StashKey[bool] = pytest.StashKey()
 _SPEC_KEY: pytest.StashKey[Any] = pytest.StashKey()
@@ -93,6 +96,8 @@ def note_break(
     item: pytest.Item, exc_type: type[BaseException] | None, outcome: Outcome | None = None
 ) -> None:
     """Keep that the item's attempt broke (see ``attempt_broke``)."""
+    if exc_type is not None:
+        item.stash[_CUT_SHORT_KEY] = True
     if attempt_broke(outcome, exc_type):
         item.stash[_BROKE_KEY] = True
 
@@ -101,9 +106,11 @@ def end_item_vector(item: pytest.Item) -> None:
     """Settle what the item's vector asked ``context.changed`` about, once it has ended."""
     broke = item.stash.get(_BROKE_KEY, False)
     item.stash[_BROKE_KEY] = False  # a rerun is a new attempt
+    cut_short = item.stash.get(_CUT_SHORT_KEY, False)
+    item.stash[_CUT_SHORT_KEY] = False
     memory = item.stash.get(_MEMORY_KEY, None)
     if memory is not None:
-        memory.end_vector(broke=broke)
+        memory.end_vector(broke=broke, cut_short=cut_short)
 
 
 def _extract_characteristic_marker_ids(node: pytest.Item) -> list[str]:
@@ -249,8 +256,8 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
         ctx._set_given_params(extras, item_value_sources(request.node))
 
     # Publish to the session-scoped ContextVar so logger.measure can
-    # stamp TestVector.params without going through the harness.
-    set_active_vector_params(dict(ctx.params))
+    # stamp TestVector.inputs without going through the harness.
+    set_active_vector_params(ctx._inputs())
 
     parent = state_node(request.node)
     if parent is not None:
@@ -262,6 +269,14 @@ def _testerkit_push_params(request: pytest.FixtureRequest) -> Iterator[None]:
         memories = parent.stash.setdefault(_MEMORIES_KEY, {})
         memory = memories.setdefault(key, ChangeMemory())
         ctx._changes = request.node.stash[_MEMORY_KEY] = memory
+        memory.inputs.update(ctx.inputs)
+        if "vectors" in request.fixturenames:
+            # A loop's values are inputs of the test already before the loop.
+            from testerkit.pytest_plugin.hooks import VECTORS_MATRIX_KEY  # noqa: PLC0415
+
+            for vector in parent.stash.get(VECTORS_MATRIX_KEY, {}).get(key, []):
+                memory.inputs.update(vector.params())
+            memory.inputs.update(request.node.stash.get(STEP_PINNED, {}))
         try:
             yield
         finally:

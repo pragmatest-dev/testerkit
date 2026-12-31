@@ -7,7 +7,7 @@ Root cause (fixed here): units live on the LIVE ``Context`` in
 seams (``run_scope.end_outer_vector`` for Mode-1 sweeps, ``Context._emit_vector_ended``
 for Mode-2 in-body loops) only read units off the VECTOR — never merging in the
 live context's units the way they already merge in the live context's VALUES
-(``configured_params`` / ``ctx.params``). ``configure(key, val, unit="V")`` set
+(``configured_params`` / ``ctx.inputs``). ``configure(key, val, unit="V")`` set
 ``ctx._param_units`` but it never landed in ``input_units``, so the parquet unit
 column stayed null.
 
@@ -124,7 +124,7 @@ def test_observed_units_parent_merge_child_wins() -> None:
 
 def test_end_outer_vector_syncs_live_context_units_onto_vectorended() -> None:
     rs, log = _scope()
-    vec = TestVector(index=0, params={"vin_5v0": 5.0})
+    vec = TestVector(index=0, inputs={"vin_5v0": 5.0})
     ctx = Context()
 
     rs.start_step("t_sweep", step_index=0)
@@ -153,9 +153,9 @@ def test_end_outer_vector_preserves_vector_seeded_units_when_no_live_context() -
     rs, log = _scope()
     vec = TestVector(
         index=0,
-        params={"vin_5v0": 5.0},
+        inputs={"vin_5v0": 5.0},
         param_units={"vin_5v0": "V"},
-        observations={"iout": 0.5},
+        outputs={"iout": 0.5},
         observation_units={"iout": "A"},
     )
 
@@ -223,7 +223,7 @@ def test_class_swept_only_method_syncs_configure_and_observe_units() -> None:
     ctx = Context()
 
     rs.start_step("C", class_name="C")
-    c_vec = TestVector(index=0, params={"vin_5v0": 5.0})
+    c_vec = TestVector(index=0, inputs={"vin_5v0": 5.0})
     rs.begin_outer_vector(c_vec)
 
     tok = push_current_context(ctx)
@@ -251,7 +251,7 @@ def test_class_swept_only_method_no_configure_leaves_units_empty() -> None:
     rs, log = _scope()
 
     rs.start_step("C", class_name="C")
-    c_vec = TestVector(index=0, params={"vin_5v0": 5.0})
+    c_vec = TestVector(index=0, inputs={"vin_5v0": 5.0})
     rs.begin_outer_vector(c_vec)
     rs.start_step("m", class_name="C")
     rs.end_step()

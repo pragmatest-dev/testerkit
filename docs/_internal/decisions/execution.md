@@ -105,3 +105,10 @@ should impact that test". It counts in every Python file in the tests folder: th
 with the `assert` in the test itself. A false one was `failed` already. In a driver it doesn't count: it says
 something about the driver, not the unit, and a step that only records would become `passed`. *Considered:* leave it
 and explain `verify` or `pytest.register_assert_rewrite` on the Outcomes page. *Decides #158.*
+
+**Y410 – A name that was never set has not changed (2026-12-30).** `context.changed` is `False` for a name that no
+swept value, sequence parameter or `configure` set in the test, now or in an earlier vector, and warns;
+`context.last` without a default warns about a name that is neither an input nor an output, once a vector has
+run to its end. The warning is saved with the run, appears once for a name and line in a test and stops nothing.
+*Why:* the first voltage worked and only the later ones were wrong, and nothing said so; a value never set can't
+have changed. *Decides #160.*

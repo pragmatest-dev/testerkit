@@ -1095,14 +1095,14 @@ import pytest
 @pytest.mark.parametrize("load", [0.1, 0.5, 3.0])
 def test_output_voltage(context, psu, dmm, verify) -> None:
     """Output voltage under various conditions."""
-    psu.set_voltage(context.get_param("vin", 12.0))
+    psu.set_voltage(context.inputs.get("vin", 12.0))
     psu.enable_output()
     verify("output_voltage", float(dmm.measure_dc_voltage()))
 
 
 def test_quiescent_current(context, psu, verify) -> None:
     """Quiescent current in uA."""
-    psu.set_voltage(context.get_param("vin", 12.0))
+    psu.set_voltage(context.inputs.get("vin", 12.0))
     psu.enable_output()
     current_a = psu.measure_current()  # amps
     verify("quiescent_current", current_a * 1e6)  # uA
@@ -1111,9 +1111,9 @@ def test_quiescent_current(context, psu, verify) -> None:
 @pytest.mark.parametrize("load_current", [0.5, 1.0, 2.0])
 def test_load_regulation(context, psu, dmm, eload, verify) -> None:
     """Output voltage under load."""
-    psu.set_voltage(context.get_param("vin", 12.0))
+    psu.set_voltage(context.inputs.get("vin", 12.0))
     psu.enable_output()
-    eload.set_current(context.get_param("load_current"))
+    eload.set_current(context.inputs["load_current"])
     eload.enable()
     verify("output_voltage", float(dmm.measure_dc_voltage()))
     eload.disable()

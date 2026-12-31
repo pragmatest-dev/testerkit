@@ -89,11 +89,9 @@ Run Context          (session-wide)
 class Context:
     # Inputs: stored in this scope's `_params`
     def configure(key: str, value: Any, *, unit: str | None = None) -> None
-    def get_param(key: str, default=None) -> Any
 
     # Observations: stored in this scope's `_observations`
     def observe(key: str, value: Any, ...) -> None
-    def get_observation(key: str, default=None) -> Any
 
     # Change detection and previous-vector lookup for loops
     def changed(key: str) -> bool
@@ -108,17 +106,17 @@ class Context:
     def get_limit(name: str) -> Limit | None
 
     # Properties (parent-merged unless noted)
-    @property params -> dict[str, Any]
-    @property observations -> dict[str, Any]
+    @property inputs -> Mapping[str, Any]          # read-only
+    @property outputs -> Mapping[str, Any]         # read-only
     @property configured_params -> dict[str, Any]   # configure() only, no sweep seeds
     @property limits -> LimitsView                  # raw merged limits for the test
     @property characteristics -> tuple[str, ...]
     @property run, station, part                    # active TestRun / StationDefinition / PartDefinition
 ```
 
-At rest, `params` are written as the nested `inputs` list and `observations` as the nested `outputs` list (see [Data Models](#data-models)).
+At rest, `inputs` and `outputs` are written as nested lists of the same names (see [Data Models](#data-models)).
 
-**Parent chain lookup**: `context.get_param("temperature")` checks this scope's `_params`, then walks up the parent chain (vector, step, run) until it finds the key.
+**Parent chain lookup**: `context.inputs["temperature"]` checks this scope's `_params`, then walks up the parent chain (vector, step, run) until it finds the key.
 
 ### Vector vs Context
 
@@ -162,7 +160,7 @@ The pytest plugin is the package `testerkit/pytest_plugin/`:
 
 The fixtures a test is most likely to name:
 
-- `context`: the current-vector `Context` (params, observations, change tracking)
+- `context`: the current-vector `Context` (inputs, outputs, change tracking)
 - `verify(name, value, limit=None, *, characteristic=None, namespace=None, unit=None)`: resolves a limit, records a measurement, raises `LimitFailure` on FAIL. Raises `MissingLimitError` when no limit resolves, unless the active profile sets `verify_requires_limit: false` (then it records with `Outcome.DONE`).
 - `measure(name, value, limit=None, characteristic=None, namespace=None, unit=None)`: records without judging (`Outcome.DONE`); never raises on a missing limit.
 - `part`: the session's `PartDefinition`, or `None` when no part is selected.
@@ -190,7 +188,7 @@ TestRun
         ├── name, description
         ├── outcome
         └── vectors: list[TestVector]
-                ├── index, params, observations
+                ├── index, inputs, outputs
                 │   (written at rest as nested `inputs` / `outputs`)
                 ├── retry, max_retries, outcome
                 └── measurements: list[Measurement]
@@ -308,10 +306,10 @@ Context created for vector
         sweep params → context._params
                 │
                 ▼
-        context.get_param("key") checks:
+        context.inputs["key"] checks:
         1. this context._params
         2. parent context._params (recursive)
-        3. returns default
+        3. otherwise KeyError (inputs.get returns a default)
 ```
 
 ---
@@ -617,7 +615,7 @@ limits:
 1. **Check vector expansion**: `expand_vectors(config["vectors"])` returns the `Vector` list; print `[v.params() for v in expand_vectors(config["vectors"])]`. For pytest sweeps, `pytest --collect-only -q` lists the generated cases.
 2. **Trace limit resolution**: add logging in `_resolve_measurement_limit` (`execution/run_scope.py`) and `resolve_limit` (`execution/sidecar.py`).
 3. **Mock behavior**: `as_mock(inst).mock_values` shows the configured values. Mocks do not record the calls made to them.
-4. **Context inheritance**: print `context.params` and `context.observations` (parent-merged) at each level.
+4. **Context inheritance**: print `context.inputs` and `context.outputs` (parent-merged) at each level.
 5. **What was written**: `testerkit show <run_id>` for a run; `testerkit_events` (MCP) or the Events page for the raw event log.
 
 ---

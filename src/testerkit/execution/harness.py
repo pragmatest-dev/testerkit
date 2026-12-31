@@ -8,7 +8,6 @@ the pytest plugin fixtures.
 from __future__ import annotations
 
 import logging
-import sys
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -18,7 +17,13 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
-from testerkit.config_errors import ConfigError, warn
+from testerkit.config_errors import (
+    ConfigError,
+    did_you_mean,
+    frames_to_caller,
+    warn,
+    warn_unknown_name,
+)
 from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.events import OutputRecorded, VectorEnded, VectorStarted
 from testerkit.data.models import (
@@ -183,13 +188,20 @@ class ChangeMemory:
         self._values: dict[str, Any] = {}
         # The keys this vector asked about: the value, and whether it had changed.
         self._asked: dict[str, tuple[Any, bool]] = {}
+        # Each name that had a value in a vector so far, for the warning about one that never did.
+        self.inputs: set[str] = set()
+        self.outputs: set[str] = set()
+        # Whether a vector has run to its end: before that, a later output can't be known.
+        self.ran_through = False
+        self.warned: set[tuple[str, str, int]] = set()
 
     def changed(self, key: str, value: Any) -> bool:
         differs = key not in self._values or self._values[key] != value
         self._asked[key] = (value, differs or self._asked.get(key, (None, False))[1])
         return differs
 
-    def end_vector(self, *, broke: bool) -> None:
+    def end_vector(self, *, broke: bool, cut_short: bool = False) -> None:
+        self.ran_through = self.ran_through or not (broke or cut_short)
         for key, (value, differed) in self._asked.items():
             if broke and differed:
                 self._values.pop(key, None)
@@ -198,12 +210,76 @@ class ChangeMemory:
         self._asked.clear()
 
 
-def _frames_to_caller() -> int:
-    """The ``stacklevel`` that names the first line outside TesterKit, seen from the caller."""
-    frame, level = sys._getframe(1), 1
-    while frame.f_back and frame.f_globals.get("__name__", "").startswith("testerkit."):
-        frame, level = frame.f_back, level + 1
-    return level
+class _NotPassed:
+    """No ``default`` was given; ``default=None`` is one."""
+
+    def __repr__(self) -> str:
+        return "None"
+
+
+_NOT_PASSED: Any = _NotPassed()
+
+# What 0.7 called the reads of ``context``, and what to write now.
+_RENAMED = {
+    "params": "'inputs': context.inputs",
+    "get_param": "'inputs': context.inputs.get(name, default)",
+    "observations": "'outputs': context.outputs",
+    "get_observation": "'outputs': context.outputs.get(name, default)",
+}
+
+
+class UnknownName(KeyError):
+    """A name that ``context.inputs`` or ``context.outputs`` doesn't have."""
+
+    def __str__(self) -> str:
+        return str(self.args[0])
+
+
+class _Values(Mapping[str, Any]):
+    """``context.inputs`` or ``context.outputs``: the values as they are now, read-only."""
+
+    __slots__ = ("_read", "_what")
+
+    def __init__(self, read: Callable[[], dict[str, Any]], what: str) -> None:
+        self._read = read
+        self._what = what
+
+    @property
+    def _data(self) -> dict[str, Any]:
+        return self._read()
+
+    def __getitem__(self, name: str) -> Any:
+        data = self._data
+        if name in data:
+            return data[name]
+        text = f'"{name}" is not {self._what} of this test.'
+        close = did_you_mean(str(name), [str(known) for known in data])
+        if close is not None:
+            text += f' Did you mean "{close}"?'
+        run_scope = get_current_run_scope()
+        if run_scope is not None and name in (
+            run_scope._run_inputs if self._what == "an input" else run_scope._run_outputs
+        ):
+            text += (
+                f' It is saved on the run (level="run"), which context.'
+                f"{self._what.split()[1]}s doesn't find."
+            )
+        raise UnknownName(text)
+
+    def get(self, name: str, default: Any = None) -> Any:
+        return self._data.get(name, default)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._data
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._data)
+
+    def __len__(self) -> int:
+        return len(self._data)
+
+    def __repr__(self) -> str:
+        return repr(self._data)
 
 
 class Context:
@@ -395,6 +471,8 @@ class Context:
             return
         self._params[key] = value
         self._configured.add(key)
+        if self._changes is not None:
+            self._changes.inputs.add(key)
         if unit is not None:
             self._param_units[key] = unit
         if source_method is not None:
@@ -471,6 +549,8 @@ class Context:
         # FileStore), and the OutputRecorded event's ``name``.
         run_only, _ = self._writes_run_record(level)
         full_key = f"{namespace}.{key}" if namespace else key
+        if self._changes is not None:
+            self._changes.outputs.add(full_key)
         if unit is not None:
             self._observation_units[full_key] = unit
         if source_method is not None:
@@ -634,7 +714,7 @@ class Context:
             advice += f', or stream("{key}", value) for many values'
         warn(
             f"{key!r} was observed twice in {place}: {what}.\n{advice}.",
-            stacklevel=_frames_to_caller(),
+            stacklevel=frames_to_caller(),
         )
 
     def _stamp_observation(
@@ -644,7 +724,7 @@ class Context:
 
         The mirror is what makes output IO entries land on the parquet
         vector row at row-build time. ``build_output_columns`` (in
-        ``_row_helpers``) reads from ``vector.observations``, not
+        ``_row_helpers``) reads from ``vector.outputs``, not
         ``Context._observations``; without the mirror, every outputs IO
         entry was empty when a measurement was emitted mid-test-body
         (before vector teardown could snapshot from the context).
@@ -656,7 +736,7 @@ class Context:
         helper that runs before any test body, or interactively
         without a TestHarness vector pushed), the observation is
         stashed on ``self._observations`` but NEVER lands on a
-        ``TestVector.observations`` dict — and so never reaches the
+        ``TestVector.outputs`` dict — and so never reaches the
         parquet outputs IO entry. Production pytest tests and
         ``TestHarness.run_vector(...)`` are inside a vector scope by
         construction; non-standard test patterns (observations in
@@ -690,7 +770,7 @@ class Context:
         # (logger.start_step, harness.run_vector, _VectorIterator) so the
         # mirror lands; the guard tolerates duck-typed test fakes that
         # only expose ``index``/``retry`` for the emit_observation event.
-        vec_obs = getattr(vec, "observations", None)
+        vec_obs = getattr(vec, "outputs", None)
         if isinstance(vec_obs, dict):
             vec_obs[key] = value
         unit = self._observation_units.get(key)
@@ -838,9 +918,9 @@ class Context:
         # holds — not a copy off the vector, so every logged input matches reality.
         ctx = get_current_context()
         vs_inputs = (
-            {k: v for k, v in ctx.params.items() if not str(k).startswith("_")}
+            {k: v for k, v in ctx._inputs().items() if not str(k).startswith("_")}
             if ctx is not None
-            else (dict(vector.params) if vector is not None else {})
+            else (dict(vector.inputs) if vector is not None else {})
         )
         event_log.emit(
             VectorStarted(
@@ -915,9 +995,9 @@ class Context:
         # this iteration, unlike a stale copy off the vector.
         ctx = get_current_context()
         ve_inputs = (
-            {k: v for k, v in ctx.params.items() if not str(k).startswith("_")}
+            {k: v for k, v in ctx._inputs().items() if not str(k).startswith("_")}
             if ctx is not None
-            else (dict(vector.params) if vector is not None else {})
+            else (dict(vector.inputs) if vector is not None else {})
         )
         # Units mirror the values merge above: the vector's own units (almost
         # always empty in production — nothing seeds ``vector.param_units`` /
@@ -948,7 +1028,7 @@ class Context:
                 outcome=outcome.value if outcome is not None else None,
                 message=getattr(vector, "message", None) if vector is not None else None,
                 inputs=ve_inputs,
-                outputs=dict(vector.observations) if vector is not None else {},
+                outputs=dict(vector.outputs) if vector is not None else {},
                 input_units=input_units,
                 output_units=output_units,
                 output_pins=dict(vector.observation_pins) if vector is not None else {},
@@ -1101,6 +1181,8 @@ class Context:
     def changed(self, key: str) -> bool:
         """Check whether an input differs from the last value this test asked about.
 
+        A name that was never set in this test gives ``False`` and a warning.
+
         A vector that breaks (an error, a skip or a failed ``assert``; a missed limit does not
         count) right after the value changed forgets it, so a retry or the next vector sees it as
         changed again. Ask the instrument when it can answer; this is for settings that cannot
@@ -1114,12 +1196,21 @@ class Context:
             or when the vector that changed it broke.
         """
         if self._changes is not None:
-            return self._changes.changed(key, self.get_param(key))
+            if not self._has_param(key) and key not in self._changes.inputs:
+                warn_unknown_name(
+                    key,
+                    "an input",
+                    f'changed("{key}") can\'t notice a change',
+                    self._changes.inputs | set(self._inputs()),
+                    self._changes.warned,
+                )
+                return False
+            return self._changes.changed(key, self._inputs().get(key))
         if self._prev is None:
             return True
-        return self.get_param(key) != self._prev.get_param(key)
+        return self._inputs().get(key) != self._prev._inputs().get(key)
 
-    def last(self, key: str, default: Any = None) -> Any:
+    def last(self, key: str, default: Any = _NOT_PASSED) -> Any:
         """Return the value of ``key`` recorded on the previous vector.
 
         Reads from the immediately-preceding ``Context`` (same
@@ -1130,15 +1221,29 @@ class Context:
         store holds it.
 
         Returns ``default`` when no previous context exists (first vector)
-        or the key was never recorded.
+        or the key was never recorded. Without a ``default``, a name that is
+        neither an input nor an output of the test also warns, once a vector
+        has run to its end.
         """
-        if self._prev is None:
+        if self._prev is not None:
+            if key in self._prev._params:
+                return self._prev._params[key]
+            if key in self._prev._observations:
+                return self._prev._observations[key]
+        if default is not _NOT_PASSED:
             return default
-        if key in self._prev._params:
-            return self._prev._params[key]
-        if key in self._prev._observations:
-            return self._prev._observations[key]
-        return default
+        memory = self._changes
+        if memory is not None and memory.ran_through:
+            known = memory.inputs | memory.outputs | set(self._inputs()) | set(self._outputs())
+            if key not in known:
+                warn_unknown_name(
+                    key,
+                    "an input or an output",
+                    f'last("{key}") gives None',
+                    known,
+                    memory.warned,
+                )
+        return None
 
     # -------------------------------------------------------------------------
     # Bulk operations
@@ -1174,6 +1279,8 @@ class Context:
         """:meth:`set_params`, with who gave each value that the test's Python did not (Y280).
         TesterKit's own: a test never states a source."""
         self._params.update(values)
+        if self._changes is not None:
+            self._changes.inputs.update(values)
         for key in values:
             self._param_source_methods.pop(key, None)
         self._param_source_methods.update({k: v for k, v in sources.items() if k in values})
@@ -1185,51 +1292,51 @@ class Context:
             values: Dict of observation values.
         """
         self._observations.update(values)
+        if self._changes is not None:
+            self._changes.outputs.update(values)
 
     # -------------------------------------------------------------------------
     # Read access (with parent chain lookup)
     # -------------------------------------------------------------------------
 
-    def get_param(self, key: str, default: Any = None) -> Any:
-        """Get a parameter value, checking parent chain.
-
-        Args:
-            key: Parameter name.
-            default: Default if not found in this context or any parent.
-
-        Returns:
-            The value or default.
-        """
+    def _has_param(self, key: str) -> bool:
         if key in self._params:
-            return self._params[key]
-        if self._parent is not None:
-            return self._parent.get_param(key, default)
-        return default
+            return True
+        return self._parent is not None and self._parent._has_param(key)
 
-    def get_observation(self, key: str, default: Any = None) -> Any:
-        """Get an observation value, checking parent chain.
-
-        Args:
-            key: Observation name.
-            default: Default if not found in this context or any parent.
-
-        Returns:
-            The value or default.
-        """
-        if key in self._observations:
-            return self._observations[key]
-        if self._parent is not None:
-            return self._parent.get_observation(key, default)
-        return default
-
-    @property
-    def params(self) -> dict[str, Any]:
-        """All parameter values, merged with parent chain."""
-        result: dict[str, Any] = {}
-        if self._parent is not None:
-            result.update(self._parent.params)
+    def _inputs(self) -> dict[str, Any]:
+        """All input values, merged with the parent chain."""
+        result: dict[str, Any] = self._parent._inputs() if self._parent is not None else {}
         result.update(self._params)
         return result
+
+    def _outputs(self) -> dict[str, Any]:
+        """All output values, merged with the parent chain."""
+        result: dict[str, Any] = self._parent._outputs() if self._parent is not None else {}
+        result.update(self._observations)
+        return result
+
+    @property
+    def inputs(self) -> Mapping[str, Any]:
+        """The inputs of the test, read-only: swept values, sequence parameters and what
+        ``configure`` saved. A name that isn't there is a ``KeyError``."""
+        return _Values(self._inputs, "an input")
+
+    @property
+    def outputs(self) -> Mapping[str, Any]:
+        """What ``observe`` saved in the test, read-only. A name that isn't there is a
+        ``KeyError``."""
+        return _Values(self._outputs, "an output")
+
+    # Not seen by a type checker, which would take it to mean that any attribute exists.
+    if not TYPE_CHECKING:
+
+        def __getattr__(self, name):
+            renamed = _RENAMED.get(name)
+            if renamed:
+                raise AttributeError(f"{Context.__name__} has no {name!r}; it is now {renamed}")
+            # Raises again what a property raised.
+            return object.__getattribute__(self, name)
 
     @property
     def configured_params(self) -> dict[str, Any]:
@@ -1259,15 +1366,6 @@ class Context:
         return result
 
     @property
-    def observations(self) -> dict[str, Any]:
-        """All observation values, merged with parent chain."""
-        result: dict[str, Any] = {}
-        if self._parent is not None:
-            result.update(self._parent.observations)
-        result.update(self._observations)
-        return result
-
-    @property
     def observed_units(self) -> dict[str, str]:
         """Engineering units for observed keys, parent-merged.
 
@@ -1275,7 +1373,7 @@ class Context:
         no separate "configured vs. seeded" split for outputs — every
         ``_observation_units`` entry came from ``observe()`` / ``stream()``
         (explicit ``unit=`` or a channel's default unit), so this simply
-        mirrors :attr:`observations`'s parent-merge over ``_observation_units``.
+        mirrors :attr:`outputs`'s parent-merge over ``_observation_units``.
         """
         result: dict[str, str] = {}
         if self._parent is not None:
@@ -1285,7 +1383,7 @@ class Context:
 
     @property
     def param_source_methods(self) -> dict[str, str]:
-        """Who gave each of :attr:`params`, when not the test's code; parent-merged."""
+        """Who gave each of :attr:`inputs`, when not the test's code; parent-merged."""
         result = self._parent.param_source_methods if self._parent is not None else {}
         for key in self._params:
             result.pop(key, None)
@@ -1321,7 +1419,7 @@ class Context:
         """Characteristic IDs in scope for the active test, in declaration order.
 
         Sourced from the ``testerkit_characteristics`` marker.
-        Read-only view; mirrors how :attr:`params` exposes the active
+        Read-only view; mirrors how :attr:`inputs` exposes the active
         vector params.
         """
         return tuple(get_active_test_characteristics())
@@ -1485,7 +1583,7 @@ class _ScopedContext(Context):
     A test holds one ``context`` for its whole body, but the active scope changes
     underneath it: inside a ``vectors`` loop the iterator pushes a per-iteration
     child context onto the ContextVar. Every ``context.configure`` / ``observe``
-    / ``get_param`` / ``changed`` must land at whatever scope is current — the
+    / ``inputs`` / ``changed`` must land at whatever scope is current — the
     base outside a loop, the child inside one — the same way ``measure()``
     resolves via ``get_current_vector()``. Otherwise per-iteration data written
     through ``context`` lands on the base and leaks onto the enclosing step.
@@ -1498,7 +1596,7 @@ class _ScopedContext(Context):
     ``isinstance`` holds — no cast). Internal code never sees this view: the
     ContextVar and every ``get_current_context()`` result are plain ``Context``
     objects, so specific-context reads (``owning.configured_params``,
-    ``prev.get_param``) are unaffected.
+    ``prev.inputs``) are unaffected.
 
     NEVER store this view for later comparison (e.g. a ``_prev`` snapshot): it
     forwards to whatever context is current *at read time*, so a stored view
@@ -1509,6 +1607,19 @@ class _ScopedContext(Context):
     def __init__(self, base: Context) -> None:
         # No super().__init__(): storing state here would shadow the forwarding.
         object.__setattr__(self, "_base", base)
+        # One view each, which reads the scope of the moment: also the ``inputs`` and
+        # ``outputs`` fixtures.
+        inputs = _Values(lambda: self._scope()._inputs(), "an input")
+        outputs = _Values(lambda: self._scope()._outputs(), "an output")
+        object.__setattr__(self, "_views", (inputs, outputs))
+
+    @property
+    def inputs(self) -> Mapping[str, Any]:
+        return self._views[0]
+
+    @property
+    def outputs(self) -> Mapping[str, Any]:
+        return self._views[1]
 
     def _scope(self) -> Context:
         return get_current_context() or self._base
@@ -1541,7 +1652,7 @@ class TestHarness:
 
     Usage (pytest-native):
         def test_sweep(context, psu, dmm, verify):
-            psu.set_voltage(context.get_param("voltage"))
+            psu.set_voltage(context.inputs["voltage"])
             verify("voltage", float(dmm.measure_dc_voltage()))
     """
 
@@ -1981,7 +2092,7 @@ class TestHarness:
         vector context as a keyword argument:
 
             def dynamic_voltage(cmd, *, context=None):
-                load = context.get_param("load_current", 0) if context else 0
+                load = context.inputs.get("load_current", 0) if context else 0
                 return str(3.3 - load * 0.1)
 
             _mocks:
@@ -2110,14 +2221,14 @@ class TestHarness:
         left_by: type[BaseException] | None = None
 
         # Seed the per-vector context with this vector's params; the
-        # ``.params`` property below then merges them with parent-chain
+        # ``.inputs`` property then merges them with parent-chain
         # values, which is why set() and read() look redundant but aren't.
         self._vector_context.set_params(vector.params())
 
         # Create TestVector record
         test_vector = TestVector(
             index=vector.get("_index", 0),
-            params=self._vector_context.params,  # merged with parent chain
+            inputs=self._vector_context._inputs(),  # merged with parent chain
             retry=self._retry_index,
             max_retries=self._retry.max_retries,
             started_at=_utcnow(),
@@ -2172,10 +2283,10 @@ class TestHarness:
             # ``vector.param_units`` directly off the object — no event log
             # involved) would otherwise see the same null-unit bug as the
             # event path did before this fix.
-            test_vector.params = self._vector_context.params
+            test_vector.inputs = self._vector_context._inputs()
             test_vector.param_units = self._vector_context.configured_units
             test_vector.param_source_methods = self._vector_context.param_source_methods
-            test_vector.observations = self._vector_context.observations
+            test_vector.outputs = self._vector_context._outputs()
             test_vector.ended_at = _utcnow()
             self._vector_context._emit_vector_ended()
             reset_current_context(context_token)

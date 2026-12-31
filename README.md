@@ -95,7 +95,7 @@ def test_power_on(psu):
 
 ```python
 def test_rail_3v3(context, psu, dmm, verify):
-    psu.set_voltage(context.get_param("vin"))
+    psu.set_voltage(context.inputs["vin"])
     psu.enable_output()
     verify("rail_3v3", float(dmm.measure_dc_voltage()))
     # → limit-checked against the YAML next to the test or your part spec

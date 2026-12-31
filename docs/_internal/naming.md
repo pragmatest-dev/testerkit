@@ -39,6 +39,7 @@ rule everywhere yet.
 |---|---|---|---|---|
 | Python argument | The name in the saved data | `uut_serial_number=` | `serial=` | Y278, #229, #230, #236 |
 | HTTP or MCP filter | The name of the column | `station_definition` | `station` | Y208 |
+| Property of `context` and `TestVector`, and its fixture | The word of the saved data | `inputs`, `outputs` | `params`, `observations` | Y395 |
 | Field of a launch request | The name of the column it fills; without a column, the name of the option | `uut_lot_number`, `mock_instruments` | `lot` | Y216 |
 | Filter option of `testerkit` | The name of the column | `--uut-part-number` | `--part` | Y211, Y217 |
 | Command that reads what an MCP tool reads | The name of the tool | `testerkit events` for `testerkit_events` | | Y261 |

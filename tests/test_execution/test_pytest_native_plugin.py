@@ -45,10 +45,10 @@ def test_method_level_vectors_parametrize_and_populate_context(pytester: pytest.
             """
             class TestSeq:
                 def test_uses_vin(self, vin, context):
-                    assert context.get_param("vin") in (4.5, 5.0)
+                    assert context.inputs.get("vin") in (4.5, 5.0)
 
                 def test_uses_load(self, load, context):
-                    assert context.get_param("load") in (0.1, 0.8)
+                    assert context.inputs.get("load") in (0.1, 0.8)
             """
         ),
         profile_yaml=textwrap.dedent(
@@ -78,10 +78,10 @@ def test_class_level_vectors_rerun_whole_class(pytester: pytest.Pytester) -> Non
             @pytest.mark.testerkit_sweeps([{"temp": [25, 55]}])
             class TestSeq:
                 def test_a(self, temp, context):
-                    assert context.get_param("temp") in (25, 55)
+                    assert context.inputs.get("temp") in (25, 55)
 
                 def test_b(self, temp, context):
-                    assert context.get_param("temp") in (25, 55)
+                    assert context.inputs.get("temp") in (25, 55)
             """
         ),
         profile_yaml="description: none\n",
@@ -102,12 +102,12 @@ def test_class_and_method_vectors_mix(pytester: pytest.Pytester) -> None:
             @pytest.mark.testerkit_sweeps([{"temp": [25, 55]}])
             class TestSeq:
                 def test_only_class(self, temp, context):
-                    assert context.get_param("temp") in (25, 55)
+                    assert context.inputs.get("temp") in (25, 55)
 
                 @pytest.mark.testerkit_sweeps([{"vin": [3.3, 5.0]}])
                 def test_sweep(self, temp, vin, context):
-                    assert context.get_param("temp") in (25, 55)
-                    assert context.get_param("vin") in (3.3, 5.0)
+                    assert context.inputs.get("temp") in (25, 55)
+                    assert context.inputs.get("vin") in (3.3, 5.0)
             """
         ),
         profile_yaml="steps: {}\n",
@@ -134,7 +134,7 @@ def test_sequence_without_profile_runs_once(pytester: pytest.Pytester) -> None:
             """
             class TestSeq:
                 def test_defaults(self, context):
-                    assert context.get_param("missing", "dflt") == "dflt"
+                    assert context.inputs.get("missing", "dflt") == "dflt"
             """
         )
     )
@@ -180,8 +180,8 @@ def test_profile_keys_bind_to_method_signature(pytester: pytest.Pytester) -> Non
                     # Values injected as fixture args AND readable via context.
                     assert vin in (4.5, 5.0)
                     assert load in (0.1, 0.8)
-                    assert context.get_param("vin") == vin
-                    assert context.get_param("load") == load
+                    assert context.inputs.get("vin") == vin
+                    assert context.inputs.get("load") == load
             """
         ),
         profile_yaml=textwrap.dedent(
@@ -215,7 +215,7 @@ def test_decorator_parametrize_populates_context(pytester: pytest.Pytester) -> N
             class TestSeq:
                 @pytest.mark.parametrize("vin", [4.5, 5.0])
                 def test_decorator(self, vin, context):
-                    assert context.get_param("vin") == vin
+                    assert context.inputs.get("vin") == vin
             """
         )
     )
@@ -235,8 +235,8 @@ def test_profile_and_decorator_mix(pytester: pytest.Pytester) -> None:
                     # vin from profile, trial from decorator — both in context.
                     assert vin in (4.5, 5.0)
                     assert trial in (1, 2)
-                    assert context.get_param("vin") == vin
-                    assert context.get_param("trial") == trial
+                    assert context.inputs.get("vin") == vin
+                    assert context.inputs.get("trial") == trial
             """
         ),
         profile_yaml=textwrap.dedent(
@@ -650,7 +650,7 @@ def test_context_last_returns_prior_param(pytester: pytest.Pytester) -> None:
             class TestSeq:
                 @pytest.mark.parametrize("vin", [4.5, 5.0, 5.5])
                 def test_chain(self, vin, context):
-                    SEEN.append((context.get_param("vin"), context.last("vin")))
+                    SEEN.append((context.inputs.get("vin"), context.last("vin")))
 
             def test_check_order():
                 # First case: no prior, last() returns None

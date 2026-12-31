@@ -20,6 +20,10 @@ Saves a number as a measurement without judging it. Scope: test. See [Recording 
 
 Saves a value of any kind as an output. Scope: test. See [Recording functions](python-verbs.md#observe).
 
+### `configure`
+
+Saves an input, as [`context.configure`](python-context.md#contextconfigure) does. Scope: session.
+
 ### `stream`
 
 Adds one sample to a channel. Scope: test. See [Recording functions](python-verbs.md#stream).
@@ -71,6 +75,28 @@ tests/test_vec.py::test_a: ``vectors`` fixture was not iterated (2 rows availabl
 ```
 
 See [Sweeps](../tests/sweeps.md).
+
+## Values
+
+### `inputs`
+
+The same object as [`context.inputs`](python-context.md#contextinputs): the inputs of the current step or vector, read-only. Scope: session; it follows the test that is running, and in a loop over `vectors` the current vector.
+
+```python
+# tests/test_inputs.py
+def test_inputs(configure, inputs) -> None:
+    """Save an input and read it back."""
+    configure("vin", 5.0, unit="V")
+    print(inputs["vin"], inputs.get("temperature", 25))
+```
+
+```text
+5.0 25
+```
+
+### `outputs`
+
+The same object as [`context.outputs`](python-context.md#contextoutputs): the values `observe` saved, read-only. Scope: session.
 
 ## Instruments
 
@@ -206,6 +232,12 @@ Finds connections and instruments by more than the pin. Scope: session. Without 
 The contents of the fixture file, reduced to this [site](../fixtures/sites.md), or `None` without one. Scope: session.
 
 ## Run information
+
+A part of `context` that a test reads or calls is a fixture of the same name, and gives the same thing: `configure`, `connections`, `inputs`, `measure`, `observe`, `outputs`, `part`, `run`, `stream` and `verify`. `changed` and `last` are on `context` only. A fixture of your own with one of these names replaces TesterKit's in your tests.
+
+### `run`
+
+[`context.run`](python-context.md#contextrun), the current run. Scope: session.
 
 ### `context`
 

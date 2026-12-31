@@ -23,7 +23,7 @@ Part: DEMO-BUCK-3V3
 
 SN001 was given when the tests were started; `development` is the default phase. The serial number is known only then, and the same test can run on several benches. A test that needs such a fact, for example to write the serial number to the board, reads it from `context`. Other tests leave it out.
 
-`context.configure` saves an input, a condition you set, and `context.observe` an output, another value without a limit. [Inputs and outputs](inputs-and-outputs.md) covers both.
+`context.configure` saves an input, a condition you set, and `context.observe` an output, another value without a limit. `context.inputs` and `context.outputs` read them. [Inputs and outputs](inputs-and-outputs.md) covers both.
 
 ## Active run
 
@@ -51,12 +51,12 @@ import pytest
 @pytest.fixture
 def supply(context, psu):
     """Apply the input voltage of the test, or 5 V."""
-    psu.set_voltage(context.get_param("vin", 5.0))
+    psu.set_voltage(context.inputs.get("vin", 5.0))
     psu.enable_output()
     return psu
 ```
 
-`psu` is the example's power supply. It is a [mock](../stations/mocks.md), an object that takes the place of a driver and returns preset values. `vin`, the input voltage, comes from a [sweep](sweeps.md), which runs a test under several conditions, or from a [parameter](../sequences/parameters.md) in a sequence. When neither sets it, `get_param` gives 5.0, and `None` without the second value. In a test that loops over the sweep itself with `vectors`, the fixture runs before the loop and gets 5.0.
+`psu` is the example's power supply. It is a [mock](../stations/mocks.md), an object that takes the place of a driver and returns preset values. `vin`, the input voltage, comes from a [sweep](sweeps.md), which runs a test under several conditions, or from a [parameter](../sequences/parameters.md) in a sequence. `context.inputs` holds the values that are set, by name. When neither sets `vin`, `context.inputs.get` gives 5.0, and `None` without the second value. `context.inputs["vin"]` is then an error that names it. In a test that loops over the sweep itself with `vectors`, the fixture runs before the loop and gets 5.0.
 
 ## Limits
 
@@ -122,7 +122,25 @@ Reading 2 at 5.5 V
 
 **`changed` doesn't read the instrument.** If the instrument can report the setting, compare that.
 
-**A misspelled name is not an error.** `context.changed("vim")` is true once and then false, so the supply would stay at 5.0 V.
+**A name that was never set has not changed.** `context.changed("vim")` is false, and a warning names the line:
+
+```text
+"vim" is not an input of this test, so changed("vim") can't notice a change. Did you mean "vin"?
+For a helper that runs in several tests: if "vim" in context.inputs:
+```
+
+The run goes on, and the warning is saved with it. It appears once for a name and line in a test, not once for each vector. `context.last` warns the same way when it gets no second value and the name is neither an input nor an [output](inputs-and-outputs.md), but not before one execution has run to its end.
+
+## Fixtures
+
+Each part of `context` that a test reads or calls is also a [fixture](../reference/pytest-fixtures.md) of the same name, and gives the same thing. A test that needs only the inputs can name them:
+
+```python
+def test_rail_setting(inputs, psu):
+    psu.set_voltage(inputs.get("vin", 5.0))
+```
+
+`changed` and `last` are on `context` only.
 
 ## Related pages
 

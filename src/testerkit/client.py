@@ -164,7 +164,7 @@ class VectorBuilder:
         self._vector = TestVector(
             test_step_id=step._test_step.id,
             index=index,
-            params=params,
+            inputs=params,
         )
 
     def measure(

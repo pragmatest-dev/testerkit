@@ -195,7 +195,7 @@ class TestInlineMarksRefused:
             load_inline_bodies()
 
 
-CODE = "Limit(high=ctx.get_param('vin') * 0.01)"
+CODE = "Limit(high=ctx.inputs.get('vin') * 0.01)"
 
 
 def _limit_bodies(limit: dict[str, Any]) -> list[tuple[str, dict[str, Any], str]]:

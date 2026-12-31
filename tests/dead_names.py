@@ -27,6 +27,9 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
         r"|testerkit (?:forward|connect)\b[^\n`]*--(?:timeout|interval)(?![\w-])"
         r"|\bTESTERKIT_(?:LIVE_[A-Z_]*_(?:MS|S)|FORWARD_[A-Z]*_FLUSH_AGE)(?![A-Z_])"
     ),
+    "renamed read of context (now 'inputs' or 'outputs')": re.compile(
+        r"\b(?:get_param|get_observation)\b|\b(?:context|ctx)\.(?:params|observations)\b"
+    ),
     "renamed serial option (now '-serial-number')": re.compile(
         r"--(?:uut|fixture|station)-serials?(?![\w-])"
     ),

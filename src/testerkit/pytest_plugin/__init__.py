@@ -15,7 +15,7 @@ import pytest
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.measurement_text import conditions_text
-from testerkit.data.models import TestVector
+from testerkit.data.models import TestRun, TestVector
 from testerkit.execution import lifeline
 from testerkit.execution._state import (
     get_active_limits,
@@ -943,6 +943,36 @@ def context(_testerkit_context: Context) -> Context:
 
 
 @pytest.fixture(scope="session")
+def inputs(_testerkit_context: Context) -> Mapping[str, Any]:
+    """``context.inputs``: the inputs of the current step or vector, read-only."""
+    return _testerkit_context.inputs
+
+
+@pytest.fixture(scope="session")
+def outputs(_testerkit_context: Context) -> Mapping[str, Any]:
+    """``context.outputs``: what ``observe`` saved in the current step or vector, read-only."""
+    return _testerkit_context.outputs
+
+
+@pytest.fixture(scope="session")
+def configure(_testerkit_context: Context) -> Callable[..., None]:
+    """``context.configure``: ``configure(name, value[, unit=, level=])`` saves an input."""
+
+    def _configure(
+        key: str, value: Any, *, unit: str | None = None, level: str | None = None
+    ) -> None:
+        _testerkit_context.configure(key, value, unit=unit, level=level)
+
+    return _configure
+
+
+@pytest.fixture(scope="session")
+def run(_testerkit_context: Context) -> TestRun | None:
+    """``context.run``: the current run."""
+    return _testerkit_context.run
+
+
+@pytest.fixture(scope="session")
 def _testerkit_context(_run_scope: RunScope | None) -> Context:
     if _run_scope is None:
         return _ScopedContext(Context())
@@ -1236,7 +1266,7 @@ class _VectorIterator:
                 child_ctx._prev = prev_snapshot
 
             snapshot = Context(channel_store=self._ctx._channel_store)
-            snapshot._params = dict(child_ctx.params)
+            snapshot._params = child_ctx._inputs()
             prev_snapshot = snapshot
 
             ctx_token = push_current_context(child_ctx)
@@ -1250,7 +1280,7 @@ class _VectorIterator:
             if step is not None:
                 new_vector = TestVector(
                     index=i,
-                    params={**dict(step.inputs), **dict(params)},
+                    inputs={**dict(step.inputs), **dict(params)},
                     param_source_methods=child_ctx.param_source_methods,
                 )
                 step.vectors.append(new_vector)

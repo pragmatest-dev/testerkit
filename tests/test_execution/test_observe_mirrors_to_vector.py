@@ -1,7 +1,7 @@
 """``Context.observe()`` mirrors writes onto ``get_current_vector().observations``.
 
 Before this bridge landed, ``Context._observations`` held the URI but
-``logger.log_measurement`` read ``vector.observations`` (empty) when
+``logger.log_measurement`` read ``vector.outputs`` (empty) when
 building ``out_*`` columns — so every observation made before a
 ``verify()`` was invisible in the parquet ``record_type='measurement'``
 row. Symptom: example 10 wrote 4 artifacts to FileStore but the UI
@@ -11,7 +11,7 @@ Bridge contract:
 - When a vector is active on ``_current_vector_var``, every
   ``Context.observe(name, value)`` writes the resolved value/URI to
   BOTH ``Context._observations[name]`` AND
-  ``vector.observations[name]``.
+  ``vector.outputs[name]``.
 - When no vector is active (interactive ``Context()`` outside a
   test/harness flow), only ``Context._observations[name]`` is set —
   no crash, no warning.
@@ -59,14 +59,14 @@ def test_scalar_observe_mirrors_to_vector() -> None:
     with _active_vector() as vec:
         ctx = Context()
         ctx.observe("temperature_c", 23.5)
-        assert vec.observations == {"temperature_c": 23.5}
+        assert vec.outputs == {"temperature_c": 23.5}
 
 
 def test_uri_string_observe_mirrors_to_vector() -> None:
     with _active_vector() as vec:
         ctx = Context()
         ctx.observe("scope.trace", "channel://scope.trace")
-        assert vec.observations == {"scope.trace": "channel://scope.trace"}
+        assert vec.outputs == {"scope.trace": "channel://scope.trace"}
 
 
 def test_observe_without_active_vector_is_safe() -> None:
@@ -86,22 +86,22 @@ def test_multiple_observes_accumulate_on_vector() -> None:
         ctx.observe("a", 1.0)
         ctx.observe("b", 2.0)
         ctx.observe("c", "channel://c")
-        assert vec.observations == {"a": 1.0, "b": 2.0, "c": "channel://c"}
+        assert vec.outputs == {"a": 1.0, "b": 2.0, "c": "channel://c"}
 
 
 def test_observe_namespace_prefixes_vector_key() -> None:
     with _active_vector() as vec:
         ctx = Context()
         ctx.observe("voltage", 3.31, namespace="psu_a")
-        assert vec.observations == {"psu_a.voltage": 3.31}
+        assert vec.outputs == {"psu_a.voltage": 3.31}
 
 
 def test_observe_none_value_mirrors_to_vector() -> None:
     with _active_vector() as vec:
         ctx = Context()
         ctx.observe("missing", None)
-        assert "missing" in vec.observations
-        assert vec.observations["missing"] is None
+        assert "missing" in vec.outputs
+        assert vec.outputs["missing"] is None
 
 
 def test_blob_observe_writes_uri_to_vector() -> None:
@@ -113,6 +113,6 @@ def test_blob_observe_writes_uri_to_vector() -> None:
     with _active_vector() as vec:
         ctx = Context(session_id=sid)
         ctx.observe("vendor_blob", b"some bytes payload")
-        val = vec.observations.get("vendor_blob")
+        val = vec.outputs.get("vendor_blob")
         assert isinstance(val, str)
         assert val.startswith("file://")

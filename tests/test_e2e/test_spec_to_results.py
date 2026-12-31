@@ -372,8 +372,8 @@ class TestEndToEndWorkflow:
 
         # Verify observations are captured
         tv = step.vectors[0]
-        assert tv.observations["temp_probe.temperature"] == 24.8
-        assert tv.observations["temp_probe.humidity"] == 45.2
+        assert tv.outputs["temp_probe.temperature"] == 24.8
+        assert tv.outputs["temp_probe.humidity"] == 45.2
 
     def test_failure_propagates_to_step(self):
         """Measurement failure propagates to vector and step outcome."""

@@ -15,7 +15,7 @@ from testerkit import Limit
 
 def ripple_limit(context) -> Limit:
     """Allow 40 mV at 25 degrees, and 0.5 mV more for each degree above."""
-    temperature = context.get_param("temperature")
+    temperature = context.inputs.get("temperature")
     return Limit(high=0.040 + 0.0005 * (temperature - 25), unit="Vpp")
 ```
 
@@ -47,7 +47,7 @@ pytest finds `limits.py` because it adds the folder of `conftest.py` to [Python'
 
 ## Signature
 
-TesterKit calls the function for each reading, with one argument, the test's [context](../tests/context.md). `context.get_param("temperature")` returns a condition: a value of the [sweep](../tests/sweeps.md), a parameter, or a value the test recorded before with `context.configure`. For a name that has no value, it returns `None`. The example then raises an error, and the step is errored.
+TesterKit calls the function for each reading, with one argument, the test's [context](../tests/context.md). `context.inputs.get("temperature")` returns a condition: a value of the [sweep](../tests/sweeps.md), a parameter, or a value the test recorded before with `context.configure`. For a name that has no value, it returns `None`. The example then raises an error, and the step is errored.
 
 The function returns a `Limit`, with `low`, `high`, `nominal`, `comparator` and `unit` as in [Limits](limits.md).
 
@@ -100,7 +100,7 @@ from testerkit import Limit
 
 def load_drop_limit(context) -> Limit:
     """Allow the loaded rail up to 0.1 V below the no-load voltage."""
-    no_load = context.get_observation("v_no_load")
+    no_load = context.outputs.get("v_no_load")
     return Limit(low=no_load - 0.1, high=no_load, unit="V")
 ```
 
@@ -113,7 +113,7 @@ steps:
       v_loaded: {callable: "limits.load_drop_limit"}
 ```
 
-With a no-load reading of 3.31 V, the saved limit is 3.21 to 3.31 V. A measured value is an [output](../tests/inputs-and-outputs.md), not an input, so it is read with `get_observation`, not `get_param`.
+With a no-load reading of 3.31 V, the saved limit is 3.21 to 3.31 V. A measured value is an [output](../tests/inputs-and-outputs.md), not an input, so it is read from `context.outputs`, not `context.inputs`.
 
 Write it this way, not as a calculation in `limit=` of the `verify` call: a sequence or a profile can then change it like any other limit.
 

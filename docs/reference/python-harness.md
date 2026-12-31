@@ -96,7 +96,7 @@ The retry settings, with `max_retries`, `delay_seconds` and `when` as in [`teste
 
 `harness.vectors → list[Vector]`
 
-The sets of conditions. Each is a dictionary with two methods: `params()` gives only your values, and `changed("vin")` is `True` when the value differs from the vector before.
+The sets of conditions. Each is a dictionary with two methods: `params()` gives only your values, and `changed("vin")` is `True` when the value differs from the vector before. For a name that no vector so far has, and that the test didn't set, it is `False`, with a warning.
 
 ### `harness.current_vector`
 

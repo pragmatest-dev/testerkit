@@ -26,7 +26,7 @@ What the script writes:
   ``text/plain``.
 
 This bypasses the pytest plugin so we can populate
-``vector.observations`` directly — the plain ``context`` fixture
+``vector.outputs`` directly — the plain ``context`` fixture
 returns a detached Context, which is fine for simple tests but
 doesn't snapshot back to the parquet writer.
 """
@@ -150,7 +150,7 @@ def main() -> None:
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        observations={
+                        outputs={
                             "scope_capture": _sine_waveform(),
                             "uut_photo": PNG_1X1_RED,
                             "schematic": SVG_DEMO,

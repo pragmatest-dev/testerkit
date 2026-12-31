@@ -943,7 +943,7 @@ class RunScope:
         enclosing = get_current_vector()
         self._step_enclosing.append(enclosing)
         if enclosing is not None:
-            step.inputs = dict(coerce_dict(enclosing.params))
+            step.inputs = dict(coerce_dict(enclosing.inputs))
         self._step_tokens.append(push_current_step(step))
         self._owning_contexts.append(get_current_context())
         # None until (and unless) this step opens its own vector; begin_outer_vector
@@ -1058,7 +1058,7 @@ class RunScope:
         # ``vector_outer_index`` ALONE — it is not duplicated onto
         # ``vector_index`` (that overload is what vector_outer_index replaced).
         enc_voi: int | None = enclosing.index if enclosing is not None else None
-        enc_inputs = coerce_dict(enclosing.params) if enclosing is not None else {}
+        enc_inputs = coerce_dict(enclosing.inputs) if enclosing is not None else {}
         enc_units = dict(enclosing.param_units) if enclosing is not None else {}
         enc_sources = dict(enclosing.param_source_methods) if enclosing is not None else {}
         # What a step declares for itself is a call's ``params:``, from the sequence file.
@@ -1107,7 +1107,7 @@ class RunScope:
                 vector_outer_index=enc_voi,
                 retry=step.retry,
                 inputs={**enc_inputs, **(declared or {}), **own_inputs},
-                outputs=coerce_dict(ctx.observations) if ctx is not None else {},
+                outputs=coerce_dict(ctx._outputs()) if ctx is not None else {},
                 input_units={**enc_units, **own_units},
                 output_units=coerce_dict(ctx.observed_units) if ctx is not None else {},
                 output_pins={},
@@ -1184,7 +1184,9 @@ class RunScope:
             ctx = get_current_context()
             if ctx is not None:
                 inputs = {
-                    k: v for k, v in coerce_dict(ctx.params).items() if not str(k).startswith("_")
+                    k: v
+                    for k, v in coerce_dict(ctx._inputs()).items()
+                    if not str(k).startswith("_")
                 }
             elif vector is not None:
                 inputs = {**step.inputs, **build_input_columns(vector)}
@@ -1292,7 +1294,7 @@ class RunScope:
             if ctx is not None:
                 own_inputs = ambient if ambient is not None else coerce_dict(ctx.configured_params)
                 step.inputs = {**step.inputs, **own_inputs}
-                step.outputs = coerce_dict(ctx.observations)
+                step.outputs = coerce_dict(ctx._outputs())
         if step is not None:
             self._emit_step_event(
                 step,
@@ -1431,7 +1433,7 @@ class RunScope:
                 vector_outer_index=enc_outer,
                 retry=occurrence,
                 step_retry=getattr(step, "retry", 0) if step else 0,
-                inputs=coerce_dict(vector.params),
+                inputs=coerce_dict(vector.inputs),
                 input_units=dict(vector.param_units),
                 step_target=getattr(step, "step_target", None) if step else None,
             )
@@ -1445,7 +1447,7 @@ class RunScope:
         the value from before the test ran, which the STDF test number counts.
         """
         vector = self._unannounced_vector
-        if vector is not None and not vector.params.keys().isdisjoint(names):
+        if vector is not None and not vector.inputs.keys().isdisjoint(names):
             self.announce_vector(vector)
 
     def end_outer_vector(self, vector: TestVector) -> None:
@@ -1507,8 +1509,8 @@ class RunScope:
                     step_retry=getattr(step, "retry", 0) if step else 0,
                     outcome=vector.outcome.value if vector.outcome is not None else None,
                     message=vector.message,
-                    inputs={**coerce_dict(vector.params), **end_configured},
-                    outputs=coerce_dict(vector.observations),
+                    inputs={**coerce_dict(vector.inputs), **end_configured},
+                    outputs=coerce_dict(vector.outputs),
                     input_units={**dict(vector.param_units), **end_configured_units},
                     output_units={**dict(vector.observation_units), **end_observed_units},
                     output_pins=dict(vector.observation_pins),

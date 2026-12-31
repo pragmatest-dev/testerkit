@@ -104,6 +104,10 @@ From 0.8.0, Python uses the names of the saved data: the name that you read in a
 | a run from `list_runs` or `get_run` | `test_run_id`, `operator` | `run_id`, `operator_id` |
 | the unit, `context.run.uut` and `UUT(...)` | `serial`, `part_number`, `revision`, `lot_number` | `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` |
 | the rows of the [metrics](../analysis/metrics.md), in Python, `--json`, the HTTP API and the AI tools | `part`, `station`, `phase`, `sequence` | `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id` |
+| [`context`](../reference/python-context.md) | `params`, `get_param("vin", 5.0)`, `observations`, `get_observation("t")` | `inputs`, `inputs.get("vin", 5.0)`, `outputs`, `outputs.get("t")` |
+| a `TestVector` | `params`, `observations` | `inputs`, `outputs` |
+
+`context.inputs` and `context.outputs` are read-only. `context.changed` is now `False`, with a warning, for a name the test never set; before, it was `True` once.
 
 An old keyword is an error that gives the new one:
 

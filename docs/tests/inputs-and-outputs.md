@@ -60,6 +60,8 @@ When a line stops the test, such as a failed `verify`, only the inputs and outpu
 
 `show` leaves out the units of inputs and outputs. The saved run has them.
 
+A test reads them back from [`context.inputs`](../reference/python-context.md#contextinputs) and [`context.outputs`](../reference/python-context.md#contextoutputs), or from the fixtures `inputs` and `outputs`.
+
 ## Automatic inputs
 
 The values of a sweep are recorded as inputs without a call to `configure`. In this test from the `02-verify` example, `testerkit_sweeps` lists the values for the argument `vin`. It is a [marker](https://docs.pytest.org/en/stable/how-to/mark.html), a label above a test that pytest reads. `V_RAIL` is the same limit as before:
