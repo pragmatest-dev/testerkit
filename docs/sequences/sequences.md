@@ -83,8 +83,8 @@ Step Results:
    1. power_on [setup]: done
    2. rail_3v3 [main]: errored
       OSError: simulated VISA timeout
-   3. rail_5v [main]: never_ran
-      not started: run stopped after `rail_3v3` errored (on_error: stop)
+   3. rail_5v [main]: not_started
+      run stopped after `rail_3v3` errored (on_error: stop)
    4. power_off [cleanup]: done
 ```
 

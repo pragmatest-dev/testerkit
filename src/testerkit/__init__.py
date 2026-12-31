@@ -12,7 +12,7 @@ Three import shapes — pick the shape that matches your use:
         connect, verify, observe, stream,
         Limit, Waveform, XYData, Outcome,
         linear, logarithmic, repeat,
-        Mock, TesterKitClient,
+        Mock, TesterKitClient, IndexNotReadyError,
     )
 
 **Grouped submodules** — related surfaces under a single namespace::
@@ -32,6 +32,7 @@ from importlib.metadata import version as _pkg_version
 
 from testerkit.client import TesterKitClient
 from testerkit.connect import connect
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import Outcome, Waveform, XYData
 from testerkit.expand import (
     arange,  # noqa: F401  removed: still importable, raises on call
@@ -57,6 +58,7 @@ except PackageNotFoundError:
 
 __all__ = [
     "__version__",
+    "IndexNotReadyError",
     "Limit",
     "TesterKitClient",
     "Mock",

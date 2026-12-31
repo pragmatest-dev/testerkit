@@ -65,7 +65,7 @@ def _runs() -> tuple[_Route, Any]:
             clock=clock,
             perf=lambda: 0.0,
             wall_ns=lambda: 1,
-            settings=runs_tests.LiveSettings(min_interval_s=0.0),
+            settings=runs_tests.LiveSettings(min_interval_seconds=0.0),
         ),
         runs_tests.FakeClock,
         lambda p: runs_tests._feed(p, [runs_tests.run_started(), *runs_tests._sweep(2)]),

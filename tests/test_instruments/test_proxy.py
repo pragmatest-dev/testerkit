@@ -6,7 +6,7 @@ from typing import cast
 from uuid import uuid4
 
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import ChannelStarted, InstrumentConfigure, InstrumentSet
+from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
 from testerkit.instruments.observer import InstrumentEventBuilder
 from testerkit.instruments.observers.generic import GenericObserver
 from testerkit.instruments.observers.pymeasure import PyMeasureObserver
@@ -76,7 +76,7 @@ class TestReadMethods:
         assert isinstance(event, ChannelStarted)
         assert event.instrument_role == "dmm"
         assert event.channel_id == "dmm.dc_voltage"
-        assert event.source_method == "measure_dc_voltage"
+        assert event.driver_method == "measure_dc_voltage"
 
     def test_return_value_preserved(self):
         proxy, _ = _make_proxy()
@@ -104,7 +104,7 @@ class TestConfigureMethods:
 
         assert len(log.events) == 1
         event = log.events[0]
-        assert isinstance(event, InstrumentConfigure)
+        assert isinstance(event, InstrumentConfigured)
         assert event.instrument_role == "dmm"
         assert event.method == "configure_range"
         assert event.parameters == {"auto": True}
@@ -242,4 +242,4 @@ class TestMixedMethodAndProperty:
         assert t == 25.0
         assert len(log.events) == 1
         assert isinstance(log.events[0], ChannelStarted)
-        assert log.events[0].source_method == "measure_temperature"
+        assert log.events[0].driver_method == "measure_temperature"

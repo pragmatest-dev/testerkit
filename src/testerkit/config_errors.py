@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import difflib
 import warnings
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Self
+from typing import Any, Self
 
 
 class ConfigError(ValueError):
@@ -119,6 +121,26 @@ def warn(message: str, category: type[Warning] = UserWarning, stacklevel: int = 
     warnings.warn(warning, stacklevel=stacklevel + 1)
 
 
+# Set while ``testerkit validate`` reads a project, which reports these warnings as data.
+_FILE_WARNINGS_REPORTED: ContextVar[bool] = ContextVar("file_warnings_reported", default=False)
+
+
+@contextmanager
+def file_warnings_reported() -> Iterator[None]:
+    """Within, :func:`warn_of_file` raises nothing: the caller reports what the files write."""
+    token = _FILE_WARNINGS_REPORTED.set(True)
+    try:
+        yield
+    finally:
+        _FILE_WARNINGS_REPORTED.reset(token)
+
+
+def warn_of_file(text: str) -> None:
+    """A :class:`ConfigWarning` about what a file writes, raised as the file is loaded."""
+    if not _FILE_WARNINGS_REPORTED.get():
+        warn(text, ConfigWarning, stacklevel=3)
+
+
 def is_testerkit_warning(warning: object) -> bool:
     """Whether :func:`warn` raised *warning*."""
     return getattr(warning, _TESTERKIT_WARNING, False) is True
@@ -153,3 +175,29 @@ USEFIXTURES_PROBLEM = (
 USEFIXTURES_FIX = (
     "put `@pytest.mark.usefixtures(...)` on the test, or use an autouse fixture in conftest.py."
 )
+
+
+def refuse_old_durations(data: Any, renamed: Mapping[str, tuple[str, float]]) -> None:
+    """Refuse a duration under its old key, with the line to write (Y357).
+
+    Args:
+        data: The keys of the block, as they were written.
+        renamed: The new name of each old key, and what its number is multiplied by to
+            give seconds.
+
+    Raises:
+        ConfigError: naming the old key.
+    """
+    if not isinstance(data, dict):
+        return
+    for old, (new, factor) in renamed.items():
+        if old not in data:
+            continue
+        value = data[old]
+        if isinstance(value, int | float) and not isinstance(value, bool):
+            # Never with an exponent: YAML reads 1e-05 as text.
+            number = f"{value * factor:.12f}".rstrip("0").rstrip(".")
+            fix = f"write `{new}: {number}`"
+        else:
+            fix = f"write `{new}:`, in seconds"
+        raise ConfigError(field=old, problem=f"`{old}:` is now `{new}:`", fix=fix)

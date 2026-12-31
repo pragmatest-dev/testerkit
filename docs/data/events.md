@@ -12,19 +12,19 @@ The [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit
 |---|---|---|
 | 03:28:32 | `session.started` | `pytest` started |
 | 03:28:39 | `run.started` | the run of unit SN001 began |
-| 03:28:39 | `test.steps_discovered` | the steps to run were listed |
-| 03:28:39 | `test.step_started` | `test_psu_step_response` began |
+| 03:28:39 | `steps.discovered` | the steps to run were listed |
+| 03:28:39 | `step.started` | `test_psu_step_response` began |
 | 03:28:41 | `channel.started` | the first data arrived in the channel `scope_step` |
-| 03:28:41 | `test.observation` | the waveform was linked to the step |
-| 03:28:41 | `test.measurement` | `rise_time_us` = 11.0, passed |
-| 03:28:41 | `test.measurement` | `overshoot_v` = 0.0388, passed |
-| 03:28:41 | `test.step_ended` | the step passed |
+| 03:28:41 | `output.recorded` | the waveform was linked to the step |
+| 03:28:41 | `measurement.recorded` | `rise_time_us` = 11.0, passed |
+| 03:28:41 | `measurement.recorded` | `overshoot_v` = 0.0388, passed |
+| 03:28:41 | `step.ended` | the step passed |
 | 03:28:41 | `run.ended` | the run passed |
 | 03:28:41 | `channel.ended` | the channel closed |
 | 03:28:41 | `session.ended` | `pytest` finished |
 | 03:28:42 | `run.materialized` | the run file was saved |
 
-Every event has a type, the time it happened in UTC, and the ID of its [session](sessions.md). The rest depends on the type: a `test.measurement` has the name, value, unit, limits and outcome.
+Every event has a type, the time it happened in UTC, and the ID of its [session](sessions.md). The rest depends on the type: a `measurement.recorded` has the name, value, unit, limits and outcome.
 
 ## Event groups
 
@@ -34,9 +34,11 @@ The first part of the type is its group:
 |---|---|
 | `session` | the start and end of a session |
 | `run` | the start, the end and the saving of a run |
-| `test` | steps, [vectors](data-model.md#vector), measurements and other recorded values |
-| `fixture` | connecting, identifying and disconnecting an instrument |
-| `instrument` | a setting changed, a call that configures, a [reservation](../stations/reservation.md) taken or released |
+| `steps`, `step` | the list of steps to run, and the start and end of each step |
+| `vector` | the start and end of a [vector](data-model.md#vector) in a loop |
+| `measurement` | a measurement |
+| `output` | a value saved with `observe` |
+| `instrument` | connecting, identifying and disconnecting an instrument, a setting changed, a call that configures, a [reservation](../stations/reservation.md) taken or released |
 | `route` | a [switch route](../fixtures/routes.md) closed or opened |
 | `channel` | the start and end of a [channel](channels.md) |
 | `file` | the start and end of a file written during the test |
@@ -44,7 +46,7 @@ The first part of the type is its group:
 | `site` | the start and end of each [site](../fixtures/sites.md) when units are tested at the same time |
 | `warning` | a [warning of TesterKit](#warnings) during a run |
 
-The `fixture` group is about the instruments, not about pytest fixtures. [Events](../reference/event-types.md) in the reference lists every type with its fields.
+[Events](../reference/event-types.md) in the reference lists every type with its fields.
 
 The samples of a channel are not events. `channel.started` is recorded once for each signal in a session, however many samples follow.
 

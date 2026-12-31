@@ -297,7 +297,12 @@ def test_the_parent_saves_what_it_warns_of_after_the_sites_started(
     session_id = str(uuid4())
     with pytest.MonkeyPatch.context() as env:
         env.setenv("_TESTERKIT_SESSION_ID", session_id)
-        run_pytest(pytester, "--station=bench", "--fixture=two", "--uut-serials=a,b")
+        run_pytest(
+            pytester,
+            "--station-definition=bench",
+            "--fixture-definition=two",
+            "--uut-serial-numbers=a,b",
+        )
     events = EventStore.get_shared().events(
         session_id=UUID(session_id), event_type="warning.raised"
     )
@@ -328,7 +333,7 @@ def _inner(pytester: pytest.Pytester, *args: str) -> str:
     session_id = str(uuid4())
     with pytest.MonkeyPatch.context() as env:
         env.setenv("_TESTERKIT_SESSION_ID", session_id)
-        result = run_pytest(pytester, f"--uut-serial={uuid4().hex}", *args)
+        result = run_pytest(pytester, f"--uut-serial-number={uuid4().hex}", *args)
     assert result.ret == pytest.ExitCode.OK, result.stdout.str()
     print(result.stdout.str())
     return session_id
@@ -455,7 +460,7 @@ def test_an_instrument_that_fails_to_close_at_the_end_is_in_the_run(
         "    resource_name: R1\n"
     )
     (pytester.path / "test_x.py").write_text("def test_x(dmm):\n    pass\n")
-    saved = _events(_inner(pytester, "--station=bench"))
+    saved = _events(_inner(pytester, "--station-definition=bench"))
     assert [t for t, _ in saved if "cleanup" in t and "the cable is out" in t], saved
 
 

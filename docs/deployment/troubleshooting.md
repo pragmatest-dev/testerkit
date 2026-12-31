@@ -75,15 +75,23 @@ current_step: operator_choice
 **`Port 8000 on 127.0.0.1 is in use. Give another port with --port.`**
 `testerkit serve` or another program already uses this port. Open `http://localhost:8000` and check on the Launch screen that it lists this project's tests. If it doesn't, start yours with `testerkit serve --port 8010`.
 
-**"Check the data daemon", or a list that looks out of date**
-The daemon is the background service that reads the results. When no test is running, use `testerkit daemon restart runs` and reload the page. If the list is still wrong, [rebuild the index](../data/manage-data.md#index-rebuild). Neither changes your results.
+**"Check the runs service", or a list that looks out of date**
+The runs service is the [background service](../data/background-services.md) that reads the results. When no test is running, use `testerkit service stop runs` and reload the page. If the list is still wrong, [rebuild the index](../data/manage-data.md#index-rebuild). Neither changes your results.
+
+## Index being built
+
+**`Building the runs index: 500 of 2000 files read`**
+The command is waiting, and goes on by itself. See [Index rebuild](../data/manage-data.md#index-rebuild).
+
+**`The runs index is not ready: 500 of 2000 files read.`**
+The wait ended before the index was complete. Your data is not affected. Run the command again. If the count does not move, use `testerkit service stop` with the store the message names: the service starts again by itself and goes on.
 
 ## Help
 
 Open an [issue](https://github.com/pragmatest-dev/testerkit/issues) with:
 
 - the command and everything it printed
-- the output of `testerkit --version` and `testerkit daemon status`
+- the output of `testerkit --version` and `testerkit service status`
 - your operating system and Python version
 
 Issues are public. Remove serial numbers and names you can't share.

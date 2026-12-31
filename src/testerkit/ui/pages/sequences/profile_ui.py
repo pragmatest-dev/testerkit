@@ -30,6 +30,7 @@ from testerkit.ui.editor.values import Refused, count_text
 from testerkit.ui.pages.sequences import editor_data as data
 from testerkit.ui.pages.sequences import params, profile_edit, profile_layer
 from testerkit.ui.pages.sequences.history_ui import HistoryPage
+from testerkit.ui.pages.versions_urls import versions_url
 from testerkit.ui.shared.components import config_error_card_for, push_url_state
 
 _PREFIX = "p:"
@@ -38,6 +39,7 @@ _HINT = "Only what differs from the sequence is saved in {}."
 # the panel tab where a change of a field is seen
 _PANEL_TAB = {"limits": "lim", "params": "in", "prompts": "in", "sweeps": "swp"}
 _NEW = "new"
+_VERSIONS = "versions"
 
 
 class ProfileView(HistoryPage):
@@ -108,7 +110,8 @@ class ProfileView(HistoryPage):
         ]
         add = Tab(key=_NEW, label="+ Profile", action=True)
         compare = [Tab(key=COMPARE, label="Compare", end=True)] if found else []
-        return [Tab(key="steps", label="Sequence"), *found, add, *compare]
+        versions = Tab(key=_VERSIONS, label="Versions", action=True, end=not found)
+        return [Tab(key="steps", label="Sequence"), *found, add, *compare, versions]
 
     def _tab(self, key: str) -> None:
         """Another tab, at the same step and the same tab of the panel."""
@@ -116,6 +119,9 @@ class ProfileView(HistoryPage):
             return
         if key == _NEW:
             self.new_profile()
+            return
+        if key == _VERSIONS:
+            ui.navigate.to(versions_url("sequence", self.id))
             return
         with self.frame.element:
             self.tab = key
@@ -380,7 +386,9 @@ class ProfileView(HistoryPage):
             with ui.dialog().classes("tk-dialog") as dialog, ui.card().classes("tk-card"):
                 with el("div", "tk-sheet-hd"):
                     self.changes_head(dialog.close)
-                    ui.button("Close", on_click=dialog.close).props("flat no-caps")
+                    ui.button("Close", on_click=dialog.close).classes("testerkit-button").props(
+                        "flat no-caps"
+                    )
                 self.draw_changes(dialog.close)
             dialog.on("hide", dialog.delete)
             dialog.open()

@@ -2,7 +2,7 @@
 
 You find the limit that judged a reading and the file it was written in. You need the id of a run, from `testerkit runs`, and to know what a [limit](limits.md) is.
 
-The run here is from the [`05-part-spec` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/05-part-spec), with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. It was started with `pytest --test-profile tight --uut-serial SN001`. The profile isn't in the example:
+The run here is from the [`05-part-spec` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/05-part-spec), with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. It was started with `pytest --test-profile tight --uut-serial-number SN001`. The profile isn't in the example:
 
 ```yaml
 # profiles/tight.yaml
@@ -10,7 +10,7 @@ sequence: rail   # sequences/rail.yaml
 steps:
   rail_within_spec:
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 1}
+      rail_3v3: {tolerance_pct: 1}
 ```
 
 ## Saved limit
@@ -19,7 +19,7 @@ Each judged reading is saved with its limit. Print the run with `testerkit show 
 
 ```text
 Measurements:
-  v_rail: 3.31 V [passed]  limit 3.267 to 3.333
+  rail_3v3: 3.31 V [passed]  limit 3.267 to 3.333
 ```
 
 The [run page](../operator-ui/run-page.md) shows the same on its Measurements tab, with the name of the step. Here it is `rail_within_spec`.
@@ -28,7 +28,7 @@ The saved limit has the final numbers. It doesn't say which file they came from.
 
 ## Order of places
 
-If several places state a limit for `v_rail`, one applies. Look in this order, and stop at the first that has one:
+If several places state a limit for `rail_3v3`, one applies. Look in this order, and stop at the first that has one:
 
 1. the profile, under the step
 2. the step in the sequence
@@ -44,8 +44,8 @@ A profile states limits only under a step, not for all steps at once. [Setting p
 For a run with a profile, you don't have to search the files. The [Profiles screen](../operator-ui/profiles.md) lists the sequence's steps, each limit with the place that states it:
 
 ```text
-rail_within_spec   v_rail (profile): +/-1% from rail_3v3
-no_load_voltage    v_rail (step): +/-2% from rail_3v3
+rail_within_spec   rail_3v3 (profile): +/-1% from rail_3v3
+no_load_voltage    rail_3v3 (step): +/-2% from rail_3v3
 ```
 
 `no_load_voltage` is another step that measures the rail. `testerkit profile show tight --json` prints the same; the field `origin` names the place.
@@ -56,7 +56,7 @@ A limit that only a marker or a `verify` call states isn't listed. For a run wit
 
 ## Old results
 
-The view shows the files as they are now. For an older run, look at its [run configuration](../data/run-configuration.md), `run_config.json`. The [Files screen](../operator-ui/files.md) lists it. It names each file the run used:
+The view shows the files as they are now. For an older run, open its [Configuration tab](../operator-ui/run-page.md#configuration-tab), or look at its [run configuration](../data/run-configuration.md), `run_config.json`. The [Files screen](../operator-ui/files.md) lists it. It names each file the run used:
 
 ```json
 {

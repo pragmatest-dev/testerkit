@@ -28,7 +28,7 @@ TESTS = """\
 import pytest
 
 
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.5)
+@pytest.mark.testerkit_retry(max_retries=2, delay_seconds=0.5)
 @pytest.mark.testerkit_sweeps([{"vin": [5, 12]}])
 @pytest.mark.testerkit_connections(["a", "b"])
 @pytest.mark.testerkit_mocks([{"target": "dmm.read", "return_value": 1}])
@@ -102,7 +102,7 @@ def _count(ws: Workspace) -> int:
 def test_no_retry_over_a_marker_is_written(tmp_path: Path) -> None:
     ws = _ws(tmp_path)
     _edit(ws).retry("marked", "0")
-    assert _entry(ws, "marked") == {"retry": {"max_retries": 0, "delay": 0.5}}
+    assert _entry(ws, "marked") == {"retry": {"max_retries": 0, "delay_seconds": 0.5}}
     assert _count(ws) == 1
     (change,) = _laid(ws).changes
     assert (change.was, change.now, change.note) == ("2", "no", "")
@@ -132,7 +132,7 @@ def test_what_the_code_states_is_the_same(tmp_path: Path) -> None:
     ws = _ws(
         tmp_path,
         "steps:\n  marked:\n"
-        "    retry: {max_retries: 2, delay: 0.5}\n"
+        "    retry: {max_retries: 2, delay_seconds: 0.5}\n"
         "    sweeps: [{vin: [5, 12]}]\n"
         "    connections: [a, b]\n",
     )
@@ -285,4 +285,4 @@ def test_a_retry_on_the_sequence_tab_keeps_the_delay_of_the_marker(
         _sequence_edit(ws).retry_all(["marked"], "5")
     else:
         _sequence_edit(ws).retry("marked", "5")
-    assert _step(ws, "marked")["retry"] == {"max_retries": 5, "delay": 0.5}
+    assert _step(ws, "marked")["retry"] == {"max_retries": 5, "delay_seconds": 0.5}

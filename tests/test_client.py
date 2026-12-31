@@ -103,7 +103,7 @@ def _cancelled():
 @pytest.mark.parametrize(
     ("leave", "outcome", "message"),
     [
-        (_pytest_fail, Outcome.ERRORED, "Failed: no light"),
+        (_pytest_fail, Outcome.FAILED, "Failed: no light"),
         (_cancelled, Outcome.ERRORED, "CancelledError"),
         (_pytest_skip, Outcome.PASSED, "no load board"),
     ],

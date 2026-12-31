@@ -1,6 +1,6 @@
 """The three limit states of a ``verify()``: configured, explicit ``null``, nothing set.
 
-Nothing set is decided by the stamped phase's ``verify_limit_configured`` requirement:
+Nothing set is decided by the stamped phase's ``require_limits`` requirement:
 required, the step is ERRORED with a message that names the requirement; not required, it
 is DONE and warns once per measurement name.
 """
@@ -37,7 +37,7 @@ def _project(pytester: pytest.Pytester, test_src: str, *, not_required: bool = F
     """A project whose test body is *test_src*; The limit is required unless *not_required*."""
     pytester.makeini(INI)
     wanted = "false" if not_required else "true"
-    yaml = f"name: demo\nphases:\n  development:\n    verify_limit_configured: {wanted}\n"
+    yaml = f"name: demo\nphases:\n  development:\n    require_limits: {wanted}\n"
     (pytester.path / "testerkit.yaml").write_text(yaml)
     (pytester.path / "conftest.py").write_text(_COUNT_WARNINGS)
     (pytester.path / "test_rail.py").write_text(textwrap.dedent(test_src))
@@ -45,7 +45,9 @@ def _project(pytester: pytest.Pytester, test_src: str, *, not_required: bool = F
 
 def _run(pytester: pytest.Pytester, *args: str, want: int = 1):
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, "-v", f"--uut-serial={serial}", "--mock-instruments", *args)
+    result = run_pytest(
+        pytester, "-v", f"--uut-serial-number={serial}", "--mock-instruments", *args
+    )
     run, steps = read_back(serial, want=want)
     return result, run, steps
 
@@ -101,7 +103,7 @@ def test_nothing_set_with_the_requirement_errors_the_step(pytester: pytest.Pytes
     result.assert_outcomes(failed=1)
     assert steps[0].outcome == "errored"
     message = steps[0].message or ""
-    assert "verify_limit_configured" in message
+    assert "require_limits" in message
     assert "testerkit.yaml:4" in message
     assert "v_rail" in message
     assert "null" in message  # the fix names the explicit-null way out
@@ -110,7 +112,7 @@ def test_nothing_set_with_the_requirement_errors_the_step(pytester: pytest.Pytes
 def test_the_error_names_the_line_of_a_written_requirement(pytester: pytest.Pytester) -> None:
     _project(pytester, 'def test_rail(verify):\n    verify("v_rail", 3.3)\n')
     (pytester.path / "testerkit.yaml").write_text(
-        "name: demo\nphases:\n  development:\n    verify_limit_configured: true\n"
+        "name: demo\nphases:\n  development:\n    require_limits: true\n"
     )
     _, _, steps = _run(pytester)
     assert steps[0].outcome == "errored"

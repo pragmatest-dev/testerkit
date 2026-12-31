@@ -36,7 +36,6 @@ SN001 was given when the tests were started; `development` is the default phase.
 
 - **`context.station`** is the [station](../stations/stations.md), the test bench as described in YAML.
 - **`context.part`** is the [part](../parts/parts.md), the specification of the product, also in YAML.
-- **`context.connections`** holds the [connections](../fixtures/connections.md) selected for this test, each an instrument wired to a pin of the board.
 
 Each is `None` when there is none. Without a station, the first example stops with an error at `context.station.name`.
 

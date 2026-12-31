@@ -106,11 +106,11 @@ The step `ripple` errored before it had a reading, and that ended the run. `test
 
 - **After a retry, the last reading counts.** It replaces the earlier ones.
 - **Inputs must be written the same way.** `5` in one run and `5.0` in the other don't pair up.
-- **Step names must be unique.** If two [called sequences](../sequences/called-sequences.md) have a step of the same name, the later one replaces the earlier.
+- **Step names must be unique.** If two [called sequences](../sequences/called-sequences.md) have a step of the same name, the later one replaces the earlier. The same happens without a sequence when two files have a test of the same name: the CSV file doesn't say which file a reading is from.
 
 ## Configuration difference
 
-If limits changed, the configuration tells you which file did. Each `pytest` run saves a [`run_config.json`](../data/run-configuration.md). This prints its place under `files/` in the [data directory](../data/data-directory.md), and needs the whole run ID:
+If limits changed, the configuration tells you which file did. The [Configuration tab](../operator-ui/run-page.md#configuration-tab) of each run compares its files with git. To compare two runs from the command line, start from the file. Each `pytest` run saves a [`run_config.json`](../data/run-configuration.md). This prints its place under `files/` in the [data directory](../data/data-directory.md), and needs the whole run ID:
 
 ```bash
 testerkit files --run-id 3ebf4636-4c54-4037-b8da-b76f05775c5a

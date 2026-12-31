@@ -53,7 +53,7 @@ A definition with a [base](../configuration/base-definitions.md) is `committed` 
 `env_launch` lists the [environment variables](environment-variables.md) that were set and choose or change the configuration, each with `name` and `value`:
 
 - `TESTERKIT_USE_AUTO_ANSWERS`
-- `TESTERKIT_FIXTURE_SERIAL`
+- `TESTERKIT_FIXTURE_SERIAL_NUMBER`
 - `TESTERKIT_MOCK_INSTRUMENTS`
 - `TESTERKIT_TEST_PHASE`
 - `TESTERKIT_TEST_PROFILE`
@@ -66,9 +66,9 @@ A definition with a [base](../configuration/base-definitions.md) is `committed` 
 
 | Choice | Options |
 |---|---|
-| station | `--station`, `--station-serial` |
+| station | `--station-definition`, `--station-serial-number` |
 | part | `--uut-part-number`, `--uut-revision` |
-| test fixture | `--fixture`, `--fixture-serial` |
+| test fixture | `--fixture-definition`, `--fixture-serial-number` |
 | sequence | `--sequence`, `--no-sequence` |
 | profile and phase | `--test-profile`, `--no-test-profile`, `--test-phase` |
 | mock instruments | `--mock-instruments`, `--no-mock-instruments` |

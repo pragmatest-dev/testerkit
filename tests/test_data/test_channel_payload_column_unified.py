@@ -10,11 +10,11 @@ After this rename:
 - Every channel row's payload column is named ``value`` uniformly.
 - Scalar channels: ``value`` is typed scalar.
 - Array channels: ``value`` is typed ``list<leaf>`` + an extra
-  ``sample_interval`` column for the inner-value spacing.
+  ``sample_interval_seconds`` column for the inner-value spacing.
 - Struct (dict) channels: per-key columns; ``value`` may or may not
   appear depending on the dict's keys.
 
-``sample_interval`` stays as-is (T&M-native term for "inner-value
+``sample_interval_seconds`` stays as-is (T&M-native term for "inner-value
 spacing within an array write"); only ``samples`` was renamed.
 """
 
@@ -56,9 +56,9 @@ class TestSchemaUnification:
         """The rename: array rows lose the ``samples`` column name."""
         assert "value" in ARRAY_SCHEMA.names
         assert "samples" not in ARRAY_SCHEMA.names
-        # ``sample_interval`` stays — it's the inner-value spacing,
+        # ``sample_interval_seconds`` stays — it's the inner-value spacing,
         # not the payload itself.
-        assert "sample_interval" in ARRAY_SCHEMA.names
+        assert "sample_interval_seconds" in ARRAY_SCHEMA.names
 
     def test_array_schema_value_column_is_list_typed(self) -> None:
         value_field = ARRAY_SCHEMA.field("value")
@@ -79,8 +79,8 @@ class TestInferSchemaUsesValue:
     def test_inferred_scalar_schema_has_value_column(self) -> None:
         schema = _infer_schema(3.31)
         assert "value" in schema.names
-        # Scalar shape has no sample_interval (no inner spacing)
-        assert "sample_interval" not in schema.names
+        # Scalar shape has no sample_interval_seconds (no inner spacing)
+        assert "sample_interval_seconds" not in schema.names
 
     def test_inferred_array_schema_value_is_typed_list(self) -> None:
         schema = _infer_schema([True, False, True])
@@ -122,7 +122,7 @@ class TestArrayWritesLandInValueColumn:
         arrow_files = list((tmp_path / "channels").glob("*/*.arrow"))
         table = ipc.open_stream(pa.OSFile(str(arrow_files[0]), "rb")).read_all()
         assert table.column("value")[0].as_py() == [1.0, 2.0, 3.0]
-        assert table.column("sample_interval")[0].as_py() == 1e-5
+        assert table.column("sample_interval_seconds")[0].as_py() == 1e-5
 
     def test_write_numpy_array_lands_in_value_column(self, tmp_path: Path) -> None:
         store = _make_store(tmp_path)
@@ -162,7 +162,7 @@ class TestArrayWritesLandInValueColumn:
 
 class TestSubscriptionPayloadShape:
     def test_array_subscription_gives_the_list_and_its_spacing(self, tmp_path: Path) -> None:
-        """A live sample holds the list in ``value`` and the spacing in ``sample_interval``,
+        """A live sample holds the list in ``value`` and the spacing in ``sample_interval_seconds``,
         as a query reads them."""
         from testerkit.data.channels.models import ChannelSample
 
@@ -173,22 +173,22 @@ class TestSubscriptionPayloadShape:
         store.write("scope.ch1", ([1.0, 2.0, 3.0], 1e-5))
 
         assert len(received) == 1
-        assert (received[0].value, received[0].sample_interval) == ([1.0, 2.0, 3.0], 1e-5)
+        assert (received[0].value, received[0].sample_interval_seconds) == ([1.0, 2.0, 3.0], 1e-5)
         store.close()
 
 
 # --------------------------------------------------------------------- #
-# sample_interval stays (T&M-native term for inner-value spacing)        #
+# sample_interval_seconds stays (T&M-native term for inner-value spacing)        #
 # --------------------------------------------------------------------- #
 
 
 class TestSampleIntervalUnchanged:
     def test_array_schema_keeps_sample_interval(self) -> None:
-        assert "sample_interval" in ARRAY_SCHEMA.names
+        assert "sample_interval_seconds" in ARRAY_SCHEMA.names
 
     def test_scalar_schema_has_no_sample_interval(self) -> None:
         """Scalars don't have an inner time axis; no spacing field."""
-        assert "sample_interval" not in SCALAR_SCHEMA.names
+        assert "sample_interval_seconds" not in SCALAR_SCHEMA.names
 
 
 # --------------------------------------------------------------------- #

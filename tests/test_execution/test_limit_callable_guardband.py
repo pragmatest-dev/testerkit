@@ -66,7 +66,7 @@ _CALLABLE_TEST = textwrap.dedent(
 
 
 def _serial() -> str:
-    return f"--uut-serial=s-{uuid.uuid4().hex[:8]}"
+    return f"--uut-serial-number=s-{uuid.uuid4().hex[:8]}"
 
 
 @pytest.mark.parametrize(("value", "passed"), [(2.0, True), (3.5, False)])

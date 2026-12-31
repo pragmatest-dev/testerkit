@@ -26,6 +26,8 @@ The **Conditions** view has `vin` on the X axis. Readings with [the same conditi
 
 The legend orders the other conditions by their values, so a load of 2 A comes before 10 A. With the same data and settings, each series keeps its colour and place in the legend when you reload the page.
 
+There are eight colours. From the ninth colour group on, a colour repeats, and its boxes are dashed outlines.
+
 The table below the chart lists the cells, worst first. Some are left out here:
 
 | Input set | n | Mean | Std | Min | Max | Failed | Margin (V) | Limits |

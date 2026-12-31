@@ -208,7 +208,9 @@ def test_a_step_change_over_a_setting_of_the_whole_profile_is_a_change(tmp_path:
 
 
 def test_a_retry_that_drops_the_delay_is_a_change(tmp_path: Path) -> None:
-    sequence = ASKS.replace("    limits:", "    retry: {max_retries: 2, delay: 1}\n    limits:")
+    sequence = ASKS.replace(
+        "    limits:", "    retry: {max_retries: 2, delay_seconds: 1}\n    limits:"
+    )
     ws = _board(tmp_path, "steps:\n  rail: {retry: {max_retries: 2}}\n", sequence)
     assert [c[4] for c in _changes(ws)] == [""]
 

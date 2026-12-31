@@ -13,3 +13,12 @@ that run alone writes, with its own run ID and serial number, in every format. T
 It names a run that gives no file and says why, and goes on with the others; if an export failed, it ends
 with an error. *Why:* the readings of two units can't be mixed up, every format can do it, and one file for
 a whole session can still be added later.
+
+**Y391 – A retest is a further run of the same unit with the same sequence, on any day and at any station
+(2026-12-30).** *Owner:* "Overall retest is for a unit at a sequence regardless". This was decided before: Y83 ("a
+retest on another bench is a retest"), Y246 and Y249, whose rules for attempts and for filters hold here too. A unit is
+in the row of its first attempt ever for its part, phase and sequence, and its later attempts count wherever and
+whenever they ran; a run that a person stopped is not an attempt. Retest rate = units with more than one attempt / units
+with their first attempt in the row. *Sources read:* TofuPilot and WATS (Y246, Y249); Embedded Artistry has a
+narrower rate, units that failed and then passed unchanged / all units. *Decides #133; that time loss counts runs
+without a reading follows Y229. Y244, Y246 and Y249 are built on `build/yield-by-sequence`, not in `dev` yet.*

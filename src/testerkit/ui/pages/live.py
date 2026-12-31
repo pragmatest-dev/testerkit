@@ -58,18 +58,18 @@ _SITE_COLUMNS: list[dict[str, Any]] = [
 # The question cell: the pending question and the button that opens it to answer.
 _QUESTION_CELL = (
     '<q-td :props="props">'
-    '<span v-if="props.row.question" class="text-amber-700">{{ props.row.question }}</span>'
+    '<span v-if="props.row.question" class="text-warn">{{ props.row.question }}</span>'
     '<q-btn v-if="props.row.prompt_id" dense flat color="primary" label="Answer" '
     'class="ml-2" @click="() => $parent.$emit(\'answer\', props.row)" />'
     "</q-td>"
 )
 _RUN_CELL = (
     '<q-td :props="props"><a :href="`/results/${props.row.full_run_id}`" '
-    'class="text-blue-600 hover:underline">Results</a></q-td>'
+    'class="text-accent hover:underline">Results</a></q-td>'
 )
 
-_RUNNING_CHIP = "bg-blue-100 text-blue-800"
-_MIXED_CHIP = "bg-slate-100 text-slate-700"
+_RUNNING_CHIP = "bg-run-soft text-run"
+_MIXED_CHIP = "bg-skip-soft text-text"
 
 
 def pending_by_run(launch_id: str) -> dict[str | None, Any]:
@@ -120,8 +120,8 @@ async def live_page(launch_id: str, site: str = ""):
         launch_id = await run.io_bound(resolve_launch_id, launch_id)
     except AmbiguousRunIdError as exc:
         with page_layout(), ui.card().classes("w-full p-6 text-center"):
-            ui.label(str(exc)).classes("text-xl text-slate-600")
-            ui.link("← Back to Results", "/results").classes("text-blue-600 hover:underline")
+            ui.label(str(exc)).classes("text-xl text-muted")
+            ui.link("← Back to Results", "/results").classes("text-accent hover:underline")
         return
 
     runner = get_runner()
@@ -149,19 +149,21 @@ async def live_page(launch_id: str, site: str = ""):
         with ui.row().classes("items-center gap-4 w-full"):
             ui.label("Launch:").classes("font-semibold")
             status_label = ui.label("Starting...").classes(
-                "px-3 py-1 rounded bg-blue-100 text-blue-800 text-sm font-medium"
+                "px-3 py-1 rounded bg-run-soft text-run text-sm font-medium"
             )
-            step_label = ui.label("").classes("text-sm text-slate-600")
+            step_label = ui.label("").classes("text-sm text-muted")
             # The launch id is kept on the page so the URL is copyable / bookmarkable, but
             # rendered small and muted — operators identify runs by UUT serial + start time.
-            ui.label(launch_id).classes("text-xs font-mono text-slate-400 select-all")
+            ui.label(launch_id).classes("text-xs font-mono text-muted select-all")
         progress = ui.linear_progress(value=0).classes("w-full")
 
         # A prompt asked before its run exists has no row yet; it is named here.
-        unplaced_label = ui.label("").classes("text-amber-700")
-        sites_holder = ui.column().classes("w-full gap-2").props('data-testid="live-sites"')
+        unplaced_label = ui.label("").classes("text-warn")
+        sites_holder = (
+            ui.column().classes("testerkit-holder w-full gap-2").props('data-testid="live-sites"')
+        )
         results_row = ui.row().classes("items-center gap-4")
-        warnings_link = ui.link("", "").classes("text-amber-700 font-medium")
+        warnings_link = ui.link("", "").classes("text-warn font-medium")
         warnings_link.props('data-testid="live-warnings"').set_visibility(False)
 
         # The site filter renders above the tabs it filters; its state lives in the URL.
@@ -182,10 +184,10 @@ async def live_page(launch_id: str, site: str = ""):
         event_store = EventStore(_data_dir=runner.data_dir)
 
         with ui.tabs().classes("w-full") as tabs:
-            events_tab = ui.tab("Events")
-            channels_tab = ui.tab("Channels")
-            streams_tab = ui.tab("Streams")
-            output_tab = ui.tab("Output")
+            events_tab = ui.tab("Events", icon="notifications")
+            channels_tab = ui.tab("Channels", icon="signal_cellular_alt")
+            streams_tab = ui.tab("Streams", icon="stream")
+            output_tab = ui.tab("Output", icon="terminal")
 
         # The launch id is the session id every site's events carry, so the Events,
         # Channels and Streams tabs cover every site of the launch.
@@ -212,7 +214,7 @@ async def live_page(launch_id: str, site: str = ""):
 
             with ui.tab_panel(output_tab):
                 log = ui.log(max_lines=100).classes(
-                    "w-full h-48 bg-slate-900 text-slate-100 font-mono text-sm"
+                    "w-full h-48 bg-menu text-menu-text font-mono text-sm"
                 )
 
         def _show_sites(sites: list[LaunchSite]) -> None:
@@ -408,7 +410,7 @@ async def live_page(launch_id: str, site: str = ""):
                 logger.exception("Live page stream error for launch %s", launch_id)
                 status_label.set_text("ERROR")
                 status_label.classes(remove=_RUNNING_CHIP)
-                status_label.classes(add="bg-red-100 text-red-800")
+                status_label.classes(add="bg-fail-soft text-fail")
                 ui.notify(
                     f"Stream error ({type(exc).__name__}): {exc}",
                     type="negative",

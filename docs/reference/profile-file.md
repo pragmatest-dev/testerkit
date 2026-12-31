@@ -14,10 +14,10 @@ fixture: buck_3v3_bench
 steps:
   within_spec:
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 1}
+      rail_3v3: {tolerance_pct: 1}
   holds_across_input:
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 1}
+      rail_3v3: {tolerance_pct: 1}
 ```
 <!-- GENERATED:profile-file-example:end -->
 

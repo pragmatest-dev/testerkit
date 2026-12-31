@@ -45,6 +45,7 @@ from testerkit.api.models import (
     SaveRequest,
 )
 from testerkit.api.params import (
+    SITE_IS_SITE_INDEX,
     BaseUrl,
     ChannelId,
     ChannelInstrumentChannel,
@@ -52,7 +53,7 @@ from testerkit.api.params import (
     ChannelPin,
     ChannelRole,
     ChannelSession,
-    ChannelSite,
+    ChannelSiteIndex,
     DaySince,
     DayUntil,
     EventRole,
@@ -83,7 +84,9 @@ from testerkit.api.params import (
     PartFilter,
     PhaseFilter,
     ProfileFilter,
+    ReadingsOfUnit,
     RunId,
+    SequenceFilter,
     ServedProject,
     StationFilter,
     TopN,
@@ -157,6 +160,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
 from testerkit.data.data_dir import project_data_dir, resolve_data_dir
+from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
 from testerkit.data.models import Outcome, Waveform
 from testerkit.data.read_models import (
     InputSetCell,
@@ -182,10 +186,12 @@ from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
 from testerkit.models.config_problem import (
     DefinitionProblemResponse,
+    IndexNotReadyResponse,
     RequestNotValidResponse,
     is_problem,
     problem,
 )
+from testerkit.renamed import ROUTES
 from testerkit.store import definition_snapshot
 from testerkit.store import get_asset as store_get_asset
 
@@ -243,23 +249,23 @@ def warm_data_daemons() -> None:
     try:
         _runs_mgr.acquire(runs_dir)
     except Exception:  # noqa: BLE001 — best-effort eager acquire
-        logger.exception("runs daemon eager acquire failed")
+        logger.exception("runs service eager acquire failed")
     try:
         # Warm the events daemon through the EventStore seam (not the raw
         # duckdb_manager): get_shared() spawns the daemon AND caches the
         # thread-flat shared instance the API's read paths reuse.
         EventStore.get_shared(results)
     except Exception:  # noqa: BLE001
-        logger.exception("events daemon eager acquire failed")
+        logger.exception("events service eager acquire failed")
     channels_location: str | None = None
     try:
         channels_location = _channels_mgr.acquire(channels_dir)
     except Exception:  # noqa: BLE001
-        logger.exception("channels daemon eager acquire failed")
+        logger.exception("channels service eager acquire failed")
     try:
         _files_mgr.acquire(files_dir)
     except Exception:  # noqa: BLE001
-        logger.exception("files catalog daemon eager acquire failed")
+        logger.exception("files catalog service eager acquire failed")
 
     # Bridge the channels daemon's Flight server into NiceGUI Event
     # signals so live-channel pages (channel detail chart, /live
@@ -328,7 +334,17 @@ class _DefinitionAwareRoute(APIRoute):
 
         async def guarded(request: Request) -> Response:
             try:
-                return await handler(request)
+                # Copied into the thread that a route runs on.
+                with using(SERVER):
+                    return await handler(request)
+            except IndexNotReadyError as exc:
+                body = IndexNotReadyResponse.from_error(exc)
+                return JSONResponse(
+                    body.body(),
+                    status_code=body.status,
+                    media_type="application/problem+json",
+                    headers={"Retry-After": str(int(SERVER.limit_seconds or 0))},
+                )
             except ConfigError as exc:
                 body = DefinitionProblemResponse.from_error(exc)
                 return JSONResponse(
@@ -493,14 +509,27 @@ def _describe_request_not_valid(schema: dict[str, Any]) -> dict[str, Any]:
 def reject_unknown_query_parameters(request: Request) -> None:
     """A query parameter the route does not declare is a 400 (Y144)."""
     route = request.scope["route"]
+    if route.path.removeprefix(API_PREFIX) in ROUTES:
+        return  # a renamed address says its new one, whatever it is asked with
     known = {param.alias for param in route.dependant.query_params}
     unknown = sorted(set(request.query_params) - known)
+    if "site" in unknown and "site_index" in known:
+        raise HTTPException(status_code=400, detail=SITE_IS_SITE_INDEX)
     if unknown:
         raise HTTPException(
             status_code=400,
             detail=f"Unknown query parameter {', '.join(unknown)}; this route takes "
             f"{', '.join(sorted(known)) or 'no query parameters'}",
         )
+
+
+def _moved(old: str, new: str) -> Callable[[], None]:
+    """The route of a renamed address: a 404 that gives the new one."""
+
+    def moved() -> None:
+        raise HTTPException(status_code=404, detail=f"{API_PREFIX}{old} is now {API_PREFIX}{new}")
+
+    return moved
 
 
 def create_api_router() -> APIRouter:
@@ -630,7 +659,7 @@ def create_api_router() -> APIRouter:
     ):
         """Get a specific test run with steps, instruments, and measurements.
 
-        ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
+        ``include_incomplete`` also returns the steps that are running or have not started."""
         view = load_run_view(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
         if view is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
@@ -679,7 +708,7 @@ def create_api_router() -> APIRouter:
     ):
         """List steps for a run, ordered by step_index.
 
-        ``include_incomplete`` also returns the steps that are running, waiting or never ran."""
+        ``include_incomplete`` also returns the steps that are running or have not started."""
         rows = load_run_steps(run_id, include_incomplete=include_incomplete, data_dir=data_dir)
         if rows is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
@@ -695,8 +724,8 @@ def create_api_router() -> APIRouter:
     ):
         """Hierarchical step tree built from ``step_path``.
 
-        ``include_incomplete`` also returns the steps and vectors that are running, waiting or
-        never ran."""
+        ``include_incomplete`` also returns the steps and vectors that are running or have not
+        started."""
         tree = load_run_steps(
             run_id, tree=True, include_incomplete=include_incomplete, data_dir=data_dir
         )
@@ -756,6 +785,8 @@ def create_api_router() -> APIRouter:
                     result = load_ref(uri, parquet_path=parquet_path, channel_store=client)
             else:
                 result = load_ref(uri, parquet_path=parquet_path, channel_store=None)
+        except IndexNotReadyError:
+            raise  # answered as 503 with Retry-After, not as a ref that can't be loaded
         except Exception as exc:  # noqa: BLE001 — surface load failures uniformly
             raise HTTPException(status_code=502, detail=f"Failed to load ref: {exc}") from exc
 
@@ -1011,16 +1042,16 @@ def create_api_router() -> APIRouter:
         instrument_role: ChannelRole = None,
         instrument_channel: ChannelInstrumentChannel = None,
         uut_pin: ChannelPin = None,
-        site: ChannelSite = None,
+        site_index: ChannelSiteIndex = None,
         kind: ChannelKind = None,
     ):
         """Query channel data.
 
         A name read through several wirings is several streams; the name returns
-        every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site``
+        every one. ``instrument_role``, ``instrument_channel``, ``uut_pin`` and ``site_index``
         (the producing site of a multi-site launch) narrow it (``uut_pin=`` empty selects
-        the stream with no pin, ``site=`` empty the streams outside a multi-site launch).
-        ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``array`` or ``record``.
+        the stream with no pin, ``site_index=`` empty the streams outside a multi-site launch).
+        ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``list`` or ``dict``.
         """
         from testerkit.mcp.tools import channels_query
 
@@ -1035,7 +1066,7 @@ def create_api_router() -> APIRouter:
                 instrument_role=instrument_role,
                 instrument_channel=instrument_channel,
                 uut_pin=uut_pin,
-                site=site,
+                site_index=site_index,
                 kind=kind,
                 data_dir=data_dir,
             )
@@ -1310,20 +1341,22 @@ def create_api_router() -> APIRouter:
     # -------------------------------------------------------------------------
 
     @router.get(
-        "/metrics/summary",
+        "/metrics/yield",
         response_model=MetricsResponse,
     )
-    def metrics_summary(
+    def metrics_yield(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
         period: MetricsPeriod = "day",
     ):
-        """Yield summary — FPY, final yield, RTY, DPMO, DPPM per (part, station, phase, period)."""
+        """Yield — FPY, final yield, total yield, runs per unit, RTY, DPMO per
+        (part, station, phase, sequence, period)."""
         with _measurements_query() as q:
             return {
                 "data": [
@@ -1333,6 +1366,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1340,6 +1374,9 @@ def create_api_router() -> APIRouter:
                     )
                 ]
             }
+
+    for old, new in ROUTES.items():
+        router.add_api_route(old, _moved(old, new), include_in_schema=False)
 
     @router.get(
         "/metrics/pareto",
@@ -1350,6 +1387,7 @@ def create_api_router() -> APIRouter:
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -1365,6 +1403,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1382,10 +1421,12 @@ def create_api_router() -> APIRouter:
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
         min_samples: MinSamples = 10,
+        readings: ReadingsOfUnit = "first",
     ):
         """Process performance (DuckDB SQL)."""
         with _measurements_query() as q:
@@ -1397,10 +1438,12 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
                         min_samples=min_samples,
+                        readings=readings,
                     )
                 ]
             }
@@ -1414,6 +1457,7 @@ def create_api_router() -> APIRouter:
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -1429,6 +1473,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1446,6 +1491,7 @@ def create_api_router() -> APIRouter:
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -1461,6 +1507,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1632,6 +1679,7 @@ def create_api_router() -> APIRouter:
         station_hostname: HostnameFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -1647,6 +1695,7 @@ def create_api_router() -> APIRouter:
                         station=station_hostname,
                         lot=uut_lot_number,
                         profile=profile_id,
+                        sequence=sequence_id,
                         phase=test_phase,
                         since=since,
                         until=until,
@@ -1805,7 +1854,8 @@ def create_api_router() -> APIRouter:
         project: ServedProject = None,
     ):
         """Validate a project file or folder, or the whole project when `path` is left out,
-        as ``testerkit validate --json`` does.
+        as ``testerkit validate --json`` does: each file with its status, errors and warnings.
+        A warning does not fail a file.
 
         HTTP equivalent of testerkit_project(action='validate', ...) MCP tool action.
         """
@@ -1856,7 +1906,9 @@ def create_app():
     import testerkit.ui.app  # noqa: F401
 
     # Add the API routes, once: NiceGUI has one app for the whole process.
-    if not any(getattr(route, "path", None) == "/api/runs" for route in app.routes):
+    # Not read from the routes: newer FastAPI lists an included router as one entry.
+    if not getattr(app.state, "testerkit_api", False):
+        app.state.testerkit_api = True
         app.include_router(create_api_router())
         register_problem_handlers(app)
 

@@ -75,7 +75,7 @@ connections:
 A profile can't name the part, so you give both. Some lines are left out:
 
 ```text
-$ pytest --test-profile=power_board --uut-part-number=PB-100 --uut-revision=B --uut-serial=PB-0001
+$ pytest --test-profile=power_board --uut-part-number=PB-100 --uut-revision=B --uut-serial-number=PB-0001
 profile:  power_board   (--test-profile)
 station:  bench_1   (the only station definition)
 part:  power_board_b   (--uut-part-number)
@@ -102,7 +102,7 @@ A sequence can list its parts too, with [the same key](../sequences/sequences.md
 
 | Mistake | What happens |
 |---|---|
-| Part number or revision left out, with several to choose from | refused in the `development` [phase](../profiles/phases.md), or stage of testing; other phases ask, or refuse on a build server, where the variable `CI` is set |
+| Part number or revision left out, with several to choose from | asked, or refused on a build server, where the variable `CI` is set |
 | Part number or revision that no file has | refused |
 | Part that isn't in the fixture's or the sequence's `parts` list | refused |
 | Station that isn't in the profile's `stations` list | refused |

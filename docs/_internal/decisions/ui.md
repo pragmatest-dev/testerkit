@@ -5,7 +5,7 @@ Not carried over from the old log yet: search it for older `ui` decisions.
 **Y298 – Every page of the operator UI has the look of the editors, from one theme.** Named colours, fonts
 and shadows, light and dark, are in one file, and no page names a fixed colour. A user's own page gets
 them from any of TesterKit's layout functions, also in a script with its own server. *Why (owner):*
-"something I can restyle later without massive file edits". Not built yet: #317.
+"something I can restyle later without massive file edits".
 
 **Y308 – A unit is its part number and serial number.** For a run without a part number, UUT History shows
 only runs with the same serial number that also have no part number. *Why:* without a part number, nobody
@@ -37,3 +37,29 @@ page when it waits for an answer. A launch with several sites is one entry. The 
 sidebar goes away. *Why:* it pushed the menu down with every test, and the entries of the menu are about the
 past. Rejected: a line in the sidebar that is always there, a list that opens out of the sidebar, and a count
 beside Results. *Built with #367.*
+
+**Y392 – The eight chart colours are one set, found by a search and measured by a test (2026-12-30).** They are
+vivid, keep their hue in light and dark, avoid red and green, and stay apart for a red-green colour-blind reader.
+Three of them are light on white, so no words are written in a chart colour. From the ninth line on a colour
+repeats and the line is dashed. *Why (owner):* asked for colours "already balanced" for white, dark and colour-blind
+readers that also "pop" on white; chose this set knowing the light ones, with "We can change later". Rejected: 13
+published palettes, IBM Carbon the closest, because none passed everything for eight lines; hues spread evenly,
+because the lines came closer together. Measurements: `docs/_internal/explorations/ui-theme.md`. *Built with #317.*
+
+**Y398 – A run's settings are shown against its git commit (2026-12-30).** A run's page has a Configuration tab,
+and each definition's page a Versions tab. A file the run found committed is shown from git; one that was not is
+shown from what the run saved, as a version of its own beside the commits. A run belongs to a definition by
+repository, project name, kind and path, never by the optional display name. The version equal to the file on disk is marked
+Current. A dot is black for a commit, orange for a version git does not have, and grey when the project is not in
+git. *Why:* a run knows its settings and git knows who changed them and why, but no page showed both, so a setting
+changed at the bench and never committed could not be found. Nothing more is saved with a run, so either tab can be
+changed or removed later. Rejected: grouping committed runs by the fingerprint of their settings, because a new
+release changes it for a file nobody touched. Design and known limits: `docs/_internal/explorations/config-versions.md`.
+
+**Y403 – The operator UI looks like the front panel of an instrument (2026-12-30).** White panels stand on a cool grey
+page, and a chosen tab is joined to the panel it opens, with a blue line on top. Fields and buttons have an edge of
+at least 3 to 1 against their ground, and every control shows a ring when the keyboard reaches it; a test measures
+both. Pages keep their layout. *Why (owner):* did not "love the flatness of the tabs or the cream everywhere" and wants
+the framework "to feel precise, professional, intentional, clean"; chose this from three directions shown on the real
+pages. Rejected: a white page ruled with heavy black lines, and black on pure grey with raised tabs. Measurements:
+`docs/_internal/explorations/ui-theme.md`. Changes the colours of Y298, not its rule that they live in one file.

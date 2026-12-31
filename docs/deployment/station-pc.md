@@ -68,7 +68,7 @@ If it says `(the only station definition)` or `(default_station)` instead, no fi
 Commit and push the files that `setup` wrote. Then test a board that you know is good, with the real instruments:
 
 ```bash
-pytest --no-mock-instruments --test-phase development --uut-serial GOOD-01
+pytest --no-mock-instruments --test-phase development --uut-serial-number GOOD-01
 ```
 
 Replace `GOOD-01` with the board's serial number.

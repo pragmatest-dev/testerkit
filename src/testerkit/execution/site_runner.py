@@ -93,7 +93,7 @@ def _build_site_env(
     Environment variables set:
     - ``_TESTERKIT_SITE_INDEX`` — which site index this process handles
     - ``_TESTERKIT_RUN_ID`` — removed: each site records its own run id
-    - ``TESTERKIT_UUT_SERIAL`` — UUT serial for this site
+    - ``TESTERKIT_UUT_SERIAL_NUMBER`` — UUT serial for this site
     - ``TESTERKIT_UUT_PART_NUMBER`` — optional UUT part number
     - ``TESTERKIT_UUT_REVISION`` — optional UUT revision
     - ``TESTERKIT_UUT_LOT_NUMBER`` — optional UUT lot/batch number
@@ -107,7 +107,7 @@ def _build_site_env(
     # A launcher's run id names the launched run; every site records its own run.
     env.pop("_TESTERKIT_RUN_ID", None)
     env["_TESTERKIT_SITE_INDEX"] = str(site_index)
-    env["TESTERKIT_UUT_SERIAL"] = uut.serial
+    env["TESTERKIT_UUT_SERIAL_NUMBER"] = uut.serial
     if uut.part_number:
         env["TESTERKIT_UUT_PART_NUMBER"] = uut.part_number
     if uut.revision:
@@ -185,7 +185,7 @@ class SiteRunner:
     - ``_TESTERKIT_SESSION_ID`` — shared across all sites
     - ``_TESTERKIT_SITE_INDEX`` — which site index this process handles
     - ``_TESTERKIT_SITE_COUNT`` — total site count
-    - ``TESTERKIT_UUT_SERIAL`` — UUT serial for this site
+    - ``TESTERKIT_UUT_SERIAL_NUMBER`` — UUT serial for this site
     - ``TESTERKIT_UUT_PART_NUMBER`` — optional UUT metadata
     - ``_TESTERKIT_INSTRUMENT_SERVER`` — instrument server address (if shared instruments)
     - ``_TESTERKIT_SHARED_ROLES`` — comma-separated roles served remotely
@@ -573,13 +573,13 @@ class SiteRunner:
             if self._stops or self._quits:
                 return results  # stopped: no site lifecycle events, as before
 
-            # Emit SiteCompleted events after all workers finish
+            # Emit SiteEnded events after all workers finish
             if event_log is not None:
-                from testerkit.data.events import SiteCompleted
+                from testerkit.data.events import SiteEnded
 
                 for site_index, result in results.items():
                     event_log.emit(
-                        SiteCompleted(
+                        SiteEnded(
                             session_id=self._session_id,
                             site_index=site_index,
                             site_name=next(
@@ -587,7 +587,7 @@ class SiteRunner:
                                 None,
                             ),
                             outcome=result.outcome,
-                            error_message=(
+                            message=(
                                 f"exit code {result.returncode}"
                                 if result.outcome != "passed"
                                 else None
@@ -693,7 +693,7 @@ def is_orchestrator_mode(config) -> bool:
 
     The ``--site`` opt-out is what makes operator targeting work
     against a multi-site fixture: the operator passes ``--site=1``
-    (and a single ``--uut-serial``) and gets a single-process run that
+    (and a single ``--uut-serial-number``) and gets a single-process run that
     records as ``site_index=1`` instead of N parallel children.
     """
     if os.environ.get("_TESTERKIT_SITE_INDEX") is not None:
@@ -727,8 +727,8 @@ def is_worker_mode() -> bool:
 def _build_child_cmd(config) -> list[str]:
     """Build the pytest command for child processes.
 
-    Reconstructs the original pytest invocation, stripping ``--uut-serial(s)``
-    (each child gets its own ``--uut-serial`` via env var).
+    Reconstructs the original pytest invocation, stripping ``--uut-serial-number(s)``
+    (each child gets its own ``--uut-serial-number`` via env var).
     """
     import sys
 
@@ -740,14 +740,14 @@ def _build_child_cmd(config) -> list[str]:
         if skip_next:
             skip_next = False
             continue
-        if arg.startswith("--uut-serials="):
+        if arg.startswith("--uut-serial-numbers="):
             continue
-        if arg == "--uut-serials":
+        if arg == "--uut-serial-numbers":
             skip_next = True
             continue
-        if arg.startswith("--uut-serial="):
+        if arg.startswith("--uut-serial-number="):
             continue
-        if arg == "--uut-serial":
+        if arg == "--uut-serial-number":
             skip_next = True
             continue
         filtered.append(arg)
@@ -757,8 +757,8 @@ def _build_child_cmd(config) -> list[str]:
     from testerkit.pytest_plugin.helpers import select_fixture
 
     choice = select_fixture(config)
-    if choice is not None and not config.getoption("--fixture"):
-        filtered.append(f"--fixture={choice[0]}")
+    if choice is not None and not config.getoption("--fixture-definition"):
+        filtered.append(f"--fixture-definition={choice[0]}")
 
     filtered.extend(_resolved_flags(config, filtered))
     return [sys.executable, "-m", "pytest"] + filtered
@@ -786,7 +786,7 @@ def _resolved_flags(config, args: list[str]) -> list[str]:
     from testerkit.execution.profiles import required_input_key_to_cli_flag
 
     passed = {
-        "--fixture-serial": config.getoption("--fixture-serial"),
+        "--fixture-serial-number": config.getoption("--fixture-serial-number"),
         "--uut-part-number": config.getoption("--uut-part-number"),
         "--uut-revision": config.getoption("--uut-revision"),
         "--operator": config.getoption("--operator"),
@@ -994,13 +994,13 @@ def _recover_served_switch_orphans(
 def _gate_shared_calibration(
     config, records: dict[str, InstrumentRecord], drivers: dict[str, Any]
 ) -> None:
-    """Before any worker starts, a phase that requires ``instruments_in_calibration`` stops
+    """Before any worker starts, a phase that requires ``require_calibration`` stops
     the run when a shared (served) instrument is not in calibration. The workers judge the
     roles they connect themselves; these they only reach through the server. The rules are
     the launch's (the orchestrator opens no run of its own)."""
     from testerkit.pytest_plugin.helpers import phase_rules
 
-    requirement = phase_rules(config).requirement("instruments_in_calibration")
+    requirement = phase_rules(config).requirement("require_calibration")
     if requirement is None:
         return
     try:
@@ -1337,8 +1337,8 @@ def run_multi_site_session(
     )
     up_front_roles = shared_roles & run_roles(session, station_instruments.keys(), fixture_config)
 
-    uut_serial = session.config.getoption("--uut-serial")
-    uut_serials_raw = session.config.getoption("--uut-serials")
+    uut_serial = session.config.getoption("--uut-serial-number")
+    uut_serials_raw = session.config.getoption("--uut-serial-numbers")
     provider = CLIUUTProvider.from_cli_args(
         uut_serial=uut_serial,
         uut_serials=uut_serials_raw,

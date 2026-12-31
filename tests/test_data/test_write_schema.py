@@ -4,7 +4,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from testerkit.data.backends.parquet import ParquetBackend, reconstruct_test_run_from_file
+from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.models import UUT, Measurement, Outcome, TestRun, TestStep, TestVector
 from testerkit.data.schemas import (
     _INSTRUMENT_LIST,  # noqa: PLC2701
@@ -209,8 +209,6 @@ class TestRoundTripExplicitSchema:
         vec_rows = [r for r in rows if r["record_type"] == "vector"]
         assert len(vec_rows) == 1
         assert decode_io_structs(vec_rows[0]["inputs"]) == v.params
-        restored = reconstruct_test_run_from_file(path)
-        assert restored.steps[0].vectors[0].params == v.params
         assert [m["name"] for m in vec_rows[0]["measurements"]] == ["voltage"]
         for rt in ("run", "step"):
             rt_rows = [r for r in rows if r["record_type"] == rt]

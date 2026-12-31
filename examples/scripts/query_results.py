@@ -12,7 +12,7 @@ Run it in the folder of a project, such as an example that has run before:
     uv run python ../scripts/query_results.py values v_rail    # how the readings are spread
 
 The ``testerkit`` command prints the same without a script: ``testerkit runs``,
-``testerkit metrics summary``, ``testerkit metrics pareto`` and ``testerkit metrics ppk``.
+``testerkit metrics yield``, ``testerkit metrics pareto`` and ``testerkit metrics ppk``.
 """
 
 from __future__ import annotations

@@ -8,7 +8,6 @@ from __future__ import annotations
 import threading
 from itertools import permutations
 from pathlib import Path
-from typing import cast
 
 import pytest
 from nicegui import ui
@@ -20,10 +19,9 @@ from testerkit.execution._state import set_active_limits, set_active_part_contex
 from testerkit.execution.run_scope import _resolve_measurement_limit
 from testerkit.execution.sequence import plan_step
 from testerkit.execution.test_source import source_loader
-from testerkit.models.sequence import SequenceStep
+from testerkit.models.sequence import TestStepConfig
 from testerkit.models.test_config import Limit
 from testerkit.parts.context import PartContext
-from testerkit.pytest_plugin import autouse
 from testerkit.store import load_part, load_sequence
 from testerkit.ui.editor import session
 from testerkit.ui.editor.values import Refused
@@ -283,9 +281,7 @@ _FORMS = {
 
 
 @pytest.mark.parametrize("parts", [(), (2,)])
-def test_the_page_shows_the_limit_the_run_judges_by(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, parts: tuple[int, ...]
-) -> None:
+def test_the_page_shows_the_limit_the_run_judges_by(tmp_path: Path, parts: tuple[int, ...]) -> None:
     steps = "".join(
         f"  - {{name: {name}, test: {T}test_rail"
         + (f", limits: {{v_rail: {entry}}}" if entry else "")
@@ -297,14 +293,12 @@ def test_the_page_shows_the_limit_the_run_judges_by(
     path = tmp_path / "sequences/seq.yaml"
     sequence, load = load_sequence(path), source_loader(tmp_path)
     loaded = [load_part(tmp_path / f"parts/b{n}.yaml") for n in range(len(parts))]
-    monkeypatch.setattr(autouse, "_extract_characteristic_marker_ids", lambda _: [])
     rows = _sequence(ws).rows
     for step in sequence.all_steps:
-        assert isinstance(step, SequenceStep)
+        assert isinstance(step, TestStepConfig)
         _, code = load(step)
         effective, _, _ = plan_step(sequence, step, code, {}, path, parts=loaded)
         limits = effective.entry.limits
-        autouse._scope_characteristics(cast(pytest.Item, None), limits)
         for measure in rows[step.name].measures:
             limit = None
             if measure.name == "ripple":  # the call's own limit wins over every entry

@@ -6,7 +6,7 @@ import contextlib
 import hashlib
 import os
 import socket
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from contextvars import Token
 from datetime import datetime, tzinfo
 from pathlib import Path
@@ -39,6 +39,7 @@ from testerkit.data.models import (
     escalate_outcome,
 )
 from testerkit.execution._state import (
+    characteristic_of_the_call,
     characteristic_taken_as_given,
     get_active_characteristic,
     get_active_connection,
@@ -51,7 +52,6 @@ from testerkit.execution._state import (
     get_current_step,
     get_current_vector,
     get_limit_layers,
-    get_named_characteristic,
     get_removed_limits,
     names_its_connection,
     note_measured,
@@ -66,6 +66,7 @@ from testerkit.execution.sidecar import check_one_unit as check_one_unit_of
 from testerkit.execution.sidecar import (
     resolve_characteristic_limit,
     resolve_limit,
+    unknown_characteristic_error,
 )
 from testerkit.models.test_config import Limit, coerce_limit, numeric_nominal
 
@@ -231,6 +232,30 @@ def _auto_traceability(name: str) -> dict[str, Any]:
     return result
 
 
+def _characteristic_to_save(
+    name: str, of_the_limit: str | None, spec: Any, refused: ConfigError | None
+) -> tuple[str | None, ConfigError | None]:
+    """The characteristic that the row of reading *name* saves, for pytest's verbs and for
+    ``TestHarness``, and why the reading is refused.
+
+    It is the limit's, else the one the call names, else the one the reading is named after,
+    else the one the loop or the test's marker names. One that the part doesn't have refuses
+    the reading. A reading already *refused* keeps only what its name says.
+    """
+    named = characteristic_of_the_call()
+    of_its_name = None
+    if spec is not None and get_active_connection() is None and name in spec.part.characteristics:
+        of_its_name = name
+    if refused is None and spec is not None:
+        for char_id in (of_the_limit, named):
+            if char_id and char_id not in spec.part.characteristics:
+                refused = unknown_characteristic_error(spec.part, char_id, field=name)
+    if refused is not None:
+        return of_its_name, refused
+    found = of_the_limit or named or of_its_name
+    return found or (None if spec is None else _characteristic_of_the_reading()), None
+
+
 def _resolve_measurement_limit(
     name: str,
     inline_any: bool,
@@ -303,7 +328,7 @@ def check_one_unit(name: str, unit: str | None, value: Any, resolved: Limit) -> 
 def _characteristic_of_the_reading() -> str | None:
     """The characteristic whose unit the reading is in: the named one, and with ``connection=``
     only when the call itself names it or it is measured at that connection."""
-    named = get_named_characteristic()
+    named = get_active_characteristic()
     if not names_its_connection():
         return named
     given = characteristic_taken_as_given()
@@ -351,7 +376,7 @@ def _refuse_another_pin(name: str, characteristic: str | None) -> None:
     else:
         at = f"but connection {connection.name!r}, on {place}, is the active one"
         fix = (
-            f"loop over `context.connections.for_characteristic({characteristic!r})`, or keep "
+            f"loop over `connections.for_characteristic({characteristic!r})`, or keep "
             "the limits of other characteristics off this step"
         )
     raise ConfigError(
@@ -370,12 +395,21 @@ def instrument_cal_fields(rec: InstrumentRecord) -> dict[str, Any]:
     cal = rec.calibration
     return {
         "cal_due": rec.cal_due_iso(),
-        "cal_last": cal.last_cal.isoformat() if cal and cal.last_cal else None,
+        "cal_last": cal.last.isoformat() if cal and cal.last else None,
         "cal_certificate": cal.certificate if cal else None,
         "cal_lab": cal.lab if cal else None,
         "identity_source": rec.identity_source(),
         "cal_source": rec.cal_source(),
     }
+
+
+def _sources_over(
+    given: Mapping[str, str], configured: Mapping[str, Any], sources: Mapping[str, str]
+) -> dict[str, str]:
+    """The *given* sources of inputs, with ``configure()`` over them: a value it replaced is
+    the source ``configure()`` had, so one the code set has none."""
+    kept = {name: source for name, source in given.items() if name not in configured}
+    return {**kept, **sources}
 
 
 class DuplicateMeasurementError(Exception):
@@ -446,7 +480,7 @@ class RunScope:
     Optionally streams typed events to an event log (JSONL) for live
     observability and crash recovery. When an ``EventLog`` is wired,
     events are emitted as they happen and dispatched to subscribers
-    (the runs daemon's materializer is the canonical consumer).
+    (the runs service's materializer is the canonical consumer).
     """
 
     __test__ = False  # Prevent pytest collection
@@ -672,31 +706,38 @@ class RunScope:
         # second call (e.g. pytest_sessionfinish finalizing on KeyboardInterrupt
         # before the run fixture's teardown) does not double-emit.
         self._finalized: bool = False
-        # Per-(step_path, vector_outer_index, vector_index) execution count.
+        # Per-(step_path, step_target, vector_outer_index, vector_index) execution count.
         # Survives pytest reruns (RunScope is session-scoped, set once per run),
         # so it counts every occurrence of a vector point across the whole run —
         # in-body retries AND outer item reruns alike. Sourced as the event-time
         # ``vector_retry`` (the occurrence ordinal) at VectorStarted emit.
-        self._vector_occurrences: dict[tuple[str, int | None, int], int] = {}
+        self._vector_occurrences: dict[tuple[str, str | None, int | None, int], int] = {}
         # A step whose items loop over their vectors gives out its vector indexes as they are
-        # taken: per-(step_path, vector_outer_index), where each (item, part) starts, and the
-        # index after the last one given out.
-        self._index_starts: dict[tuple[str, int | None], dict[tuple[str | None, str], int]] = {}
-        self._index_ends: dict[tuple[str, int | None], int] = {}
+        # taken: per-(step_path, step_target, vector_outer_index), where each (item, part) starts,
+        # and the index after the last one given out.
+        self._index_starts: dict[
+            tuple[str, str | None, int | None], dict[tuple[str | None, str], int]
+        ] = {}
+        self._index_ends: dict[tuple[str, str | None, int | None], int] = {}
         # The vector of such an item itself, not yet announced: it becomes one of the step's
         # vectors only if something is recorded in it, outside the loop.
         self._unannounced_vector: TestVector | None = None
 
     def next_vector_occurrence(
-        self, step_path: str, vector_outer_index: int | None, vector_index: int
+        self,
+        step_path: str,
+        step_target: str | None,
+        vector_outer_index: int | None,
+        vector_index: int,
     ) -> int:
-        """Return the 0-based ordinal of ``(step_path, vector_outer_index, vector_index)``.
+        """Return the 0-based ordinal of this run of one point of a step.
 
         Returns the current count then increments. The outer index keeps
         distinct outer-sweep executions of the same inner point from being
-        counted as retries of each other.
+        counted as retries of each other, and the step's target does the same for
+        tests of the same name in different files.
         """
-        key = (step_path, vector_outer_index, vector_index)
+        key = (step_path, step_target, vector_outer_index, vector_index)
         n = self._vector_occurrences.get(key, 0)
         self._vector_occurrences[key] = n + 1
         return n
@@ -712,7 +753,7 @@ class RunScope:
         if step is None:
             return 0
         enc = self._step_enclosing[-1] if self._step_enclosing else None
-        key = (step.step_path, enc.index if enc is not None else None)
+        key = (step.step_path, step.step_target, enc.index if enc is not None else None)
         starts = self._index_starts.setdefault(key, {})
         taker = (step._item_id, part)
         if taker not in starts:
@@ -765,6 +806,8 @@ class RunScope:
             self._run_input_units[name] = unit
         if source_method:
             self._run_input_source_methods[name] = source_method
+        else:
+            self._run_input_source_methods.pop(name, None)
 
     def record_run_output(
         self,
@@ -1018,6 +1061,8 @@ class RunScope:
         enc_inputs = coerce_dict(enclosing.params) if enclosing is not None else {}
         enc_units = dict(enclosing.param_units) if enclosing is not None else {}
         enc_sources = dict(enclosing.param_source_methods) if enclosing is not None else {}
+        # What a step declares for itself is a call's ``params:``, from the sequence file.
+        given_sources = {**enc_sources, **dict.fromkeys(declared or {}, "config")}
         if is_start:
             event: StepStarted | StepEnded = StepStarted(
                 session_id=self._session_id,
@@ -1066,10 +1111,11 @@ class RunScope:
                 input_units={**enc_units, **own_units},
                 output_units=coerce_dict(ctx.observed_units) if ctx is not None else {},
                 output_pins={},
-                input_source_methods={
-                    **enc_sources,
-                    **(coerce_dict(ctx.configured_source_methods) if ctx is not None else {}),
-                },
+                input_source_methods=_sources_over(
+                    given_sources,
+                    own_inputs,
+                    coerce_dict(ctx.configured_source_methods) if ctx is not None else {},
+                ),
                 output_source_methods=(
                     coerce_dict(ctx.observed_source_methods) if ctx is not None else {}
                 ),
@@ -1169,7 +1215,7 @@ class RunScope:
                 retry=event_retry,
                 # Measurement fields
                 measurement_name=measurement.name,
-                measurement_timestamp=measurement.timestamp,
+                measured_at=measurement.measured_at,
                 value=measurement.value,
                 unit=measurement.unit,
                 outcome=measurement.outcome.value if measurement.outcome else None,
@@ -1283,7 +1329,13 @@ class RunScope:
             self._step_declared_inputs.pop()
 
     def record_skipped_vector(
-        self, index: int, params: dict[str, Any], reason: str, *, count: int
+        self,
+        index: int,
+        params: dict[str, Any],
+        reason: str,
+        *,
+        count: int,
+        sources: Mapping[str, str] | None = None,
     ) -> None:
         """Record a vector of a ``vectors`` loop that a mark left out: ended, never started.
 
@@ -1306,6 +1358,7 @@ class RunScope:
                 outcome=Outcome.SKIPPED.value,
                 message=reason,
                 inputs=coerce_dict({**step.inputs, **params}),
+                input_source_methods=dict(sources or {}),
                 step_target=step.step_target,
             )
         )
@@ -1364,7 +1417,8 @@ class RunScope:
         # measurement never falls off its own vector onto the step row.
         enc = self._step_enclosing[-1] if self._step_enclosing else None
         enc_outer = enc.index if enc is not None else None
-        occurrence = self.next_vector_occurrence(step_path, enc_outer, vector.index)
+        step_target = getattr(step, "step_target", None) if step else None
+        occurrence = self.next_vector_occurrence(step_path, step_target, enc_outer, vector.index)
         vector.retry = occurrence
         self._event_log.emit(
             VectorStarted(
@@ -1458,10 +1512,9 @@ class RunScope:
                     input_units={**dict(vector.param_units), **end_configured_units},
                     output_units={**dict(vector.observation_units), **end_observed_units},
                     output_pins=dict(vector.observation_pins),
-                    input_source_methods={
-                        **dict(vector.param_source_methods),
-                        **end_configured_sources,
-                    },
+                    input_source_methods=_sources_over(
+                        vector.param_source_methods, end_configured, end_configured_sources
+                    ),
                     output_source_methods={
                         **dict(vector.observation_source_methods),
                         **end_observed_sources,
@@ -1484,6 +1537,9 @@ class RunScope:
         refused: ConfigError | None = None,
     ) -> Measurement:
         """Record one measurement row.
+
+        The row saves one characteristic: the limit's, else the one the call names, else the
+        one the measurement is named after, else the one the loop or the test's marker names.
 
         Default ``outcome=Outcome.DONE`` — recorder semantic ("ran, no
         judgment"). :func:`testerkit.execution.verify.verify` resolves
@@ -1543,8 +1599,14 @@ class RunScope:
                     resolved_limit = limit_in_unit(resolved_limit, unit)
             except ConfigError as exc:
                 resolved_limit, refused = None, exc
+        characteristic, refused = _characteristic_to_save(
+            name,
+            None if resolved_limit is None else resolved_limit.characteristic,
+            get_active_part_context(),
+            refused,
+        )
         if refused is not None:
-            outcome = Outcome.ERRORED
+            resolved_limit, outcome = None, Outcome.ERRORED
 
         # Ensure a step exists *before* the dedup check — otherwise the
         # check runs against stale state and ``start_step`` (auto-called
@@ -1564,7 +1626,6 @@ class RunScope:
         nom: float | None = None
         cmp_str: str | None = None
         meas_unit: str | None = None
-        meas_char_id: str | None = None
         meas_spec_ref: str | None = None
 
         if resolved_limit is not None:
@@ -1572,9 +1633,8 @@ class RunScope:
             limit_high = resolved_limit.high
             nom = numeric_nominal(resolved_limit)
             meas_unit = resolved_limit.unit
-            meas_char_id = resolved_limit.characteristic
             if limit is None:  # an explicit limit's characteristic only labels the row
-                _refuse_another_pin(name, meas_char_id)
+                _refuse_another_pin(name, resolved_limit.characteristic)
             meas_spec_ref = resolved_limit.spec_ref
             cmp_str = _stringify_comparator(resolved_limit.comparator)
 
@@ -1597,7 +1657,7 @@ class RunScope:
             limit_high=limit_high,
             limit_nominal=nom,
             limit_comparator=cmp_str,
-            characteristic=meas_char_id or trace.get("characteristic"),
+            characteristic=characteristic,
             spec_ref=meas_spec_ref or trace.get("spec_ref"),
             uut_pin=trace.get("uut_pin"),
             instrument_role=trace.get("instrument_role"),

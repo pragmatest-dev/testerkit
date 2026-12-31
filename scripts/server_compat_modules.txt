@@ -13,6 +13,7 @@ testerkit
 testerkit.analysis.measurements_query
 testerkit.analysis.runs_query
 testerkit.cli.forward_cmd
+testerkit.config_errors
 testerkit.data
 testerkit.data._accumulator_pool
 testerkit.data._catalog_keys
@@ -36,6 +37,7 @@ testerkit.data.live_projection
 testerkit.data.live_rows
 testerkit.data.measurement_projection
 testerkit.data.models
+testerkit.data.old_names
 testerkit.data.read_models
 testerkit.data.run_projection
 testerkit.data.schema_dispatch

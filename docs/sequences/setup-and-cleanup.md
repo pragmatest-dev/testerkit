@@ -45,16 +45,16 @@ Step Results:
    1. power_on [setup]: done
    2. rail_3v3 [main]: errored
       OSError: simulated VISA timeout
-   3. rail_5v [main]: never_ran
-      not started: run stopped after `rail_3v3` errored (on_error: stop)
+   3. rail_5v [main]: not_started
+      run stopped after `rail_3v3` errored (on_error: stop)
    4. power_off [cleanup]: done
 ```
 
 With `power_off` as the last entry of `steps`, the same error leaves the supply on. The last line is then:
 
 ```text
-   4. power_off [main]: never_ran
-      not started: run stopped after `rail_3v3` errored (on_error: stop)
+   4. power_off [main]: not_started
+      run stopped after `rail_3v3` errored (on_error: stop)
 ```
 
 The list decides what a failed or errored step does to the others:

@@ -66,9 +66,9 @@ So you can move a supply to another role or bench that uses the same definition,
 
 No asset is found if the role has no `definition`, or if no serial number is known. The run then [warns that there is no calibration record](calibration.md#warning).
 
-**A station's asset is found by the computer's name**, its `hostname`, or by `--station-serial`.
+**A station's asset is found by the computer's name**, its `hostname`, or by `--station-serial-number`.
 
-**A fixture's asset is found by the serial number** you give with `--fixture-serial` or that the fixture reports itself. A serial number without an asset is saved as you gave it.
+**A fixture's asset is found by the serial number** you give with `--fixture-serial-number` or that the fixture reports itself. A serial number without an asset is saved as you gave it.
 
 ## Station copies
 

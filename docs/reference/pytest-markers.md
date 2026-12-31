@@ -22,7 +22,7 @@ A test can have each marker once, except `testerkit_params`. A second one of the
 ERROR: tests/test_stack.py::test_a: stacked TesterKit markers not allowed: ['testerkit_retry']. Consolidate into one marker per type — multi-entry payloads (list of dicts for sweeps/mocks, multiple kwargs for limits/prompts) are supported on a single marker.
 ```
 
-A marker on a test class applies to its tests, except `testerkit_params`, which works only on a function. Limits from the class and from the test are combined by name.
+A marker on a test class applies to its tests. Limits and `testerkit_params` values from the class and from the test are combined by name, and the test's own wins.
 
 ## Arguments
 
@@ -37,7 +37,7 @@ from testerkit import linear
 
 @pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
 @pytest.mark.testerkit_sweeps([{"vin": linear(start=4.5, stop=5.5, count=3)}])
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.5, when="failed")
+@pytest.mark.testerkit_retry(max_retries=2, delay_seconds=0.5, when="failed")
 def test_line_regulation(verify, dmm, vin: float) -> None:
     """Runs once for each input voltage."""
     verify("v_rail", dmm.measure_dc_voltage())
@@ -83,13 +83,13 @@ It takes no keywords: `testerkit_sweeps(vin=[1, 2])` is an error. See [Sweeps](.
 
 ### `testerkit_retry`
 
-`testerkit_retry(max_retries=0, delay=0.0, when=None)`
+`testerkit_retry(max_retries=0, delay_seconds=0.0, when=None)`
 
 | Argument | Meaning |
 |---|---|
 | `max_retries` | runs after the first one; 2 means at most three runs |
-| `delay` | seconds between runs |
-| `when` | `"failed"` retries only a missed limit or a false `assert`, `"errored"` only other errors; left out, both |
+| `delay_seconds` | seconds between runs |
+| `when` | `"failed"` retries only a missed limit, a false `assert` or a `pytest.fail()` in the test, `"errored"` only other errors; left out, both |
 
 See [Retries](../tests/retries.md).
 
@@ -163,7 +163,8 @@ def test_rail(verify, dmm, channel: int) -> None:
 - In a sequence, the step's `params` replace the values it names, and the others stay.
 - If a sweep has the same argument, the sweep applies.
 - An unknown argument stops pytest before the first test: `test_rail` has no argument `chanel`.
-- **Without a sequence, the value isn't saved with the reading.** To save it, record it in the test with [`context.configure`](../tests/inputs-and-outputs.md).
+- The value is saved with the reading as one of its [inputs](../tests/inputs-and-outputs.md), in a sequence and without one.
+- On a class or a module, every test it covers needs the argument.
 
 ## File equivalents
 
@@ -178,7 +179,7 @@ steps:
       v_rail: {low: 3.2, high: 3.4, unit: V}
     sweeps:
       - vin: {linear: {start: 4.5, stop: 5.5, count: 3}}
-    retry: {max_retries: 2, delay: 0.5, when: failed}
+    retry: {max_retries: 2, delay_seconds: 0.5, when: failed}
   - name: rail_at_pin
     test: tests/test_rail_plain.py::test_rail_at_pin
     characteristics: [rail_3v3]

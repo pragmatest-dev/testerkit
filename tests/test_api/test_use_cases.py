@@ -210,7 +210,7 @@ def test_a_sweep_reading_carries_its_inputs_limits_and_the_flat_list_agrees(benc
     (line,) = [s for s in run["steps"] if s["step_name"] == "line"]
     nested = [(m["inputs"]["vin"], m["measurement_outcome"]) for m in line["measurements"]]
     assert [m["vector_index"] for m in line["measurements"]] == list(range(len(nested)))
-    assert line["duration_s"] > 0
+    assert line["duration_seconds"] > 0
     assert nested and nested[0] == (4.5, "failed")
     reading = line["measurements"][0]
     assert (reading["limit_low"], reading["limit_high"]) == (3.5, 3.6)

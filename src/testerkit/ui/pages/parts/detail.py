@@ -5,12 +5,16 @@ from urllib.parse import quote
 from nicegui import ui
 
 from testerkit.store import scan_parts, scan_stations
+from testerkit.ui.pages.versions import observed_or, versions_tab, versions_view
 from testerkit.ui.shared.components import (
     config_error_card,
     data_table,
     definition_problem_lines,
     info_field,
+    page_header,
+    page_layout,
     render_capability_detail,
+    render_match_findings,
     setup_hash_sync_for_tabs,
 )
 from testerkit.ui.shared.layout import create_layout
@@ -37,44 +41,48 @@ def part_detail_page(part_id: str):
     else:
         create_layout("Part Not Found")
 
-    with ui.column().classes("w-full p-6 gap-6"):
+    with page_layout():
         if part:
             _render_part_detail(part_id, part)
         elif broken:
             config_error_card(broken)
+            versions_view("part", part_id)
         else:
-            _render_not_found()
+            observed_or("part", part_id, "/parts", _render_not_found)
 
 
 def _render_part_detail(part_id: str, part: dict):
     """Render the part detail view."""
+
+    def _buttons() -> None:
+        ui.button(
+            "Edit",
+            icon="edit",
+            on_click=lambda: ui.navigate.to(f"/parts/{quote(part_id)}/edit"),
+        ).classes("testerkit-button").props("color=primary dense")
+        ui.button(
+            "Back",
+            icon="arrow_back",
+            on_click=lambda: ui.navigate.to("/parts"),
+        ).classes("testerkit-button").props("flat")
+
+    revision = part.get("revision")
+    page_header(
+        "Part Information",
+        icon="inventory_2",
+        badge=f"Rev {revision}" if revision else None,
+        buttons=_buttons,
+    )
+
     # Part info card
     with ui.card().classes("w-full"):
-        with ui.card_section():
-            with ui.row().classes("items-center justify-between w-full"):
-                with ui.row().classes("items-center gap-4"):
-                    ui.label("Part Information").classes("text-lg font-semibold")
-                    if part.get("revision"):
-                        ui.badge(f"Rev {part['revision']}").props("outline")
-                with ui.row().classes("items-center gap-2"):
-                    ui.button(
-                        "Edit",
-                        icon="edit",
-                        on_click=lambda: ui.navigate.to(f"/parts/{quote(part_id)}/edit"),
-                    ).props("color=primary dense")
-                    ui.button(
-                        "Back",
-                        icon="arrow_back",
-                        on_click=lambda: ui.navigate.to("/parts"),
-                    ).props("flat")
-
         with ui.card_section():
             with ui.grid(columns=2).classes("gap-6"):
                 info_field("Part ID", part["id"])
                 info_field("Name", part["name"])
                 info_field("File to edit", definition_file("parts", part_id) or "")
                 with ui.column().classes("gap-1 col-span-2"):
-                    ui.label("Description").classes("text-xs text-slate-500 uppercase")
+                    ui.label("Description").classes("text-xs text-muted")
                     ui.label(part.get("description", "")).classes("font-semibold")
 
     # Tabbed content
@@ -85,8 +93,9 @@ def _render_part_detail(part_id: str, part: dict):
         pins_tab = ui.tab("Pins", icon="memory")
         char_tab = ui.tab("Characteristics", icon="tune")
         stations_tab = ui.tab("Stations", icon="memory")
+        ui.tab("Versions", icon="difference")
 
-    setup_hash_sync_for_tabs(tabs, ["Pins", "Characteristics", "Stations"])
+    setup_hash_sync_for_tabs(tabs, ["Pins", "Characteristics", "Stations", "Versions"])
 
     with ui.tab_panels(tabs, value=pins_tab).classes("w-full"):
         with ui.tab_panel(pins_tab):
@@ -98,7 +107,10 @@ def _render_part_detail(part_id: str, part: dict):
         with ui.tab_panel(stations_tab):
             _render_stations_tab(part_id)
 
-    ui.link("← Back to Parts", "/parts").classes("text-blue-600 hover:underline mt-4")
+        with ui.tab_panel("Versions"):
+            versions_tab(tabs, "part", part_id)
+
+    ui.link("← Back to Parts", "/parts").classes("text-accent hover:underline mt-4")
 
 
 def _render_pins_tab(pins: list):
@@ -123,7 +135,7 @@ def _render_pins_tab(pins: list):
         ]
         data_table(columns=columns, rows=rows, row_key="name")
     else:
-        ui.label("No pins defined.").classes("text-slate-500 italic")
+        ui.label("No pins defined.").classes("text-muted italic")
 
 
 def _render_characteristics_tab(characteristics: dict):
@@ -138,21 +150,21 @@ def _render_characteristics_tab(characteristics: dict):
                     with ui.column().classes("gap-1 p-2"):
                         with ui.row().classes("gap-4"):
                             with ui.column().classes("gap-0"):
-                                ui.label("Units").classes("text-xs text-slate-500 uppercase")
+                                ui.label("Units").classes("text-xs text-muted")
                                 ui.label(char.get("unit", "—")).classes("font-mono")
                             with ui.column().classes("gap-0"):
-                                ui.label("SpecBands").classes("text-xs text-slate-500 uppercase")
+                                ui.label("SpecBands").classes("text-xs text-muted")
                                 ui.label(str(len(char.get("specs", [])))).classes("font-mono")
                         render_capability_detail(char)
     else:
-        ui.label("No characteristics defined.").classes("text-slate-500 italic")
+        ui.label("No characteristics defined.").classes("text-muted italic")
 
 
 def _render_stations_tab(part_id: str):
     """Render the stations tab with required capabilities and compatible stations."""
     part_model = load_part_model(part_id)
     if not part_model:
-        ui.label("Part details unavailable.").classes("text-slate-500 italic")
+        ui.label("Part details unavailable.").classes("text-muted italic")
         return
 
     required_caps = get_required_capabilities(part_model)
@@ -160,7 +172,7 @@ def _render_stations_tab(part_id: str):
         with ui.card().classes("w-full mb-4"):
             with ui.card_section():
                 ui.label("Required Instrument Capabilities").classes("font-semibold")
-                ui.label("Instruments needed to test this part").classes("text-xs text-slate-500")
+                ui.label("Instruments needed to test this part").classes("text-xs text-muted")
             with ui.card_section():
                 columns = [
                     {
@@ -188,8 +200,8 @@ def _render_stations_tab(part_id: str):
     definition_problem_lines(station_scan.problems, kind="station")
     compatible_stations = get_compatible_stations_for_part(part_id, station_scan.items)
     with ui.row().classes("items-center gap-2 mt-4 mb-2"):
-        ui.icon("memory").classes("text-slate-600")
-        ui.label("Compatible Stations").classes("font-semibold text-slate-700")
+        ui.icon("memory").classes("text-muted")
+        ui.label("Compatible Stations").classes("font-semibold text-text")
         ui.badge(f"{len(compatible_stations)} found").props("outline")
 
     if compatible_stations:
@@ -198,7 +210,10 @@ def _render_stations_tab(part_id: str):
                 with ui.card().classes("w-64"):
                     with ui.card_section():
                         ui.label(station["name"]).classes("font-semibold")
-                        ui.label(station.get("location", "")).classes("text-xs text-slate-500")
+                        ui.label(station.get("location", "")).classes("text-xs text-muted")
+                        render_match_findings(
+                            station["notes"], station["problems"], station["unchecked"]
+                        )
                     with ui.card_actions():
 
                         def go_to_station(_, s=station):
@@ -208,13 +223,13 @@ def _render_stations_tab(part_id: str):
                             "View",
                             icon="visibility",
                             on_click=go_to_station,
-                        ).props("flat dense")
+                        ).classes("testerkit-button").props("flat dense")
     else:
-        ui.label("No compatible stations found.").classes("text-slate-500 italic mb-4")
+        ui.label("No compatible stations found.").classes("text-muted italic mb-4")
 
 
 def _render_not_found():
     """Render part not found message."""
     with ui.card().classes("w-full p-6 text-center"):
-        ui.label("Part not found.").classes("text-xl text-slate-600")
-        ui.link("← Back to Parts", "/parts").classes("text-blue-600 hover:underline")
+        ui.label("Part not found.").classes("text-xl text-muted")
+        ui.link("← Back to Parts", "/parts").classes("text-accent hover:underline")

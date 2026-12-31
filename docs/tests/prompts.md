@@ -90,7 +90,7 @@ A prompt can be answered from any of these places, however the run was started:
 - the terminal, if the run was started in one
 - the [operator screens](../operator-ui/live.md) in the browser, where a choice opens with nothing selected
 - TesterKit's command line, from another terminal
-- an [AI agent](../ai-agents/agent-runs.md) that passes on a person's answer, saved as `agent_relayed`. An answer the agent chose itself is accepted only when [mock instruments](../stations/mocks.md) are switched on for the whole run, and is saved as `agent`.
+- an [AI agent](../ai-agents/agent-runs.md) that passes on a person's answer, saved as `agent_relayed`. An answer the agent chose itself is saved as `agent`. A [phase](../profiles/phases.md) with [`require_operator_answers`](../profiles/policies.md#operator-answers) doesn't accept it. In `development`, the default, it is accepted, also on real instruments, unless you turn that policy on there.
 
 The first valid answer counts. One that doesn't fit, such as text for a number, is refused, and the prompt stays open.
 

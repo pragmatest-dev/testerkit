@@ -173,7 +173,7 @@ steps:
         test_src=BAD,
     )
     serial = uuid.uuid4().hex
-    run_pytest(pytester, "--sequence", "buck", f"--uut-serial={serial}")
+    run_pytest(pytester, "--sequence", "buck", f"--uut-serial-number={serial}")
     rows = {r.step_name: r for r in read_rows(serial, want=3)}
     assert rows["ask"].outcome is None
     assert rows["ask"].step_type == "prompt"
@@ -201,7 +201,7 @@ steps:
         test_src=BAD,
     )
     serial = uuid.uuid4().hex
-    run_pytest(pytester, "--sequence", "buck", f"--uut-serial={serial}")
+    run_pytest(pytester, "--sequence", "buck", f"--uut-serial-number={serial}")
     rows = [r for r in read_rows(serial, want=6) if r.step_type != "sequence"]
     passes = {(r.step_name, r.vector_outer_index) for r in rows if r.vector_index is None}
     assert passes == {

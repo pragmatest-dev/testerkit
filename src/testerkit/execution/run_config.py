@@ -19,7 +19,9 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.files import write_run_file
 from testerkit.environment import PackageList, installed_packages
 from testerkit.execution._git import file_source_kinds
+from testerkit.execution.phase_policy import policy_for
 from testerkit.execution.redaction import redact_section, redact_value
+from testerkit.models.project import DEVELOPMENT, ProjectConfig
 from testerkit.models.run_config import (
     ConfigSection,
     LaunchValue,
@@ -29,6 +31,7 @@ from testerkit.models.run_config import (
     canonical_json,
     sha256_hex,
 )
+from testerkit.models.test_config import FixtureDefinition
 
 # The file-store name the manifest is written under (``run_config.json``).
 MANIFEST_NAME = "run_config"
@@ -42,7 +45,7 @@ PACKAGES_NAME = "packages"
 # settings, per-unit identity, internal ``_TESTERKIT_*`` names or arbitrary environment.
 ENV_ALLOWLIST: tuple[str, ...] = (
     "TESTERKIT_USE_AUTO_ANSWERS",
-    "TESTERKIT_FIXTURE_SERIAL",
+    "TESTERKIT_FIXTURE_SERIAL_NUMBER",
     "TESTERKIT_MOCK_INSTRUMENTS",
     "TESTERKIT_TEST_PHASE",
     "TESTERKIT_TEST_PROFILE",
@@ -91,6 +94,34 @@ def store_section(content: BaseModel, data_dir: Path | None = None) -> str:
     return digest
 
 
+def project_section_content(project: ProjectConfig, phase: str) -> ProjectConfig:
+    """The ``testerkit.yaml`` settings as the ``project`` section of a run of *phase* holds
+    them: no profiles (they have their own section) and every phase with its defaults filled
+    in, so a rule turned on later can find the earlier runs that broke it."""
+    return project.model_copy(
+        update={
+            "profiles": {},
+            "phases": {
+                name: policy_for(name, project).complete(name)
+                for name in dict.fromkeys((DEVELOPMENT, *project.phases, phase))
+            },
+        }
+    )
+
+
+def fixture_at_site(fixture: FixtureDefinition, site_index: int) -> FixtureDefinition:
+    """The fixture as one site uses it: that site's connections as the flat ``connections``."""
+    if site_index >= len(fixture.sites):
+        return fixture
+    return fixture.model_copy(
+        update={
+            "connections": fixture.site_connections(site_index),
+            "sites": [],
+            "uut_resource_name": fixture.site_uut_resource_name(site_index),
+        }
+    )
+
+
 def combined_source(kinds: Sequence[str]) -> SectionSource:
     """One source for a section built from several files: ``unknown`` beats ``modified``
     beats ``committed`` (a definition is only as committed as the least committed file)."""
@@ -114,7 +145,7 @@ def build_section(
     *files* is the definition's own file first, then each base it was merged from. The
     section's path is the first file, shown relative to *project_dir* when it lies inside.
     """
-    kinds = file_source_kinds(files, project_dir)
+    kinds = file_source_kinds(files)
     first = files[0].resolve()
     root = project_dir.resolve()
     path = first.relative_to(root).as_posix() if first.is_relative_to(root) else first.as_posix()

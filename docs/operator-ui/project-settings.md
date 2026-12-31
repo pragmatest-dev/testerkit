@@ -9,9 +9,11 @@ A project without `testerkit.yaml` offers **New**. The new file holds the folder
 | Tab | What you do there |
 |---|---|
 | General | Say which station, fixture, sequence and profile a run uses when it names none, and whether it uses real or simulated instruments. Set the project's name, results folder, server address and where attachments go. **Rarely needed** has the session timeout, the points drawn per chart and the time a stopped site gets. |
-| Phases | Say what a run of each [phase](../profiles/phases.md) must meet: one row for each requirement, one column for each phase. |
+| Phases | Say what a run of each [phase](../profiles/phases.md) must meet: one row for each policy, one column for each phase. |
 | Prompts | The [required inputs](../runs/required-inputs.md) of every run: a name, the text shown and the kind of answer. |
 | Names | The names of your test conditions, and units of your own. |
+
+**Versions**, beside the tabs, lists every [version](versions.md) of the file.
 
 A station file or asset that names this computer wins over the default station here, and a profile wins over the default fixture and sequence. After a change of **Attachments go to**, links to earlier files stop working: see [Storage settings](../data/storage-settings.md#file-settings).
 

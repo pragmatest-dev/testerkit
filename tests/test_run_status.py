@@ -121,7 +121,7 @@ def _start(path: Path) -> _Project:
             "-m",
             "pytest",
             "--test-phase=production",
-            f"--uut-serial=SN-{uuid.uuid4().hex[:10]}",
+            f"--uut-serial-number=SN-{uuid.uuid4().hex[:10]}",
             "-p",
             "no:cacheprovider",
         ],
@@ -390,7 +390,11 @@ def test_a_launch_that_ended_before_a_run_started_has_no_outcome_and_says_why(
     project = _project(tmp_path, "usage", _PASSES)
     request = LaunchRequest(test_path="no_such_test.py", mock_instruments=True)
     runner, run_id, complete = _launch(project, request)
-    expected = "launch ended before a run started: pytest exit 4 (usage error)"
+    status = runner.get_status(run_id)
+    assert status is not None and status.message is not None
+    expected = status.message
+    assert expected.startswith("launch ended before a run started: ")
+    assert "no_such_test.py" in expected
     entry = _active_entry(runner, run_id, monkeypatch)  # the app now serves this runner
     status = _client().get(f"/api/runs/{run_id}/status").json()
     assert (status["status"], status["outcome"], status["message"]) == ("ended", None, expected)
@@ -609,7 +613,7 @@ def test_the_launch_stream_stops_waiting_for_a_record_that_never_ends(
         lambda *a, **k: RunStatus(run_id=info.run_id, status="running"),
     )
     monkeypatch.setattr("testerkit.api.runner._STREAM_POLL_SECONDS", 0.01)
-    monkeypatch.setenv("TESTERKIT_RUN_ORPHAN_TIMEOUT", "0")
+    monkeypatch.setenv("TESTERKIT_RUN_ORPHAN_TIMEOUT_SECONDS", "0")
     monkeypatch.setattr("testerkit.api.runner._STREAM_RECORD_WAIT_MARGIN_SECONDS", 0.05)
 
     async def collect() -> list[dict[str, Any]]:
@@ -647,14 +651,14 @@ def _run_events(*more: dict[str, Any]) -> list[dict[str, Any]]:
             "occurred_at": "2026-12-07T10:00:00+00:00",
             "session_id": session,
         },
-        {"event_type": "test.steps_discovered", "items": [{}, {}]},
+        {"event_type": "steps.discovered", "items": [{}, {}]},
         *more,
     ]
 
 
 def _step(kind: str, name: str, *, outer: int | None = None, retry: int = 0) -> dict[str, Any]:
     return {
-        "event_type": f"test.step_{kind}",
+        "event_type": f"step.{kind}",
         "step_name": name,
         "step_path": name,
         "vector_outer_index": outer,

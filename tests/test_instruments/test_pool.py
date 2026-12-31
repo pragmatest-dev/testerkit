@@ -327,7 +327,7 @@ class TestReservationEvents:
     """Phase 3: InstrumentReserved / InstrumentReleased emission."""
 
     def test_reserve_emits_instrument_reserved(self):
-        """reserve() emits exactly one InstrumentReserved with waited_ms >= 0."""
+        """reserve() emits exactly one InstrumentReserved with waited_seconds >= 0."""
         log = CollectingLog()
         pool = InstrumentPool(
             session_id=uuid4(),
@@ -342,7 +342,7 @@ class TestReservationEvents:
         ev = reserved[0]
         assert ev.role == "dmm"
         assert ev.resource_name == "GPIB::16::INSTR"
-        assert ev.waited_ms >= 0.0
+        assert ev.waited_seconds >= 0.0
 
         pool.release_reservation("dmm")
 
@@ -383,7 +383,7 @@ class TestReservationEvents:
         assert released[0].run_id is None
 
     def test_reserve_emits_events_for_mocked_record(self):
-        """reserve() on a mocked/resource-less role emits reservation events with waited_ms=0."""
+        """reserve() on a mocked or resource-less role emits reservation events with no wait."""
         log = CollectingLog()
         pool = InstrumentPool(
             session_id=uuid4(),
@@ -398,7 +398,7 @@ class TestReservationEvents:
         reserved = [e for e in log.events if isinstance(e, InstrumentReserved)]
         released = [e for e in log.events if isinstance(e, InstrumentReleased)]
         assert len(reserved) == 1
-        assert reserved[0].waited_ms == 0.0
+        assert reserved[0].waited_seconds == 0.0
         assert len(released) == 1
         assert "dmm" not in pool._locks
 

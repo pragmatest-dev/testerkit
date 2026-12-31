@@ -13,14 +13,20 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
 from functools import lru_cache
-from typing import Annotated, Any, NamedTuple
+from typing import Annotated, Any, ClassVar, Literal, NamedTuple
 
 import numpy as np
 import pyarrow as pa
-from pydantic import BaseModel, Field, computed_field
+from pydantic import (
+    BaseModel,
+    Field,
+    SerializerFunctionWrapHandler,
+    computed_field,
+    model_serializer,
+)
 
 from testerkit.data._json_numbers import SPELLED
-from testerkit.data.models import Waveform, _utcnow
+from testerkit.data.models import RefusesOldNames, Waveform, _utcnow
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
 
@@ -28,23 +34,38 @@ class StreamKey(NamedTuple):
     """A stream's identity: its signal (the channel name plus its wiring) and its
     producer's site (Y218 (22), (56), (104)).
 
-    ``site`` is the producing site of a multi-site launch (the site's name, else its
-    index) and ``""`` everywhere else. Absent values are ``""``. Build one with
-    :func:`stream_key` (the single normalisation) or ``ChannelDescriptor.stream_key``.
+    ``site_index`` is the number of the producing site of a multi-site launch and ``None``
+    everywhere else. ``site`` is set only for a stream that 0.7 saved for a site with a
+    name: that file has the name and not the number. An absent wiring field is ``""``. Build
+    one with :func:`stream_key` (the single normalisation) or ``ChannelDescriptor.stream_key``.
     """
 
     channel_id: str
     instrument_role: str = ""
     instrument_channel: str = ""
     uut_pin: str = ""
+    site_index: int | None = None
     site: str = ""
+
+    @property
+    def site_label(self) -> str:
+        """The site as the wiring tag and a 0.7 link spell it; ``""`` outside a site."""
+        return site_label_of(self.site_index, self.site)
 
     @property
     def tag(self) -> str:
         """The wiring tag (``""`` when unwired) — what the index stores per sample."""
         return (
-            wiring_tag(self.instrument_role, self.instrument_channel, self.uut_pin, self.site) or ""
+            wiring_tag(self.instrument_role, self.instrument_channel, self.uut_pin, self.site_label)
+            or ""
         )
+
+
+def site_label_of(site_index: int | None, site: str = "") -> str:
+    """A stream's site as one text: the name that 0.7 saved, else the number, else ``""``."""
+    if site:
+        return site
+    return "" if site_index is None else str(site_index)
 
 
 def stream_key(
@@ -52,11 +73,17 @@ def stream_key(
     instrument_role: str | None,
     instrument_channel: str | None,
     uut_pin: str | None,
+    site_index: int | None = None,
     site: str | None = None,
 ) -> StreamKey:
-    """The stream key: the channel name plus its wiring and site, absent values as ``""``."""
+    """The stream key: the channel name plus its wiring and site, absent wiring as ``""``."""
     return StreamKey(
-        channel_id, instrument_role or "", instrument_channel or "", uut_pin or "", site or ""
+        channel_id,
+        instrument_role or "",
+        instrument_channel or "",
+        uut_pin or "",
+        site_index,
+        site or "",
     )
 
 
@@ -86,7 +113,8 @@ class WiringFilter(BaseModel, frozen=True):
     """Which of a name's streams a read selects, by wiring.
 
     Each field: ``None`` is any value, a value is an exact match, ``""`` selects
-    the streams with none of that field. The one definition of the filter
+    the streams with none of that field. ``site`` is read from links that 0.7 made, which
+    name a site; everything else filters by ``site_index``. The one definition of the filter
     semantics — every surface (``channels.query``, the Flight client and hook,
     the store, the index, the channel URI, HTTP, MCP and the UI) builds and
     applies this model.
@@ -95,6 +123,7 @@ class WiringFilter(BaseModel, frozen=True):
     instrument_role: str | None = None
     instrument_channel: str | None = None
     uut_pin: str | None = None
+    site_index: int | Literal[""] | None = None
     site: str | None = None
 
     @classmethod
@@ -105,41 +134,40 @@ class WiringFilter(BaseModel, frozen=True):
     @classmethod
     def from_key(cls, key: StreamKey) -> WiringFilter:
         """The filter selecting exactly the stream ``key`` names."""
+        outside = key.site_index is None and not key.site
         return cls(
             instrument_role=key.instrument_role,
             instrument_channel=key.instrument_channel,
             uut_pin=key.uut_pin,
-            site=key.site,
+            site_index="" if outside else key.site_index,
+            site=key.site or None,
         )
 
     @property
     def is_any(self) -> bool:
         """True when no field narrows (every stream of the name matches)."""
-        return (
-            self.instrument_role is None
-            and self.instrument_channel is None
-            and self.uut_pin is None
-            and self.site is None
-        )
+        return all(value is None for _, value in self)
 
     def matches(self, target: StreamKey | ChannelDescriptor) -> bool:
         """Whether the stream (a key or a descriptor) passes the filter."""
         key = target if isinstance(target, StreamKey) else target.stream_key
-        return all(
-            want is None or want == have
-            for want, have in zip(
-                self._fields(),
-                (key.instrument_role, key.instrument_channel, key.uut_pin, key.site),
-                strict=True,
-            )
+        wiring = (
+            (self.instrument_role, key.instrument_role),
+            (self.instrument_channel, key.instrument_channel),
+            (self.uut_pin, key.uut_pin),
+            (self.site, key.site_label),
         )
-
-    def _fields(self) -> tuple[str | None, str | None, str | None, str | None]:
-        return (self.instrument_role, self.instrument_channel, self.uut_pin, self.site)
+        if any(want is not None and want != have for want, have in wiring):
+            return False
+        if self.site_index is None:
+            return True
+        if self.site_index == "":
+            return not key.site_label
+        return key.site_index == self.site_index
 
     def to_query_params(self) -> dict[str, str]:
         """The set fields as query parameters (``""`` is kept: it means "none")."""
-        return {name: value for name, value in self if value is not None}
+        return {name: str(value) for name, value in self if value is not None}
 
     @classmethod
     def from_query_params(cls, params: Mapping[str, Sequence[str] | str]) -> WiringFilter:
@@ -149,7 +177,7 @@ class WiringFilter(BaseModel, frozen=True):
             if name in params:
                 raw = params[name]
                 found[name] = raw if isinstance(raw, str) else raw[0]
-        return cls(**found)
+        return cls.model_validate(found)
 
 
 class ChannelKind(StrEnum):
@@ -162,15 +190,15 @@ class ChannelKind(StrEnum):
     NUMBER = "number"
     BOOL = "bool"
     TEXT = "text"
-    ARRAY = "array"
-    RECORD = "record"
+    LIST = "list"
+    DICT = "dict"
 
 
 _SCALAR_KINDS = {
-    "scalar:int": ChannelKind.NUMBER,
-    "scalar:float": ChannelKind.NUMBER,
-    "scalar:bool": ChannelKind.BOOL,
-    "scalar:str": ChannelKind.TEXT,
+    "int": ChannelKind.NUMBER,
+    "float": ChannelKind.NUMBER,
+    "bool": ChannelKind.BOOL,
+    "str": ChannelKind.TEXT,
 }
 
 
@@ -178,10 +206,10 @@ def channel_kind(value_type: str | None) -> ChannelKind | None:
     """The kind of a ``value_type``; ``None`` when it is absent or has no kind."""
     if value_type is None:
         return None
-    if value_type.startswith("array:"):
-        return ChannelKind.ARRAY
-    if value_type == "struct":
-        return ChannelKind.RECORD
+    if value_type.startswith("list"):
+        return ChannelKind.LIST
+    if value_type == "dict":
+        return ChannelKind.DICT
     return _SCALAR_KINDS.get(value_type)
 
 
@@ -243,32 +271,32 @@ SEGMENT_NOTIFY_KEY = StreamKey("\0segments")
 SEGMENT_PATH_COLUMN = "segment_path"
 
 
-class ChannelDescriptor(BaseModel):
+class ChannelDescriptor(RefusesOldNames):
     """Metadata for a single channel, written once when first seen.
 
-    ``value_type`` carries the channel's shape AND leaf type after
-    build item 14 — examples: ``"scalar:float"``, ``"scalar:int"``,
-    ``"scalar:bool"``, ``"scalar:str"``, ``"array:float"``,
-    ``"array:int"``, ``"array:bool"``, ``"array:str"``. Legacy bare
-    ``"scalar"`` / ``"array"`` values from pre-0.2 data dirs aren't
-    supported (no-backcompat; ``rm -rf data/`` is the migration).
+    ``value_type`` is the type as Python writes it: ``float``, ``int``, ``bool``, ``str``,
+    ``list[float]``, ``list[list[float]]`` and the like, ``list``, or ``dict``.
     """
 
+    renamed_fields: ClassVar[Mapping[str, str]] = {"first_seen": "first_seen_at"}
+
     channel_id: str
-    value_type: str = "scalar:float"  # "{shape}:{leaf}" — see class docstring
+    value_type: str = "float"  # see class docstring
     instrument_role: str = ""
     instrument_resource_name: str | None = None
     # A stream from a wired port carries the same signal-path fields a measurement
     # does (Y169): the instrument channel it reads and the UUT pin it is wired to.
     instrument_channel: str | None = None
     uut_pin: str | None = None
-    # The producing site of a multi-site launch (its name, else its index); "" elsewhere
-    # (Y218 (104)): the site is part of the stream's identity, like the wiring.
+    # The number of the producing site of a multi-site launch; None elsewhere (Y218 (104)):
+    # the site is part of the stream's identity, like the wiring.
+    site_index: int | None = None
+    # Only in a file that 0.7 saved for a site with a name, which has no number for it.
     site: str = ""
     unit: str | None = None
     # Producing session's host + id, stamped at registration. The registry keys
     # identity on the channel name plus its wiring (instrument_role,
-    # instrument_channel, uut_pin) and site, per session.
+    # instrument_channel, uut_pin) and site_index, per session.
     hostname: str = ""
     session_id: str = ""
     # Channel-level metadata bag. Renamed from ``properties`` to
@@ -276,7 +304,14 @@ class ChannelDescriptor(BaseModel):
     # consistency (matches FileArtifactMetadata.attributes and
     # Waveform.attributes).
     attributes: Annotated[dict[str, Any], SPELLED] = Field(default_factory=dict)
-    first_seen: datetime = Field(default_factory=_utcnow)
+    first_seen_at: datetime = Field(default_factory=_utcnow)
+
+    @model_serializer(mode="wrap")
+    def _leave_out_old_site(self, handler: SerializerFunctionWrapHandler):  # noqa: ANN202
+        data = handler(self)
+        if not data.get("site"):
+            data.pop("site", None)
+        return data
 
     @computed_field
     @property
@@ -296,6 +331,7 @@ class ChannelDescriptor(BaseModel):
             self.instrument_role,
             self.instrument_channel,
             self.uut_pin,
+            self.site_index,
             self.site,
         )
 
@@ -330,6 +366,7 @@ class ChannelStreamData(BaseModel):
     instrument_role: str = ""
     instrument_channel: str = ""
     uut_pin: str = ""
+    site_index: int | None = None
     site: str = ""
     data: Annotated[list[dict[str, Any]], SPELLED] = Field(default_factory=list)
 
@@ -358,6 +395,7 @@ class ChannelQueryResult(BaseModel):
                     "instrument_channel": st.instrument_channel,
                     "uut_pin": st.uut_pin,
                     # Only a stream of a multi-site launch has a site.
+                    **({} if st.site_index is None else {"site_index": st.site_index}),
                     **({"site": st.site} if st.site else {}),
                     "data": st.data,
                 }
@@ -366,7 +404,7 @@ class ChannelQueryResult(BaseModel):
         }
 
 
-class ChannelSample(BaseModel):
+class ChannelSample(RefusesOldNames):
     """A single channel data point delivered to subscribers.
 
     Two timestamps (build item 11):
@@ -379,13 +417,18 @@ class ChannelSample(BaseModel):
       ``None`` and analytics falls back to ``received_at``.
     """
 
+    renamed_fields: ClassVar[Mapping[str, str]] = {
+        "source_method": "driver_method",
+        "sample_interval": "sample_interval_seconds",
+    }
+
     channel_id: str
     received_at: datetime
     sampled_at: datetime | None = None
     value: Any
     unit: str | None = None
-    sample_interval: float | None = None
-    source_method: str = ""
+    sample_interval_seconds: float | None = None
+    driver_method: str = ""
     session_id: str | None = None
     sample_offset: int = -1
     """Monotonic write position of the sample's stream (a channel name plus its
@@ -398,9 +441,9 @@ class ChannelSample(BaseModel):
     """The wiring tag (:attr:`StreamKey.tag`, ``""`` = unwired) of the sample's stream,
     read from the live batch's ``wiring`` column. A consumer of several streams of one
     name routes each live sample to its stream by this."""
-    site: str = ""
-    """The producing site of a multi-site launch (``""`` = none), read from the live batch's
-    ``site`` column."""
+    site_index: int | None = None
+    """The number of the producing site of a multi-site launch (``None`` = none), read from the
+    live batch's ``site_index`` column."""
 
 
 def waveform_channel_fields(
@@ -414,7 +457,7 @@ def waveform_channel_fields(
     fields: dict[str, Any] = {
         # A float array, so an empty capture still has a type.
         "value": np.asarray(waveform.Y, dtype=float),
-        "sample_interval": waveform.dt,
+        "sample_interval_seconds": waveform.dt,
         "sampled_at": waveform.t0,
         "attributes": waveform.attributes or None,
     }
@@ -486,8 +529,7 @@ def _leaf_kind(values: Iterable[Any]) -> str | None:
 def _int_to_float(old: str, new: str) -> bool:
     """Whether the value type goes from integers to floats of the same shape: the one
     change a stream makes within a session."""
-    shape, _, leaf = old.partition(":")
-    return leaf == "int" and new == f"{shape}:float"
+    return old in ("int", "list[int]") and new == old.replace("int", "float")
 
 
 def _flatten(values: Iterable[Any]) -> list[Any]:
@@ -613,22 +655,29 @@ def _infer_field_type(value: object) -> pa.DataType:
 def _value_type_for(value: object) -> str:
     """Return the ``ChannelDescriptor.value_type`` string for a value.
 
-    Format: ``"{shape}:{leaf}"`` — e.g., ``"scalar:int"``, ``"array:bool"``.
-    Used by the registry to record the channel's value type at first write.
+    The type as Python writes it. A list of one type says which; other lists are
+    ``list``. Used by the registry to record the channel's value type at first write.
     """
     if isinstance(value, dict):
-        return "struct"
+        return "dict"
     if isinstance(value, (list, tuple)) or (
         hasattr(value, "tolist") and not isinstance(value, str)
     ):
-        # array shape — leaf type from all elements / dtype
+        # leaf type from all elements / dtype
         if isinstance(value, (list, tuple)) and value:
             kind = _leaf_kind(value) or "float"
-            return f"array:{'any' if kind == 'list' else kind}"
+            if kind == "list":
+                inner = _value_type_for(_flatten(value))
+                return f"list[{inner}]" if inner in _LISTS_OF_ONE_TYPE else "list"
+            return "list" if kind == "any" else f"list[{kind}]"
         if hasattr(value, "tolist") and hasattr(value, "dtype"):
-            return f"array:{_leaf_name(value.dtype)}"  # type: ignore[attr-defined]
-        return "array:float"  # empty or unknown
-    return f"scalar:{_leaf_name_from_pytype(value)}"
+            leaf = _leaf_name(value.dtype)  # type: ignore[attr-defined]
+            return "list" if leaf == "any" else f"list[{leaf}]"
+        return "list[float]"  # empty or unknown
+    return _leaf_name_from_pytype(value)
+
+
+_LISTS_OF_ONE_TYPE = frozenset(f"list[{leaf}]" for leaf in ("bool", "int", "float", "str"))
 
 
 def _leaf_name_from_pytype(value: object) -> str:
@@ -671,14 +720,14 @@ def _infer_schema(value: object) -> pa.Schema:
     - scalar (int/float/bool/str) → ``received_at`` + ``sampled_at``
       + ``value`` (typed scalar)
     - list/tuple → ``received_at`` + ``sampled_at`` + ``value``
-      (typed ``list<leaf>``) + ``sample_interval`` (inner spacing)
+      (typed ``list<leaf>``) + ``sample_interval_seconds`` (inner spacing)
     - numpy array → same as list (typed via numpy dtype)
     - dict → ``received_at`` + ``sampled_at`` + per-key columns
     - tuple ``([items], dt)`` is a legacy waveform, converted before
       calling this
 
     ``sampled_at`` (build item 11) is nullable for hardware-side
-    sampling time; ``sample_interval`` (array shape only) is the
+    sampling time; ``sample_interval_seconds`` (array shape only) is the
     inter-value time within a single write's payload.
     """
     fields: list[pa.Field] = [
@@ -688,7 +737,8 @@ def _infer_schema(value: object) -> pa.Schema:
 
     if isinstance(value, dict):
         for k, v in value.items():
-            fields.append(pa.field(k, _infer_field_type(v)))
+            # An empty value says nothing about the field's type: a later one gives it.
+            fields.append(pa.field(k, pa.null() if v is None else _infer_field_type(v)))
     elif isinstance(value, (list, tuple)) or hasattr(value, "tolist"):
         # Array channel — leaf type is inferred from first element /
         # numpy dtype (item 14: no more hardcoded float64 erasure).
@@ -701,16 +751,37 @@ def _infer_schema(value: object) -> pa.Schema:
             # Defensive: if the array inference returned non-list,
             # fall back to wrapping with float64.
             fields.append(pa.field("value", pa.list_(pa.float64())))
-        fields.append(pa.field("sample_interval", pa.float64()))
+        fields.append(pa.field("sample_interval_seconds", pa.float64()))
     else:
         # scalar (int/float/bool/str) — delegate to the single-value
         # inference so leaf-type rules live in exactly one place
         fields.append(pa.field("value", _infer_field_type(value)))
 
-    fields.append(pa.field("source_method", pa.utf8()))
+    fields.append(pa.field("driver_method", pa.utf8()))
     fields.append(pa.field("session_id", pa.utf8()))
     fields.append(pa.field("sample_offset", pa.int64()))
     return pa.schema(fields)
+
+
+def _with_record_fields(schema: pa.Schema, value: dict) -> pa.Schema:
+    """The schema of a record channel with the fields of ``value`` too: a new field is added, and
+    one that has only been empty takes its type. The other fields keep theirs."""
+    for field in _infer_schema(value):
+        index = schema.get_field_index(field.name)
+        if index < 0:
+            schema = schema.insert(schema.get_field_index("driver_method"), field)
+        elif pa.types.is_null(schema.field(index).type):
+            schema = schema.set(index, field)
+    return schema
+
+
+def is_record_segment(schema: pa.Schema) -> bool:
+    """Whether a segment holds records, whose columns are their fields. One of them can be
+    called ``value``."""
+    descriptor = (schema.metadata or {}).get(b"testerkit.channel_descriptor")
+    if descriptor:
+        return json.loads(descriptor).get("value_type") == "dict"
+    return "value" not in schema.names
 
 
 # Legacy schemas — kept for reading old files and as empty-result
@@ -724,7 +795,7 @@ SCALAR_SCHEMA = pa.schema(
         pa.field("received_at", pa.timestamp("us", tz="UTC"), nullable=False),
         pa.field("sampled_at", pa.timestamp("us", tz="UTC"), nullable=True),
         pa.field("value", pa.float64()),
-        pa.field("source_method", pa.utf8()),
+        pa.field("driver_method", pa.utf8()),
         pa.field("session_id", pa.utf8()),
         pa.field("sample_offset", pa.int64()),
     ]
@@ -735,8 +806,8 @@ ARRAY_SCHEMA = pa.schema(
         pa.field("received_at", pa.timestamp("us", tz="UTC"), nullable=False),
         pa.field("sampled_at", pa.timestamp("us", tz="UTC"), nullable=True),
         pa.field("value", pa.list_(pa.float64())),
-        pa.field("sample_interval", pa.float64()),
-        pa.field("source_method", pa.utf8()),
+        pa.field("sample_interval_seconds", pa.float64()),
+        pa.field("driver_method", pa.utf8()),
         pa.field("session_id", pa.utf8()),
         pa.field("sample_offset", pa.int64()),
     ]
@@ -768,9 +839,9 @@ def sample_schema() -> pa.Schema:
             pa.field("received_at", pa.timestamp("us", tz="UTC"), nullable=False),
             pa.field("sampled_at", pa.timestamp("us", tz="UTC"), nullable=True),
             pa.field("value", pa.utf8()),  # JSON-encoded for flexibility
-            pa.field("source_method", pa.utf8()),
+            pa.field("driver_method", pa.utf8()),
             pa.field("unit", pa.utf8()),
-            pa.field("sample_interval", pa.float64()),
+            pa.field("sample_interval_seconds", pa.float64()),
             pa.field("session_id", pa.utf8()),
             pa.field("sample_offset", pa.int64()),
             # The stream's wiring tag (``wiring_tag``; "" = unwired) — which of the
@@ -778,14 +849,14 @@ def sample_schema() -> pa.Schema:
             # ``sample_offset``, so (session_id, wiring, sample_offset) identifies a row.
             pa.field("wiring", pa.utf8()),
             # The producing site of a multi-site launch ("" = none), so a reader can select
-            # by site without resolving the tag (Y218 (106)).
-            pa.field("site", pa.utf8()),
+            # by site without resolving the tag (Y218 (106)). Null outside a site.
+            pa.field("site_index", pa.int64()),
         ]
     )
 
 
 def samples_to_batch(
-    samples: list[ChannelSample], wiring: str = "", site: str = ""
+    samples: list[ChannelSample], wiring: str = "", site_index: int | None = None
 ) -> pa.RecordBatch:
     """Convert N samples to ONE RecordBatch (the coalesced wire message).
 
@@ -800,19 +871,21 @@ def samples_to_batch(
             "received_at": [s.received_at for s in samples],
             "sampled_at": [s.sampled_at for s in samples],
             "value": [encode_value(s.value) for s in samples],
-            "source_method": [s.source_method for s in samples],
+            "driver_method": [s.driver_method for s in samples],
             "unit": [s.unit or "" for s in samples],
-            "sample_interval": [s.sample_interval for s in samples],
+            "sample_interval_seconds": [s.sample_interval_seconds for s in samples],
             "session_id": [s.session_id for s in samples],
             "sample_offset": [s.sample_offset for s in samples],
             "wiring": [wiring] * len(samples),
-            "site": [site] * len(samples),
+            "site_index": [site_index] * len(samples),
         },
         schema=sample_schema(),
     )
 
 
-def sample_to_batch(sample: ChannelSample, wiring: str = "", site: str = "") -> pa.RecordBatch:
+def sample_to_batch(
+    sample: ChannelSample, wiring: str = "", site_index: int | None = None
+) -> pa.RecordBatch:
     """Convert a :class:`ChannelSample` to a single-row RecordBatch (``wiring`` is the
     stream's wiring tag, ``StreamKey.tag``)."""
     value_str = encode_value(sample.value)
@@ -822,29 +895,34 @@ def sample_to_batch(sample: ChannelSample, wiring: str = "", site: str = "") -> 
             "received_at": [sample.received_at],
             "sampled_at": [sample.sampled_at],
             "value": [value_str],
-            "source_method": [sample.source_method],
+            "driver_method": [sample.driver_method],
             "unit": [sample.unit or ""],
-            "sample_interval": [sample.sample_interval],
+            "sample_interval_seconds": [sample.sample_interval_seconds],
             "session_id": [sample.session_id],
             "sample_offset": [sample.sample_offset],
             "wiring": [wiring],
-            "site": [site],
+            "site_index": [site_index],
         },
         schema=sample_schema(),
     )
 
 
-def stamp_wiring(batch: pa.RecordBatch, wiring: str, site: str = "") -> pa.RecordBatch:
-    """``batch`` with its ``wiring`` and ``site`` columns set on every row (added when the
-    batch has none) — the daemon stamps the stream's tag and site from the put descriptor, so
-    a producer that sent no column still fans out a batch that names its stream."""
-    for name, value in (("wiring", wiring), ("site", site)):
-        column = pa.array([value] * batch.num_rows, type=pa.utf8())
+def stamp_wiring(
+    batch: pa.RecordBatch, wiring: str, site_index: int | None = None
+) -> pa.RecordBatch:
+    """``batch`` with its ``wiring`` and ``site_index`` columns set on every row (added when
+    the batch has none) — the daemon stamps the stream's tag and site from the put descriptor,
+    so a producer that sent no column still fans out a batch that names its stream."""
+    for name, value, kind in (
+        ("wiring", wiring, pa.utf8()),
+        ("site_index", site_index, pa.int64()),
+    ):
+        column = pa.array([value] * batch.num_rows, type=kind)
         names = batch.schema.names
         if name in names:
             batch = batch.set_column(names.index(name), name, column)
         else:
-            batch = batch.append_column(pa.field(name, pa.utf8()), column)
+            batch = batch.append_column(pa.field(name, kind), column)
     return batch
 
 
@@ -856,7 +934,7 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
     the client (delivering subscription updates back to user
     callbacks). The ``value`` column is JSON-decoded; non-JSON
     strings pass through. Optional columns (``unit``,
-    ``sample_interval``, ``source_method``, ``sampled_at``) read
+    ``sample_interval_seconds``, ``driver_method``, ``sampled_at``) read
     defensively for trimmed schemas.
     """
     columns = set(batch.schema.names)
@@ -870,13 +948,13 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
     if "unit" in columns:
         unit = batch.column("unit")[i].as_py() or None
 
-    sample_interval: float | None = None
-    if "sample_interval" in columns:
-        sample_interval = batch.column("sample_interval")[i].as_py()
+    sample_interval_seconds: float | None = None
+    if "sample_interval_seconds" in columns:
+        sample_interval_seconds = batch.column("sample_interval_seconds")[i].as_py()
 
-    source_method = ""
-    if "source_method" in columns:
-        source_method = batch.column("source_method")[i].as_py() or ""
+    driver_method = ""
+    if "driver_method" in columns:
+        driver_method = batch.column("driver_method")[i].as_py() or ""
 
     sampled_at: datetime | None = None
     if "sampled_at" in columns:
@@ -896,7 +974,7 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
     if "wiring" in columns:
         wiring = batch.column("wiring")[i].as_py() or ""
 
-    site = batch.column("site")[i].as_py() or "" if "site" in columns else ""
+    site_index = batch.column("site_index")[i].as_py() if "site_index" in columns else None
 
     return ChannelSample(
         channel_id=batch.column("channel_id")[i].as_py(),
@@ -904,10 +982,10 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
         sampled_at=sampled_at,
         value=value,
         unit=unit,
-        sample_interval=sample_interval,
-        source_method=source_method,
+        sample_interval_seconds=sample_interval_seconds,
+        driver_method=driver_method,
         session_id=session_id,
         sample_offset=sample_offset,
         wiring=wiring,
-        site=site,
+        site_index=site_index,
     )

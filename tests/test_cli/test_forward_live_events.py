@@ -235,7 +235,7 @@ def test_the_default_caps_are_the_servers() -> None:
 def test_linger_waits_then_packs() -> None:
     server = FakeServer()
     clock = FakeClock()
-    pusher = _pusher(server, clock, linger_ms=500)
+    pusher = _pusher(server, clock, linger_seconds=0.5)
     pusher.on_event(_evt(0))
     deadline = pusher.tick()
     assert server.pushes == [] and deadline == pytest.approx(clock.now + 0.5)
@@ -300,7 +300,7 @@ def test_overflow_drops_the_oldest_pending_and_counts_them(
 ) -> None:
     server = FakeServer()
     clock = FakeClock()
-    pusher = _pusher(server, clock, max_buffer=3, linger_ms=1000)
+    pusher = _pusher(server, clock, max_buffer=3, linger_seconds=1)
     for i in range(5):
         pusher.on_event(_evt(i))
     with caplog.at_level("WARNING", logger="testerkit.forward"):
@@ -318,7 +318,7 @@ def test_settings_resolve_flag_then_env_then_default_and_clamp(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     for name in (
-        "TESTERKIT_LIVE_EVENTS_LINGER_MS",
+        "TESTERKIT_LIVE_EVENTS_LINGER_SECONDS",
         "TESTERKIT_LIVE_EVENTS_MAX_IN_FLIGHT",
         "TESTERKIT_LIVE_EVENTS_MAX_WRITES",
         "TESTERKIT_LIVE_EVENTS_MAX_BODY_BYTES",
@@ -326,22 +326,22 @@ def test_settings_resolve_flag_then_env_then_default_and_clamp(
     ):
         monkeypatch.delenv(name, raising=False)
     d = LiveEventsSettings.resolve()
-    assert (d.linger_ms, d.max_in_flight, d.max_writes_per_push) == (0.0, 1, 400)
+    assert (d.linger_seconds, d.max_in_flight, d.max_writes_per_push) == (0.0, 1, 400)
     assert (d.max_body_bytes, d.max_buffer) == (4 * 1024 * 1024, 10_000)
 
-    monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_LINGER_MS", "250")
+    monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_LINGER_SECONDS", "0.25")
     monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_MAX_WRITES", "99999")
     monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_MAX_BODY_BYTES", "1000")
     monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_MAX_BUFFER", "50")
     env = LiveEventsSettings.resolve()
-    assert (env.linger_ms, env.max_writes_per_push) == (250.0, 400)
+    assert (env.linger_seconds, env.max_writes_per_push) == (0.25, 400)
     assert (env.max_body_bytes, env.max_buffer) == (1000, 50)
-    assert LiveEventsSettings.resolve(linger_ms=5, max_buffer=7).max_buffer == 7
-    assert LiveEventsSettings.resolve(linger_ms=0).linger_ms == 0  # explicit 0 beats env
-    monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_LINGER_MS", "0")
-    assert LiveEventsSettings.resolve().linger_ms == 0
-    monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_LINGER_MS", "junk")
-    assert LiveEventsSettings.resolve().linger_ms == 0  # junk falls through to the default
+    assert LiveEventsSettings.resolve(linger_seconds=0.005, max_buffer=7).max_buffer == 7
+    assert LiveEventsSettings.resolve(linger_seconds=0).linger_seconds == 0  # explicit 0 beats env
+    monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_LINGER_SECONDS", "0")
+    assert LiveEventsSettings.resolve().linger_seconds == 0
+    monkeypatch.setenv("TESTERKIT_LIVE_EVENTS_LINGER_SECONDS", "junk")
+    assert LiveEventsSettings.resolve().linger_seconds == 0  # junk falls through to the default
 
 
 def test_post_live_events_hits_the_live_route(monkeypatch: pytest.MonkeyPatch) -> None:

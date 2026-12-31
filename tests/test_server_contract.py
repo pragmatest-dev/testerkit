@@ -49,6 +49,7 @@ import generate_server_compat_list as _gen_compat  # noqa: E402  (path insert ab
 # if the generated list gains a module, add its imported symbols here.
 _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
     "testerkit": ("Mock", "linear"),
+    "testerkit.config_errors": ("ConfigError",),
     "testerkit.data": ("read_models",),
     "testerkit.analysis.measurements_query": (
         "_PARETO_SQL",
@@ -120,6 +121,12 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
         "vectors_projection_select",
     ),
     "testerkit.data.models": ("Outcome", "saved_run_outcome"),
+    "testerkit.data.old_names": (
+        "check_event_type",
+        "upgrade_event",
+        "upgrade_event_table",
+        "upgrade_run_table",
+    ),
     "testerkit.data.read_models": (
         "MEASUREMENTS_SLIM_COLUMNS",
         "RunDetail",

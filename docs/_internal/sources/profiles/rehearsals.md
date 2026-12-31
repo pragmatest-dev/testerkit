@@ -27,7 +27,7 @@ Claims:
 - "also saves the phase it rehearsed": src/testerkit/execution/run_config.py, read_rehearsal; src/testerkit/cli/runs.py, the show command; src/testerkit/ui/pages/results/detail.py
 - "leave them out when the data you're looking at includes measurements from another phase": src/testerkit/analysis/measurements_query.py, MeasurementsQuery._effective_phase, other_phase_in_view
 - "A list of runs shows only development": src/testerkit/cli/runs.py, the runs command; src/testerkit/ui/pages/results/list.py
-- "works out for each phase separately": src/testerkit/analysis/measurements_query.py, _YIELD_SQL (first_runs is partitioned by phase)
+- "works out for each phase separately": src/testerkit/analysis/measurements_query.py, _yield_sql (results is partitioned by phase)
 - the labels of "Run as", and its first choice: src/testerkit/ui/pages/launch.py, launch_page
 Runs (a project with the sequence power_board, the profile line in production, and simulated drivers of its own):
 - pytest -v --test-profile line --uut-serial PB-0001: phase 'production', 4 passed

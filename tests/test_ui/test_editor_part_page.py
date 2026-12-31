@@ -6,6 +6,8 @@ replaced, so no daemon starts.
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -289,14 +291,16 @@ def test_a_row_without_a_tolerance_judges_nothing(tmp_path: Path) -> None:
     page.part = data.Part(ws, "board")
 
     drawing = page._strip(_rows(ws)["leak", 0])
-    assert "var(--rail)" not in drawing and "<rect" not in drawing
-    assert 'stroke="var(--faint)"' in drawing
-    assert 'd="" stroke="var(--fail)"' in drawing and "2 readings, no limits" in drawing
-    assert "var(--faint)" in limit_strip_svg(None, None, middle=3.3)  # also without readings
+    assert "var(--tk-band-edge)" not in drawing and "<rect" not in drawing
+    assert 'stroke="var(--tk-text-muted)"' in drawing
+    assert 'd="" stroke="var(--tk-fail)"' in drawing and "2 readings, no limits" in drawing
+    assert "var(--tk-text-muted)" in limit_strip_svg(
+        None, None, middle=3.3
+    )  # also without readings
 
     drawing = page._strip(_rows(ws)["rail", 0])
-    assert "var(--rail)" in drawing and 'd="" stroke="var(--fail)"' not in drawing
-    assert "var(--faint)" not in drawing
+    assert "var(--tk-band-edge)" in drawing and 'd="" stroke="var(--tk-fail)"' not in drawing
+    assert "var(--tk-text-muted)" not in drawing
 
 
 def test_rows_with_comments_change_together(tmp_path: Path) -> None:
@@ -411,7 +415,7 @@ class _Query:
         found = []
         for step, _, unit, minute, value in self.rows[y.name]:
             when = datetime(2030, 1, 1, 0, minute, tzinfo=UTC)
-            at = when if x == "measurement_timestamp" else step
+            at = when if x == "measured_at" else step
             found.append(
                 ParametricRow(x=at, y=value, group=step if group_by == "step_path" else unit)
             )
@@ -432,6 +436,49 @@ def test_past_readings_are_used_only_when_their_spec_is_certain(
     assert converted([1.0], "widgets", "V") == []
 
 
+class _TwoFiles(_Query):
+    """One step path and reading name from tests of two files, each with its own spec."""
+
+    #: target, spec, unit, minute, value
+    taken = [
+        ("tests/test_a.py::test_v", "rail", "V", 1, 3.31),
+        ("tests/test_b.py::test_v", "leak", "uA", 2, 5.0),
+    ]
+
+    def measurement_identities(self, *, part: str) -> list[MeasurementCombinationsCatalogRow]:
+        return [
+            MeasurementCombinationsCatalogRow(
+                step_path="test_v", step_target=target, measurement_name="v", characteristic=spec
+            )
+            for target, spec, *_ in self.taken
+        ]
+
+    def parametric(self, *, y, x: str, group_by: str, **_kwargs: object) -> list[ParametricRow]:
+        found = []
+        for target, _, unit, minute, value in self.taken:
+            when = datetime(2030, 1, 1, 0, minute, tzinfo=UTC)
+            column = {
+                "step_path": "test_v",
+                "step_target": target,
+                "sequence_id": "",
+                "measurement_unit": unit,
+            }[group_by]
+            at = when if x == "measured_at" else "test_v"
+            found.append(ParametricRow(x=at, y=value, group=column))
+        return found
+
+
+def test_past_readings_keep_tests_of_one_name_in_two_files_apart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(readings, "MeasurementsQuery", _TwoFiles)
+    found = readings.past_readings("PN")
+    assert {k: (u, [r.value for r in v]) for k, (u, v) in found.items()} == {
+        "rail": ("V", [3.31]),
+        "leak": ("uA", [5.0]),
+    }
+
+
 # -- the page ------------------------------------------------------------------
 
 
@@ -443,6 +490,15 @@ def _spec_row(user: User, label: str) -> ui.input:
     fields = [e for e in user.find(kind=ui.input).elements if e.props.get("aria-label") == label]
     assert len(fields) == 1, label
     return fields[0]
+
+
+async def _until(true: Callable[[], bool]) -> None:
+    """The page checks its files in a thread; wait for what that changes."""
+    for _ in range(100):
+        if true():
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("the page did not get there")
 
 
 def _fire(user: User, element: ui.element, event: str) -> None:
@@ -506,8 +562,12 @@ async def test_the_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
         _press(user, "+ Add a spec")
         await user.should_see("Added a spec")
         await user.should_see("left", retries=100)  # it has no pin and no value yet
+        assert user.client is not None
+        (left,) = [e for e in user.client.elements.values() if "tk-left" in e.classes]
+        await _until(lambda: left.visible)  # the new spec is checked
         _press(user, "Undo")
         await user.should_not_see("new_spec", retries=50)
+        await _until(lambda: not left.visible)  # and so is the undone file
 
         _save(user)
         await user.should_see("1 file changed", retries=100)

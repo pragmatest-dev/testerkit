@@ -200,7 +200,7 @@ def test_a_run_with_no_project_refuses_a_projects_file(project, pytester, flag):
         pytester,
         project,
         "def test_never(psu):\n    pass\n",
-        f"--{flag}=hardware/{flag}s/{name}.yaml",
+        f"--{flag}-definition=hardware/{flag}s/{name}.yaml",
     )
 
     assert result.ret != pytest.ExitCode.OK
@@ -216,7 +216,10 @@ def test_a_link_into_another_project_is_refused(project, pytester):
     (project / "stations" / "link.yaml").symlink_to(other / "stations" / "theirs.yaml")
 
     result = _run(
-        pytester, project, "def test_never():\n    pass\n", "--station=stations/link.yaml"
+        pytester,
+        project,
+        "def test_never():\n    pass\n",
+        "--station-definition=stations/link.yaml",
     )
 
     assert result.ret != pytest.ExitCode.OK
@@ -305,7 +308,7 @@ def test_a_file_of_another_project_is_refused(project, pytester, flag):
         pytester,
         project,
         "def test_never():\n    pass\n",
-        f"--{flag}={other / f'{flag}s' / 'theirs.yaml'}",
+        f"--{flag}-definition={other / f'{flag}s' / 'theirs.yaml'}",
     )
 
     assert result.ret != pytest.ExitCode.OK
@@ -355,7 +358,7 @@ def test_validate_from_a_subfolder_checks_the_project_and_typed_paths(subfolder)
     whole = CliRunner().invoke(validate, [])
     typed = CliRunner().invoke(validate, ["../stations/bench.yaml"])
 
-    assert "bench.yaml OK" in whole.output, whole.output
+    assert "bench.yaml passed" in whole.output, whole.output
     assert "1 passed" in typed.output, typed.output
 
 

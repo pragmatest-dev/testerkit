@@ -4,6 +4,7 @@ from asyncio import CancelledError
 from contextvars import Context as Context_
 from typing import cast
 
+import pyarrow.parquet as pq
 import pytest
 
 from testerkit.data.event_log import EventLog
@@ -76,14 +77,14 @@ class TestHarnessInit:
         assert len(harness.vectors) == 4
 
     def test_init_with_retry_config(self):
-        config = {"retry": {"max_retries": 2, "delay": 0.5}}
+        config = {"retry": {"max_retries": 2, "delay_seconds": 0.5}}
         harness = TestHarness(config=config)
         assert harness.retry_config.max_retries == 2
-        assert harness.retry_config.delay == 0.5
+        assert harness.retry_config.delay_seconds == 0.5
 
     def test_init_with_retry_override(self):
         config = {"retry": {"max_retries": 2}}
-        override = RetryConfig(max_retries=4, delay=1.0)
+        override = RetryConfig(max_retries=4, delay_seconds=1.0)
         harness = TestHarness(config=config, retry=override)
         assert harness.retry_config.max_retries == 4
 
@@ -229,7 +230,7 @@ class TestHarnessRunWithRetry:
 
     def test_retry_on_failure(self):
         config = {
-            "retry": {"max_retries": 2, "delay": 0},
+            "retry": {"max_retries": 2, "delay_seconds": 0},
             "limits": {"voltage": {"low": 3.0, "high": 4.0}},
         }
         harness = TestHarness(config=config)
@@ -253,7 +254,7 @@ class TestHarnessRunWithRetry:
     @pytest.mark.parametrize("then_assert", [False, True])
     def test_an_empty_reading_breaks_the_attempt(self, then_assert):
         config = {
-            "retry": {"max_retries": 1, "delay": 0, "when": "errored"},
+            "retry": {"max_retries": 1, "delay_seconds": 0, "when": "errored"},
             "limits": {"voltage": {"low": 3.0, "high": 4.0}},
         }
         harness = TestHarness(config=config)
@@ -272,7 +273,7 @@ class TestHarnessRunWithRetry:
 
     def test_no_retry_on_pass(self):
         config = {
-            "retry": {"max_retries": 2, "delay": 0},
+            "retry": {"max_retries": 2, "delay_seconds": 0},
             "limits": {"voltage": {"low": 3.0, "high": 4.0}},
         }
         harness = TestHarness(config=config)
@@ -292,7 +293,7 @@ class TestHarnessRunWithRetry:
         assert tv.outcome == Outcome.PASSED
 
     def test_retry_exhausted_returns_fail(self):
-        config = {"retry": {"max_retries": 1, "delay": 0}}
+        config = {"retry": {"max_retries": 1, "delay_seconds": 0}}
         harness = TestHarness(config=config)
 
         def test_fn(vector):
@@ -306,7 +307,7 @@ class TestHarnessRunWithRetry:
 
     def test_retry_with_generator(self):
         """Test that yield pattern works with retry."""
-        config = {"retry": {"max_retries": 1, "delay": 0}}
+        config = {"retry": {"max_retries": 1, "delay_seconds": 0}}
         harness = TestHarness(config=config)
 
         def test_fn(vector):
@@ -353,7 +354,7 @@ class TestHarnessStep:
         attempt) let an earlier FAILED attempt outrank the eventual PASSED
         verdict.
         """
-        config = {"retry": {"max_retries": 1, "delay": 0}}
+        config = {"retry": {"max_retries": 1, "delay_seconds": 0}}
         harness = TestHarness(config=config)
         limit = Limit(low=3.0, high=3.6, unit="V")
 
@@ -487,7 +488,7 @@ def test_a_retry_never_turns_a_failure_into_a_pass(scoped, loops, readings, harn
         (KeyboardInterrupt(), Outcome.TERMINATED),
         (SystemExit(1), Outcome.TERMINATED),
         (StepTimeout("too slow"), Outcome.ERRORED),
-        (pytest.fail.Exception("smoke"), Outcome.ERRORED),
+        (pytest.fail.Exception("smoke"), Outcome.FAILED),
         (CancelledError(), Outcome.ERRORED),
     ],
 )
@@ -519,7 +520,7 @@ def test_what_is_no_exception_still_marks_the_vector_it_stops(error, outcome):
         (StepTimeout("too slow"), Outcome.ERRORED, "too slow"),
         (CancelledError(), Outcome.ERRORED, "CancelledError"),
         (pytest.skip.Exception("not available"), Outcome.SKIPPED, "not available"),
-        (pytest.fail.Exception("smoke"), Outcome.ERRORED, "Failed: smoke"),
+        (pytest.fail.Exception("smoke"), Outcome.FAILED, "Failed: smoke"),
     ],
 )
 def test_step_exception_outside_vector_is_recorded(error, outcome, message):
@@ -544,7 +545,7 @@ def test_step_exception_outside_vector_is_recorded(error, outcome, message):
 @pytest.mark.parametrize("mark_aborted", [False, True])
 def test_step_error_after_vector_survives_saving(tmp_path, mark_aborted):
     def check():
-        from testerkit.data.backends.parquet import ParquetBackend, reconstruct_test_run_from_file
+        from testerkit.data.backends.parquet import ParquetBackend
         from testerkit.data.events import StepEnded
         from testerkit.execution.run_scope import RunScope
 
@@ -568,9 +569,10 @@ def test_step_error_after_vector_survives_saving(tmp_path, mark_aborted):
             scope.record_external_outcome(Outcome.ABORTED)
         run = scope.finalize()
         backend = ParquetBackend(data_dir=tmp_path)
-        saved = reconstruct_test_run_from_file(backend.save_test_run(run))
-        assert saved.steps[0].outcome == Outcome.ERRORED
-        assert saved.outcome == (Outcome.ABORTED if mark_aborted else Outcome.ERRORED)
+        rows = pq.read_table(backend.save_test_run(run)).to_pylist()
+        saved = {row["record_type"]: row for row in rows}
+        assert saved["step"]["step_outcome"] == "errored"
+        assert saved["run"]["run_outcome"] == ("aborted" if mark_aborted else "errored")
 
     Context_().run(check)
 

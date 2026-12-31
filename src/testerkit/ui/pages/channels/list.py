@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,10 +18,12 @@ from testerkit.ui.shared.components import (
     channel_href,
     channel_stream_label,
     data_table,
+    filter_row,
     format_datetime,
     page_header,
     page_layout,
     push_url_state,
+    refresh_button,
     render_no_data_card,
     session_filter_banner,
     subscribe_with_refresh,
@@ -83,7 +86,7 @@ def channels_page(
         # the refresh callback rebuilds the dropdown from observed
         # values once data has been walked.
         with ui.card().classes("w-full").props('data-testid="channels-filters"'):
-            with ui.row().classes("items-end gap-3 flex-wrap p-2"):
+            with filter_row("w-full p-2"):
                 filters.name_input = ui.input(
                     "Channel ID contains",
                     value=name,
@@ -113,19 +116,19 @@ def channels_page(
                     value=until,
                     on_change=lambda _: _refresh_render(),
                 ).classes("w-56")
-                ui.button("Refresh", icon="refresh", on_click=lambda: refresh()).props(
-                    "color=primary"
-                )
+                refresh_button(lambda: refresh())
 
-        count_label = ui.label("…").classes("text-sm text-slate-600")
+        count_label = ui.label("…").classes("text-sm text-muted")
         # Persistent containers — never cleared. We swap visibility
         # between the table and the empty-state card depending on the
         # registry being populated. data-testid attributes are stable
         # selectors for scripts/regenerate-ui-screenshots.py.
         table_holder = (
-            ui.column().classes("w-full flex-1 min-h-0 gap-0").props('data-testid="channels-table"')
+            ui.column()
+            .classes("testerkit-holder w-full flex-1 min-h-0 gap-0")
+            .props('data-testid="channels-table"')
         )
-        empty_state = ui.column().classes("w-full")
+        empty_state = ui.column().classes("testerkit-holder w-full")
 
         # ``state[table]`` is built lazily on the first tick that has
         # data, so the heavy ``data_table()`` setup only runs once;
@@ -426,6 +429,7 @@ def _stream_href(row: dict[str, Any], session_id: str) -> str:
         instrument_role=row["instrument_role"],
         instrument_channel=row["instrument_channel"],
         uut_pin=row["uut_pin"],
+        site_index=row["site_index"],
         site=row["site"] or None,
     )
     return channel_href(row["channel_id"], wiring, session_id, row["kind"])
@@ -453,18 +457,21 @@ def _show_empty_state(slot: ui.column, *, has_data: bool = False) -> None:
     )
 
 
-def channel_row(stream: ChannelWithRecent) -> dict[str, Any]:
+def channel_row(
+    stream: ChannelWithRecent, site_names: Mapping[int, str] | None = None
+) -> dict[str, Any]:
     key = stream.stream_key
     kind = stream.kind.value if stream.kind else ""
     unit = stream.unit or ""
-    last_updated = stream.recent.last_updated or stream.first_seen
+    last_updated = stream.recent.last_updated or stream.first_seen_at
 
     return {
         "channel_id": stream.channel_id,
-        "label": channel_stream_label(*key),
-        "key": "\x1f".join((*key, kind)),
+        "label": channel_stream_label(*key, site_names=site_names),
+        "key": "\x1f".join("" if part is None else str(part) for part in (*key, kind)),
         "instrument_channel": key.instrument_channel,
         "uut_pin": key.uut_pin,
+        "site_index": key.site_index,
         "site": key.site,
         "kind": kind,
         "instrument_role": key.instrument_role,
@@ -478,7 +485,7 @@ def channel_row(stream: ChannelWithRecent) -> dict[str, Any]:
 def _format_latest(value: Any, unit: str) -> str:
     """Render the most recent sample as a small inline value+unit."""
     if value is None:
-        return '<span class="text-slate-400">—</span>'
+        return '<span class="text-muted">—</span>'
     if isinstance(value, (int, float)):
         rendered = f"{value:.6g}"
     else:
@@ -486,7 +493,7 @@ def _format_latest(value: Any, unit: str) -> str:
     if unit:
         return (
             f'<span class="font-mono">{rendered}</span>'
-            f' <span class="text-xs text-slate-500">{unit}</span>'
+            f' <span class="text-xs text-muted">{unit}</span>'
         )
     return f'<span class="font-mono">{rendered}</span>'
 
@@ -510,7 +517,7 @@ def _sparkline_svg(samples: list[Any]) -> str:
             numeric.append(float(v))
 
     if len(numeric) < 2:
-        return '<span class="text-slate-400">—</span>'
+        return '<span class="text-muted">—</span>'
 
     lo = min(numeric)
     hi = max(numeric)
@@ -532,8 +539,8 @@ def _sparkline_svg(samples: list[Any]) -> str:
         f'<svg width="{_SPARK_W}" height="{_SPARK_H}" '
         f'viewBox="0 0 {_SPARK_W} {_SPARK_H}" '
         'xmlns="http://www.w3.org/2000/svg" style="display:inline-block;vertical-align:middle">'
-        f'<polyline points="{polyline}" fill="none" stroke="#3b82f6" '
+        f'<polyline points="{polyline}" fill="none" style="stroke:var(--tk-chart-1)" '
         'stroke-width="1.25" stroke-linejoin="round" stroke-linecap="round"/>'
-        f'<circle cx="{last_x}" cy="{last_y}" r="1.75" fill="#3b82f6"/>'
+        f'<circle cx="{last_x}" cy="{last_y}" r="1.75" style="fill:var(--tk-chart-1)"/>'
         "</svg>"
     )

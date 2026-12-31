@@ -157,7 +157,7 @@ def dedup_on_sample_offset(table: pa.Table) -> pa.Table:
 def _types(value: Any, field: str = "") -> Iterator[tuple[str, str]]:
     """``(field path, type)`` of a decoded value; a struct also yields its fields'."""
     if isinstance(value, dict):
-        yield field, "struct"
+        yield field, "dict"
         for name, item in value.items():
             yield from _types(item, f"{field}.{name}")
     elif isinstance(value, list):
@@ -166,9 +166,9 @@ def _types(value: Any, field: str = "") -> Iterator[tuple[str, str]]:
             value = _flatten(value)
             names = {_type_name(cls) for cls in set(map(type, value))}
         for name in names - {"NoneType"} or {"empty"}:
-            yield field, f"array:{name}"
+            yield field, f"list[{name}]"
     elif value is not None:
-        yield field, f"scalar:{_type_name(type(value))}"
+        yield field, _type_name(type(value))
 
 
 def _conflict(
@@ -210,9 +210,9 @@ def _one_type(channel_id: str, values: list[Any], sessions: list[Any]) -> pa.Arr
         for field, name in _types(value):
             found.setdefault(field, {}).setdefault(name, session)
     for field, types in found.items():
-        families = {t.replace(":int", ":number").replace(":float", ":number") for t in types}
-        if any(f.startswith("array:") for f in families):
-            families.discard("array:empty")
+        families = {t.replace("float", "number").replace("int", "number") for t in types}
+        if any(f.startswith("list[") for f in families):
+            families.discard("list[empty]")
         if len(families) > 1:
             raise _conflict(channel_id, types, field, found[""])
     try:

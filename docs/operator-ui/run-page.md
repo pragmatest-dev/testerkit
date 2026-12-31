@@ -11,13 +11,40 @@ The top has the outcome, part number, serial number, station, hostname, project 
 | Tab | Content |
 |---|---|
 | **Overview** | Counts of measurements, and of steps by [outcome](../runs/outcomes.md). A retried step counts once, by its last attempt. The pass rate of steps counts only those that passed or failed. |
-| **Steps** | Every [step](../data/step-records.md), also those that never ran, with its message, inputs and outputs. |
+| **Steps** | Every [step](../data/step-records.md), also those that did not start, with its message, inputs and outputs. |
 | **Measurements** | Each value with its limits. A step with a [sweep](../tests/sweeps.md) has one row for each vector; its inputs are on the **Steps** tab. **Saved** counts the files and captures of the same step. |
+| **Configuration** | The settings files the run used, compared with git. See [Configuration tab](#configuration-tab). |
 | **Files** | Pictures, logs and data the steps saved. |
 | **Channels** | The signals of the run, and the captures of each step. A capture is one saved reading of a signal, such as a [waveform](../tests/waveforms.md). |
 | **Events** | What happened, in order. **Show** narrows the list to the warnings. |
 | **Execution Timeline** | When each unit's steps ran. Only for several units. |
 | **UUT History** | The newest 100 other runs with the same serial number and part number. A run without a part number lists those without one. Each run has its phase, with a rehearsal marked. The tab says when there are more. |
+
+## Configuration tab
+
+The tab shows the [run configuration](../data/run-configuration.md) that a `pytest` run saved. It has one line for each definition the run used, the changed ones first, then **Test code** and **Command line**.
+
+| Line says | Meaning |
+|---|---|
+| **As committed** | The file was the one in git. |
+| **Not committed** | The settings differed from git. The line shows the first setting that differs, with the value in the commit and the value in the run. |
+| **Not committed, same settings** | The file differed, but no setting did, such as after a change of a comment. |
+| **Saved settings** | The project is not in git, so the line has only what the run saved. |
+| **Not compared** | The station or fixture file was as committed, but an asset or a change in the project could also have set values, and they could not be compared. The details say why. |
+| **Given at launch** | The launch passed the settings, without a file. |
+
+A click on a line shows its details beside the list, or over it on a phone: the last commit that changed the file, and every setting that differs, by instrument, step or other entry. Without a commit to compare with, it lists the saved settings that are not defaults. **All versions of** opens the [versions](versions.md) of that file.
+
+- A file can be as committed while its settings are not, such as a station whose [asset](../stations/assets.md) file was edited. The details say that the difference comes from another file, and name the asset file when it sets every changed value.
+- **cleared** is a `null` in the file that takes a setting away. Any other written `null` shows as **null**.
+- For a file that wasn't committed, the details name the TesterKit release that ran the test when it isn't the one serving the page, because releases save different settings.
+- A password or token is saved hidden, so a change of one can't be compared, and the details say so.
+
+**Test code** says **May have changed** when the project had uncommitted changes, because the run doesn't save them. **Command line** lists the options that choose the configuration, and the environment variables that do, as [launch settings](../data/run-configuration.md#launch-settings) describes. Other options are not saved.
+
+The files are compared in the git repository of the folder that `testerkit serve` was started in. A symlinked file is followed inside that repository. In a shallow clone, a last commit that the history doesn't reach is left out. When TesterKit can't read something, the line or its details say what: for example **Commit not found here**, or **This version cannot be read by this release**.
+
+A run that saved no configuration, or whose configuration [pruning](../data/manage-data.md#pruning) has removed, says so on the tab. A run that is still going shows its configuration as soon as it is saved. If loading fails, **Try again** loads it once more.
 
 ## Actions
 
@@ -52,7 +79,7 @@ no_load_voltage v_rail at no conditions: 3.47220779 V [failed]
 
 ## Empty state
 
-An empty tab says why, such as "This run recorded no channels." A wrong address gives "Run not found."
+An empty tab says why, such as "This run recorded no channels." A wrong address gives "Run not found." While the [runs index is built](../data/manage-data.md#index-rebuild), a run that isn't read yet gives "The runs index is still being built." with the files read and the total, and the page loads again when the index is built.
 
 ## Related pages
 

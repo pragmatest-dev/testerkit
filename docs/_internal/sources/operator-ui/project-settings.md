@@ -8,6 +8,7 @@ Code:
 - src/testerkit/pytest_plugin/helpers.py
 Decisions: none
 Claims:
+- Versions beside the tabs: project/editor.py, tabs
 - the tabs, the panel, New and the fields: project/editor.py
 - what is written to and removed from the file, and the refusals on rename and delete:
   project/editor_data.py

@@ -10,7 +10,7 @@ In code, set the retry with a marker above the test. Change the example's test t
 
 ```python
 # tests/test_rail.py (excerpt)
-@pytest.mark.testerkit_retry(max_retries=2, delay=0.05, when="errored")
+@pytest.mark.testerkit_retry(max_retries=2, delay_seconds=0.05, when="errored")
 def test_intermittent_glitch(verify, powered_psu, dmm) -> None:
     """Break on the first attempt and pass on the second."""
     _attempts[0] += 1
@@ -22,7 +22,7 @@ def test_intermittent_glitch(verify, powered_psu, dmm) -> None:
 | Setting | What it does | Default |
 |---|---|---|
 | `max_retries` | Extra attempts after the first: 2 means at most three in total | 0 |
-| `delay` | Seconds to wait before each retry | 0 |
+| `delay_seconds` | Seconds to wait before each retry | 0 |
 | `when` | `errored` or `failed`: retry only that result | retries both |
 
 With `when="errored"`, a reading outside its limit isn't retried, so a unit near its limit gets no extra chance to pass.
@@ -62,7 +62,7 @@ To change the retry without editing the test, set it on a step of a [sequence](.
 steps:
   - name: intermittent_glitch
     test: tests/test_rail.py::test_intermittent_glitch
-    retry: {max_retries: 2, delay: 0.05, when: errored}
+    retry: {max_retries: 2, delay_seconds: 0.05, when: errored}
 ```
 
 Run it with `pytest --sequence rail_check`.
@@ -75,7 +75,7 @@ description: Bench with the old meter
 sequence: rail_check
 steps:
   intermittent_glitch:
-    retry: {max_retries: 3, delay: 0.5, when: errored}
+    retry: {max_retries: 3, delay_seconds: 0.5, when: errored}
 ```
 
 Run it with `pytest --test-profile old_meter`. In a profile without a sequence, name the test itself under `steps`, here `test_intermittent_glitch`.

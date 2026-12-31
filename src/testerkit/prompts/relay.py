@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import AnsweredBy, PromptAnswer, PromptAnswerOffered
+from testerkit.data.index_wait import SCREEN, using
 
 PROMPT_OPENED = "prompt.opened"
 PROMPT_ANSWERED = "prompt.answered"
@@ -201,7 +202,10 @@ def watch_open_prompts(store: EventStore) -> tuple[OpenPrompts, Callable[[], Non
     # either way, and it takes events in any order.
     unsubscribe = store.on_event(reduced.apply, replay="none")
     try:
-        for evt in store.open_prompt_events():
+        # A run follows its sites' questions with this, so it never waits for an index.
+        with using(SCREEN):
+            asked = store.open_prompt_events()
+        for evt in asked:
             reduced.apply(evt)
     except BaseException:
         unsubscribe()
@@ -275,12 +279,14 @@ class OfferWatch:
 
     def __enter__(self) -> OfferWatch:
         # An offer cannot predate its question: replay only from when it was asked.
-        self._unsubscribe = self._store.on_event(
-            self._on_event,
-            event_type=PROMPT_ANSWER_OFFERED,
-            session_id=self._session_id,
-            since=self._opened_at,
-        )
+        # A run that asks never waits for an index: an offer made now arrives as it is made.
+        with using(SCREEN):
+            self._unsubscribe = self._store.on_event(
+                self._on_event,
+                event_type=PROMPT_ANSWER_OFFERED,
+                session_id=self._session_id,
+                since=self._opened_at,
+            )
         return self
 
     def __exit__(self, *_: object) -> None:

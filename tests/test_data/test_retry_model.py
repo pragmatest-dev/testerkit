@@ -352,9 +352,12 @@ def test_runscope_next_vector_occurrence_counts_per_point():
     from testerkit.execution.run_scope import RunScope
 
     rs = RunScope(uut_serial="SN1", station_definition="st1")
-    assert rs.next_vector_occurrence("s", None, 0) == 0
-    assert rs.next_vector_occurrence("s", None, 1) == 0
-    assert rs.next_vector_occurrence("s", None, 0) == 1  # step rerun re-runs point 0
-    assert rs.next_vector_occurrence("s", None, 1) == 1  # step rerun re-runs point 1
-    assert rs.next_vector_occurrence("s", None, 1) == 2  # in-body retry of point 1
-    assert rs.next_vector_occurrence("s", None, 2) == 0  # a point first seen later
+    a = "tests/test_a.py::s"
+    assert rs.next_vector_occurrence("s", a, None, 0) == 0
+    assert rs.next_vector_occurrence("s", a, None, 1) == 0
+    assert rs.next_vector_occurrence("s", a, None, 0) == 1  # step rerun re-runs point 0
+    assert rs.next_vector_occurrence("s", a, None, 1) == 1  # step rerun re-runs point 1
+    assert rs.next_vector_occurrence("s", a, None, 1) == 2  # in-body retry of point 1
+    assert rs.next_vector_occurrence("s", a, None, 2) == 0  # a point first seen later
+    # The test of the same name in another file is another step, not a rerun.
+    assert rs.next_vector_occurrence("s", "tests/test_b.py::s", None, 0) == 0

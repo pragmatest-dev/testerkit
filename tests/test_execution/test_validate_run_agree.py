@@ -153,8 +153,10 @@ def test_validate_and_a_run_say_the_same(
     _project(pytester.path, files)
 
     count, validated = _validated(pytester.path)
-    fixture = ["--fixture=f"] if "fixtures/f.yaml" in files else []
-    result = run_pytest(pytester, "--sequence=s", "--station=bench", "--use-auto-answers", *fixture)
+    fixture = ["--fixture-definition=f"] if "fixtures/f.yaml" in files else []
+    result = run_pytest(
+        pytester, "--sequence=s", "--station-definition=bench", "--use-auto-answers", *fixture
+    )
 
     assert count == failed, validated
     assert said in validated
@@ -187,7 +189,7 @@ _TWO_PARTS = {"parts/other.yaml": _PART.replace("when: {temp: 25}, ", "")}
         pytest.param(
             {
                 "sequences/s.yaml": _step(
-                    "{v: {characteristic: rail_33, low: 0}, w: {callable: not_here.f}}"
+                    "{v: {characteristic: rail, low: 0}, w: {callable: not_here.f}}"
                 )
             },
             id="stated-values-and-a-module-not-found",
@@ -303,15 +305,16 @@ def test_a_wrong_param_of_the_default_profile_fails_the_profile_alone(tmp_path: 
     assert failed == ["profiles/p.yaml"]
 
 
-def test_an_unknown_characteristic_errors_only_its_step(pytester: pytest.Pytester) -> None:
+def test_an_unknown_characteristic_stops_the_run(pytester: pytest.Pytester) -> None:
     pytester.makeini(INI + "pythonpath = .\n")
     second = "  - name: b\n    test: tests/test_a.py::test_v\n    limits: {v: {low: 0}}\n"
     wrong = _step("{v: {characteristic: rail_33, tolerance_pct: 1}}")
     _project(pytester.path, {"sequences/s.yaml": wrong + second})
 
     count, validated = _validated(pytester.path)
-    result = run_pytest(pytester, "--sequence=s", "--station=bench")
+    result = run_pytest(pytester, "--sequence=s", "--station-definition=bench")
 
     assert count == 1, validated
     assert "characteristic 'rail_33' is not on part 'psu'" in validated
-    result.assert_outcomes(errors=1, skipped=1)  # the step errors, and the run stops after it
+    assert result.ret == pytest.ExitCode.USAGE_ERROR, result.stdout.str()
+    result.stderr.fnmatch_lines(["*'rail_33' is not on part 'psu'*"])

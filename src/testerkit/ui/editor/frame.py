@@ -345,7 +345,7 @@ class EditorFrame:
         ui.add_body_html(OFFERS_SCRIPT)
         ui.add_body_html(FIT_SCRIPT)
         create_layout(title or "TesterKit")
-        ui.query("body").classes("tk-editor", remove="bg-slate-50")
+        ui.query("body").classes("tk-editor")
         ui.on("tk_undo_key", lambda e: on_redo() if e.args else on_undo())
         self._on_file, self._on_tab = on_file, on_tab
         self.tab = tab or (tabs[0].key if tabs else "")

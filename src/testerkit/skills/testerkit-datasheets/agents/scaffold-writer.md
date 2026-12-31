@@ -79,7 +79,7 @@ Write the initial YAML to `{{YAML_PATH}}`:
 **Channel rules:**
 - Include ALL channels from the PDF — every physical connector with documented electrical specs
 - Include optional channels with a note about which option adds them
-- Use compact range syntax: `"ai[0:7]"` not arrays of individual names
+- List every name: `[ai0, ai1, ai2, ai3]`; a range in one text such as `"ai[0:3]"` is refused
 - Set correct `terminals`, `connector`, and `ground` from the PDF
 - Use MeasurementFunction enum values for naming guidance
 

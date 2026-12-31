@@ -67,8 +67,8 @@ def parts_page(filter: str = "All", status: str = ""):
 
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-6 text-center"):
-                ui.label("No parts configured or observed.").classes("text-slate-500")
-                ui.label("Press New, or add parts/<id>.yaml.").classes("text-sm text-slate-400")
+                ui.label("No parts configured or observed.").classes("text-muted")
+                ui.label("Press New, or add parts/<id>.yaml.").classes("text-sm text-muted")
             return
 
         columns = [
@@ -151,10 +151,12 @@ def parts_page(filter: str = "All", status: str = ""):
 
         with ui.card().classes("w-full").props('data-testid="parts-filters"'):
             with ui.row().classes("items-center gap-2"):
-                ui.label("Show").classes("text-sm font-medium text-slate-600 mr-2")
+                ui.label("Show").classes("text-sm font-medium text-muted mr-2")
                 for opt in _FILTER_OPTIONS:
-                    btn = ui.button(opt, on_click=lambda _e, o=opt: _apply_filter(o)).props(
-                        "dense no-caps"
+                    btn = (
+                        ui.button(opt, on_click=lambda _e, o=opt: _apply_filter(o))
+                        .classes("testerkit-button")
+                        .props("dense no-caps")
                     )
                     if opt == active_filter:
                         btn.props("unelevated color=primary")

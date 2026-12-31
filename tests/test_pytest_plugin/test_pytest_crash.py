@@ -48,7 +48,7 @@ def test_a_broken_hook_partway_ends_the_run_errored(pytester: pytest.Pytester) -
         """
     )
     serial = uuid.uuid4().hex
-    run_pytest(pytester, f"--uut-serial={serial}", crashes=True)
+    run_pytest(pytester, f"--uut-serial-number={serial}", crashes=True)
     assert (pytester.path / "torn_down.txt").exists()
 
     def ended():
@@ -96,7 +96,7 @@ def test_a_crash_is_recorded_although_the_reporter_cannot_write_it(
         """
     )
     serial = uuid.uuid4().hex
-    run_pytest(pytester, f"--uut-serial={serial}", crashes=True)
+    run_pytest(pytester, f"--uut-serial-number={serial}", crashes=True)
 
     def ended():
         with RunsQuery() as runs:
@@ -147,7 +147,7 @@ def test_losing_the_output_pipe_lets_the_run_finish(pytester: pytest.Pytester) -
         """
     )
     serial = uuid.uuid4().hex
-    run_pytest(pytester, "-v", f"--uut-serial={serial}")
+    run_pytest(pytester, "-v", f"--uut-serial-number={serial}")
 
     def ended():
         with RunsQuery() as runs:
@@ -187,7 +187,7 @@ def test_a_crash_in_the_xdist_controller_errors_the_workers_runs(pytester: pytes
         """
     )
     serial = uuid.uuid4().hex
-    run_pytest(pytester, "-n", "2", f"--uut-serial={serial}", crashes=True)
+    run_pytest(pytester, "-n", "2", f"--uut-serial-number={serial}", crashes=True)
 
     def ended():
         with RunsQuery() as runs:

@@ -26,7 +26,12 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import ConfigError, EmptyRoute, ImpossibleValue
+from testerkit.config_errors import (
+    ConfigError,
+    EmptyRoute,
+    ImpossibleValue,
+    refuse_old_durations,
+)
 from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
 from testerkit.models.capability import check_band_list, parse_when_value
 from testerkit.models.enums import Comparator, InstrumentType, MeasurementFunction
@@ -307,7 +312,7 @@ class RetryConfig(BaseModel):
     max_retries: int = Field(
         default=0, ge=0, description="How many more times the test runs after its first attempt."
     )
-    delay: float = Field(default=0.0, ge=0.0, description="Seconds between two attempts.")
+    delay_seconds: float = Field(default=0.0, ge=0.0, description="Seconds between two attempts.")
     when: Literal["failed", "errored"] | None = Field(
         default=None,
         description="Which result is tried again: `failed` or `errored`; left out, both.",
@@ -317,6 +322,7 @@ class RetryConfig(BaseModel):
     @classmethod
     def _refuse_on(cls, data: Any) -> Any:
         # An unquoted ``on:`` in YAML arrives as the key ``True``.
+        refuse_old_durations(data, {"delay": ("delay_seconds", 1)})
         if isinstance(data, dict) and ("on" in data or True in data):
             raise ValueError(
                 "retry no longer takes `on`; use `when: failed` (a missed limit or assert) or "
@@ -612,7 +618,7 @@ class SwitchRoute(BaseModel):
         route:
           switch_role: matrix
           channels: ["r0c0", "r0c1"]
-          settling_ms: 10
+          settling_seconds: 0.01
     """
 
     model_config = {"extra": "forbid"}
@@ -621,14 +627,15 @@ class SwitchRoute(BaseModel):
     channels: list[str] = Field(
         description="Channels of the switch that are closed for this connection."
     )
-    settling_ms: float = Field(
-        default=0, description="Milliseconds to wait after the channels are closed."
+    settling_seconds: float = Field(
+        default=0, description="Seconds to wait after the channels are closed."
     )
 
     @model_validator(mode="before")
     @classmethod
     def _reject_old_keys(cls, data: Any) -> Any:
         _reject_old_fixture_keys(data, {"switch": "`switch_role:`"})
+        refuse_old_durations(data, {"settling_ms": ("settling_seconds", 0.001)})
         return data
 
     @field_validator("channels")
@@ -648,15 +655,20 @@ class SwitchRoute(BaseModel):
             )
         return channels
 
-    @field_validator("settling_ms")
+    @field_validator("settling_seconds")
     @classmethod
-    def _wait_is_not_negative(cls, settling_ms: float) -> float:
-        if settling_ms < 0:
+    def _wait_is_not_negative(cls, settling_seconds: float) -> float:
+        if not math.isfinite(settling_seconds):
             raise ImpossibleValue(
-                problem=f"`settling_ms: {settling_ms:g}` is a wait below zero",
-                fix="write 0 or more milliseconds",
+                problem=f"`settling_seconds: {settling_seconds:g}` is not a length of time",
+                fix="write 0 or more seconds",
             )
-        return settling_ms
+        if settling_seconds < 0:
+            raise ImpossibleValue(
+                problem=f"`settling_seconds: {settling_seconds:g}` is a wait below zero",
+                fix="write 0 or more seconds",
+            )
+        return settling_seconds
 
 
 class FixtureConnection(BaseModel):
@@ -690,7 +702,7 @@ class FixtureConnection(BaseModel):
           route:
             switch_role: matrix
             channels: ["r0c0"]
-            settling_ms: 10
+            settling_seconds: 0.01
     """
 
     model_config = {"extra": "forbid"}
@@ -990,6 +1002,13 @@ class FixtureDefinition(BaseModel):
             sites = data.get("sites")
             if isinstance(sites, list):
                 for index, site in enumerate(sites):
+                    if site is None:  # a bare `-`
+                        raise ConfigError(
+                            field=f"sites[{index}]",
+                            problem="the entry is empty",
+                            fix="write `- {}` for a site with the fixture's own connections, "
+                            "or `- name: <name>`",
+                        )
                     if isinstance(site, dict):
                         _reject_connection_names(
                             site.get("connections"), f"sites[{index}].connections"
@@ -1063,7 +1082,7 @@ class FixtureDefinition(BaseModel):
             if site.name is not None and site.name.strip().lstrip("-").isdigit():
                 raise ValueError(
                     f"site name {site.name!r} is numeric; names must be non-numeric so "
-                    f"--site / --uut-serials resolve index-vs-name unambiguously"
+                    f"--site / --uut-serial-numbers resolve index-vs-name unambiguously"
                 )
             if site.name is not None:
                 names.append(site.name)
@@ -1072,7 +1091,7 @@ class FixtureDefinition(BaseModel):
             raise ValueError(
                 f"FixtureDefinition has duplicate site name(s): {duplicates}. "
                 "Site names must be unique within a fixture so --site / "
-                "--uut-serials resolve unambiguously."
+                "--uut-serial-numbers resolve unambiguously."
             )
         return self
 
@@ -1244,8 +1263,9 @@ class PromptConfig(BaseModel):
     choices: list[str] | None = Field(
         default=None, description="Answers to choose from, for the type `choice`."
     )
-    timeout_seconds: int | None = Field(
+    timeout_seconds: float | None = Field(
         default=None,
+        allow_inf_nan=False,
         description=(
             "Seconds to wait for the answer before the run stops; left out, the run waits "
             "without a limit."
@@ -1347,8 +1367,9 @@ class MeasurementLimitConfig(BaseModel):
       * **Characteristic policy** — ``characteristic: <id>`` plus
         ``tolerance_pct`` / ``tolerance_abs`` (and no ``nominal``) derives a
         window from the characteristic's nominal at the active vector params.
-        An entry stating no ``low`` / ``high`` / ``nominal`` uses the
-        characteristic too when it is the test's only one. A one-sided
+        An entry stating no ``low`` / ``high`` / ``nominal`` and no ``characteristic``
+        is about the characteristic its measurement is named after, else about the
+        test's only one (listed, or the loop's). A one-sided
         ``comparator`` takes its bound from the spec.
       * **Banded** — ``bands: [...]`` is a list of nested
         :class:`MeasurementLimitConfig` entries, each with its own
@@ -1703,6 +1724,11 @@ def band_limit(
     return row.model_copy(update={"unit": entry.unit})
 
 
+def _as_in_the_file(value: Any) -> str:
+    """A value of a limit as a file writes it, a ``{param: name}`` too."""
+    return f"{{param: {value.param}}}" if isinstance(value, ParamRef) else str(value)
+
+
 def _check_band(entry: MeasurementLimitConfig, row: MeasurementLimitConfig, field: str) -> None:
     """A band is a complete limit, which can judge without the fields beside `bands:`."""
     if row.bands:
@@ -1710,6 +1736,16 @@ def _check_band(entry: MeasurementLimitConfig, row: MeasurementLimitConfig, fiel
             field=f"{field}.bands",
             problem="a band can't have bands of its own",
             fix="write each as a band of the limit, with all its conditions under `when`",
+        )
+    of_nothing = (row.low, row.high, row.nominal, row.callable, row.characteristic)
+    tolerance = row.tolerance_pct is not None or row.tolerance_abs is not None
+    if entry.characteristic and tolerance and all(value is None for value in of_nothing):
+        raise ConfigError(
+            field=field,
+            problem="the band states a tolerance of no characteristic; a band takes nothing "
+            "from the fields beside `bands`, `characteristic` neither",
+            fix="name the characteristic in the band: "
+            f"`characteristic: {_as_in_the_file(entry.characteristic)}`",
         )
     try:
         check_units_meet(entry.unit, row.unit, project_names_and_units())

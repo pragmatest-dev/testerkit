@@ -40,4 +40,4 @@ capabilities:
     sample_rate:
       value: 1000000000
       unit: Sa/s
-  channels: CH[1:4]
+  channels: [CH1, CH2, CH3, CH4]

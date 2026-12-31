@@ -10,7 +10,11 @@
 # station, so TesterKit's own instrument fixtures are built. The run also checks what only an
 # installed package can get wrong: pytest rewrites an installed plugin's own asserts, which
 # must not judge a step. A step that only records is done, a passed assert is passed and a
-# missed assert is failed. Takes under 2 minutes.
+# missed assert is failed.
+#
+# Then it runs the tests of the project `testerkit init --starter` writes, and opens the operator
+# pages of `testerkit serve` on it in a browser, the editors among them. Set PLAYWRIGHT_DEPS=1
+# to also install the browser's system packages, as a new CI machine needs. Takes a few minutes.
 
 set -euo pipefail
 
@@ -23,14 +27,28 @@ unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/testerkit-fresh-install.XXXXXX")"
 project="${work}/project"
+starter="${work}/starter"
+server=""
 python="${work}/venv/bin/python"
 export TESTERKIT_HOME="${work}/home"
 
-cleanup() {
-  # The run starts TesterKit's background services for this folder only; stop them first.
-  if [[ -x "${work}/venv/bin/testerkit" && -d "${project}" ]]; then
-    (cd "${project}" && timeout 30 "${work}/venv/bin/testerkit" daemon stop --all >/dev/null) || true
+stop_server() {
+  if [[ -n "${server}" ]]; then
+    kill "${server}" 2>/dev/null || true
+    wait "${server}" 2>/dev/null || true
+    server=""
   fi
+}
+
+cleanup() {
+  stop_server
+  # The runs start TesterKit's background services for these folders only; stop them first.
+  for folder in "${project}" "${starter}"; do
+    if [[ -x "${work}/venv/bin/testerkit" && -d "${folder}" ]]; then
+      (cd "${folder}" && timeout 30 "${work}/venv/bin/testerkit" service stop --all >/dev/null) ||
+        echo "check-fresh-install: could not stop the services of ${folder}" >&2
+    fi
+  done
   rm -rf "${work}"
 }
 trap cleanup EXIT
@@ -107,5 +125,47 @@ for expected in "test_reading: done" "test_verify_without_limit: done" \
     exit 1
   fi
 done
+
+echo "== testerkit --version"
+timeout 30 "${work}/venv/bin/testerkit" --version
+
+echo "== the starter project's tests"
+timeout 60 "${work}/venv/bin/testerkit" init "${starter}" --starter --no-git --no-input >/dev/null 2>&1 ||
+  { echo "FAIL: testerkit init --starter" >&2; exit 1; }
+cd "${starter}"
+timeout 120 "${python}" -m pytest -q -p no:cacheprovider tests \
+  --station-definition=starter --mock-instruments --uut-serial-number=PAGES001
+
+echo "== the operator pages"
+timeout 90 uv pip install --quiet --no-config --python "${python}" playwright
+timeout 600 "${python}" -m playwright install ${PLAYWRIGHT_DEPS:+--with-deps} chromium
+
+# `serve`, and then `serve --reload`, which configures NiceGUI on its own.
+open_pages() {
+  local flags=$1 port url log
+  shift
+  port="$("${python}" -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
+  url="http://127.0.0.1:${port}"
+  log="${work}/serve${flags}.log"
+  # shellcheck disable=SC2086 # no flag, or one
+  "${work}/venv/bin/testerkit" serve --host 127.0.0.1 --port "${port}" ${flags} >"${log}" 2>&1 &
+  server=$!
+  for _ in $(seq 120); do
+    curl --silent --fail --output /dev/null "${url}/api/runs" && break
+    kill -0 "${server}" 2>/dev/null || break
+    sleep 1
+  done
+  local result=0
+  timeout 600 "${python}" -I "${REPO_ROOT}/scripts/check_pages.py" "${url}" PAGES001 "$@" || result=$?
+  stop_server
+  if [[ ${result} -ne 0 ]] || grep -q "^Traceback" "${log}"; then
+    echo "FAIL: testerkit serve ${flags}; its output:" >&2
+    cat "${log}" >&2
+    exit 1
+  fi
+}
+
+open_pages ""
+open_pages --reload /project/edit /sequences/example/edit
 
 echo "fresh install: OK"

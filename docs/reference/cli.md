@@ -40,16 +40,6 @@ Initialize a new TesterKit project.
 
 See [Projects](../configuration/projects.md).
 
-### `testerkit new-test`
-
-Scaffold a new test file.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `NAME` | `text` | Name of the test; the file is tests/test_<name>.py. |
-
-See [Write a test](../tests/write-a-test.md).
-
 ### `testerkit sbom`
 
 Export CycloneDX SBOM for a test run's software environment.
@@ -99,6 +89,20 @@ Print the JSON Schema of one YAML type; with none, list the types.
 | Argument / option | Type | Description |
 |---|---|---|
 | `YAML_TYPE` | `text` | Kind of file, such as part; left out, the kinds are listed. |
+
+### `testerkit test` (group)
+
+Create a test file.
+
+See [Write a test](../tests/write-a-test.md).
+
+#### `testerkit test new`
+
+Scaffold a new test file.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `NAME` | `text` | Name of the test; the file is tests/test_<name>.py. |
 
 ### `testerkit validate`
 
@@ -178,9 +182,9 @@ Check a fixture: its wiring fits the part and station, and its hardware is as fi
 | Argument / option | Type | Description |
 |---|---|---|
 | `NAME` | `text` | Name of the file in fixtures/ without .yaml. |
-| `--station` | `text` | Station whose roles to check against. |
-| `--part` | `text` | Part whose pins to check against. |
-| `--fixture-serial` | `text` | Check the fixture copy with this serial. |
+| `--station-definition` | `text` | Station whose roles to check against. |
+| `--part-definition` | `text` | Part whose pins to check against. |
+| `--fixture-serial-number` | `text` | Check the fixture copy with this serial. |
 
 #### `testerkit fixture list`
 
@@ -346,8 +350,8 @@ Connect every role as a run does, without tests, and report each one.
 | Argument / option | Type | Description |
 |---|---|---|
 | `NAME` | `text` | Name of the file in stations/ without .yaml; left out, the station that a run would use. |
-| `--station` | `text` | The station to check, as pytest's --station. |
-| `--station-serial` | `text` | Check the station copy with this serial. |
+| `--station-definition` | `text` | The station to check, as pytest's --station-definition. |
+| `--station-serial-number` | `text` | Check the station copy with this serial. |
 
 #### `testerkit station list`
 
@@ -404,7 +408,7 @@ Offer an answer to an open prompt (an id, or the start of one).
 | `--choice` | `integer` | Answer a choice prompt: its index |
 | `--value` | `text` | Answer a text or number prompt: what you enter |
 | `--stop` | `flag` | Stop the run that asks |
-| `--as-agent` | `flag` | This is an agent's own answer (accepted only with mock instruments) |
+| `--as-agent` | `flag` | This is an agent's own answer (refused where the phase needs the operator's) |
 | `--data-dir` | `text` | Results directory |
 
 #### `testerkit prompts list`
@@ -487,7 +491,7 @@ Query the steps table for one run.
 | `RUN_ID` | `text` | The run's id, or a start of it that only one run has. |
 | `--action` | `text` | list for the steps in order, tree for the steps below the ones they belong to.  *(default: `list`)* |
 | `--data-dir` | `text` | Results directory |
-| `--include-incomplete` | `flag` | Also gives the steps that are running, waiting or never ran. |
+| `--include-incomplete` | `flag` | Also gives the steps that are running or have not started. |
 | `--json` | `flag` | Output as JSON |
 
 See [Step records](../data/step-records.md).
@@ -508,8 +512,8 @@ Query channel data from the streaming channel store.
 | `--instrument-role` | `text` | Only samples that the instrument with this role read. |
 | `--instrument-channel` | `text` | Only samples from this channel of the instrument. |
 | `--uut-pin` | `text` | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
-| `--site` | `text` | Only samples of this site in a run with several sites; an empty text selects samples from outside one. |
-| `--kind` | `text` | Only samples of one kind: number, bool, text, array or record. |
+| `--site-index` | `text` | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
+| `--kind` | `text` | Only samples of one kind: number, bool, text, list or dict. |
 | `--json` | `flag` | Output as JSON |
 
 See [Read channel data](../data/read-channel-data.md).
@@ -522,7 +526,7 @@ See [Manage data](../data/manage-data.md).
 
 #### `testerkit data import`
 
-Merge another `data_dir` into this one; the store daemons rebuild from the files.
+Merge another `data_dir` into this one; the store services rebuild from the files.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -542,7 +546,7 @@ Eagerly build the CURRENT index epoch of every store (or those named by --store)
 | `--store` | `{runs, events, channels, files, all}` | Indexes to build (required with --rebuild): runs, events, channels, files or all (repeatable). |
 | `--data-dir` | `text` | Results directory |
 | `--rebuild` | `flag` | Discard the current epoch of each --store first, so it rebuilds fresh from the files. |
-| `--background` | `flag` | Start the daemons and return immediately; don't block until the runs index is warm. |
+| `--background` | `flag` | Start the services and return immediately; don't block until the runs index is warm. |
 
 ##### `testerkit data index list`
 
@@ -573,7 +577,7 @@ Delete one index epoch file (any of the four stores) by fingerprint prefix.
 |---|---|---|
 | `FINGERPRINT` | `text` | Fingerprint of the index to delete, or its beginning, as `testerkit data index list` shows it. |
 | `--data-dir` | `text` | Results directory |
-| `--force` | `flag` | Also remove the CURRENT epoch (restarts its daemon first to release the lock). |
+| `--force` | `flag` | Also remove the CURRENT epoch (restarts its service first to release the lock). |
 
 #### `testerkit data promote`
 
@@ -599,7 +603,7 @@ Delete date-partitioned data older than the specified period.
 
 #### `testerkit data reindex`
 
-Kill the index daemons and rebuild on next access (all four unless --store names some).
+Kill the index services and rebuild on next access (all four unless --store names some).
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -682,6 +686,7 @@ Cells of one measurement over a window of station days (each station's local cal
 | `--sequence-id` | `text` | Only this sequence. |
 | `--input-set-codes` | `text` | Only these input sets, by their input_set_code from testerkit_input_sets. |
 | `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -705,6 +710,7 @@ The cells of testerkit_input_set_cells one station day at a time, oldest first.
 | `--sequence-id` | `text` | Only this sequence. |
 | `--input-set-codes` | `text` | Input sets to follow over the days, one to ten, by their input_set_code from testerkit_input_sets. |
 | `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -735,6 +741,7 @@ Raw measurement rows of one cell, from a testerkit_input_set_cells row.
 | `--limit-high` | `float` | Only readings that were judged with this upper limit. |
 | `--limit-comparator` | `text` | Only readings that were judged with this comparator. |
 | `--cell` | `text` | One row of testerkit_input_set_cells exactly as returned, in place of the separate filters. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -750,6 +757,7 @@ The input sets seen on one measurement.
 | `--measurement-name` | `text` | Name of the measurement. |
 | `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
 | `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
+| `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -782,6 +790,7 @@ Top failures (Pareto).
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -801,6 +810,7 @@ Process performance (Ppk/Pp) per measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -810,33 +820,17 @@ Process performance (Ppk/Pp) per measurement.
 | `--test-phase` | `text` | Test phase (or 'all') |
 | `--data-dir` | `text` | Results directory |
 | `--min-samples` | `integer` | Minimum sample count  *(default: `10`)* |
+| `--readings` | `{first, last, all}` | Which readings count when a unit was measured more than once.  *(default: `first`)* |
 
 #### `testerkit metrics retest`
 
-Retest rates: how often UUTs are retried.
+Retest rates: units run more than once with the same sequence.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
-| `--profile-id` | `text` | Test profile the run used |
-| `--uut-lot-number` | `text` | UUT lot number |
-| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
-| `--uut-part-number` | `text` | Part number |
-| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
-| `--since` | `text` | Include runs started at or after this time. |
-| `--test-phase` | `text` | Test phase (or 'all') |
-| `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
-
-#### `testerkit metrics summary`
-
-Yield summary: FPY, final yield, run counts, RTY, DPMO, DPPM, duration stats.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `--json` | `flag` | Output as JSON |
-| `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -855,6 +849,7 @@ Time lost to failures and errors.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -873,6 +868,26 @@ Yield trend over time.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
+| `--profile-id` | `text` | Test profile the run used |
+| `--uut-lot-number` | `text` | UUT lot number |
+| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
+| `--uut-part-number` | `text` | Part number |
+| `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
+| `--since` | `text` | Include runs started at or after this time. |
+| `--test-phase` | `text` | Test phase (or 'all') |
+| `--data-dir` | `text` | Results directory |
+| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
+
+#### `testerkit metrics yield`
+
+Yield: FPY, final yield, total yield, runs per unit, RTY, DPMO, duration stats.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--json` | `flag` | Output as JSON |
+| `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
+| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
 | `--profile-id` | `text` | Test profile the run used |
 | `--uut-lot-number` | `text` | UUT lot number |
 | `--station-hostname` | `text` | Station hostname (the station_hostname column) |
@@ -907,37 +922,7 @@ Enroll this machine with a TesterKit cloud server.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--url` | `text` | Server base URL (or $TESTERKIT_SERVER_URL, or testerkit.yaml `server.url`) |
-| `--timeout` | `float` | Per-request HTTP timeout (seconds)  *(default: `30.0`)* |
-
-### `testerkit daemon` (group)
-
-Manage TesterKit background daemons (runs / events / channels / files).
-
-See [Background services](../data/background-services.md).
-
-#### `testerkit daemon restart`
-
-Restart selected daemons (SIGTERM the running process; respawn on next access).
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `TARGETS`... | `text` | Daemons to restart, such as runs, events, channels or files. |
-| `--all` | `flag` | Restart every daemon under the project |
-
-#### `testerkit daemon status`
-
-Show running daemons, their PIDs, refs, and locations.
-
-*(no options or arguments.)*
-
-#### `testerkit daemon stop`
-
-Stop selected daemons without respawning.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `TARGETS`... | `text` | Daemons to stop, such as runs, events, channels or files. |
-| `--all` | `flag` | Stop every daemon under the project |
+| `--timeout-seconds` | `float` | Per-request HTTP timeout (seconds)  *(default: `30.0`)* |
 
 ### `testerkit forward`
 
@@ -948,8 +933,8 @@ Forward this bench's data artifacts to a central server (store-and-forward).
 | `--url` | `text` | Server ingest base URL (or $TESTERKIT_SERVER_URL, testerkit.yaml `server.url`, or a prior `testerkit connect`) |
 | `--token` | `text` | Machine auth token (or $TESTERKIT_TOKEN, or a prior `testerkit connect`) |
 | `--data-dir` | `path` | Data dir to forward (default: resolved project data dir) |
-| `--interval` | `float` | Seconds between polls  *(default: `5.0`)* |
-| `--timeout` | `float` | Per-request HTTP timeout (seconds)  *(default: `30.0`)* |
+| `--interval-seconds` | `float` | Seconds between polls  *(default: `5.0`)* |
+| `--timeout-seconds` | `float` | Per-request HTTP timeout (seconds)  *(default: `30.0`)* |
 | `--once` | `flag` | Forward what's available, then exit |
 | `--channels`/`--no-channels` | `flag` | Forward closed channel segments (ON by default; --no-channels to skip). |
 | `--files`/`--no-files` | `flag` | Forward new file blobs + sidecars (ON by default; --no-files to skip). |
@@ -957,36 +942,36 @@ Forward this bench's data artifacts to a central server (store-and-forward).
 | `--no-cursor` | `flag` | Stateless catch-up/re-seed: read every enabled store's FULL set and never read or write any _forward_cursor.json (correctness rests on server-side dedup). |
 | `--max-bytes` | `integer` | Max bytes per events request (default 16777216, or $TESTERKIT_FORWARD_MAX_BYTES); a large backlog is split into ascending chunks under this cap so a single POST can't exceed the server's request limit. |
 | `--channel-flush-bytes` | `integer` | Send a channel stream's pending segments once they total this many bytes (default 4194304, or $TESTERKIT_FORWARD_CHANNEL_FLUSH_BYTES). |
-| `--channel-flush-age` | `float` | Send a channel stream's pending segments once the oldest is this many seconds old (default 60, or $TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE). |
+| `--channel-flush-age-seconds` | `float` | Send a channel stream's pending segments once the oldest is this many seconds old (default 60, or $TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE_SECONDS). |
 | `--event-flush-bytes` | `integer` | Send an event writer's pending rows once they reach this many bytes (default 1048576, or $TESTERKIT_FORWARD_EVENT_FLUSH_BYTES). |
-| `--event-flush-age` | `float` | Send an event writer's pending rows once the oldest is this many seconds old (default 60, or $TESTERKIT_FORWARD_EVENT_FLUSH_AGE). |
+| `--event-flush-age-seconds` | `float` | Send an event writer's pending rows once the oldest is this many seconds old (default 60, or $TESTERKIT_FORWARD_EVENT_FLUSH_AGE_SECONDS). |
 | `--live`/`--no-live` | `flag` | Push executing runs' folded rows to the server's live view, best-effort on its own thread (ON by default; --no-live to skip; not used with --once). |
-| `--live-linger-ms` | `float` | Wait up to this many ms after a run first changes before pushing it, to pack more changes per push (default 0 = send as soon as produced, or $TESTERKIT_LIVE_LINGER_MS). |
+| `--live-linger-seconds` | `float` | Wait up to this many seconds after a run first changes before pushing it, to pack more changes per push (default 0 = send as soon as produced, or $TESTERKIT_LIVE_LINGER_SECONDS). |
 | `--live-cpu-share` | `float` | Share of the time between pushes the runs pusher may spend projecting a run (default 0.05, between 0 and 1, or $TESTERKIT_LIVE_CPU_SHARE). |
-| `--live-max-gate-s` | `float` | Longest wait the CPU share may impose between two pushes of a run (default 5 seconds, or $TESTERKIT_LIVE_MAX_GATE_S). |
-| `--live-min-interval-s` | `float` | Shortest wait between two pushes of a run (default 3.5 seconds; 0 turns the floor off; or $TESTERKIT_LIVE_MIN_INTERVAL_S). |
+| `--live-max-gate-seconds` | `float` | Longest wait the CPU share may impose between two pushes of a run (default 5 seconds, or $TESTERKIT_LIVE_MAX_GATE_SECONDS). |
+| `--live-min-interval-seconds` | `float` | Shortest wait between two pushes of a run (default 3.5 seconds; 0 turns the floor off; or $TESTERKIT_LIVE_MIN_INTERVAL_SECONDS). |
 | `--live-max-in-flight` | `integer` | Live pushes per run in flight at once (default 1; only 1 is supported, larger is treated as 1; or $TESTERKIT_LIVE_MAX_IN_FLIGHT). |
-| `--live-keepalive-after` | `float` | Seconds with nothing acknowledged before a run sends a header-only keep-alive (default 45; keep it below the server's lease TK_LIVE_LEASE_S, default 90; or $TESTERKIT_LIVE_KEEPALIVE_AFTER_S). |
+| `--live-keepalive-after-seconds` | `float` | Seconds with nothing acknowledged before a run sends a header-only keep-alive (default 45; keep it below the server's lease TK_LIVE_LEASE_S, default 90; or $TESTERKIT_LIVE_KEEPALIVE_AFTER_SECONDS). |
 | `--live-chunk-max-bytes` | `integer` | Largest body of one live push; bigger change sets go out as sequential parts (default 4194304, or $TESTERKIT_LIVE_CHUNK_MAX_BYTES). |
 | `--live-max-writes` | `integer` | Most documents in one live push (default and server cap 400, or $TESTERKIT_LIVE_MAX_WRITES_PER_PUSH). |
 | `--live-vector-bucket-width` | `integer` | Sweep points per live chunk document (default 16, or $TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH). |
-| `--live-files-linger-ms` | `float` | Wait up to this many ms after the first unsent live file update before sending, to pack more per request (default 0 = send as soon as produced, or $TESTERKIT_LIVE_FILES_LINGER_MS). |
+| `--live-files-linger-seconds` | `float` | Wait up to this many seconds after the first unsent live file update before sending, to pack more per request (default 0 = send as soon as produced, or $TESTERKIT_LIVE_FILES_LINGER_SECONDS). |
 | `--live-files-max-in-flight` | `integer` | Live file requests in flight at once (default 1; only 1 is supported, larger is treated as 1, because a file's chunks must arrive in order; or $TESTERKIT_LIVE_FILES_MAX_IN_FLIGHT). |
 | `--live-files-chunk-max-bytes` | `integer` | Largest decoded data of one streamed-file chunk (default and ceiling 524288, the server's per-document limit; or $TESTERKIT_LIVE_FILES_CHUNK_MAX_BYTES). |
 | `--live-files-max-writes` | `integer` | Most documents (file entries and chunks) in one live files request (default and server cap 400, or $TESTERKIT_LIVE_FILES_MAX_WRITES); a larger backlog goes out as sequential requests. |
-| `--live-files-ended-grace-s` | `float` | How long a finished streamed file waits for frames still in flight (they travel on a separate stream from the events) before the missing bytes are sent as a gap (default 2, or $TESTERKIT_LIVE_FILES_ENDED_GRACE_S). |
+| `--live-files-ended-grace-seconds` | `float` | How long a finished streamed file waits for frames still in flight (they travel on a separate stream from the events) before the missing bytes are sent as a gap (default 2, or $TESTERKIT_LIVE_FILES_ENDED_GRACE_SECONDS). |
 | `--live-files-max-buffer-bytes` | `integer` | Most chunk data held while live sends fail or lag; past it new chunks become gaps and a count is logged (default 33554432, or $TESTERKIT_LIVE_FILES_MAX_BUFFER_BYTES). |
-| `--live-events-linger-ms` | `float` | Wait up to this many ms after the first unsent live event before sending, to pack more per request (default 0 = send as soon as produced, or $TESTERKIT_LIVE_EVENTS_LINGER_MS). |
+| `--live-events-linger-seconds` | `float` | Wait up to this many seconds after the first unsent live event before sending, to pack more per request (default 0 = send as soon as produced, or $TESTERKIT_LIVE_EVENTS_LINGER_SECONDS). |
 | `--live-events-max-in-flight` | `integer` | Live event requests in flight at once (default 1; only 1 is supported, larger is treated as 1, because requests go out in order; or $TESTERKIT_LIVE_EVENTS_MAX_IN_FLIGHT). |
 | `--live-events-max-writes` | `integer` | Most events in one live events request (default and server cap 400, or $TESTERKIT_LIVE_EVENTS_MAX_WRITES); a larger backlog goes out as sequential requests. |
 | `--live-events-max-body-bytes` | `integer` | Largest body of one live events request (default and server cap 4194304, or $TESTERKIT_LIVE_EVENTS_MAX_BODY_BYTES). |
 | `--live-events-max-buffer` | `integer` | Most pending live events held while sends fail or lag; past it the oldest are dropped and a count is logged (default 10000, about 3 MB of envelopes and many minutes of a busy bench, or $TESTERKIT_LIVE_EVENTS_MAX_BUFFER). |
-| `--live-channels-linger-ms` | `float` | Wait up to this many ms after the first unsent live channel sample before sending, to pack more per request (default 1000; 0 = send as soon as produced; or $TESTERKIT_LIVE_CHANNELS_LINGER_MS). |
+| `--live-channels-linger-seconds` | `float` | Wait up to this many seconds after the first unsent live channel sample before sending, to pack more per request (default 1; 0 = send as soon as produced; or $TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS). |
 | `--live-channels-max-in-flight` | `integer` | Live channel requests in flight at once (default 1; only 1 is supported, larger is treated as 1, because requests go out in order; or $TESTERKIT_LIVE_CHANNELS_MAX_IN_FLIGHT). |
 | `--live-channels-max-writes` | `integer` | Most documents (channel descriptors and chunks) in one live channels request (default and server cap 400, or $TESTERKIT_LIVE_CHANNELS_MAX_WRITES); a larger backlog goes out as sequential requests. |
 | `--live-channels-chunk-max-bytes` | `integer` | Largest encoded size of one live channel chunk (default and ceiling 524288, the server's per-document limit; or $TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES). |
 | `--live-channels-max-buffer-bytes` | `integer` | Most live channel sample data held while sends fail or lag; past it new samples become gaps and a count is logged (default 33554432, or $TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES). |
-| `--live-channels-descriptor-refresh-ms` | `float` | Shortest wait between two reads of the channels daemon's registry while a channel has no descriptor yet; its samples are held until it does (default 1000, or $TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS). |
+| `--live-channels-descriptor-refresh-seconds` | `float` | Shortest wait between two reads of the channels service's registry while a channel has no descriptor yet; its samples are held until it does (default 1, or $TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS). |
 
 ### `testerkit grafana` (group)
 
@@ -1052,6 +1037,27 @@ Start the operator UI server.
 | `--reload` | `flag` | Enable auto-reload for development. |
 
 See [Overview](../operator-ui/tour.md).
+
+### `testerkit service` (group)
+
+Manage TesterKit background services (runs / events / channels / files).
+
+See [Background services](../data/background-services.md).
+
+#### `testerkit service status`
+
+Show running services, their PIDs, refs, and locations.
+
+*(no options or arguments.)*
+
+#### `testerkit service stop`
+
+Stop services.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `TARGETS`... | `text` | Services to stop, such as runs, events, channels or files. |
+| `--all` | `flag` | Stop every service under the project |
 
 ## AI setup
 

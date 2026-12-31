@@ -20,6 +20,7 @@ import pytest
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.models import UUT, Measurement, Outcome, TestRun, TestStep, TestVector
+from testerkit.data.outcome_colors import outcome_css
 from testerkit.data.run_store import RunStore
 from testerkit.reports import core
 from testerkit.reports.core import (
@@ -38,6 +39,8 @@ def sample_run():
         ended_at=datetime(2026, 2, 7, 12, 5, 0, tzinfo=UTC),
         uut=UUT(serial="SN-001", part_number="PN-100", revision="A"),
         station_definition="bench_01",
+        station_name="Power bench",
+        station_serial_number="BENCH-1",
         part_definition="widget_v1",
         part_name="Widget",
         operator_id="test_op",
@@ -208,6 +211,7 @@ class TestGenerateReport:
         assert out.exists()
         html = out.read_text()
         assert "Test Report" in html
+        assert "Power bench · BENCH-1" in html
         assert "SN-001" in html
         assert "vout" in html
 
@@ -327,6 +331,7 @@ class TestCLI:
         )
         assert result.exit_code == 0
         assert "SN-001" in result.output
+        assert "Station: Power bench · BENCH-1" in result.output
 
 
 class TestReportTimezone:
@@ -540,11 +545,10 @@ def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
     ]
     assert instruments[1] == ["scope", "not connected"]
     # The word stays beside the colour.
-    assert "background:#fee2e2;color:#991b1b" in html
-    assert "background:#d1fae5;color:#065f46" in html
+    for word in ("failed", "passed", "done", "skipped"):
+        assert outcome_css(word) in html
     # Grey fill: ran, nothing judged. Grey outline: did not run (Y326).
-    assert "background:#e2e8f0;color:#334155;border:1px solid #e2e8f0" in html
-    assert "background:#ffffff;color:#334155;border:1px solid #64748b" in html
+    assert outcome_css("done") != outcome_css("skipped")
 
 
 def test_a_running_run_and_step_say_running(tmp_path, monkeypatch):
@@ -558,7 +562,10 @@ def test_a_running_run_and_step_say_running(tmp_path, monkeypatch):
     monkeypatch.setattr(StepsQuery, "list_for_run", lambda *_a, **_k: rows)
     monkeypatch.setattr(StepsQuery, "list_vectors_for_run", lambda *_a, **_k: [])
     notes = core._load_step_notes("r", str(resolve_data_dir()), run_ended=False)
-    assert [n["outcome"] for n in notes] == ["running", "never_ran"]
+    assert [n["outcome"] for n in notes] == ["running", "not_started"]
+
+    over = core._load_step_notes("r", str(resolve_data_dir()), run_ended=True)
+    assert [n["outcome"] for n in over] == ["aborted", "not_started"]
 
     data = ReportData(run_id="r", started_at=started.isoformat(), step_notes=notes)
     html = generate_report(data, tmp_path / "r.html", fmt="html").read_text()

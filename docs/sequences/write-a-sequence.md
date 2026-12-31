@@ -73,7 +73,7 @@ testerkit validate sequences/rail.yaml
 ```
 
 ```text
-sequences/rail.yaml OK
+sequences/rail.yaml passed
   rail_holds_across_input: vin(3) = [3.3, 5.0, 5.5]
   rail_holds_across_input: 3 vectors = vin(3)
 

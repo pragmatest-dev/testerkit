@@ -1,0 +1,141 @@
+/* The run page's Configuration tab. Every rule is under .tk-config, so nothing else changes.
+   The side panel is the editors' SidePanel; editor.css styles it on the editor pages only. */
+
+.tk-config{display:grid;grid-template-columns:minmax(0,1fr) 392px;gap:16px;align-items:start;width:100%;
+  color:var(--tk-text);font:13px/1.45 var(--tk-font-text);font-variant-numeric:tabular-nums}
+.tk-config .tk-list{min-width:0;container-type:inline-size}
+.tk-config .tk-mute{color:var(--tk-text-muted)}
+.tk-config .tk-warn{color:var(--tk-warn)}
+.tk-config .tk-mono{font-family:var(--tk-font-code);font-size:12px}
+.tk-config .tk-cfg-b{font-weight:600}
+.tk-config .tk-cfg-sum{margin:0 2px 10px;font-size:14px;white-space:pre-wrap}
+.tk-config .tk-cfg-sum>*{white-space:pre-wrap}
+.tk-config .tk-cfg-site{display:block;margin:8px 2px 4px;font-weight:600}
+.tk-config .tk-cfg-file{background:var(--tk-surface-raised);border:1px solid var(--tk-line);border-radius:10px;overflow:hidden;margin-bottom:8px}
+.tk-config .tk-cfg-row{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:0 10px;align-items:center;width:100%;min-height:40px;padding:4px 12px;border:0;border-top:1px solid var(--tk-line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.tk-config .tk-cfg-row:first-child{border-top:0}
+.tk-config .tk-cfg-row:hover{background:var(--tk-surface)}
+.tk-config .tk-cfg-row.tk-on{background:var(--tk-accent-soft);box-shadow:inset 3px 0 var(--tk-accent)}
+.tk-config .tk-cfg-row>*{min-width:0;overflow-wrap:break-word}
+.tk-config .tk-cfg-nm{grid-row:1;grid-column:2}
+.tk-config .tk-cfg-s{grid-row:1;grid-column:3}
+.tk-config .tk-cfg-d{grid-row:2;grid-column:2/4;display:flex;flex-wrap:nowrap;align-items:baseline;gap:6px}
+.tk-config .tk-cfg-d:empty{display:none}
+.tk-config .tk-cfg-row .tk-cfg-d .inline{white-space:pre}
+.tk-config .tk-cfg-key,.tk-config .tk-cfg-head{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.tk-config .tk-cfg-key>*,.tk-config .tk-cfg-head>*{display:inline}
+.tk-config .tk-cfg-key{flex:0 1 auto}
+.tk-config .tk-cfg-old{display:flex;flex:none}
+.tk-config .tk-cfg-old.tk-cfg-cut{flex:0 1000 auto;min-width:12ch;overflow:hidden}
+.tk-config .tk-cfg-tail,.tk-config .tk-cfg-arrow,.tk-config .tk-cfg-more{flex:none;white-space:nowrap}
+.tk-config .tk-cfg-new{flex:0 0 auto;max-width:100%}
+.tk-config .tk-cfg-row .inline,.tk-config .tk-cfg-src .inline{white-space:pre-wrap}
+.tk-config .tk-cfg-sg{color:var(--tk-accent);font:600 15px/1 var(--tk-font-code);text-align:center}
+.tk-config .tk-cfg-old{color:var(--tk-text-muted);text-decoration:line-through}
+.tk-config .tk-cfg-s{text-align:right}
+.tk-config .tk-cfg-s.tk-warn{font-weight:500}
+
+.tk-config .tk-panel{position:sticky;top:8px;display:flex;flex-direction:column;background:var(--tk-surface-raised);border:1px solid var(--tk-line);border-radius:10px;min-width:0;max-height:calc(100dvh - 80px);overflow:hidden}
+.tk-config .tk-panel-hd{flex:none;width:100%;padding:14px 16px 0}
+.tk-config .tk-panel-ttl{display:flex;align-items:center;gap:5px;width:100%}
+.tk-config .tk-tn-text{flex:1;min-width:0;font:700 16px var(--tk-font-title);overflow-wrap:anywhere}
+.tk-config .tk-panel-actions,.tk-config .tk-ptabs{display:none}
+.tk-config .q-btn.tk-phone{display:none}
+.tk-config .tk-bodies{width:100%;flex:1 1 auto;min-height:0;overflow:auto}
+.tk-config .tk-body{display:none;flex-direction:column;align-items:stretch;gap:10px;padding:10px 16px 16px;width:100%}
+.tk-config .tk-body.tk-on{display:flex}
+.tk-config .tk-body{overflow-wrap:break-word}
+.tk-config .tk-cfg-src{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;margin:0}
+.tk-config .tk-cfg-src dt{color:var(--tk-text-muted)}
+.tk-config .tk-cfg-src dd{margin:0;min-width:0}
+.tk-config .tk-body .inline,.tk-config .tk-body span{white-space:pre-wrap}
+.tk-config .tk-cfg-set{display:flex;flex-direction:column;border:1px solid var(--tk-line);border-radius:8px;overflow:hidden}
+.tk-config .tk-cfg-set>*{padding:3px 8px}
+.tk-config .tk-cfg-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px}
+.tk-config .tk-cfg-th{color:var(--tk-text-muted);background:var(--tk-surface-sunken);font-weight:500}
+.tk-config .tk-cfg-group{border-top:1px solid var(--tk-line);font-weight:600;padding-top:5px}
+.tk-config .tk-cfg-group:first-child{border-top:0}
+.tk-config .tk-cfg-name{color:var(--tk-text-muted)}
+.tk-config .tk-cfg-one>.tk-cfg-pair{padding:0}
+.tk-config .tk-cfg-kv{display:flex;flex-wrap:wrap;gap:0 10px;line-height:1.35;padding-top:1px;padding-bottom:1px}
+.tk-config .tk-cfg-kv>:first-child{flex:0 0 auto;min-width:40%;max-width:100%}
+.tk-config .tk-cfg-kv>:last-child{flex:1 1 9em;min-width:0}
+.tk-config .tk-cfg-set mark{background:var(--tk-warn-soft);color:inherit;border-radius:4px;padding:1px 4px;margin:0 -4px;box-decoration-break:clone}
+.tk-config .tk-cfg-note{font-size:12.5px}
+.tk-config .tk-cfg-pre{margin:0;padding:8px 10px;background:var(--tk-surface);border:1px solid var(--tk-line);border-radius:8px;overflow:auto}
+.tk-config .tk-cfg-pre>span{display:block;white-space:pre}
+.tk-config .tk-backdrop{display:none}
+
+@container (max-width:520px){
+  .tk-config .tk-cfg-row{grid-template-columns:16px minmax(0,1fr) auto;gap:0 8px;padding:6px 10px;min-height:44px}
+  .tk-config .tk-cfg-d{flex-wrap:wrap;row-gap:0}
+}
+@media (min-width:821px) and (max-width:1180px){
+  .tk-config{grid-template-columns:minmax(0,1fr) 340px}
+}
+@media (max-width:820px){
+  .tk-config{grid-template-columns:minmax(0,1fr);font-size:14px}
+  .tk-config .q-btn.tk-phone{display:inline-flex}
+  .tk-config .tk-panel{display:none;position:fixed;inset:auto 0 0 0;max-height:62dvh;z-index:3100;border:0;border-radius:16px 16px 0 0;box-shadow:0 -8px 30px color-mix(in srgb,var(--tk-menu) 25%,transparent)}
+  .tk-config.tk-open .tk-panel{display:flex}
+  .tk-config .tk-panel-hd{position:relative;padding-top:22px}
+  .tk-config .tk-panel-hd::before{content:"";position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:3px;background:var(--tk-line-strong)}
+  .tk-config.tk-open .tk-backdrop{display:block;position:fixed;inset:0;z-index:3050;border:0;background:color-mix(in srgb,var(--tk-menu) 25%,transparent)}
+  .tk-config.tk-open .tk-list{padding-bottom:62dvh}
+}
+
+/* The Versions tab of a definition: the same list and panel, one line per version. */
+.tk-versions .tk-ver-row{display:grid;grid-template-columns:14px minmax(0,1.3fr) minmax(0,1fr) 108px 64px;gap:0 12px;align-items:center;width:100%;min-height:52px;padding:4px 12px;border:0;border-top:1px solid var(--tk-line);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;position:relative}
+.tk-versions .tk-ver-row:first-child{border-top:0}
+.tk-versions .tk-ver-row:hover{background:var(--tk-surface)}
+.tk-versions .tk-ver-row.tk-on{background:var(--tk-accent-soft);box-shadow:inset 3px 0 var(--tk-accent)}
+.tk-versions .tk-ver-row>*{min-width:0}
+.tk-versions .tk-ver-row::before{content:"";position:absolute;left:18px;top:0;bottom:0;width:2px;background:var(--tk-line-strong)}
+.tk-versions .tk-ver-row:first-child::before{top:50%}
+.tk-versions .tk-ver-row:last-child::before{bottom:50%}
+.tk-versions .tk-ver-dot{width:12px;height:12px;border-radius:50%;z-index:1;border:2px solid transparent;margin-left:1px}
+.tk-versions .tk-ver-black{background:var(--tk-text)}
+.tk-versions .tk-ver-orange{background:var(--tk-surface-raised);border-color:var(--tk-warn);border-width:3px}
+.tk-versions .tk-ver-grey{background:var(--tk-surface-raised);border-color:var(--tk-text-muted);border-width:3px}
+.tk-versions .tk-ver-t{display:flex;flex-direction:column}
+.tk-versions .tk-ver-name{display:flex;gap:6px;align-items:center;min-width:0}
+.tk-versions .tk-ver-name>.inline,.tk-versions .tk-ver-sub{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
+.tk-versions .tk-ver-sub{display:block;font-size:12px}
+.tk-versions .tk-ver-current{flex:none;padding:0 7px;border:1px solid var(--tk-accent);border-radius:9px;background:var(--tk-surface-raised);color:var(--tk-accent);font-size:11px;font-weight:500;line-height:16px}
+.tk-versions .tk-ver-c{display:flex;flex-direction:column;grid-column:auto;grid-row:auto;min-width:0}
+.tk-versions .tk-ver-c>.inline{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-versions .tk-ver-set{display:flex;gap:6px;min-width:0;white-space:nowrap}
+.tk-versions .tk-ver-set>.tk-cfg-key{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tk-versions .tk-ver-set>:not(.tk-cfg-key){flex:none}
+.tk-versions .tk-ver-val{display:flex;flex-direction:row-reverse;flex-wrap:wrap;justify-content:flex-end;column-gap:6px;line-height:20px;height:20px;overflow:hidden}
+.tk-versions .tk-ver-val>.tk-cfg-new{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
+.tk-versions .tk-ver-old{display:flex;gap:6px;white-space:nowrap}
+.tk-versions .tk-ver-u{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap;font-size:12.5px}
+.tk-versions .tk-ver-fail{color:var(--tk-fail);font-weight:500}
+.tk-versions .tk-ver-sp svg{display:block}
+.tk-versions .tk-ver-sp rect{fill:var(--tk-text-muted)}
+.tk-versions .tk-ver-sp rect.tk-ver-ok{fill:var(--tk-pass)}
+.tk-versions .tk-ver-sp rect.tk-ver-bad{fill:var(--tk-fail)}
+.tk-versions .tk-panel{max-height:min(520px,calc(100dvh - 80px))}
+.tk-versions .tk-ptabs{display:flex;gap:16px;margin-top:6px;border-bottom:1px solid var(--tk-line)}
+.tk-versions .tk-ptab{border:0;border-bottom:2px solid transparent;background:none;padding:6px 0;color:var(--tk-text-muted);font:500 13px var(--tk-font-text);cursor:pointer}
+.tk-versions .tk-ptab[aria-selected=true]{color:var(--tk-text);border-color:var(--tk-accent)}
+.tk-versions .tk-ver-acts{flex:none;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:10px 16px;border-top:1px solid var(--tk-line)}
+.tk-versions .tk-ver-units>div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--tk-line)}
+.tk-versions .tk-ver-units a{overflow-wrap:anywhere}
+
+@container (max-width:620px){
+  .tk-versions .tk-ver-row{grid-template-columns:14px minmax(0,1fr) auto;gap:0 8px;padding:6px 10px}
+  .tk-versions .tk-ver-row::before{left:16px}
+  .tk-versions .tk-ver-dot{grid-row:1/3}
+  .tk-versions .tk-ver-t{grid-column:2;grid-row:1}
+  .tk-versions .tk-ver-u{grid-column:3;grid-row:1}
+  .tk-versions .tk-ver-c{grid-column:2/4;grid-row:2}
+  .tk-versions .tk-ver-sp{display:none}
+  .tk-versions .tk-ver-name{flex-wrap:wrap}
+  .tk-versions .tk-ver-name>.inline{white-space:normal;overflow-wrap:anywhere}
+}
+@media (max-width:820px){
+  .tk-versions .tk-panel{max-height:75dvh}
+  .tk-versions.tk-open .tk-list{padding-bottom:75dvh}
+}

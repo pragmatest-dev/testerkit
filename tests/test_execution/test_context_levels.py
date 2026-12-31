@@ -1,6 +1,7 @@
 """One ``context`` for every level: ``level="run"`` writes the run record.
 
-Pytester subprocess runs write to the project data dir; runs are found by a unique ``--uut-serial``.
+Pytester subprocess runs write to the project data dir;
+runs are found by a unique ``--uut-serial-number``.
 """
 
 from __future__ import annotations

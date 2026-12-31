@@ -134,7 +134,7 @@ def test_rows_on_different_names_say_so() -> None:
 def test_a_near_miss_of_a_project_name_gives_one_warning_and_loads(
     tmp_path: Path, use_project_root: Callable[[Path | None], None]
 ) -> None:
-    (tmp_path / "testerkit.yaml").write_text("name: p\ndimensions:\n  temperature: {}\n")
+    (tmp_path / "testerkit.yaml").write_text("name: p\ncondition_names:\n  temperature: {}\n")
     use_project_root(tmp_path)
     with pytest.warns(ConfigWarning, match="close to the project name") as record:
         char = _char({"when": {"tempurature": 25}, "nominal": 1})

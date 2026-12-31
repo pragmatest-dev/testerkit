@@ -29,13 +29,14 @@ To go back, use `pip install -r before-upgrade.txt` and the earlier commit of yo
 The upgrade doesn't change or delete saved runs. A version lists only runs in the data format it reads, though. TesterKit 0.6.0 writes format 0.1, and 0.7 writes and reads 0.2. Within one format, an upgrade only adds columns, which are empty in older runs. A new number means that columns were renamed or removed, or have another meaning. The first `testerkit runs` after the upgrade says so:
 
 ```text
-Restarting RunsDuckDBManager daemon (running instance is incompatible with this client)
-Reading the run files into a new index...
+Restarting RunsDuckDBManager service (running instance is incompatible with this client)
+Building the runs index: the files are being listed, 0 s
+Building the runs index: all files read, 0 s
 No test runs found.
 1 run in data was written by an older TesterKit (data format 0.1) and is not shown. It is still on disk. See the upgrade notes.
 ```
 
-The first two lines are normal after an upgrade: TesterKit restarts the background service that lists the runs. "The upgrade notes" are this page.
+The first three lines are normal after an upgrade: TesterKit restarts the background service that lists the runs, and waits while it [builds the new index](../data/manage-data.md#index-rebuild). "The upgrade notes" are this page.
 
 These are refused runs: runs that this version can't show. `testerkit runs --refused` lists them with their serial numbers. They are missing from the metrics too, and [adding them again](../data/refused-runs.md#adding-again) doesn't help. **No command converts them.** `testerkit data prune` [keeps them](../data/manage-data.md#pruning) unless you add `--refused`. To look at them, install the old version in a virtual environment of its own, and use it in the project folder:
 
@@ -58,7 +59,7 @@ Replace `data` with your [data directory](../data/data-directory.md), the folder
 A setting that the new version no longer has is an error, and a run that reads the file doesn't start. `testerkit validate` shows where. This station file has the name that 0.6.0 used for an instrument's address:
 
 ```text
-stations/starter_station.yaml FAIL
+stations/starter_station.yaml failed
 stations/starter_station.yaml: instruments.psu.resource: `resource` is no longer a key here
   Fix: use resource_name
 ```
@@ -95,6 +96,8 @@ Check your limits too: a limit that only names a characteristic passed exactly t
 From 0.8.0, these change what a file means. Check them even when `validate` passes:
 
 - **A number with an exponent is a number.** An unquoted `1E05` or `2.5e1` was text, also under `when:`, `params`, `sweeps` and as the answer of a prompt. Put a text that looks like a number in quotes, such as a part number or an answer.
+- **A limit only judges.** A limit that names a characteristic no longer adds its pins to a test's loop, and reserves no instrument. A step or test whose loop relied on it lists the characteristic (`characteristics:`, `testerkit_characteristics`), or loops over `connections.for_characteristic(...)`. A limit with only a tolerance no longer takes the characteristic of another limit: name it, unless the measurement has the characteristic's name. `testerkit validate` can't see a plain loop that relied on a limit, since it doesn't run the test: the step is errored when it runs.
+- **A loop gives only connections that measure the characteristic.** A step or test that lists `characteristics:` and `connections:` looped over a connection whose `function` was another, such as a voltmeter for `dc_current`, and saved the reading as the current. The loop now leaves it out, and is an error where none of the listed ones fits. List the connection that measures it, or leave `function` off the connection when it measures the characteristic another way. A connection taken by name is as before. See [Connections](../fixtures/connections.md).
 - **A band takes only `unit` from the fields beside `bands`.** It took `characteristic`, `comparator` and the tolerance too. State them in each band. What stays beside `bands` has to be a limit that can judge, or `unit` alone. A reading can change its verdict. See [Bands](../limits/bands.md).
 - **A band of a part file judges only with `low`, `high`, or `nominal` and `accuracy`.** `EQ` or `NE` on a band without `nominal`, such as one with only `low` and `high`, stops the step with an error.
 

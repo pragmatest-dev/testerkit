@@ -151,7 +151,7 @@ class TestEventLog:
         reader = ipc.open_stream(pa.OSFile(str(log.path), "rb"))
         table = reader.read_all()
         types = table.column("event_type").to_pylist()
-        assert types == ["run.started", "test.measurement", "run.ended"]
+        assert types == ["run.started", "measurement.recorded", "run.ended"]
 
     def test_ipc_file_carries_schema_version(self, tmp_path):
         """Round-trip: written IPC file's Arrow schema metadata carries schema_version."""

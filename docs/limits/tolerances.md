@@ -26,7 +26,7 @@ Measurements:
 
 You can write a tolerance in a sequence, a [profile](../profiles/profiles.md) or the marker `testerkit_limits` on the test. **A `verify` call takes no tolerance.** `limit={"nominal": 3.3, "tolerance_pct": 2}` in the call stops the test with `Extra inputs are not permitted`.
 
-Without `nominal`, the tolerance applies to the [part's](../parts/parts.md) value for the characteristic you name with `characteristic`. See [Spec limits](spec-limits.md). `{tolerance_pct: 2}` with neither makes the step errored. [`testerkit validate`](../configuration/validation.md) and the [sequence editor](../operator-ui/sequence-editor-limits.md) warn about it before a run, for a limit in a sequence, when the test's code shows no way to set a characteristic.
+Without `nominal`, the tolerance applies to the [part's](../parts/parts.md) value for a characteristic: the one you name with `characteristic`, else the one the measurement is named after, else the step's one characteristic or the loop's. See [Spec limits](spec-limits.md). `{tolerance_pct: 2}` with none of these makes the step errored. [`testerkit validate`](../configuration/validation.md) and the [sequence editor](../operator-ui/sequence-editor-limits.md) warn about it before a run, for a limit in a sequence, when the test's code shows no way to set a characteristic.
 
 ## Percent tolerance
 

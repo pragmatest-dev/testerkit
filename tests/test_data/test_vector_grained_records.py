@@ -39,7 +39,7 @@ from testerkit.data.backends._row_helpers import decode_io_structs
 from testerkit.data.backends.parquet import materialize_run_to_parquet
 from testerkit.data.events import (
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     RunStarted,
     StepEnded,
     StepStarted,
@@ -730,7 +730,7 @@ def test_scenario_7_outside_loop_step_scope_data(tmp_path):
     # An observation recorded in the step body, outside any inner loop —
     # ambient/step-scope, so vector_index is NULL (not a fake vector 0).
     acc.on_event(
-        Observation(
+        OutputRecorded(
             session_id=sid,
             run_id=rid,
             step_name="test_setup",
@@ -789,7 +789,7 @@ def test_scenario_8_vector_with_unit(tmp_path):
         )
     )
     acc.on_event(
-        Observation(
+        OutputRecorded(
             session_id=sid,
             run_id=rid,
             step_name="test_u",

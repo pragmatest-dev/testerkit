@@ -92,7 +92,7 @@ def open_viewer(run_id: str, name: str, uri: str) -> None:
         ui.label(name).classes("text-lg font-semibold mb-2")
         _render_viewer_body(run_id, uri, artifact_url(run_id, uri), viewer_for(uri))
         with ui.row().classes("w-full justify-end mt-2"):
-            ui.button("Close", on_click=dialog.close).props("flat")
+            ui.button("Close", on_click=dialog.close).classes("testerkit-button").props("flat")
     dialog.open()
 
 
@@ -134,7 +134,7 @@ def _render_viewer_body(run_id: str, uri: str, url: str, kind: str) -> None:
 
 def _iframe(url: str, *, sandbox: bool, border: bool) -> None:
     sandbox_attr = "sandbox " if sandbox else ""
-    border_style = "1px solid #ccc" if border else "0"
+    border_style = "1px solid var(--tk-line-strong)" if border else "0"
     ui.html(
         f'<iframe src="{url}" {sandbox_attr}'
         f'style="width:100%;height:70vh;border:{border_style}"></iframe>',
@@ -144,9 +144,9 @@ def _iframe(url: str, *, sandbox: bool, border: bool) -> None:
 
 def _render_link_notice(run_id: str, notice: LinkNotice) -> None:
     """Say a link cannot name one stream, and offer the whole channel's link instead."""
-    ui.label(notice.message.capitalize() + ".").classes("text-slate-700")
+    ui.label(notice.message.capitalize() + ".").classes("text-text")
     ui.link("Open the whole channel", artifact_url(run_id, notice.link), new_tab=True).classes(
-        "text-blue-600 hover:underline text-sm"
+        "text-accent hover:underline text-sm"
     )
 
 
@@ -169,7 +169,7 @@ def _render_channel(run_id: str, uri: str, url: str) -> None:
                 None,
             )
     except (FileNotFoundError, OSError, ValueError) as exc:
-        ui.label(f"Failed to load channel: {exc}").classes("text-red-600")
+        ui.label(f"Failed to load channel: {exc}").classes("text-fail")
         return
     if notice is not None:
         _render_link_notice(run_id, notice)
@@ -177,7 +177,7 @@ def _render_channel(run_id: str, uri: str, url: str) -> None:
     if isinstance(payload, pa.Table) and (plot := _capture_plot(payload, unit)) is not None:
         _render_plot(plot)
     ui.link("Download the channel's data", url, new_tab=True).classes(
-        "text-blue-600 hover:underline text-sm"
+        "text-accent hover:underline text-sm"
     )
 
 
@@ -220,7 +220,7 @@ def _capture_plot(table: pa.Table, unit: str | None = None) -> _Plot | None:
     values = rows[0].get("value") if rows else None
     if not isinstance(values, list) or not all(isinstance(v, (int, float)) for v in values):
         return None
-    return _over_time(values, rows[0].get("sample_interval") or 0.0, unit)
+    return _over_time(values, rows[0].get("sample_interval_seconds") or 0.0, unit)
 
 
 def _render_plot(plot: _Plot) -> None:
@@ -250,14 +250,14 @@ def _render_waveform(run_id: str, uri: str) -> None:
     try:
         payload = load_artifact_ref(run_id, uri)
     except (FileNotFoundError, OSError, ValueError) as exc:
-        ui.label(f"Failed to load waveform: {exc}").classes("text-red-600")
+        ui.label(f"Failed to load waveform: {exc}").classes("text-fail")
         return
     if isinstance(payload, LinkNotice):
         _render_link_notice(run_id, payload)
         return
     plot = _file_plot(payload)
     if plot is None:
-        ui.label("This file does not hold a waveform.").classes("text-slate-700")
+        ui.label("This file does not hold a waveform.").classes("text-text")
         ui.link("Download", artifact_url(run_id, uri), new_tab=True)
         return
     _render_plot(plot)
@@ -268,7 +268,7 @@ def _render_text_or_json(run_id: str, uri: str, *, pretty: bool) -> None:
     try:
         payload = load_artifact_ref(run_id, uri)
     except (FileNotFoundError, OSError, ValueError) as exc:
-        ui.label(f"Failed to load: {exc}").classes("text-red-600")
+        ui.label(f"Failed to load: {exc}").classes("text-fail")
         return
 
     if isinstance(payload, LinkNotice):

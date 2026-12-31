@@ -22,16 +22,19 @@ read-time-adapt seam, so its version lives here rather than in
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+import re
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
+from functools import partial
 from typing import Annotated, Any, Protocol, Self, TypeAlias, TypeVar
 
 from pydantic import (
     AfterValidator,
     BaseModel,
     Field,
+    WithJsonSchema,
     computed_field,
     field_validator,
     model_validator,
@@ -54,7 +57,7 @@ from testerkit.models.names_and_units import (
     project_names_and_units,
     resolve_unit,
 )
-from testerkit.utils.ranges import expand_range
+from testerkit.utils.ranges import Names, names_in, written_list
 
 CATALOG_SCHEMA_VERSION = "1.0"
 
@@ -279,6 +282,24 @@ class ResolutionSpec(BaseModel):
         return self
 
 
+def _pins_in(text: str) -> list[str]:
+    """The pins in a text such as "9, 10", "9;10" or "9 10". A label has spaces too, such as
+    "chassis ground": a space separates only numbers."""
+    pins: list[str] = []
+    for part in re.split(r"[,;]", text):
+        words = part.split()
+        pins += words if all(word.isdigit() for word in words) else [part.strip()]
+    return [pin for pin in pins if pin]
+
+
+# The pins of one terminal: a list in Python; a file may also write one pin on its own.
+_PIN = {"anyOf": [{"type": "integer"}, {"type": "string"}]}
+_Pins = Annotated[
+    list[int | str],
+    WithJsonSchema({"anyOf": [*_PIN["anyOf"], {"type": "array", "items": _PIN}]}),
+]
+
+
 class ChannelTopology(BaseModel):
     """Physical topology of a single instrument channel.
 
@@ -305,8 +326,11 @@ class ChannelTopology(BaseModel):
     connector: ConnectorType | None = Field(
         default=None, description="Kind of connector, as a note."
     )
-    connector_pin: dict[str, int | str] | None = Field(
-        default=None, description="Pin or contact of each terminal in the connector, as a note."
+    connector_pins: dict[str, _Pins] | None = Field(
+        default=None,
+        description=(
+            "Pins or contacts of each terminal in the connector: one, or a list of them, as a note."
+        ),
     )
     ground: GroundTopology = Field(
         default=GroundTopology.SHARED,
@@ -320,6 +344,45 @@ class ChannelTopology(BaseModel):
             "True for a channel that only some versions of the instrument have, as a note."
         ),
     )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _old_key(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "connector_pin" in data:
+            raise ConfigError(
+                field="connector_pin",
+                problem="`connector_pin:` is no longer a key",
+                fix="rename it to `connector_pins:`",
+            )
+        return data
+
+    @field_validator("connector_pins", mode="before")
+    @classmethod
+    def _pins_as_lists(cls, value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        pins = {
+            name: found if isinstance(found, list) else [found] for name, found in value.items()
+        }
+        for name, found in pins.items():
+            if any(isinstance(pin, bool) for pin in found):
+                raise ConfigError(
+                    field=f"connector_pins.{name}",
+                    problem="a pin is a number or a label, not true or false",
+                    fix=f"write the pin, such as {name}: 3 (YAML reads yes, no, on and off "
+                    "without quotes as true or false)",
+                )
+            listed = [
+                part for pin in found for part in (_pins_in(pin) if isinstance(pin, str) else [pin])
+            ]
+            if listed == found:
+                continue
+            raise ConfigError(
+                field=f"connector_pins.{name}",
+                problem="several pins are written in one text",
+                fix=f"write a list: {name}: [{', '.join(str(p) for p in listed)}]",
+            )
+        return pins
 
 
 class ConditionBand(BaseModel):
@@ -774,15 +837,11 @@ class Capability(BaseModel):
 
         # Build units lookup from siblings: signal/condition/control name → unit
         units_map: dict[str, str] = {}
-        for name, sig in self.signals.items():
-            if sig.range and sig.range.unit:
-                units_map[name] = sig.range.unit
-        for name, cond in self.conditions.items():
-            if cond.range and cond.range.unit:
-                units_map[name] = cond.range.unit
-        for name, ctrl in self.controls.items():
-            if ctrl.range and ctrl.range.unit:
-                units_map[name] = ctrl.range.unit
+        for entries in (self.signals, self.conditions, self.controls):
+            for name, entry in entries.items():
+                unit = (entry.range.unit if entry.range else None) or entry.unit
+                if unit:
+                    units_map[name] = unit
 
         def _resolve_band_when_units(bands: list[SpecBand] | None) -> None:
             if not bands:
@@ -823,6 +882,55 @@ FUNCTION_UNITS: dict[MeasurementFunction, tuple[str, str]] = {
 }
 
 
+def names_written_out(field: str, value: Any) -> Any:
+    """``channels:`` of a capability and ``pins:`` of a characteristic take one name or a list of
+    names (Y356). A range, or several names in one text, is refused with the list to write.
+
+    Raises:
+        ConfigError: naming the field.
+    """
+    if value is None:
+        return value
+    items = value if isinstance(value, list) else [value]
+    if any(isinstance(item, int | float) for item in items):
+        raise ConfigError(
+            field=field,
+            problem=f"a name in `{field}:` is missing its quotes or was meant as a range",
+            fix=f'write a list of names, such as {field}: ["1", "2"] '
+            "(YAML reads 1:4 without quotes as 64)",
+        )
+    names: list[Names] = []
+    found = False
+    for item in items:
+        if not isinstance(item, str):
+            return value
+        written = _names_in(item)
+        found = found or written != [Names(item)]
+        names.extend(written)
+    if found:
+        raise ConfigError(
+            field=field,
+            problem=f"`{field}:` holds a range or several names in one text",
+            fix=f"write the list: {field}: {written_list(names)}",
+        )
+    return value
+
+
+def _names_in(text: str) -> list[Names]:
+    """The names a text stands for: itself, unless it is a range or holds several."""
+    names: list[Names] = []
+    # A comma inside brackets or parentheses, such as in "(@101,102)", does not separate names.
+    for part in re.split(r",(?![^\[\]]*\])(?![^()]*\))", text):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            names.extend(names_in(part) or [Names(part)])
+        except ValueError:  # brackets that hold no numbers belong to the name
+            names.append(Names(part))
+    return names
+
+
 class InstrumentCapability(Capability):
     """Instrument capability + channels + operational metadata.
 
@@ -844,14 +952,19 @@ class InstrumentCapability(Capability):
     channels: str | list[str] = Field(
         default_factory=list,
         description=(
-            "Channels that can do this, as a list or a range such as `1:4`; left out, the "
-            "instrument as a whole."
+            "Channels that can do this: one name or a list of names; left out, the instrument "
+            "as a whole."
         ),
     )
     readback: bool = Field(
         default=False,
         description=("True for a meter that is built into a supply and reads back its own output."),
     )
+
+    @field_validator("channels", mode="before")
+    @classmethod
+    def _channels_by_name(cls, value: Any) -> Any:
+        return names_written_out("channels", value)
 
     @model_validator(mode="after")
     def _unit_of_the_function(self) -> Self:
@@ -890,17 +1003,10 @@ class InstrumentCapability(Capability):
     @computed_field
     @property
     def resolved_channels(self) -> list[str]:
-        """Expand channels to list, handling range syntax.
-
-        Supports:
-        - Explicit list: ["1", "2", "3"] → ["1", "2", "3"]
-        - Range string: "CH[1:4]" → ["CH1", "CH2", "CH3", "CH4"]
-        - Numeric range: "1:4" → ["1", "2", "3", "4"]
-        - Single string: "1" → ["1"]
-        """
-        if isinstance(self.channels, list):
-            return [str(ch) for ch in self.channels]
-        return expand_range(self.channels)
+        """``channels`` as a list."""
+        if isinstance(self.channels, str):
+            return [self.channels]
+        return list(self.channels)
 
 
 # =============================================================================
@@ -1162,6 +1268,22 @@ def band_matches(band: HasWhen, params: Mapping[str, Any]) -> bool:
         if value is None or not _contains(axis, value):
             return False
     return True
+
+
+def band_tests(
+    bands: Sequence[HasWhen],
+) -> list[tuple[dict[str, Callable[[Any], bool]], int]]:
+    """Per band: for each ``when`` name, whether a value lies in it, and how deeply the band
+    is nested. Of the bands that hold one point, the most deeply nested one applies."""
+    names = project_names_and_units()
+    boxes = [_box(band.when, names) for band in bands]
+    return [
+        (
+            {name: partial(_contains, axis) for name, axis in box.items()},
+            sum(_box_within(box, other) for other in boxes),
+        )
+        for box in boxes
+    ]
 
 
 def unsupplied_when_name(bands: Sequence[HasWhen], supplied: Collection[str]) -> str | None:

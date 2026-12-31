@@ -51,9 +51,9 @@ When you're ready to leave mocks behind, [Set up a station](./docs/stations/set-
 ```bash
 testerkit discover                 # scan for real instruments
 testerkit station setup            # scan and assign roles interactively
-testerkit new-test output_voltage  # scaffold a new test
+testerkit test new output_voltage  # scaffold a new test
 pytest --mock-instruments       # develop without hardware
-pytest --station=my_bench       # run against real instruments
+pytest --station-definition=my_bench       # run against real instruments
 testerkit runs                     # see results
 ```
 
@@ -135,7 +135,7 @@ An AI assistant can read a datasheet, extract specs, recommend instruments, gene
 testerkit init <name> [--tier bringup|bench|factory]  # New project
 testerkit discover [--visa]        # Scan for instruments
 testerkit station setup            # Interactive station setup
-testerkit new-test <name>          # Scaffold a test file
+testerkit test new <name>          # Scaffold a test file
 testerkit serve [--reload]         # Operator UI
 testerkit runs / show <id>         # Results
 testerkit asset list / show        # Instrument inventory

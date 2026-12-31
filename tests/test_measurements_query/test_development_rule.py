@@ -241,12 +241,14 @@ def errored_production_part() -> str:
 
 
 @pytest.mark.parametrize("totals", [_run_pareto_totals, _step_pareto_totals])
-def test_pareto_decides_another_phase_from_measurements_like_the_other_tabs(
+def test_pareto_hides_development_beside_a_run_without_a_reading(
     totals, errored_production_part: str
 ) -> None:
-    """The errored production run recorded no measurement, so the measurement tabs show
-    development (no other phase in view). Pareto decides with the same check: it shows it too,
-    and counts the errored run as a failure."""
+    """The errored production run counts, so development is hidden. A metric that counts only
+    readings sees no other phase."""
     with MeasurementsQuery() as q:
-        assert not q.development_hidden(part=errored_production_part)
-    assert totals(errored_production_part) == [2]
+        assert q.development_hidden(part=errored_production_part)
+        assert not q.only_development_in_view(part=errored_production_part)
+        assert not q.development_hidden(part=errored_production_part, readings_only=True)
+        assert q.only_development_in_view(part=errored_production_part, readings_only=True)
+    assert totals(errored_production_part) == [1]

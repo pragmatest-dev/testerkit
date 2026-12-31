@@ -36,7 +36,7 @@ from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import InstrumentConfigure
+from testerkit.data.events import InstrumentConfigured
 from testerkit.data.models import Waveform
 from testerkit.env_vars import check_yes_no_variables
 from testerkit.execution._state import get_current_run_scope, get_current_step
@@ -56,6 +56,7 @@ from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import is_switch
 from testerkit.signals import deregister_cleanup, register_cleanup
 from testerkit.store import find_station_config, load_project_file
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 # Interactive sessions outlive long human pauses at the bench, so the owner
 # declares a patient lease floor — never shorter than this, though a project
@@ -153,7 +154,9 @@ class StationConnection:
             options=_proj[1].channels if _proj else None,
             serve=True,
             event_log=self._event_log,
-            checkpoint_cadence=_stream_tuning.resolve_cadence(_session_opts.idle_lease_seconds),
+            checkpoint_interval_seconds=_stream_tuning.resolve_cadence(
+                _session_opts.idle_lease_seconds
+            ),
         )
 
         # Wire the ChannelStore ContextVar (open_session wired the EventStore) so
@@ -435,7 +438,7 @@ class StationConnection:
             self._pool.disconnect(role)
 
     def configure(self, role: str, method: str, **parameters: Any) -> None:
-        """Emit an InstrumentConfigure event for a UI-initiated operation.
+        """Emit an InstrumentConfigured event for a UI-initiated operation.
 
         Use this for actions the UI performs that aren't driver method calls
         (e.g., starting continuous acquisition, changing display mode).
@@ -448,7 +451,7 @@ class StationConnection:
         if self._event_log is None:
             return
         self._event_log.emit(
-            InstrumentConfigure(
+            InstrumentConfigured(
                 session_id=self._session_id,
                 instrument_role=role,
                 method=method,
@@ -502,13 +505,14 @@ class StationConnection:
             since=since,
         )
 
+    @renamed_keywords({"sample_interval": "sample_interval_seconds"})
     def observe(
         self,
         key: str,
         value: object,
         *,
         unit: str | None = None,
-        sample_interval: float | None = None,
+        sample_interval_seconds: float | None = None,
     ) -> str:
         """Write an observation to the ChannelStore.
 
@@ -519,7 +523,7 @@ class StationConnection:
             value: Scalar, numeric array or ``Waveform``. A waveform is saved with its
                 sample interval, start time, unit and attributes.
             unit: Optional unit string.
-            sample_interval: For array data, seconds between samples.
+            sample_interval_seconds: For array data, seconds between samples.
 
         Returns:
             ``channel://`` URI pointing to the stored data.
@@ -532,10 +536,10 @@ class StationConnection:
         if self._channel_store is None:
             raise RuntimeError("ChannelStore not available")
         if isinstance(value, Waveform):
-            if sample_interval is not None:
+            if sample_interval_seconds is not None:
                 raise ValueError(
                     f"observe({key!r}): the Waveform carries its own dt, "
-                    "so leave sample_interval out."
+                    "so leave sample_interval_seconds out."
                 )
             fields = waveform_channel_fields(value, observe_key=key, unit=unit)
             return self._channel_store.write(key, **fields)
@@ -543,7 +547,7 @@ class StationConnection:
             key,
             value,
             unit=unit,
-            sample_interval=sample_interval,
+            sample_interval_seconds=sample_interval_seconds,
         )
 
     @property
@@ -667,7 +671,7 @@ def connect(
     with this computer's ``hostname`` replaces the addresses of the station file.
 
     Args:
-        station: Station ID. If None, the station a run without ``--station`` chooses.
+        station: Station ID. If None, the station a run without ``--station-definition`` chooses.
         data_dir: Where to write events. Falls back to testerkit.yaml → TESTERKIT_HOME.
         mock: ``True`` uses mocks, ``False`` the real instruments. Left out: in a run, what
             the run uses; else what ``testerkit.yaml``, its profile and

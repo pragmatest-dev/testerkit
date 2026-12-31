@@ -134,8 +134,8 @@ class LaunchRequest(BaseModel):
     use_auto_answers: bool = Field(
         default=False,
         description=(
-            "`true` gives the auto answers, so nothing is asked; an AI agent may use it only "
-            "with mocks."
+            "`true` gives the auto answers, so nothing is asked. A phase with "
+            "`require_operator_answers` refuses the run."
         ),
     )
     started_by: Literal["operator", "agent"] = Field(
@@ -260,6 +260,8 @@ class RunStatus(BaseModel):
     status: Literal["pending", "running", "ended"]
     outcome: Outcome | None = None
     message: str | None = None
+    #: What to check about the launch's settings, as the start answered it.
+    warning: str | None = None
     started_at: datetime | None = None
     ended_at: datetime | None = None
     progress_pct: int = 0
@@ -302,7 +304,8 @@ class PromptAnswerRequest(BaseModel):
         description=(
             "Who chose the answer: `operator`, a person; `agent_relayed`, an AI agent that "
             "passes on an answer the user named or said yes to; or `agent`, an AI agent that "
-            "chose it or worked it out, which is accepted only with mocks."
+            "chose it or worked it out, which a phase with `require_operator_answers` does not "
+            "accept (every phase but `development`, unless turned off or on)."
         ),
     )
 

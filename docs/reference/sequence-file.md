@@ -16,7 +16,7 @@ steps:
       - {vin: [3.3, 5.0, 5.5]}
   - name: intermittent_glitch
     test: tests/test_rail.py::test_intermittent_glitch
-    retry: {max_retries: 2, delay: 0.05}
+    retry: {max_retries: 2, delay_seconds: 0.05}
   - name: idle_current
     test: tests/test_rail.py::TestIdle::test_idle_current
     limits:
@@ -103,7 +103,7 @@ A prompt can also be written as one line of text, which is its `message`.
 | <a id="limit"></a>`limit` | [limit](limit-fields.md) |  |  | What the answer must be to pass: `low` and `high` for a number, `nominal` for a text or a choice. |
 | <a id="message"></a>`message` | text | required |  | Text that the operator reads. |
 | <a id="prompt_type"></a>`prompt_type` | text | `confirm` | `confirm`, `choice`, `text`, `number` | How the operator answers: with a button, a choice from a list, a text or a number. |
-| <a id="prompt-keys-timeout_seconds"></a>`timeout_seconds` | whole number |  |  | Seconds to wait for the answer before the run stops; left out, the run waits without a limit. |
+| <a id="prompt-keys-timeout_seconds"></a>`timeout_seconds` | number |  |  | Seconds to wait for the answer before the run stops; left out, the run waits without a limit. |
 | <a id="unit"></a>`unit` | [unit symbol](units.md) |  |  | Unit of the number that the operator enters. |
 
 ## Sweep entries
@@ -136,7 +136,7 @@ See [Retries](../tests/retries.md).
 
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="delay"></a>`delay` | number | `0.0` |  | Seconds between two attempts. |
+| <a id="delay_seconds"></a>`delay_seconds` | number | `0.0` |  | Seconds between two attempts. |
 | <a id="max_retries"></a>`max_retries` | whole number | `0` |  | How many more times the test runs after its first attempt. |
 | <a id="when"></a>`when` | text |  | `failed`, `errored` | Which result is tried again: `failed` or `errored`; left out, both. |
 <!-- GENERATED:sequence-file:end -->

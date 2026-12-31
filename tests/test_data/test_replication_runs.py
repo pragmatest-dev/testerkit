@@ -177,7 +177,7 @@ def _wal_table(rows: list[dict[str, object]]) -> pa.Table:
     n = len(rows)
     data: dict[str, list[object]] = {name: [None] * n for name in EVENT_WAL_SCHEMA.names}
     data["id"] = [r["id"] for r in rows]
-    data["event_type"] = [r.get("event_type", "test.measurement") for r in rows]
+    data["event_type"] = [r.get("event_type", "measurement.recorded") for r in rows]
     data["occurred_at"] = [_T0] * n
     data["received_at"] = [_T0] * n
     data["session_id"] = [r["session_id"] for r in rows]

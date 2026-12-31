@@ -28,9 +28,9 @@ from testerkit.execution._state import (
     set_session_inputs,
 )
 from testerkit.execution.inline import INLINE_NAME, inline_profile_path, load_inline_bodies
-from testerkit.execution.phase_policy import requirement_in_force
+from testerkit.execution.phase_policy import policy_in_force
 from testerkit.execution.value_sources import SourceWord
-from testerkit.models.project import ProfileConfig, ProjectConfig
+from testerkit.models.project import DEVELOPMENT, ProfileConfig, ProjectConfig
 from testerkit.models.test_config import PromptConfig
 from testerkit.prompts import UnansweredInCIError
 from testerkit.prompts import ask as ask_prompt
@@ -110,7 +110,7 @@ def validate_phase_wiring(
                     f"{owner}: {listed}"
                 ),
                 fix=(
-                    f"choose one of those stations (--station <id>), or add "
+                    f"choose one of those stations (--station-definition <id>), or add "
                     f"{station_chain[0]!r} to {owner}'s `stations:`"
                 ),
             )
@@ -205,7 +205,7 @@ def resolve_required_inputs(
        answered for the key are offered.
 
     A value not given by flag or environment is asked only when the run's phase requires
-    ``required_inputs_recorded`` (Y202); otherwise it is left out, with no warning. When
+    ``require_inputs`` (Y202); otherwise it is left out, with no warning. When
     required, a value that cannot be had stops the session with a :class:`ConfigError` naming
     the flag, the environment variable and the requirement's line.
 
@@ -218,7 +218,7 @@ def resolve_required_inputs(
 
     launch_source: SourceWord = "config" if in_ci() else "operator"
 
-    requirement = requirement_in_force("required_inputs_recorded", phase, project)
+    requirement = policy_in_force("require_inputs", phase, project)
 
     resolved: dict[str, SessionInput] = {}
     for key, prompt_config in project.required_inputs.items():
@@ -424,3 +424,18 @@ def mock_instruments_default(profile: ProfileConfig | None, project: ProjectConf
     if profile is not None and profile.mock_instruments is not None:
         return profile.mock_instruments
     return project.mock_instruments
+
+
+def launch_rules_phase(
+    project: ProjectConfig, test_profile: str, development: bool, *, no_profile: bool = False
+) -> str:
+    """The phase whose policies a launch would be held to, from what the server sees: the
+    chosen profile (else ``TESTERKIT_TEST_PROFILE``, else ``default_profile``) picks its phase,
+    else ``TESTERKIT_TEST_PHASE``, else ``development``. A rehearsal keeps that phase's policies."""
+    if development:
+        return DEVELOPMENT
+    chosen = test_profile or os.environ.get("TESTERKIT_TEST_PROFILE") or None
+    name = resolve_default_profile(chosen, no_profile, project)
+    profile = project.profiles.get(name) if name else None
+    phase = profile.test_phase if profile is not None else None
+    return phase or os.environ.get("TESTERKIT_TEST_PHASE") or DEVELOPMENT

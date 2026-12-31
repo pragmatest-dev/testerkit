@@ -111,8 +111,8 @@ def test_put_path_disposition_fences_producer_but_keeps_replicated(tmp_path: Pat
 
         # A late event (rejected) then a replicated re-ingest (kept),
         # as two batches so each yields its own disposition in send order.
-        put.write(_put_batch("revival", sid, "test.measurement", at=1))
-        put.write(_put_batch("repl", sid, "test.measurement", '{"replicated": true}', at=1))
+        put.write(_put_batch("revival", sid, "measurement.recorded", at=1))
+        put.write(_put_batch("repl", sid, "measurement.recorded", '{"replicated": true}', at=1))
         disps = put.drain()
         assert len(disps) == 2
 
@@ -176,11 +176,11 @@ def test_file_ingest_fences_presealed_producer_keeps_exempt(tmp_path: Path) -> N
     _events_ipc_file(
         fpath,
         [
-            {"id": "prod", "session_id": sid, "event_type": "test.measurement", "json": "{}"},
+            {"id": "prod", "session_id": sid, "event_type": "measurement.recorded", "json": "{}"},
             {
                 "id": "repl",
                 "session_id": sid,
-                "event_type": "test.measurement",
+                "event_type": "measurement.recorded",
                 "json": '{"replicated": true}',
             },
             {
@@ -213,7 +213,7 @@ def test_file_ingest_feeds_sealed_set(tmp_path: Path) -> None:
     _events_ipc_file(
         fpath,
         [
-            {"id": "m1", "session_id": sid, "event_type": "test.measurement", "json": "{}"},
+            {"id": "m1", "session_id": sid, "event_type": "measurement.recorded", "json": "{}"},
             {"id": "end", "session_id": sid, "event_type": "session.ended", "json": "{}"},
         ],
     )
@@ -234,7 +234,7 @@ def test_file_ingest_without_sealed_state_skips_fence(tmp_path: Path) -> None:
     fpath = tmp_path / "no_fence.arrow"
     _events_ipc_file(
         fpath,
-        [{"id": "only", "session_id": sid, "event_type": "test.measurement", "json": "{}"}],
+        [{"id": "only", "session_id": sid, "event_type": "measurement.recorded", "json": "{}"}],
     )
     _ingest_events_file(conn, fpath, os.stat(fpath))
     assert _ingested_ids(conn) == {"only"}

@@ -47,8 +47,8 @@ A saved value says who or what it came from. This covers the answers to prompts,
 | `agent_relayed` | An AI assistant passed on a value that the operator named or said yes to |
 | `agent` | An AI assistant chose the value or worked it out |
 | `auto_answer` | TesterKit gave the [answer prepared](../tests/automatic-answers.md) for a prompt |
-| `code` | The test's Python set it, also through a marker. `params:` and `sweeps:` of a sequence are saved as `code` too |
-| `config` | A CI job gave it with an option or a variable. TesterKit knows a CI job by the variable `CI` |
+| `code` | The test's Python set it, also through a marker or `parametrize` |
+| `config` | A `params:` or `sweeps:` of a sequence or a profile gave it, or a CI job gave it with an option or a variable. TesterKit knows a CI job by the variable `CI` |
 | `reported` | The hardware reported it, through its driver |
 
 For a serial number or part number that a person gave, the run says `entered` in [`uut_identity_source`](../data/traceability.md#unit). It says `entered` too when an assistant answered a prompt for the number: `agent` and `agent_relayed` are only for a number that the assistant sent when it started the run.
@@ -94,7 +94,7 @@ At the `led` step the run waits. `testerkit_prompts` shows the question, here sh
 }]}
 ```
 
-Every answer from an assistant says in `answered_by` which of two it is; there is no default. With mock instruments, it can choose an answer itself, and marks the answer as its own:
+Every answer from an assistant says in `answered_by` which of two it is; there is no default. It can choose an answer itself, and marks the answer as its own:
 
 ```text
 testerkit_prompts(action="answer", prompt_id="8d5256e9-066f-4135-a509-2812d6d3538a", choice=0, answered_by="agent")
@@ -102,11 +102,11 @@ testerkit_prompts(action="answer", prompt_id="8d5256e9-066f-4135-a509-2812d6d353
 
 `choice` is the position in the list, counted from 0, so 0 is `green`. The run takes the answer and saves it as the agent's: the run's [events](../data/events.md) show `agent_answered`.
 
-**The agent's own answer is accepted only when mock instruments are switched on for the whole run.** Otherwise `agent_answers_allowed` is `false`, and the question stays open for a person. The tool still replies `offered`, which means only that the answer was sent.
+**A phase with [`require_operator_answers`](../profiles/policies.md#operator-answers) doesn't take the agent's own answer.** Every phase but `development` has it unless you turn it off. There `agent_answers_allowed` is `false`, and the question stays open for a person. The tool still replies `offered`, which means only that the answer was sent.
 
 ## Passed-on answers
 
-An assistant can always pass on an answer that you gave it, on mock and real instruments. It sends `answered_by="agent_relayed"`, and the answer is saved as `agent_relayed`:
+An assistant can always pass on an answer that you gave it, in every phase. It sends `answered_by="agent_relayed"`, and the answer is saved as `agent_relayed`:
 
 ```text
 testerkit_prompts(action="answer", prompt_id="8d5256e9-066f-4135-a509-2812d6d3538a", choice=0, answered_by="agent_relayed")
@@ -116,18 +116,24 @@ testerkit_prompts(action="answer", prompt_id="8d5256e9-066f-4135-a509-2812d6d353
 
 ## Auto answers
 
-With `use_auto_answers`, a run [answers its own prompts](../tests/automatic-answers.md). For a run that an assistant starts, that works only with mock instruments. Otherwise the run is refused:
+With `use_auto_answers`, a run [answers its own prompts](../tests/automatic-answers.md). A phase with `require_operator_answers` refuses the run, whoever starts it. It also refuses a start with a value that the assistant chose itself, and names it:
 
 ```text
-use_auto_answers: an agent-started run with real instruments cannot use auto answers (the request's `use_auto_answers`)
-  Fix: leave `use_auto_answers` out, pass mock_instruments=true, or ask a person to start the run
+  - policy 'require_operator_answers' (built in): an agent chose `cable`. Fix: ask the operator for it and list it in `relayed`, or set `require_operator_answers: false` under phases.production in testerkit.yaml
 ```
 
-The same applies when a profile, an environment variable or pytest's settings turn it on. Then the refusal can come after the launch, in the status of the run.
+**In `development` the assistant can choose values and use auto answers, also with real instruments.** The values are saved as `agent`. To require yours there too:
+
+```yaml
+# testerkit.yaml (under phases:)
+phases:
+  development:
+    require_operator_answers: true
+```
 
 ## Phase limits
 
-An assistant can name a [phase](../profiles/phases.md), the stage of testing the product is in. The phase's [policies](../profiles/policies.md) apply as they do for you. Outside `development`, no run can use mock instruments or auto answers. A request with `mock_instruments=true` is refused: its status is `ended` without an outcome, and the message gives only pytest's exit code. An agent run there is on real instruments, and a person has to answer its prompts.
+An assistant can name a [phase](../profiles/phases.md), the stage of testing the product is in. The phase's [policies](../profiles/policies.md) apply as they do for you. In a phase with [`require_real_hardware`](../profiles/policies.md#real-hardware), which every phase but `development` has by default, a request with `mock_instruments=true` is refused: its status is `ended` without an outcome, and the message says why.
 
 ## Stop
 

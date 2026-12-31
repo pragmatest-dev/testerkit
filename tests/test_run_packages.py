@@ -78,7 +78,7 @@ def _saved_run(data: Path, monkeypatch: pytest.MonkeyPatch, run_id: UUID, sessio
     run = SimpleNamespace(
         run_id=str(run_id),
         uut_serial_number="SN",
-        station_definition="bench",
+        station="bench",
         outcome="passed",
         test_phase=None,
         run_rehearsal=False,

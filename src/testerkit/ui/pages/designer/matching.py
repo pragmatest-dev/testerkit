@@ -247,17 +247,8 @@ def _get_channels_satisfying(
             continue
 
         # This capability matches — extract its channels with capability direction
-        raw_channels = cap.channels
-        if raw_channels and isinstance(raw_channels, list):
-            for ch in raw_channels:
-                matching_channels.append((ch, cap_direction))
-        elif raw_channels and isinstance(raw_channels, str):
-            from testerkit.utils.ranges import expand_range
-
-            for ch in expand_range(raw_channels):
-                matching_channels.append((ch, cap_direction))
-        else:
-            matching_channels.append(("1", cap_direction))
+        for ch in cap.resolved_channels or ["1"]:
+            matching_channels.append((ch, cap_direction))
 
     return matching_channels
 

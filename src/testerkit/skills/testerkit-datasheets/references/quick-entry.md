@@ -127,7 +127,7 @@ Save flat, with `testerkit_project(action="save", type="instrument", id="{manufa
 </step>
 
 <step id="3.2">
-Validate with `testerkit_project(action="validate", path="instruments/{manufacturer}_{model}.yaml", project=project)`; it returns `{files: [{file, status, errors}], passed, failed}`. If it reports errors, fix the file and validate again. Then call `testerkit_project(action="list", type="instrument", project=project)`: it names each file that did not load, including two files that share an id, which validating one file does not catch. Only then report success.
+Validate with `testerkit_project(action="validate", path="instruments/{manufacturer}_{model}.yaml", project=project)`; it returns `{files: [{file, status, errors, warnings}], passed, failed}`. If it reports errors, fix the file and validate again. Then call `testerkit_project(action="list", type="instrument", project=project)`: it names each file that did not load, including two files that share an id, which validating one file does not catch. Only then report success.
 </step>
 
 <step id="3.3">

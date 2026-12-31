@@ -27,8 +27,8 @@ def test_detail_page(path: str):
     with page_layout():
         if not (safe and abs_path.exists() and abs_path.is_file() and abs_path.suffix == ".py"):
             with ui.card().classes("w-full p-6 text-center"):
-                ui.label(f"Test file '{path}' not found.").classes("text-xl text-slate-600")
-                ui.link("← Back to Tests", "/tests").classes("text-blue-600 hover:underline")
+                ui.label(f"Test file '{path}' not found.").classes("text-xl text-muted")
+                ui.link("← Back to Tests", "/tests").classes("text-accent hover:underline")
             return
 
         module = walk_test_module(abs_path)
@@ -36,23 +36,23 @@ def test_detail_page(path: str):
         # Header — path, badge, Launch
         with ui.row().classes("items-center justify-between w-full"):
             with ui.row().classes("items-center gap-2"):
-                ui.icon("description").classes("text-slate-600")
-                ui.label(module.path).classes("text-lg font-mono font-semibold text-slate-700")
+                ui.icon("description").classes("text-muted")
+                ui.label(module.path).classes("text-lg font-mono font-semibold text-text")
                 ui.badge(count_text(len(module.tests), "test")).props("outline")
             ui.button(
                 "Launch Test",
                 icon="play_arrow",
                 on_click=lambda p=module.path: ui.navigate.to(f"/launch?test={p}"),
-            ).props("color=primary")
+            ).classes("testerkit-button").props("color=primary")
 
-        with ui.row().classes("items-center gap-1 text-sm text-slate-600"):
+        with ui.row().classes("items-center gap-1 text-sm text-muted"):
             ui.label("What actually runs depends on the sequence and the active profile. See")
-            ui.link("Profiles", "/profiles").classes("text-blue-600")
+            ui.link("Profiles", "/profiles").classes("text-accent")
             ui.label(".")
 
         if module.parse_error:
-            with ui.card().classes("w-full p-4 border-l-4 border-red-500"):
-                ui.label("Could not parse this file:").classes("font-semibold text-red-700")
+            with ui.card().classes("w-full p-4 border-l-4 border-fail"):
+                ui.label("Could not parse this file:").classes("font-semibold text-fail")
                 ui.label(module.parse_error).classes("text-xs font-mono mt-1")
 
         # Tests panel — one row per test function (with class qualifier)
@@ -61,7 +61,7 @@ def test_detail_page(path: str):
             _render_tests_panel(module, stats_by_path)
 
         # Tabs: Code
-        with ui.tabs().props("inline-label no-caps dense").classes("w-full") as tabs:
+        with ui.tabs().classes("w-full") as tabs:
             code_tab = ui.tab("Code", icon="code")
 
         with ui.tab_panels(tabs, value=code_tab).classes("w-full"):
@@ -69,7 +69,7 @@ def test_detail_page(path: str):
                 _render_code(abs_path)
 
         with ui.row().classes("mt-2"):
-            ui.link("← Back to Tests", "/tests").classes("text-blue-600 hover:underline")
+            ui.link("← Back to Tests", "/tests").classes("text-accent hover:underline")
 
 
 def _render_tests_panel(module, stats_by_path: dict) -> None:
@@ -131,6 +131,6 @@ def _render_code(path: Path) -> None:
     try:
         content = path.read_text(encoding="utf-8")
     except OSError as exc:
-        ui.label(f"Could not read {path}: {exc}").classes("text-red-600 italic")
+        ui.label(f"Could not read {path}: {exc}").classes("text-fail italic")
         return
     ui.code(content, language=language).classes("w-full")

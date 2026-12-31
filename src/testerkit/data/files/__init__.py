@@ -21,6 +21,8 @@ this factory rather than constructing per-call.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+from itertools import count
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -76,6 +78,35 @@ def run_file_store(data_dir: Path | str | None) -> FileStore:
     if data_dir is None or Path(data_dir).resolve() == store._data_dir.resolve():
         return store
     return FileStore(_data_dir=data_dir)
+
+
+def read_run_file(
+    data_dir: Path | str | None,
+    name: str,
+    *,
+    session_id: str,
+    run_id: str | None,
+    started_at: datetime,
+) -> bytes | None:
+    """One of a run's files (``run_config.json``), or ``None`` when it is not saved.
+
+    Read by address from the run's file store, which may be a configured files backend:
+    ``file://{date}/{session_id}/{name}.json``, numbered ``{name}_2.json`` and on when
+    several runs of one session saved theirs.
+    """
+    store = run_file_store(data_dir)
+    started = started_at.astimezone(UTC).date()
+    # The file is written just after the run starts, so it can carry the next day's date.
+    for date in (started, started + timedelta(days=1)):
+        for number in count(1):
+            suffix = f"_{number}" if number > 1 else ""
+            uri = f"file://{date.isoformat()}/{session_id}/{name}{suffix}.json"
+            meta = store.read_attributes(uri)
+            if meta is None:
+                break
+            if meta.run_id == run_id and (raw := store.read(uri)) is not None:
+                return raw
+    return None
 
 
 def write_run_file(

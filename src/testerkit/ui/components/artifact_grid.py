@@ -22,6 +22,7 @@ from testerkit.api._mime import sniff_mime
 from testerkit.data.channels.window import m4_table
 from testerkit.data.files import get_filestore
 from testerkit.data.ref import parse_channel_uri
+from testerkit.data.step_names import with_files
 from testerkit.ui.components.artifact_viewer import (
     artifact_url,
     list_artifacts,
@@ -85,6 +86,7 @@ class SavedBy(NamedTuple):
     outer: int | None
     vector: int | None
     vector_retry: int
+    target: str | None = None  # tells tests of one name in different files apart
 
     @classmethod
     def of(cls, row: dict[str, Any]) -> SavedBy:
@@ -95,21 +97,30 @@ class SavedBy(NamedTuple):
             row.get("vector_outer_index"),
             row.get("vector_index"),
             row.get("vector_retry") or 0,
+            row.get("step_target"),
         )
+
+
+def step_names(rows: list[StepRow], by: str = "step_path") -> dict[tuple[str, str | None], str]:
+    """Each step's path (or ``by``: its name), by ``(path, step_target)``, with its file where
+    two files share it."""
+    keys = list(dict.fromkeys((getattr(s, by) or s.step_name or "", s.step_target) for s in rows))
+    return dict(zip(keys, with_files(keys), strict=True))
 
 
 def step_labels(rows: list[StepRow]) -> dict[SavedBy, str]:
     """What the page calls each step execution: its path, with the inputs when the step ran
     several vectors, and the number of a retry. Files and measurements share these names."""
     keys = [SavedBy.of(s.model_dump(include=_KEY_FIELDS)) for s in rows]
-    vectors: dict[str, set[tuple[int | None, int | None]]] = {}
+    names = step_names(rows)
+    vectors: dict[tuple[str, str | None], set[tuple[int | None, int | None]]] = {}
     for key in keys:
         if key.vector is not None:
-            vectors.setdefault(key.step, set()).add((key.outer, key.vector))
+            vectors.setdefault((key.step, key.target), set()).add((key.outer, key.vector))
     labels: dict[SavedBy, str] = {}
     for key, s in zip(keys, rows, strict=True):
-        label = key.step
-        if key.vector is not None and len(vectors[key.step]) > 1:
+        label = names[key.step, key.target]
+        if key.vector is not None and len(vectors[key.step, key.target]) > 1:
             label += f" ({format_values(s.inputs) or f'vector {key.vector}'})"
         if retry := key.step_retry + key.vector_retry:
             label += f", retry {retry}"
@@ -120,6 +131,7 @@ def step_labels(rows: list[StepRow]) -> dict[SavedBy, str]:
 _KEY_FIELDS = {
     "step_path",
     "step_name",
+    "step_target",
     "step_retry",
     "vector_outer_index",
     "vector_index",
@@ -145,7 +157,7 @@ def render_artifact_grid(groups: SavedGroups) -> None:
     """One card per file, under the step that saved it."""
     for step, found in groups.items():
         with ui.column().classes("gap-2 w-full"):
-            ui.label(step).classes("text-sm font-medium text-slate-700")
+            ui.label(step).classes("text-sm font-medium text-text")
             with ui.row().classes("gap-3 flex-wrap"):
                 for f in found:
                     _render_card(f.run_id, f"{f.site}: {f.name}" if f.site else f.name, f.uri)
@@ -170,11 +182,11 @@ def _render_card(run_id: str, name: str, uri: str) -> None:
         with (
             ui.element("q-intersection")
             .props("once")
-            .classes("w-full h-24 flex items-center justify-center overflow-hidden bg-slate-50")
+            .classes("w-full h-24 flex items-center justify-center overflow-hidden bg-surface")
         ) as seen:
             slot = ui.element("div").classes("w-full h-full flex items-center justify-center")
         ui.label(name).classes("text-sm font-medium truncate w-full").tooltip(name)
-        detail = ui.label(_NAMES.get(kind, kind.capitalize())).classes("text-xs text-slate-500")
+        detail = ui.label(_NAMES.get(kind, kind.capitalize())).classes("text-xs text-muted")
     seen.on(
         "visibility", _loader(run_id, uri, slot, detail), js_handler="(shown) => shown && emit()"
     )
@@ -213,7 +225,7 @@ def _render_preview(preview: _Preview, url: str) -> None:
             "text-xs font-mono whitespace-pre overflow-hidden w-full h-full p-1"
         )
     else:
-        ui.icon(_ICONS.get(preview.kind, "insert_drive_file"), size="lg").classes("text-slate-400")
+        ui.icon(_ICONS.get(preview.kind, "insert_drive_file"), size="lg").classes("text-muted")
 
 
 def _read_preview(run_id: str, uri: str) -> _Preview:
@@ -290,6 +302,6 @@ def sparkline(y: np.ndarray, x: np.ndarray | None = None) -> str:
     )
     return (
         '<svg viewBox="0 0 100 40" preserveAspectRatio="none" style="width:100%;height:6rem">'
-        f'<polyline points="{points}" fill="none" stroke="#2563eb" stroke-width="1.5" '
+        f'<polyline points="{points}" fill="none" stroke="var(--tk-accent)" stroke-width="1.5" '
         'vector-effect="non-scaling-stroke"/></svg>'
     )

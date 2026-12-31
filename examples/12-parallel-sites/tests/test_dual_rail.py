@@ -11,7 +11,7 @@ so the same test body below runs unmodified on both sites even though
 ``left`` and ``right`` wire to different ``dmm`` / ``psu`` channels.
 
 Same measure/verify style as examples/06-station-instruments: iterate
-``context.connections`` (this site's wiring) and read each connection's
+``connections`` (this site's wiring) and read each connection's
 ``instrument`` at its ``instrument_channel``, exactly as a single-UUT test
 would — the site-specific channel stays in the fixture YAML, never in the
 test body. The limit band and the ``connections`` binding
@@ -21,10 +21,10 @@ live in ``sequences/dual_rail.yaml``.
 from __future__ import annotations
 
 
-def test_vout_within_spec(verify, psu, context) -> None:
+def test_vout_within_spec(verify, psu, connections) -> None:
     """5 V PSU input -> ~3.3 V DMM readback, on this site's connections."""
     psu.set_voltage(5.0)
     psu.set_current(0.5)
-    for connection in context.connections:
+    for connection in connections:
         reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
         verify("vout", reading)

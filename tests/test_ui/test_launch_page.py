@@ -336,7 +336,7 @@ async def test_a_launch_with_no_required_input_values_sends_none(
 _INPUTS = (
     "name: demo\nrequired_inputs:\n  humidity:\n    message: Humidity?\n    prompt_type: number\n"
     "    unit: '%'\n  operator_id:\n    message: Operator\nphases:\n  production:\n"
-    "    all_steps_selected: false\n"
+    "    require_all_steps: false\n"
 )
 
 

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from testerkit.data.models import UUT
 from testerkit.execution.sites import resolve_site_token, site_label
+from testerkit.renamed import check_renamed_variables
 
 if TYPE_CHECKING:
     from testerkit.execution.sites import ResolvedSite
@@ -58,10 +59,10 @@ class CLIUUTProvider:
     """Resolves UUT identity from CLI arguments.
 
     Supports three modes:
-    - Single serial: applied to all sites (``--uut-serial SN001``)
-    - Named per-site: ``--uut-serials left=SN001,right=SN002`` (by site name)
-    - Indexed per-site: ``--uut-serials 0=SN001,1=SN002`` (by site_index)
-    - Positional per-site: ``--uut-serials SN001,SN002`` (maps to sites in order)
+    - Single serial: applied to all sites (``--uut-serial-number SN001``)
+    - Named per-site: ``--uut-serial-numbers left=SN001,right=SN002`` (by site name)
+    - Indexed per-site: ``--uut-serial-numbers 0=SN001,1=SN002`` (by site_index)
+    - Positional per-site: ``--uut-serial-numbers SN001,SN002`` (maps to sites in order)
 
     Part number, revision, and lot number are shared across all sites
     (they come from the same part).
@@ -110,7 +111,7 @@ class CLIUUTProvider:
         raw: str,
         sites: list["ResolvedSite"] | None = None,
     ) -> dict[int, str]:
-        """Parse a ``--uut-serials`` string into a site_index→serial dict.
+        """Parse a ``--uut-serial-numbers`` string into a site_index→serial dict.
 
         Supports three formats (auto-detected):
         - **Indexed:** ``0=SN001,1=SN002``
@@ -142,7 +143,7 @@ class CLIUUTProvider:
             for part in parts:
                 if "=" not in part:
                     raise UUTProviderError(
-                        f"Invalid --uut-serials format: '{part}'. "
+                        f"Invalid --uut-serial-numbers format: '{part}'. "
                         "Expected 'index=serial' or 'name=serial' pairs."
                     )
                 key, serial = part.split("=", 1)
@@ -156,7 +157,7 @@ class CLIUUTProvider:
 
                 if site_index in serials:
                     raise UUTProviderError(
-                        f"--uut-serials key '{key}' resolves to site_index "
+                        f"--uut-serial-numbers key '{key}' resolves to site_index "
                         f"{site_index}, already assigned serial "
                         f"{serials[site_index]!r} by an earlier key."
                     )
@@ -167,12 +168,13 @@ class CLIUUTProvider:
         # Positional: need sites to map
         if sites is None:
             raise UUTProviderError(
-                "Positional --uut-serials (no index= prefix) requires a "
+                "Positional --uut-serial-numbers (no index= prefix) requires a "
                 "multi-site fixture config to determine site order."
             )
         if len(parts) != len(sites):
             raise UUTProviderError(
-                f"--uut-serials has {len(parts)} serial(s) but fixture has {len(sites)} site(s)"
+                f"--uut-serial-numbers has {len(parts)} serial(s) "
+                f"but fixture has {len(sites)} site(s)"
             )
         serials = {site.site_index: serial for site, serial in zip(sites, parts)}
         _refuse_one_serial_twice(serials, sites)
@@ -192,12 +194,12 @@ class CLIUUTProvider:
         """Create from pytest CLI option values.
 
         Args:
-            uut_serial: Single serial (``--uut-serial``).
+            uut_serial: Single serial (``--uut-serial-number``).
             uut_serials: Comma-separated serials, either keyed
                 (``0=SN1,1=SN2`` or ``left=SN1,right=SN2``) or
                 positional (``SN1,SN2``).
             sites: Resolved fixture sites. Required when
-                using positional ``--uut-serials`` or name keys.
+                using positional ``--uut-serial-numbers`` or name keys.
         """
         if uut_serials:
             serials_dict = cls.parse_serials(uut_serials, sites)
@@ -220,8 +222,8 @@ class EnvironmentUUTProvider:
     """Resolves UUT identity from environment variables.
 
     Variable naming convention:
-    - ``TESTERKIT_UUT_SERIAL`` — single serial for all sites
-    - ``TESTERKIT_UUT_SERIAL_SITE_<N>`` — per-site serial by index
+    - ``TESTERKIT_UUT_SERIAL_NUMBER`` — single serial for all sites
+    - ``TESTERKIT_UUT_SERIAL_NUMBER_SITE_<N>`` — per-site serial by index
     - ``TESTERKIT_UUT_PART_NUMBER`` — shared part number
     - ``TESTERKIT_UUT_REVISION`` — shared revision
     - ``TESTERKIT_UUT_LOT_NUMBER`` — shared lot number
@@ -229,17 +231,18 @@ class EnvironmentUUTProvider:
 
     def get_uut(self, site_index: int) -> UUT:
         """Return UUT from environment variables."""
+        check_renamed_variables()
         # Try site-specific first, then global
-        env_key = f"TESTERKIT_UUT_SERIAL_SITE_{site_index}"
+        env_key = f"TESTERKIT_UUT_SERIAL_NUMBER_SITE_{site_index}"
         serial = (
             os.environ.get(env_key, "").strip()
-            or os.environ.get("TESTERKIT_UUT_SERIAL", "").strip()
+            or os.environ.get("TESTERKIT_UUT_SERIAL_NUMBER", "").strip()
         )
 
         if not serial:
             raise UUTProviderError(
                 f"No UUT serial in environment for site {site_index}. "
-                f"Set {env_key} or TESTERKIT_UUT_SERIAL."
+                f"Set {env_key} or TESTERKIT_UUT_SERIAL_NUMBER."
             )
 
         return UUT(

@@ -41,7 +41,7 @@ When runs are refused, `testerkit runs` prints a line for each cause under the l
 The detail for `Not added` can be, with the path shortened:
 
 - **`permission denied`, `in use by another program` or `network share or cloud sync unavailable`.** TesterKit first tries for about a minute before it refuses the run. For at least a week after that, it tries again by itself when its [background service](background-services.md) for runs starts. Later, use **Try adding again**.
-- **`run a05bddaa-bfaa is already stored from 2026-12-26/20261226T034119Z_a05bddaa_SN001.parquet; remove one copy`.** The same run is there twice, for example because a file was copied by hand. The run is in your list from the other file. Delete the copy that is not in the list. The message names the one that is.
+- **`run a05bddaa-bfaa is in two files, 2026-12-26/20261226T034119Z_a05bddaa_SN001.parquet and 2026-12-27/20261226T034119Z_a05bddaa_SN001.parquet; remove one copy`.** The same run is there twice, for example because a file was copied by hand. The run is in your list from the first file named. Delete the second one.
 
 ## Runs that are not saved
 
@@ -78,7 +78,7 @@ testerkit runs add-again
 ```text
 f631fd74 SN005: now listed
 f3cf8156 SN004: file no longer on disk, removed from the list
-a05bddaa-bfaa SN001: still not shown: run a05bddaa-bfaa is already stored from 2026-12-26/20261226T034119Z_a05bddaa_SN001.parquet; remove one copy
+a05bddaa-bfaa SN001: still not shown: run a05bddaa-bfaa is in two files, 2026-12-26/20261226T034119Z_a05bddaa_SN001.parquet and 2026-12-27/20261226T034119Z_a05bddaa_SN001.parquet; remove one copy
 72582698-740a SN002: still not shown: [runs] schema version '0.1': unsupported schema version (known: 0.2)
 bea87d45-9a16 SN003: still not shown: [runs] schema version '0.3': unsupported schema version (known: 0.2)
 1 added, 3 still not shown, 1 no longer on disk.
@@ -86,7 +86,7 @@ bea87d45-9a16 SN003: still not shown: [runs] schema version '0.3': unsupported s
 
 "Try adding again" reads files, and writes the file of a run that is not saved. It doesn't repeat a test. You can use it as often as you like: a run that still can't be added stays in the list of refused runs with its current reason.
 
-Agents and programs have the same action in the [MCP tool](../reference/mcp-tools.md) `testerkit_runs` and the [HTTP API](../reference/http-api.md).
+Programs have the same action in the [HTTP API](../reference/http-api.md). An AI assistant can list refused runs with the [MCP tool](../reference/mcp-tools.md) `testerkit_runs`, but the tool doesn't add them again.
 
 ## Related pages
 

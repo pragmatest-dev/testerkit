@@ -53,11 +53,11 @@ You choose the names in these groups and under `signals`. Matching goes by name,
 
 In a part's file, the direction is seen from the part. A 3.3 V rail is an `output` of the part and needs an `input` of the instrument.
 
-A power supply can often measure its own output. Mark such a capability with `readback: true`. The [System designer](../operator-ui/designer.md) then doesn't propose it for a pin. **Matching doesn't read the mark:** it can count a supply's own meter as the instrument that measures a rail.
+A power supply can often measure its own output. Mark such a capability with `readback: true`. The [System designer](../operator-ui/designer.md) then doesn't propose it for a pin. [Matching](matching.md#choice-of-the-instrument) uses it only when nothing else can measure, and says so.
 
 ## Range
 
-`range` is the span from `low` to `high` that the instrument can measure or supply, with both ends included. Without one of them, that side is open. Units are converted: 500 mA in a part is compared with 3 A here.
+`range` is the span from `low` to `high` that the instrument can measure or supply, with both ends included unless a [`comparator`](../limits/comparators.md) leaves one out. Without one of them, that side is open. Units are converted: 500 mA in a part is compared with 3 A here.
 
 If the instrument measures both polarities, write a negative `low`. With `low: 0`, a part's -12 V rail is outside the range.
 
@@ -89,7 +89,7 @@ A band can replace `range`, `accuracy` and `resolution`. What it leaves out come
 
 `channels` at the top of the file lists the instrument's connections. Each has a name and its `terminals`, such as `hi`, `lo` and `sense_hi`, which come from a [fixed list](../reference/instrument-file.md).
 
-`channels` in a capability says which of them have it. `"CH[1:4]"` is short for four names, `CH1` to `CH4`. Matching counts the capability once for each channel, or once if none is given. The names in a capability aren't checked against the list at the top.
+`channels` in a capability says which of them have it. Write one name or a list of names; a range in one text, such as `"CH[1:4]"`, is refused. Matching counts the capability once for each channel, or once if none is given. The names in a capability aren't checked against the list at the top.
 
 ## Related pages
 

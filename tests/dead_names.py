@@ -11,7 +11,60 @@ from __future__ import annotations
 
 import re
 
+# Keys, options and variables that were renamed. tests/test_naming.py looks for these in the code
+# and the examples too.
+RENAMED_NAMES: dict[str, re.Pattern[str]] = {
+    "renamed key 'dimensions' (now 'condition_names')": re.compile(
+        r"""`dimensions:?`|^\s*(?:# )?dimensions:|["']dimensions["']""", re.MULTILINE
+    ),
+    "renamed key 'connector_pin' (now 'connector_pins')": re.compile(r"\bconnector_pin\b"),
+    "renamed duration setting (now ends in '_seconds')": re.compile(
+        r"\b(?:settling_ms|sink_flush_interval|writer_flush_interval|checkpoint_cadence)\b"
+        r"|\bpush_max_wait\b|(?:testerkit_retry\(|retry: \{)[^)}\n]*\bdelay\b"
+    ),
+    "renamed option or variable of a duration (now ends in seconds)": re.compile(
+        r"--(?:live-[a-z-]*(?:-ms|-s)|live-keepalive-after|(?:channel|event)-flush-age)(?![\w-])"
+        r"|testerkit (?:forward|connect)\b[^\n`]*--(?:timeout|interval)(?![\w-])"
+        r"|\bTESTERKIT_(?:LIVE_[A-Z_]*_(?:MS|S)|FORWARD_[A-Z]*_FLUSH_AGE)(?![A-Z_])"
+    ),
+    "renamed serial option (now '-serial-number')": re.compile(
+        r"--(?:uut|fixture|station)-serials?(?![\w-])"
+    ),
+    "renamed station or fixture option (now '-definition')": re.compile(
+        r"--(?:station|fixture)(?![\w-])|fixture check[^\n]*--part(?![\w-])"
+    ),
+    "renamed serial variable (now '_SERIAL_NUMBER')": re.compile(
+        r"\bTESTERKIT_(?:UUT|FIXTURE)_SERIAL(?!_NUMBER)"
+    ),
+    "renamed command 'new-test' (now 'test new')": re.compile(r"(?<![\w-])new-test(?![\w-])"),
+    "renamed command 'daemon' (now 'service')": re.compile(
+        r"testerkit daemon\b|testerkit\" daemon\b"
+    ),
+    "renamed variable of the services (now '_SERVICE_')": re.compile(
+        r"\bTESTERKIT_DAEMON_[A-Z_]+\b|\bTESTERKIT_RUN_ORPHAN_TIMEOUT(?![A-Z_])"
+    ),
+    "renamed result of validate (now 'passed' or 'failed')": re.compile(
+        r"\.yaml (?:OK|FAIL)\b|Literal\[\"OK\", \"FAIL\"\]"
+    ),
+    "renamed 'metrics summary' (now 'metrics yield')": re.compile(
+        r"\bmetrics[ /_]summary\b|testerkit_metrics\(action=\"summary\""
+    ),
+    "renamed policy of a phase (now 'require_…')": re.compile(
+        r"\b(?:verify_limit_configured|unit_serial_recorded|required_inputs_recorded|files_committed"
+        r"|all_steps_selected|fixture_serial_recorded|instruments_in_calibration"
+        r"|measurements_linked_to_spec|bands_covered)\b"
+    ),
+    "removed command 'service restart' (now 'service stop')": re.compile(
+        r"testerkit service restart\b"
+    ),
+}
+
 DEAD_NAMES: dict[str, re.Pattern[str]] = {
+    **RENAMED_NAMES,
+    # A page names the command by its bare word too. The HTTP reference has a key of that name.
+    "renamed 'metrics summary' as a bare word (now 'yield')": re.compile(
+        r"(?<!an object with )`summary(?: --[\w-]+)*`"
+    ),
     "deleted 'testerkit refs' CLI": re.compile(r"testerkit refs\b"),
     "retired 'catalog/' folder (now instruments/)": re.compile(r"(?<![\w/])catalog/"),
     "removed model (fixtures use FixtureDefinition)": re.compile(r"\bFixtureConfig\b"),

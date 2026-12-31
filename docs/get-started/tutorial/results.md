@@ -39,9 +39,9 @@ Step Results:
 
 Measurements:
   i_in: 0.0521 A [passed]  limit <= 0.1
-  v_rail: 3.221 V [failed]  limit 3.234 to 3.366  at vin=4.5
-  v_rail: 3.222 V [failed]  limit 3.234 to 3.366  at vin=5
-  v_rail: 3.223 V [failed]  limit 3.234 to 3.366  at vin=5.5
+  rail_3v3: 3.221 V [failed]  limit 3.234 to 3.366  at vin=4.5
+  rail_3v3: 3.222 V [failed]  limit 3.234 to 3.366  at vin=5
+  rail_3v3: 3.223 V [failed]  limit 3.234 to 3.366  at vin=5.5
 ```
 
 The rail was 11 to 13 mV below its limit at every input voltage, and the input current was normal. To see all runs of one board, use `testerkit runs --uut-serial-number PB-0002`.
@@ -59,7 +59,7 @@ Ctrl-C stops it.
 One failed reading says more beside the others. This command groups the readings of one measurement by input voltage and outcome. Use the date of your first run:
 
 ```bash
-testerkit input-set-cells --step-path rail --measurement-name v_rail --characteristic rail_3v3 --uut-pin VOUT --test-phase production --since 2026-12-26
+testerkit input-set-cells --step-path rail --measurement-name rail_3v3 --characteristic rail_3v3 --uut-pin VOUT --test-phase production --since 2026-12-26
 ```
 
 The first column, `input_set_code`, is a code for the input voltage. `testerkit input-sets`, with the same options up to `--uut-pin`, prints the voltage for each code. These are the two rows for 4.5 V, without that column and some others:
@@ -76,7 +76,7 @@ passed               4  3.31   3.291  3.323  3.234      3.366
 ## Yield
 
 ```bash
-testerkit metrics summary
+testerkit metrics yield
 ```
 
 Without some columns:
@@ -89,7 +89,7 @@ Period       Part             Runs  Pass  Fail    FPY  Final
 - **FPY** is first-pass yield, the share of boards that passed the first time. Three of four did.
 - **Final** is the share that passed in the end. All four did.
 
-The runs from the earlier lessons aren't counted. They are saved as `development`, which is left out as soon as the data has measurements from another phase.
+The runs from the earlier lessons aren't counted. They are saved as `development`, which is left out as soon as the data has a run of another phase.
 
 ## Next steps
 

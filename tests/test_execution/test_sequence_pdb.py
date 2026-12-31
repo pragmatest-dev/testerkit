@@ -70,7 +70,7 @@ def run(
     with pytest.MonkeyPatch.context() as monkeypatch:
         type_in(monkeypatch, typed)
         result = run_pytest(
-            pytester, "-v", "--pdb", "--sequence", "buck", f"--uut-serial={serial}", *args
+            pytester, "-v", "--pdb", "--sequence", "buck", f"--uut-serial-number={serial}", *args
         )
     return result, *read_rows(serial, want=3)
 
@@ -129,7 +129,9 @@ def test_an_error_between_two_steps_runs_cleanup(pytester: pytest.Pytester, hook
         "        raise RuntimeError('broken hook')\n"
     )
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, "--sequence", "buck", f"--uut-serial={serial}", crashes=True)
+    result = run_pytest(
+        pytester, "--sequence", "buck", f"--uut-serial-number={serial}", crashes=True
+    )
     record, rows = read_rows(serial, want=3)
     assert calls(pytester)[-1] == "off"
     assert "rail" not in calls(pytester)
@@ -167,7 +169,9 @@ cleanup:
         "    open('open_step', 'w').write(str(get_current_step() and get_current_step().name))\n"
     )
     serial = uuid.uuid4().hex
-    run_pytest(pytester, "--pdb", "--sequence", "buck", f"--uut-serial={serial}", crashes=True)
+    run_pytest(
+        pytester, "--pdb", "--sequence", "buck", f"--uut-serial-number={serial}", crashes=True
+    )
     assert (pytester.path / "open_step").read_text() == "None"
     record, rows = read_rows(serial, want=2)
     assert outcomes(rows) == {"power_on": "done", "rail": "failed"}
@@ -198,7 +202,7 @@ def test_no_error_between_two_steps_skips_cleanup(pytester: pytest.Pytester, bro
     write(pytester, "test: 'tests/test_rail.py::test_rail'")
     (pytester.path / "conftest.py").write_text("import pytest\n" + broken)
     serial = uuid.uuid4().hex
-    run_pytest(pytester, "--sequence", "buck", f"--uut-serial={serial}", crashes=True)
+    run_pytest(pytester, "--sequence", "buck", f"--uut-serial-number={serial}", crashes=True)
     record, rows = read_rows(serial, want=3)
     assert calls(pytester) == ["on", "off"]
     assert outcomes(rows)["power_off"] == "done"

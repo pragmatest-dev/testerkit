@@ -22,6 +22,7 @@ from testerkit.data._duckdb_flight_server import DuckDBFlightServer
 from testerkit.data.channels.flight_manager import FlightDaemonManager
 from testerkit.data.channels.server import register_channel_hooks
 from testerkit.data.channels.store import ChannelStore
+from testerkit.data.index_wait import INDEX_STATUS_ACTION
 
 
 def daemon_run(channels_dir: Path, host: str, port: int) -> None:
@@ -45,6 +46,8 @@ def daemon_run(channels_dir: Path, host: str, port: int) -> None:
     # server's lock-free do_put (concurrent-write capacity).
     server = DuckDBFlightServer(location, parallel=True)
     register_channel_hooks(server, store)
+    if store._index is not None:
+        server.register_action(INDEX_STATUS_ACTION, store._index.build.action)
     actual_location = f"grpc://{host}:{server.port}"
 
     # Write port file (doubles as ready signal) and PID

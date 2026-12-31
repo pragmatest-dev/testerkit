@@ -193,7 +193,7 @@ cleanup:
 """,
         test_src=SLOW_SUBSCRIBER,
     )
-    result = run_pytest(pytester, "--sequence", "buck", f"--uut-serial={uuid4().hex}")
+    result = run_pytest(pytester, "--sequence", "buck", f"--uut-serial-number={uuid4().hex}")
     assert not (pytester.path / "waited_out").exists()  # the limit interrupted the subscriber
     result.stdout.fnmatch_lines(["*ran past its limit of 1 s*"])
     assert not (pytester.path / "went_on").exists()

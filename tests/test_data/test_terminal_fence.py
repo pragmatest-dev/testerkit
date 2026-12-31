@@ -20,7 +20,7 @@ def _batch(rows: list[tuple[str, str]]) -> pa.Table:
         {
             "id": [f"e{i}" for i in range(len(rows))],
             "session_id": [r[0] for r in rows],
-            "event_type": ["test.measurement"] * len(rows),
+            "event_type": ["measurement.recorded"] * len(rows),
             "occurred_at": pa.array([200] * len(rows), pa.timestamp("us", tz="UTC")),
             "json": [r[1] for r in rows],
         }

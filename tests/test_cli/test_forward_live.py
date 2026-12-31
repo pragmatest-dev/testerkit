@@ -66,11 +66,11 @@ class FakeServer:
 
 
 def _no_floor(kw: dict[str, Any]) -> dict[str, Any]:
-    """Pin ``min_interval_s=0`` unless the test sets it: the default 3.5 s floor is the
+    """Pin ``min_interval_seconds=0`` unless the test sets it: the default 3.5 s floor is the
     subject of its own tests, not of the cadence/cap/backoff ones."""
     settings = kw.get("settings") or LiveSettings()
-    if "min_interval_s" not in settings.model_fields_set:
-        settings = settings.model_copy(update={"min_interval_s": 0.0})
+    if "min_interval_seconds" not in settings.model_fields_set:
+        settings = settings.model_copy(update={"min_interval_seconds": 0.0})
     return {**kw, "settings": settings}
 
 
@@ -149,7 +149,7 @@ def test_changes_during_an_in_flight_push_are_coalesced_into_one_follow_up() -> 
 
 def test_linger_packs_changes_before_sending() -> None:
     clock, server = FakeClock(), FakeServer()
-    pusher = _pusher(clock, server, settings=LiveSettings(linger_ms=200))
+    pusher = _pusher(clock, server, settings=LiveSettings(linger_seconds=0.2))
     _feed(pusher, [run_started(), *_sweep(1)])
     deadline = pusher.tick()
     assert server.pushes == [] and deadline == pytest.approx(0.2)
@@ -183,7 +183,7 @@ def test_keepalive_fires_after_the_quiet_period_and_is_header_only() -> None:
 
 def test_keepalive_is_tunable() -> None:
     clock, server = FakeClock(), FakeServer()
-    pusher = _pusher(clock, server, settings=LiveSettings(keepalive_after_s=10))
+    pusher = _pusher(clock, server, settings=LiveSettings(keepalive_after_seconds=10))
     _feed(pusher, [run_started(), *_sweep(1)])
     pusher.tick()
     clock.t = 10.0
@@ -310,7 +310,7 @@ def test_expensive_projection_sets_a_minimum_gap_of_20x_the_cost() -> None:
     pusher = LivePusher(
         server,
         settings=LiveSettings(
-            max_gate_s=60, min_interval_s=0
+            max_gate_seconds=60, min_interval_seconds=0
         ),  # high cap: this test is about the 20 x gap
         clock=clock,
         perf=lambda: next(perf_calls),
@@ -350,7 +350,7 @@ def _prime(pusher: LivePusher, clock: FakeClock, server: FakeServer, at: float =
     assert len(server.pushes) == 2
 
 
-def test_the_gate_is_capped_at_max_gate_s() -> None:
+def test_the_gate_is_capped_at_max_gate_seconds() -> None:
     """A 0.5 s projection would gate for 10 s; the default 5 s cap wins."""
     clock, server = FakeClock(), FakeServer()
     pusher = _costly_pusher(clock, server, 0.5)
@@ -391,7 +391,7 @@ def test_a_projection_at_or_above_the_cap_leaves_no_wait() -> None:
 
 def test_the_cap_never_shortens_a_retry_backoff() -> None:
     clock, server = FakeClock(), FakeServer()
-    pusher = _costly_pusher(clock, server, 0.5, settings=LiveSettings(max_gate_s=0.1))
+    pusher = _costly_pusher(clock, server, 0.5, settings=LiveSettings(max_gate_seconds=0.1))
     _prime(pusher, clock, server)
     server.fail = True
     clock.t = 2.0
@@ -427,21 +427,26 @@ def test_cpu_share_and_max_gate_resolve_flag_then_env_then_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("TESTERKIT_LIVE_CPU_SHARE", raising=False)
-    monkeypatch.delenv("TESTERKIT_LIVE_MAX_GATE_S", raising=False)
+    monkeypatch.delenv("TESTERKIT_LIVE_MAX_GATE_SECONDS", raising=False)
     d = LiveSettings.resolve()
-    assert (d.cpu_share, d.max_gate_s) == (0.05, 5.0)
+    assert (d.cpu_share, d.max_gate_seconds) == (0.05, 5.0)
     monkeypatch.setenv("TESTERKIT_LIVE_CPU_SHARE", "0.2")
-    monkeypatch.setenv("TESTERKIT_LIVE_MAX_GATE_S", "9")
+    monkeypatch.setenv("TESTERKIT_LIVE_MAX_GATE_SECONDS", "9")
     e = LiveSettings.resolve()
-    assert (e.cpu_share, e.max_gate_s) == (0.2, 9.0)
-    f = LiveSettings.resolve(cpu_share=0.5, max_gate_s=2)
-    assert (f.cpu_share, f.max_gate_s) == (0.5, 2.0)  # flag wins
-    monkeypatch.setenv("TESTERKIT_LIVE_MAX_GATE_S", "junk")
-    assert LiveSettings.resolve().max_gate_s == 5.0
+    assert (e.cpu_share, e.max_gate_seconds) == (0.2, 9.0)
+    f = LiveSettings.resolve(cpu_share=0.5, max_gate_seconds=2)
+    assert (f.cpu_share, f.max_gate_seconds) == (0.5, 2.0)  # flag wins
+    monkeypatch.setenv("TESTERKIT_LIVE_MAX_GATE_SECONDS", "junk")
+    assert LiveSettings.resolve().max_gate_seconds == 5.0
 
 
 def test_cpu_share_and_max_gate_bounds_are_enforced() -> None:
-    for kw in ({"cpu_share": 0}, {"cpu_share": 1.5}, {"max_gate_s": 0}, {"max_gate_s": -1}):
+    for kw in (
+        {"cpu_share": 0},
+        {"cpu_share": 1.5},
+        {"max_gate_seconds": 0},
+        {"max_gate_seconds": -1},
+    ):
         with pytest.raises(ValidationError):
             LiveSettings.model_validate(kw)
     assert LiveSettings(cpu_share=1).cpu_share == 1
@@ -450,13 +455,13 @@ def test_cpu_share_and_max_gate_bounds_are_enforced() -> None:
 def test_forward_has_the_gate_flags() -> None:
     names = {p.name: p for p in forward_cmd.forward.params}
     assert names["live_cpu_share"].opts == ["--live-cpu-share"]
-    assert names["live_max_gate_s"].opts == ["--live-max-gate-s"]
+    assert names["live_max_gate_seconds"].opts == ["--live-max-gate-seconds"]
     out = CliRunner().invoke(main, ["forward", "--help"]).output
-    assert "TESTERKIT_LIVE_CPU_SHARE" in out and "TESTERKIT_LIVE_MAX_GATE_S" in out
+    assert "TESTERKIT_LIVE_CPU_SHARE" in out and "TESTERKIT_LIVE_MAX_GATE_SECONDS" in out
 
 
 def test_default_min_interval_is_a_3_5_second_floor() -> None:
-    assert LiveSettings().min_interval_s == 3.5
+    assert LiveSettings().min_interval_seconds == 3.5
     clock, server = FakeClock(), FakeServer()
     # A fast fold (0.01 s projection, a 0.2 s CPU wait) is held to the 3.5 s floor.
     pusher = LivePusher(
@@ -478,7 +483,7 @@ def test_default_min_interval_is_a_3_5_second_floor() -> None:
 def test_a_zero_min_interval_leaves_the_gate_unchanged(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    assert LiveSettings(min_interval_s=0).min_interval_s == 0
+    assert LiveSettings(min_interval_seconds=0).min_interval_seconds == 0
     clock, server = FakeClock(), FakeServer()
     pusher = _costly_pusher(clock, server, 0.1)  # 2 s gate
     with caplog.at_level("DEBUG", logger=forward_cmd.log.name):
@@ -493,7 +498,7 @@ def test_a_min_interval_above_the_cpu_wait_sets_the_wait(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     clock, server = FakeClock(), FakeServer()
-    pusher = _costly_pusher(clock, server, 0.1, settings=LiveSettings(min_interval_s=3.5))
+    pusher = _costly_pusher(clock, server, 0.1, settings=LiveSettings(min_interval_seconds=3.5))
     with caplog.at_level("DEBUG", logger=forward_cmd.log.name):
         _prime(pusher, clock, server, at=3.5)  # CPU wait 2 s, floor 3.5 s (also after push 1)
     assert "gate_ms=3500.0" in caplog.text
@@ -509,7 +514,7 @@ def test_a_min_interval_above_the_cpu_wait_sets_the_wait(
 
 def test_a_min_interval_below_the_cpu_wait_does_nothing() -> None:
     clock, server = FakeClock(), FakeServer()
-    pusher = _costly_pusher(clock, server, 0.1, settings=LiveSettings(min_interval_s=1.0))
+    pusher = _costly_pusher(clock, server, 0.1, settings=LiveSettings(min_interval_seconds=1.0))
     _prime(pusher, clock, server)  # CPU wait 2 s > floor 1 s
     clock.t = 1.5
     _feed(pusher, _sweep(3)[-3:])
@@ -520,7 +525,7 @@ def test_a_min_interval_below_the_cpu_wait_does_nothing() -> None:
 def test_the_floor_lifts_a_capped_gate_and_still_counts_the_cap() -> None:
     clock, server = FakeClock(), FakeServer()
     pusher = _costly_pusher(
-        clock, server, 0.5, settings=LiveSettings(max_gate_s=1.0, min_interval_s=2.5)
+        clock, server, 0.5, settings=LiveSettings(max_gate_seconds=1.0, min_interval_seconds=2.5)
     )
     _prime(pusher, clock, server, at=2.5)  # uncapped 10 s > cap 1 s: counted; floor 2.5 s wins
     assert pusher.stats.gate_capped == 1
@@ -531,7 +536,7 @@ def test_the_floor_lifts_a_capped_gate_and_still_counts_the_cap() -> None:
 
 def test_a_lone_change_after_a_quiet_period_goes_out_immediately() -> None:
     clock, server = FakeClock(), FakeServer()
-    pusher = _pusher(clock, server, settings=LiveSettings(min_interval_s=30))
+    pusher = _pusher(clock, server, settings=LiveSettings(min_interval_seconds=30))
     _feed(pusher, [run_started(), *_sweep(1)])
     pusher.tick()
     assert len(server.pushes) == 1  # the first push is not delayed
@@ -551,7 +556,7 @@ def test_a_lone_change_after_a_quiet_period_goes_out_immediately() -> None:
 def test_the_floor_never_shortens_a_retry_backoff() -> None:
     clock, server = FakeClock(), FakeServer()
     pusher = _costly_pusher(
-        clock, server, 0.5, settings=LiveSettings(max_gate_s=0.1, min_interval_s=0.1)
+        clock, server, 0.5, settings=LiveSettings(max_gate_seconds=0.1, min_interval_seconds=0.1)
     )
     _prime(pusher, clock, server)
     server.fail = True
@@ -569,7 +574,7 @@ def test_the_floor_never_shortens_a_retry_backoff() -> None:
 
 def test_run_ended_bypasses_the_floor() -> None:
     clock, server = FakeClock(), FakeServer()
-    pusher = _pusher(clock, server, settings=LiveSettings(min_interval_s=1000))
+    pusher = _pusher(clock, server, settings=LiveSettings(min_interval_seconds=1000))
     _feed(pusher, [run_started(), *_sweep(1)])
     pusher.tick()
     assert len(server.pushes) == 1
@@ -584,40 +589,42 @@ def test_run_ended_bypasses_the_floor() -> None:
 def test_min_interval_resolves_flag_then_env_then_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.delenv("TESTERKIT_LIVE_MIN_INTERVAL_S", raising=False)
-    assert LiveSettings.resolve().min_interval_s == 3.5
-    monkeypatch.setenv("TESTERKIT_LIVE_MIN_INTERVAL_S", "2.5")
-    assert LiveSettings.resolve().min_interval_s == 2.5
-    assert LiveSettings.resolve(min_interval_s=1.0).min_interval_s == 1.0  # flag wins
-    assert LiveSettings.resolve(min_interval_s=0).min_interval_s == 0  # explicit 0 beats env
-    monkeypatch.setenv("TESTERKIT_LIVE_MIN_INTERVAL_S", "junk")
-    assert LiveSettings.resolve().min_interval_s == 3.5  # junk falls through to the default
+    monkeypatch.delenv("TESTERKIT_LIVE_MIN_INTERVAL_SECONDS", raising=False)
+    assert LiveSettings.resolve().min_interval_seconds == 3.5
+    monkeypatch.setenv("TESTERKIT_LIVE_MIN_INTERVAL_SECONDS", "2.5")
+    assert LiveSettings.resolve().min_interval_seconds == 2.5
+    assert LiveSettings.resolve(min_interval_seconds=1.0).min_interval_seconds == 1.0  # flag wins
+    assert (
+        LiveSettings.resolve(min_interval_seconds=0).min_interval_seconds == 0
+    )  # explicit 0 beats env
+    monkeypatch.setenv("TESTERKIT_LIVE_MIN_INTERVAL_SECONDS", "junk")
+    assert LiveSettings.resolve().min_interval_seconds == 3.5  # junk falls through to the default
 
 
 def test_min_interval_bound_rejects_negative_and_the_flag_exists() -> None:
     with pytest.raises(ValidationError):
-        LiveSettings.model_validate({"min_interval_s": -1})
-    assert LiveSettings(min_interval_s=0).min_interval_s == 0
+        LiveSettings.model_validate({"min_interval_seconds": -1})
+    assert LiveSettings(min_interval_seconds=0).min_interval_seconds == 0
     names = {p.name: p for p in forward_cmd.forward.params}
-    assert names["live_min_interval_s"].opts == ["--live-min-interval-s"]
+    assert names["live_min_interval_seconds"].opts == ["--live-min-interval-seconds"]
     out = CliRunner().invoke(main, ["forward", "--help"]).output
-    assert "TESTERKIT_LIVE_MIN_INTERVAL_S" in out
+    assert "TESTERKIT_LIVE_MIN_INTERVAL_SECONDS" in out
 
 
 def test_explicit_zero_linger_is_honoured_over_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_MS", "300")
-    assert LiveSettings.resolve(linger_ms=0).linger_ms == 0
-    assert LiveSettings.resolve().linger_ms == 300
-    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_MS", "0")
-    assert LiveSettings.resolve().linger_ms == 0
-    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_MS", "junk")
-    assert LiveSettings.resolve().linger_ms == 0  # default
+    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_SECONDS", "0.3")
+    assert LiveSettings.resolve(linger_seconds=0).linger_seconds == 0
+    assert LiveSettings.resolve().linger_seconds == 0.3
+    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_SECONDS", "0")
+    assert LiveSettings.resolve().linger_seconds == 0
+    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_SECONDS", "junk")
+    assert LiveSettings.resolve().linger_seconds == 0  # default
 
 
 def test_run_ended_pushes_the_final_state_immediately() -> None:
     """RunEnded bypasses linger and gates: the ended header goes out on the same tick."""
     clock, server = FakeClock(), FakeServer()
-    pusher = _pusher(clock, server, settings=LiveSettings(linger_ms=5000))
+    pusher = _pusher(clock, server, settings=LiveSettings(linger_seconds=5))
     _feed(pusher, representative_events(ended=False))
     pusher.tick()
     assert server.pushes == []  # lingering
@@ -656,16 +663,16 @@ def test_materialized_flushes_the_ended_state_then_evicts() -> None:
 
 def test_settings_resolve_flag_then_env_then_default(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
-        "TESTERKIT_LIVE_LINGER_MS",
+        "TESTERKIT_LIVE_LINGER_SECONDS",
         "TESTERKIT_LIVE_MAX_IN_FLIGHT",
-        "TESTERKIT_LIVE_KEEPALIVE_AFTER_S",
+        "TESTERKIT_LIVE_KEEPALIVE_AFTER_SECONDS",
         "TESTERKIT_LIVE_CHUNK_MAX_BYTES",
         "TESTERKIT_LIVE_MAX_WRITES_PER_PUSH",
         "TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH",
     ):
         monkeypatch.delenv(name, raising=False)
     d = LiveSettings.resolve()
-    assert (d.linger_ms, d.max_in_flight, d.keepalive_after_s) == (0, 1, 45)
+    assert (d.linger_seconds, d.max_in_flight, d.keepalive_after_seconds) == (0, 1, 45)
     assert d.vector_bucket_width == 16
     assert LiveSettings.resolve(vector_bucket_width=4).vector_bucket_width == 4
     monkeypatch.setenv("TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH", "8")
@@ -674,13 +681,15 @@ def test_settings_resolve_flag_then_env_then_default(monkeypatch: pytest.MonkeyP
     monkeypatch.setenv("TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH", "0")
     assert LiveSettings.resolve().vector_bucket_width == 16  # non-positive falls through
     monkeypatch.delenv("TESTERKIT_LIVE_VECTOR_BUCKET_WIDTH")
-    monkeypatch.setenv("TESTERKIT_LIVE_KEEPALIVE_AFTER_S", "20")
-    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_MS", "junk")
+    monkeypatch.setenv("TESTERKIT_LIVE_KEEPALIVE_AFTER_SECONDS", "20")
+    monkeypatch.setenv("TESTERKIT_LIVE_LINGER_SECONDS", "junk")
     monkeypatch.setenv("TESTERKIT_LIVE_MAX_WRITES_PER_PUSH", "9999")
     e = LiveSettings.resolve()
-    assert e.keepalive_after_s == 20 and e.linger_ms == 0 and e.max_writes_per_push == 400
-    assert LiveSettings.resolve(keepalive_after=7).keepalive_after_s == 7
-    assert LiveSettings.resolve(keepalive_after=-1).keepalive_after_s == 20
+    assert (
+        e.keepalive_after_seconds == 20 and e.linger_seconds == 0 and e.max_writes_per_push == 400
+    )
+    assert LiveSettings.resolve(keepalive_after_seconds=7).keepalive_after_seconds == 7
+    assert LiveSettings.resolve(keepalive_after_seconds=-1).keepalive_after_seconds == 20
 
 
 def test_the_vector_bucket_width_sets_how_many_chunk_docs_a_sweep_sends() -> None:
@@ -712,7 +721,7 @@ def test_chunk_settings_split_a_large_change_set() -> None:
 
 def test_loop_sleeps_until_an_event_with_no_timer_when_idle() -> None:
     server = FakeServer()
-    pusher = LivePusher(server, settings=LiveSettings(min_interval_s=0))
+    pusher = LivePusher(server, settings=LiveSettings(min_interval_seconds=0))
     pusher.start()
     try:
         time.sleep(0.3)
@@ -744,7 +753,7 @@ class _FakeEventStore:
 
 def test_thread_attaches_with_unmaterialized_replay_and_pushes() -> None:
     server, store = FakeServer(), _FakeEventStore()
-    pusher = LivePusher(server, settings=LiveSettings(min_interval_s=0))
+    pusher = LivePusher(server, settings=LiveSettings(min_interval_seconds=0))
     pusher.start(lambda: store)  # type: ignore[arg-type,return-value]
     try:
         deadline = time.monotonic() + 5
@@ -771,7 +780,7 @@ def test_attach_failure_does_not_raise(monkeypatch: pytest.MonkeyPatch) -> None:
             raise RuntimeError("no events daemon")
         return _FakeEventStore()
 
-    pusher = LivePusher(FakeServer(), settings=LiveSettings(min_interval_s=0))
+    pusher = LivePusher(FakeServer(), settings=LiveSettings(min_interval_seconds=0))
     pusher.start(factory)
     try:
         deadline = time.monotonic() + 5
@@ -939,7 +948,7 @@ def test_the_projection_connection_is_shared_and_reopened_after_an_error(
 
 def test_the_connection_is_opened_and_closed_on_the_pusher_thread() -> None:
     server = FakeServer()
-    pusher = LivePusher(server, settings=LiveSettings(min_interval_s=0))
+    pusher = LivePusher(server, settings=LiveSettings(min_interval_seconds=0))
     seen: dict[str, list[str]] = {"open": [], "close": []}
     real_connection, real_drop = pusher._connection, pusher._drop_connection
 

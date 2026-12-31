@@ -189,7 +189,7 @@ def test_a_step_that_runs_out_of_time_is_errored_naming_the_step_and_the_limit(
     message = next(r.message for r in rows if r.step_name == "a")
     assert message is not None and "'a'" in message and "1 s" in message
     assert "timeout_seconds" in message
-    assert (next(r.duration_s for r in rows if r.step_name == "a") or 0) < 20
+    assert (next(r.duration_seconds for r in rows if r.step_name == "a") or 0) < 20
     assert run_row.message == "run stopped after `a` errored (on_error: stop)"
 
 

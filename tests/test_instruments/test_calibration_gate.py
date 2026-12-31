@@ -1,4 +1,4 @@
-"""The calibration gate (L8-6): a phase that requires ``instruments_in_calibration`` connects
+"""The calibration gate (L8-6): a phase that requires ``require_calibration`` connects
 every real instrument before step 1 and stops when one is not in calibration; otherwise the
 same findings are a warning.
 """
@@ -14,7 +14,7 @@ import pytest
 
 from testerkit.config_errors import ConfigError, ConfigWarning
 from testerkit.execution.phase_policy import (
-    RequirementInForce,
+    PolicyInForce,
     enforce_calibration,
     project_file,
 )
@@ -46,7 +46,7 @@ def _record(
     return InstrumentRecord(
         role=role,
         resource_name="R",
-        calibration=CalibrationInfo(due_date=due) if due else CalibrationInfo(),
+        calibration=CalibrationInfo(due=due) if due else CalibrationInfo(),
         reported_cal_due=reported,
         identity_reported=identity,
         mocked=mocked,
@@ -88,14 +88,12 @@ class TestProblems:
 
 
 class TestEnforce:
-    _REQUIREMENT = RequirementInForce(name="instruments_in_calibration")
+    _REQUIREMENT = PolicyInForce(name="require_calibration")
 
     def test_every_failing_role_is_listed_with_its_reason_and_the_requirement(self) -> None:
         from pathlib import Path
 
-        requirement = RequirementInForce(
-            name="instruments_in_calibration", file=Path("testerkit.yaml"), line=6
-        )
+        requirement = PolicyInForce(name="require_calibration", file=Path("testerkit.yaml"), line=6)
         records = {
             "dmm": _record("dmm"),
             "psu": _record("psu", due=_PAST),
@@ -107,7 +105,7 @@ class TestEnforce:
         assert "dmm: no calibration record" in text
         assert f"psu: calibration past due ({_PAST})" in text
         assert "scope" not in text
-        assert "requirement 'instruments_in_calibration' (testerkit.yaml:6)" in text
+        assert "policy 'require_calibration' (testerkit.yaml:6)" in text
 
     def test_nothing_wrong_passes(self) -> None:
         enforce_calibration({"dmm": _record(due=_FUTURE)}, self._REQUIREMENT, "production")
@@ -174,7 +172,7 @@ def _project(
 ) -> None:
     pytester.makeini(_INI)
     (pytester.path / "drivers.py").write_text(_DRIVERS)
-    policy = "phases:\n  development:\n    instruments_in_calibration: true\n" if require else ""
+    policy = "phases:\n  development:\n    require_calibration: true\n" if require else ""
     (pytester.path / "testerkit.yaml").write_text(f"name: demo\n{policy}")
     (pytester.path / "instruments").mkdir()
     (pytester.path / "instruments" / "acme_m1.yaml").write_text(
@@ -203,11 +201,11 @@ def test_a_required_run_stops_before_step_one_when_a_role_has_no_record(
     pytester: pytest.Pytester,
 ) -> None:
     _project(pytester, require=True)
-    result = run_pytest(pytester, "--station=bench")
+    result = run_pytest(pytester, "--station-definition=bench")
     text = "\n".join(result.outlines + result.errlines)
     assert result.ret != 0
     assert "dmm: no calibration record" in text
-    assert "requirement 'instruments_in_calibration' (testerkit.yaml:4)" in text
+    assert "policy 'require_calibration' (testerkit.yaml:4)" in text
     assert (pytester.path / "connected.txt").exists()  # it was connected to find out
     assert not (pytester.path / "ran.txt").exists()  # no step ran
     assert "passed" not in result.outlines[-1] and "error" not in result.outlines[-1]
@@ -220,14 +218,14 @@ def test_a_reported_date_alone_does_not_satisfy_a_required_run(
     (pytester.path / "drivers.py").write_text(
         _DRIVERS.replace('serial = "SN-1"', f'serial = "SN-1"\n    cal_due = "{_FUTURE}"')
     )
-    result = run_pytest(pytester, "--station=bench")
+    result = run_pytest(pytester, "--station-definition=bench")
     assert result.ret != 0
     assert "dmm: no calibration record" in "\n".join(result.outlines + result.errlines)
 
 
 def test_a_past_due_asset_stops_the_run(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True, asset_due=str(_PAST))
-    result = run_pytest(pytester, "--station=bench")
+    result = run_pytest(pytester, "--station-definition=bench")
     assert result.ret != 0
     assert f"calibration past due ({_PAST})" in "\n".join(result.outlines + result.errlines)
 
@@ -247,7 +245,7 @@ def test_a_lookup_by_name_meets_the_same_requirement(
         "    Path('ran.txt').write_text('x')\n"
     )
 
-    result = run_pytest(pytester, "--station=bench")
+    result = run_pytest(pytester, "--station-definition=bench")
 
     text = "\n".join(result.outlines + result.errlines)
     assert result.ret != 0
@@ -259,13 +257,13 @@ def test_a_lookup_by_name_meets_the_same_requirement(
 
 def test_an_asset_in_calibration_lets_the_run_through(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True, asset_due=str(_FUTURE))
-    result = run_pytest(pytester, "--station=bench")
+    result = run_pytest(pytester, "--station-definition=bench")
     result.assert_outcomes(passed=2)
 
 
 def test_not_required_it_is_a_warning_and_the_run_goes_on(pytester: pytest.Pytester) -> None:
     _project(pytester, require=False, asset_due=str(_PAST))
-    result = run_pytest(pytester, "--station=bench")
+    result = run_pytest(pytester, "--station-definition=bench")
     result.assert_outcomes(passed=2, warnings=1)
     assert f"dmm: calibration past due ({_PAST})" in result.stdout.str()
 
@@ -273,27 +271,27 @@ def test_not_required_it_is_a_warning_and_the_run_goes_on(pytester: pytest.Pytes
 def test_not_required_a_missing_record_is_a_warning_too(pytester: pytest.Pytester) -> None:
     _project(pytester, require=False)
     (pytester.path / "test_x.py").write_text("def test_x(dmm):\n    assert dmm is not None\n")
-    result = run_pytest(pytester, "--station=bench")
+    result = run_pytest(pytester, "--station-definition=bench")
     result.assert_outcomes(passed=1, warnings=1)
     assert "dmm: no calibration record" in result.stdout.str()
 
 
 def test_a_mocked_role_is_never_judged(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True, mock=True)
-    result = run_pytest(pytester, "--station=bench")
+    result = run_pytest(pytester, "--station-definition=bench")
     result.assert_outcomes(passed=2)
     assert not (pytester.path / "connected.txt").exists()
 
 
 def test_mock_instruments_skips_the_gate(pytester: pytest.Pytester) -> None:
     _project(pytester, require=True)
-    result = run_pytest(pytester, "--station=bench", "--mock-instruments")
+    result = run_pytest(pytester, "--station-definition=bench", "--mock-instruments")
     result.assert_outcomes(passed=2)
 
 
 def test_a_profile_cannot_carry_the_requirement() -> None:
-    with pytest.raises(Exception, match="instruments_in_calibration|extra"):
-        ProfileConfig.model_validate({"instruments_in_calibration": False})
+    with pytest.raises(Exception, match="require_calibration|extra"):
+        ProfileConfig.model_validate({"require_calibration": False})
 
 
 class _Shared:
@@ -351,7 +349,7 @@ class TestSharedRoles:
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config, token = self._config(
-            tmp_path, "production", "    instruments_in_calibration: true\n", monkeypatch
+            tmp_path, "production", "    require_calibration: true\n", monkeypatch
         )
         try:
             driver = _Shared()
@@ -365,7 +363,7 @@ class TestSharedRoles:
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config, token = self._config(
-            tmp_path, "production", "    instruments_in_calibration: true\n", monkeypatch
+            tmp_path, "production", "    require_calibration: true\n", monkeypatch
         )
         try:
             config._phase = "development"
@@ -379,7 +377,7 @@ class TestSharedRoles:
         self, tmp_path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         config, token = self._config(
-            tmp_path, "production", "    unit_serial_recorded: true\n", monkeypatch
+            tmp_path, "production", "    require_uut_serial_number: true\n", monkeypatch
         )
         try:
             driver = _Shared()

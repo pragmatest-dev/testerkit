@@ -12,6 +12,7 @@ from typing import Any, Generic, TypeVar
 from pydantic import BaseModel, Field, ValidationError
 
 from testerkit.config_errors import ConfigError, ImpossibleValue
+from testerkit.data.index_wait import IndexNotReadyError
 
 _T = TypeVar("_T")
 
@@ -85,6 +86,28 @@ def _located(loc: str | None, field: str | None, given: object) -> str | None:
     if not under and (loc == field or loc.endswith(f".{field}")):
         return loc
     return f"{loc}.{field}"
+
+
+def warning_line(problem: str, fix: str, place: str | None = None) -> str:
+    """The ``warning:`` line that ``validate`` prints; *place* for a text that does not name it."""
+    where = f"{place}: " if place else ""
+    joint = ". " if fix[:1].isupper() else "; "
+    return f"warning: {where}{problem}{joint}{fix}"
+
+
+class FileWarning(BaseModel):
+    """What ``validate`` warns of in a file that it does not refuse."""
+
+    file: str = Field(description="Path of the file.")
+    field: str | None = Field(
+        default=None, description="Key the warning is about, such as `steps.rail`."
+    )
+    problem: str = Field(description="What is worth a look.")
+    fix: str = Field(description="What to do about it.")
+
+    def line(self, *, with_field: bool = False) -> str:
+        """The line ``validate`` prints; *with_field* for a text that does not name its place."""
+        return warning_line(self.problem, self.fix, self.field if with_field else None)
 
 
 class ConfigProblem(BaseModel):
@@ -161,6 +184,28 @@ class DefinitionProblemResponse(BaseModel):
 
     def body(self) -> dict[str, Any]:
         """The JSON body: ``problems`` appears only when a config file is the cause."""
+        return self.model_dump(mode="json", exclude_none=True)
+
+
+class IndexNotReadyResponse(BaseModel):
+    """RFC 9457 body for a query of an index that is still being built (HTTP 503)."""
+
+    type: str = Field(default="index-not-ready", description="Kind of problem, as a short name.")
+    title: str = Field(
+        default="The index is being built", description="Summary of the kind of problem."
+    )
+    status: int = Field(default=503, description="HTTP status of the answer.")
+    detail: str = Field(description="What is wrong in this case.")
+    files_read: int = Field(description="Files that the index has read.")
+    files_total: int | None = Field(
+        default=None, description="Files that it has to read; left out while they are listed."
+    )
+
+    @classmethod
+    def from_error(cls, exc: IndexNotReadyError) -> IndexNotReadyResponse:
+        return cls(detail=str(exc), files_read=exc.files_read, files_total=exc.files_total)
+
+    def body(self) -> dict[str, Any]:
         return self.model_dump(mode="json", exclude_none=True)
 
 

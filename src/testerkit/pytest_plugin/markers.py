@@ -112,6 +112,9 @@ REPLACED_MARKS: pytest.StashKey[dict[str, list[pytest.Mark]]] = pytest.StashKey(
 # replaces the one in a ``verify`` call.
 FILE_LIMITS: pytest.StashKey[frozenset[str]] = pytest.StashKey()
 
+# The names whose limit on this item is one from the top of its sequence.
+DEFAULT_LIMITS: pytest.StashKey[frozenset[str]] = pytest.StashKey()
+
 # By name, what each file layer states for a limit of this item, the replaced ones too. A merged
 # marker holds the last one only, and the units of them all count.
 FILE_LAYERS: pytest.StashKey[dict[str, list[MeasurementLimitConfig | None]]] = pytest.StashKey()

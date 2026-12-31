@@ -185,7 +185,7 @@ class TestSessionStart:
             _DMM,
         )
 
-        result = pytester.runpytest("--fixture=bench", "--station=bench_01")
+        result = pytester.runpytest("--fixture-definition=bench", "--station-definition=bench_01")
 
         assert result.ret == pytest.ExitCode.USAGE_ERROR
         output = result.stdout.str() + result.stderr.str()
@@ -198,7 +198,7 @@ class TestSessionStart:
             _DMM,
         )
 
-        result = pytester.runpytest("--fixture=bench", "--station=bench_01")
+        result = pytester.runpytest("--fixture-definition=bench", "--station-definition=bench_01")
 
         assert result.ret == pytest.ExitCode.USAGE_ERROR
         assert "TP_NOPE" in result.stdout.str() + result.stderr.str()
@@ -210,7 +210,7 @@ class TestSessionStart:
             _DMM,
         )
 
-        result = pytester.runpytest("--fixture=bench", "--station=bench_01")
+        result = pytester.runpytest("--fixture-definition=bench", "--station-definition=bench_01")
 
         assert result.ret == pytest.ExitCode.OK, result.stdout.str()
 
@@ -224,7 +224,9 @@ class TestSessionStart:
             _DMM,
         )
 
-        result = pytester.runpytest("--fixture=bench", "--station=bench_01", "--mock-instruments")
+        result = pytester.runpytest(
+            "--fixture-definition=bench", "--station-definition=bench_01", "--mock-instruments"
+        )
 
         assert result.ret != pytest.ExitCode.OK
         assert "scope" in result.stdout.str() + result.stderr.str()

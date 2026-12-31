@@ -4,8 +4,17 @@ Code:
 - src/testerkit/ui/pages/results/detail.py
 - src/testerkit/ui/components/artifact_grid.py
 - src/testerkit/ui/components/execution_gantt.py
-Decisions: Y150, Y255
+- src/testerkit/ui/pages/results/configuration.py
+- src/testerkit/config_versions.py
+Decisions: Y150, Y255, Y398
 Claims:
+- All versions of: results/configuration.py, _section_panel
+- the Configuration tab's lines, their words and order: src/testerkit/ui/pages/results/configuration.py, _STATES, _section_row, _code_row, _command_row; src/testerkit/config_versions.py, load_run_configuration
+- the last commit and the differing settings: src/testerkit/config_versions.py, last_change, setting_changes
+- compared in the folder serve was started in: src/testerkit/ui/pages/results/configuration.py, _load (served_project_root)
+- what cannot be read: src/testerkit/ui/pages/results/configuration.py, _problem_text, _empty_card
+- symlinks, shallow clones, hidden values, another file (asset): src/testerkit/config_versions.py, _follow, last_change, _Comparison, _compare, _asset_file
+- a live run and Try again: src/testerkit/ui/pages/results/configuration.py, load_configuration
 - tabs, Live, the Show filter: src/testerkit/ui/pages/results/detail.py, result_detail_page, _normalize_show
 - Saved opens the step's files or captures: src/testerkit/ui/pages/results/detail.py, show_saved
 - Sites: src/testerkit/ui/pages/results/detail.py, _chosen_runs, _render_site_filter

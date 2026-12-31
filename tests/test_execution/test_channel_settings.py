@@ -16,7 +16,7 @@ def test_a_pytest_run_uses_the_channel_settings_of_the_project(pytester: pytest.
     pytester.makeini(INI)
     (pytester.path / "testerkit.yaml").write_text(
         f"name: demo\ndata_dir: {data_dir.as_posix()}\n"
-        "channels:\n  writer_flush_threshold: 3\n  writer_flush_interval: 60\n"
+        "channels:\n  writer_flush_threshold: 3\n  writer_flush_interval_seconds: 60\n"
     )
     pytester.makepyfile(
         test_inner=f"""

@@ -288,7 +288,7 @@ def test_include_mixed_types_in_the_picked_set_is_a_clear_error(mixed_type_part:
         with pytest.raises(IncludeFieldTypeError, match="value_type"):
             q.input_set_values(_request(mixed_type_part, code, include=[FieldRef.output("flag")]))
         rows = q.input_set_values(
-            _request(mixed_type_part, code, include=[FieldRef.output("flag", "scalar:float")])
+            _request(mixed_type_part, code, include=[FieldRef.output("flag", "float")])
         )
     assert sorted(r.outputs["flag"] for r in rows if r.outputs["flag"] is not None) == [1.5]
 

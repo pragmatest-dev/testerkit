@@ -46,7 +46,7 @@ CHANNEL_FIELDS = {
     "channel_id",
     "session_id",
     "wiring",
-    "site",
+    "site_index",
     "value_type",
     "unit",
     "hostname",
@@ -60,16 +60,16 @@ CHUNK_FIELDS = {
     "channel_id",
     "session_id",
     "wiring",
-    "site",
+    "site_index",
     "lo",
     "hi",
     "sample_offset",
     "received_at",
     "sampled_at",
     "value",
-    "source_method",
+    "driver_method",
     "unit",
-    "sample_interval",
+    "sample_interval_seconds",
 }
 
 
@@ -115,11 +115,11 @@ def _registry_row(channel: str = "ch0", session: str = "s1", **over: Any) -> dic
         "channel_id": channel,
         "session_id": session,
         "hostname": "bench-1",
-        "value_type": "scalar:float",
+        "value_type": "float",
         "instrument_role": "dmm",
         "instrument_resource_name": "GPIB::1",
         "unit": "V",
-        "first_seen": T0,
+        "first_seen_at": T0,
         "last_updated": T0,
     }
     row.update(over)
@@ -137,7 +137,7 @@ def _batch(
     session: str | None = "s1",
     value: Any = None,
     wiring: str = _WIRING,
-    site: str = "",
+    site_index: int | None = None,
 ) -> pa.RecordBatch:
     samples = [
         ChannelSample(
@@ -145,15 +145,15 @@ def _batch(
             received_at=T0 + timedelta(milliseconds=i),
             sampled_at=T0 + timedelta(milliseconds=i, microseconds=5) if i % 2 else None,
             value=float(i) if value is None else value,
-            source_method="observe",
+            driver_method="observe",
             unit="V",
-            sample_interval=0.001 if i % 3 else None,
+            sample_interval_seconds=0.001 if i % 3 else None,
             session_id=session,
             sample_offset=i,
         )
         for i in offsets
     ]
-    return samples_to_batch(samples, wiring, site)
+    return samples_to_batch(samples, wiring, site_index)
 
 
 def _pusher(
@@ -166,7 +166,7 @@ def _pusher(
 ) -> ChannelsLivePusher:
     # linger 0 unless a test says otherwise: the production default (1 s) would hide the
     # timing these tests exercise (the default has its own test).
-    settings.setdefault("linger_ms", 0.0)
+    settings.setdefault("linger_seconds", 0.0)
     registry_rows = [_registry_row()] if rows is None else rows
     return ChannelsLivePusher(
         server,
@@ -199,9 +199,9 @@ def test_a_chunk_is_the_batch_columns_exactly() -> None:
         "received_at",
         "sampled_at",
         "value",
-        "source_method",
+        "driver_method",
         "unit",
-        "sample_interval",
+        "sample_interval_seconds",
     ):
         assert getattr(chunk, name) == local[name], name
     assert chunk.sample_offset == local["sample_offset"]
@@ -209,8 +209,8 @@ def test_a_chunk_is_the_batch_columns_exactly() -> None:
 
     body = json.loads(push.body())
     assert (
-        set(body) == {"v", "channels", "chunks", "gaps"} and body["v"] == 2
-    )  # (124) bumped the wire
+        set(body) == {"v", "channels", "chunks", "gaps"} and body["v"] == 3
+    )  # 3: site_index and the renamed columns
     assert set(body["chunks"][0]) == CHUNK_FIELDS
     assert set(body["channels"][0]) == CHANNEL_FIELDS
     assert body["chunks"][0]["value"] == local["value"]  # the local JSON text, untouched
@@ -223,8 +223,8 @@ def test_the_descriptor_carries_the_registry_columns_and_the_channel_attributes(
         "channel_id": "ch0",
         "session_id": "s1",
         "wiring": _WIRING,
-        "site": "",
-        "value_type": "scalar:float",
+        "site_index": None,
+        "value_type": "float",
         "unit": None,
         "hostname": "bench-1",
         "instrument_role": "dmm",
@@ -318,7 +318,7 @@ def test_an_unknown_channel_session_refreshes_the_registry_and_attaches_attribut
     pusher = ChannelsLivePusher(
         server,
         Path("unused"),
-        settings=LiveChannelsSettings(linger_ms=0.0),
+        settings=LiveChannelsSettings(linger_seconds=0),
         registry=registry,
         clock=FakeClock(),
         perf=lambda: 0.0,
@@ -336,7 +336,7 @@ def test_samples_wait_for_the_registry_then_go_out_in_order() -> None:
     server = FakeServer()
     clock = FakeClock()
     rows: list[dict[str, Any]] = []
-    pusher = _pusher(server, clock, rows=rows, descriptor_refresh_ms=1000)
+    pusher = _pusher(server, clock, rows=rows, descriptor_refresh_seconds=1)
     pusher.on_batch(_batch(range(0, 3)))
     deadline = pusher.tick()
     assert server.pushes == [] and deadline == pytest.approx(clock.now + 1.0)  # retry deadline
@@ -424,7 +424,7 @@ def test_the_default_doc_cap_is_the_servers() -> None:
 def test_linger_waits_then_packs() -> None:
     server = FakeServer()
     clock = FakeClock()
-    pusher = _pusher(server, clock, linger_ms=500)
+    pusher = _pusher(server, clock, linger_seconds=0.5)
     pusher.on_batch(_batch(range(0, 2)))
     deadline = pusher.tick()
     assert server.pushes == [] and deadline == pytest.approx(clock.now + 0.5)
@@ -485,7 +485,7 @@ def test_overflow_turns_new_samples_into_a_gap_and_counts_them(
     one_row = ChannelsOutbox()
     one_row.add_batch(_batch(range(1)), {_KEY: _descriptor()})
     budget = one_row.buffered_bytes * 3  # room for ~3 samples
-    pusher = _pusher(server, clock, max_buffer_bytes=budget, linger_ms=1000)
+    pusher = _pusher(server, clock, max_buffer_bytes=budget, linger_seconds=1)
     pusher.on_batch(_batch(range(0, 8)))
     with caplog.at_level("WARNING", logger="testerkit.forward"):
         pusher.tick()
@@ -506,47 +506,49 @@ def test_two_streams_of_one_name_are_two_descriptors_chunks_and_gaps() -> None:
     """Y218 (90), (124): each stream (name + wiring) counts its own offsets, has its own
     descriptor, chunks and gaps, and every document names its wiring and site."""
     outbox = ChannelsOutbox()
-    a = _descriptor(instrument_channel="1", uut_pin="TP_A", site="1")
-    b = _descriptor(instrument_channel="2", uut_pin="TP_B", site="2")
-    assert a.wiring != b.wiring and (a.site, b.site) == ("1", "2")
+    a = _descriptor(instrument_channel="1", uut_pin="TP_A", site_index=1)
+    b = _descriptor(instrument_channel="2", uut_pin="TP_B", site_index=2)
+    assert a.wiring != b.wiring and (a.site_index, b.site_index) == (1, 2)
     descriptors = {a.key: a, b.key: b}
     for lo in (0, 3):
         for d in (a, b):
-            batch = _batch(range(lo, lo + 3), wiring=d.wiring, site=d.site)
+            batch = _batch(range(lo, lo + 3), wiring=d.wiring, site_index=d.site_index)
             assert outbox.add_batch(batch, descriptors) == set()
     pushes = [push for push, _ in outbox.pushes()]
     assert sum(push.rows for push in pushes) == 12
     assert [gap for push in pushes for gap in push.gaps] == []
-    assert sorted((d.wiring, d.site) for p in pushes for d in p.channels) == sorted(
-        [(a.wiring, "1"), (b.wiring, "2")]
+    assert sorted((d.wiring, d.site_index) for p in pushes for d in p.channels) == sorted(
+        [(a.wiring, 1), (b.wiring, 2)]
     )
-    assert sorted((c.wiring, c.site, c.lo, c.hi) for p in pushes for c in p.chunks) == sorted(
-        [(a.wiring, "1", 0, 5), (b.wiring, "2", 0, 5)]
+    assert sorted((c.wiring, c.site_index, c.lo, c.hi) for p in pushes for c in p.chunks) == sorted(
+        [(a.wiring, 1, 0, 5), (b.wiring, 2, 0, 5)]
     )
     # A replay is judged per stream: stream A's offsets 0..5 are owed, B's too.
     before = sum(push.rows for push in pushes)
-    outbox.add_batch(_batch(range(0, 3), wiring=a.wiring, site="1"), descriptors)
+    outbox.add_batch(_batch(range(0, 3), wiring=a.wiring, site_index=1), descriptors)
     assert sum(push.rows for push, _ in outbox.pushes()) == before
     # A jump in one stream is that stream's gap alone, carrying its wiring and site.
-    outbox.add_batch(_batch(range(9, 10), wiring=b.wiring, site="2"), descriptors)
-    outbox.add_batch(_batch(range(6, 7), wiring=a.wiring, site="1"), descriptors)
+    outbox.add_batch(_batch(range(9, 10), wiring=b.wiring, site_index=2), descriptors)
+    outbox.add_batch(_batch(range(6, 7), wiring=a.wiring, site_index=1), descriptors)
     gaps = [g for push, _ in outbox.pushes() for g in push.gaps]
-    assert [(g.wiring, g.site, g.lo, g.hi) for g in gaps] == [(b.wiring, "2", 6, 8)]
+    assert [(g.wiring, g.site_index, g.lo, g.hi) for g in gaps] == [(b.wiring, 2, 6, 8)]
 
 
 def test_the_descriptor_wiring_and_site_are_what_the_local_batch_stamps() -> None:
-    row = _registry_row(instrument_channel="1", uut_pin="TP_A", site="3")
+    row = _registry_row(instrument_channel="1", uut_pin="TP_A", site_index=3)
     desc = descriptor_from_registry(row)
-    assert desc.site == "3"
+    assert desc.site_index == 3
     assert desc.wiring == wiring_tag("dmm", "1", "TP_A", "3")
-    assert descriptor_from_registry({**row, "site": ""}).wiring == wiring_tag("dmm", "1", "TP_A")
+    assert descriptor_from_registry({**row, "site_index": None}).wiring == wiring_tag(
+        "dmm", "1", "TP_A"
+    )
     unwired = {**row, "instrument_role": "", "instrument_channel": None, "uut_pin": None}
-    assert descriptor_from_registry({**unwired, "site": ""}).wiring == ""
+    assert descriptor_from_registry({**unwired, "site_index": None}).wiring == ""
 
 
 def test_the_pusher_keys_descriptors_and_attributes_per_stream() -> None:
     server = FakeServer()
-    one, two = (_registry_row(instrument_channel=str(n), site=str(n)) for n in (1, 2))
+    one, two = (_registry_row(instrument_channel=str(n), site_index=n) for n in (1, 2))
     attributes: dict[tuple[str, str], dict[str, Any]] = {
         ("ch0", wiring_tag("dmm", "1", "", "1") or ""): {"gain": 1},
         ("ch0", wiring_tag("dmm", "2", "", "2") or ""): {"gain": 2},
@@ -554,14 +556,14 @@ def test_the_pusher_keys_descriptors_and_attributes_per_stream() -> None:
     pusher = _pusher(server, FakeClock(), rows=[one, two], attributes=attributes)
     for n in (1, 2):
         tag = wiring_tag("dmm", str(n), "", str(n)) or ""
-        pusher.on_batch(_batch(range(3), wiring=tag, site=str(n)))
+        pusher.on_batch(_batch(range(3), wiring=tag, site_index=n))
     pusher.tick()
-    sent = {(d.site, d.wiring): d.attributes for p in server.pushes for d in p.channels}
+    sent = {(d.site_index, d.wiring): d.attributes for p in server.pushes for d in p.channels}
     assert sent == {
-        ("1", wiring_tag("dmm", "1", "", "1")): {"gain": 1},
-        ("2", wiring_tag("dmm", "2", "", "2")): {"gain": 2},
+        (1, wiring_tag("dmm", "1", "", "1")): {"gain": 1},
+        (2, wiring_tag("dmm", "2", "", "2")): {"gain": 2},
     }
-    assert {(c.site, c.wiring) for p in server.pushes for c in p.chunks} == set(sent)
+    assert {(c.site_index, c.wiring) for p in server.pushes for c in p.chunks} == set(sent)
 
 
 # --- sessions -----------------------------------------------------------------
@@ -578,13 +580,13 @@ def test_a_sample_without_a_session_is_skipped_never_sent_as_null(
             "received_at": [T0] * 3,
             "sampled_at": [None] * 3,
             "value": ["1.0", "2.0", "3.0"],
-            "source_method": ["observe"] * 3,
+            "driver_method": ["observe"] * 3,
             "unit": ["V"] * 3,
-            "sample_interval": [None] * 3,
+            "sample_interval_seconds": [None] * 3,
             "session_id": ["s1", None, ""],
             "sample_offset": [0, 1, 2],
             "wiring": [_WIRING] * 3,
-            "site": [""] * 3,
+            "site_index": [None] * 3,
         },
         schema=sample_schema(),
     )
@@ -607,39 +609,45 @@ def test_settings_resolve_flag_then_env_then_default_and_clamp(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     names = (
-        "TESTERKIT_LIVE_CHANNELS_LINGER_MS",
+        "TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS",
         "TESTERKIT_LIVE_CHANNELS_MAX_IN_FLIGHT",
         "TESTERKIT_LIVE_CHANNELS_MAX_WRITES",
         "TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES",
         "TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES",
-        "TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS",
+        "TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS",
     )
     for name in names:
         monkeypatch.delenv(name, raising=False)
     d = LiveChannelsSettings.resolve()
-    assert (d.linger_ms, d.max_in_flight, d.max_writes_per_push) == (1000.0, 1, 400)
+    assert (d.linger_seconds, d.max_in_flight, d.max_writes_per_push) == (1.0, 1, 400)
     assert (d.chunk_max_bytes, d.max_buffer_bytes) == (512 * 1024, 32 * 1024 * 1024)
-    assert d.descriptor_refresh_ms == 1000.0
+    assert d.descriptor_refresh_seconds == 1.0
 
-    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "250")
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS", "0.25")
     monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_MAX_WRITES", "99999")
     monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_CHUNK_MAX_BYTES", "2000000")
     monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_MAX_BUFFER_BYTES", "5000")
-    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_MS", "20")
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_DESCRIPTOR_REFRESH_SECONDS", "0.02")
     env = LiveChannelsSettings.resolve()
-    assert (env.linger_ms, env.max_writes_per_push) == (250.0, 400)
+    assert (env.linger_seconds, env.max_writes_per_push) == (0.25, 400)
     assert (env.chunk_max_bytes, env.max_buffer_bytes) == (512 * 1024, 5000)
-    assert env.descriptor_refresh_ms == 20.0
-    flagged = LiveChannelsSettings.resolve(linger_ms=5, chunk_max_bytes=4096, max_in_flight=3)
-    assert (flagged.linger_ms, flagged.chunk_max_bytes, flagged.max_in_flight) == (5.0, 4096, 3)
-    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "junk")
-    assert LiveChannelsSettings.resolve().linger_ms == 1000.0
+    assert env.descriptor_refresh_seconds == 0.02
+    flagged = LiveChannelsSettings.resolve(
+        linger_seconds=0.005, chunk_max_bytes=4096, max_in_flight=3
+    )
+    assert (flagged.linger_seconds, flagged.chunk_max_bytes, flagged.max_in_flight) == (
+        0.005,
+        4096,
+        3,
+    )
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS", "junk")
+    assert LiveChannelsSettings.resolve().linger_seconds == 1.0
 
 
 def test_the_default_channels_linger_is_one_second() -> None:
     server, clock = FakeServer(), FakeClock()
-    pusher = _pusher(server, clock, linger_ms=1000.0)  # the production default, spelled out
-    assert LiveChannelsSettings().linger_ms == 1000.0
+    pusher = _pusher(server, clock, linger_seconds=1)  # the production default, spelled out
+    assert LiveChannelsSettings().linger_seconds == 1.0
     pusher.on_batch(_batch(range(3)))
     start = clock.now
     deadline = pusher.tick()
@@ -650,10 +658,10 @@ def test_the_default_channels_linger_is_one_second() -> None:
 
 
 def test_explicit_zero_channels_linger_is_honoured(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "300")
-    assert LiveChannelsSettings.resolve(linger_ms=0).linger_ms == 0.0  # flag 0 beats env
-    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_MS", "0")
-    assert LiveChannelsSettings.resolve().linger_ms == 0.0  # env 0 beats the default
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS", "0.3")
+    assert LiveChannelsSettings.resolve(linger_seconds=0).linger_seconds == 0.0  # flag 0 beats env
+    monkeypatch.setenv("TESTERKIT_LIVE_CHANNELS_LINGER_SECONDS", "0")
+    assert LiveChannelsSettings.resolve().linger_seconds == 0.0  # env 0 beats the default
 
 
 def test_post_live_channels_hits_the_live_route(monkeypatch: pytest.MonkeyPatch) -> None:

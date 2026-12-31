@@ -66,7 +66,7 @@ A sequence whose step names a test that doesn't exist is saved, and the answer n
 
 ## Validation
 
-`testerkit_project` with `action="validate"` returns what `testerkit validate --json` prints: each file with its status and errors, and how many passed and failed. Without `path`, or with `.`, it checks the [whole project](../configuration/validation.md#validate-command). With `path`, it checks that file or folder:
+`testerkit_project` with `action="validate"` returns what `testerkit validate --json` prints: each file with its status, errors and [warnings](../configuration/validation.md#validate-command), and how many passed and failed. Without `path`, or with `.`, it checks the [whole project](../configuration/validation.md#validate-command). With `path`, it checks that file or folder:
 
 ```text
 testerkit_project(action="validate", project="/path/to/project")
@@ -103,6 +103,7 @@ The two differ here:
 
 - **One run:** `GET /api/runs/{run_id}` includes the steps and readings. `testerkit_runs` with `action="get"` returns only the facts about the run and TesterKit's [warnings](../data/events.md#warnings) during it, and `testerkit_steps` returns its steps.
 - **Creating a project** is possible only with the tool.
+- **Adding [refused runs](../data/refused-runs.md#adding-again) again** is possible only with the HTTP API.
 
 Each tool that reads results also has a command of the same name. `testerkit history` prints the data of `testerkit_history`, and with `--json` in the form the tool returns.
 
@@ -112,7 +113,7 @@ The server marks `testerkit_run` as a tool that needs your approval for each cal
 
 The approval shows the arguments of the call. Look at `mock_instruments` first: `true` replaces the instruments with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values, and `false` controls the real ones. If it is missing, the project's settings decide.
 
-The server marks the tools that only read, such as `testerkit_steps` and `testerkit_metrics`, so an assistant can tell them from tools that change something. Whether it still asks you depends on the assistant and its settings. Four tools besides `testerkit_run` don't have that mark: `testerkit_project` can change files, `testerkit_prompts` can answer a prompt of a run, `testerkit_discover` contacts instruments, and `testerkit_runs` can add [refused runs](../data/refused-runs.md) again.
+The server marks the tools that only read, such as `testerkit_runs` and `testerkit_metrics`, so an assistant can tell them from tools that change something. Whether it still asks you depends on the assistant and its settings. Three tools besides `testerkit_run` don't have that mark: `testerkit_project` can change files, `testerkit_prompts` can answer a prompt of a run, and `testerkit_discover` contacts instruments.
 
 ## Related pages
 

@@ -45,7 +45,7 @@ def _run_pytest(cwd: Path, *extra_args: str, session: str = "") -> subprocess.Co
         "-m",
         "pytest",
         "--mock-instruments",
-        "--uut-serial=test",
+        "--uut-serial-number=test",
         "--no-cov",
         "-q",
         "--tb=short",

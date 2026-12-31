@@ -60,7 +60,7 @@ class _Store:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         # each reading at a time of its own, in the order written
         self.rows = [
-            {"measurement_timestamp": datetime(2030, 1, 1, 0, at // 60, at % 60, tzinfo=UTC), **r}
+            {"measured_at": datetime(2030, 1, 1, 0, at // 60, at % 60, tzinfo=UTC), **r}
             for at, r in enumerate(rows)
         ]
         self.asked = 0
@@ -378,7 +378,7 @@ def test_the_readings_of_real_runs(
             pytester,
             "--sequence",
             sequence,
-            f"--uut-serial={serial}",
+            f"--uut-serial-number={serial}",
             f"--data-dir={resolve_data_dir(_REPO / 'data')}",
         ).assert_outcomes(passed=3)
     # a run with no sequence, whose step has the name of a sequence step
@@ -434,7 +434,7 @@ def test_the_readings_of_a_real_retried_run(
         pytester,
         "--sequence",
         sequence,
-        f"--uut-serial={uuid.uuid4().hex}",
+        f"--uut-serial-number={uuid.uuid4().hex}",
         f"--data-dir={resolve_data_dir(_REPO / 'data')}",
     )
     monkeypatch.chdir(_REPO)

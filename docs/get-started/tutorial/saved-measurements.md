@@ -32,10 +32,10 @@ def test_rail(supply, dmm, verify, vin):
     supply.set_voltage(vin)
     supply.enable_output()
     time.sleep(0.5)  # until the rail has settled
-    verify("v_rail", dmm.measure_dc_voltage(), limit=V_RAIL)
+    verify("rail_3v3", dmm.measure_dc_voltage(), limit=V_RAIL)
 ```
 
-`"v_rail"` is the name of the measurement. The limit passes from `low` to `high`, both ends included. `I_IN` has no low end, so any lower current passes.
+`"rail_3v3"` is the name of the measurement. The limit passes from `low` to `high`, both ends included. `I_IN` has no low end, so any lower current passes.
 
 ## Saved reading
 
@@ -49,9 +49,9 @@ testerkit show <run id>
 ```text
 Measurements:
   i_in: 0.05 A [passed]  limit <= 0.1
-  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=4.5
-  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5
-  v_rail: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5.5
+  rail_3v3: 3.31 V [passed]  limit 3.2 to 3.4  at vin=4.5
+  rail_3v3: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5
+  rail_3v3: 3.31 V [passed]  limit 3.2 to 3.4  at vin=5.5
 ```
 
 A [measurement](../../tests/measurements.md) has its value, unit, limit and outcome. TesterKit also saved the input voltage, because `vin` is an argument of the test.
@@ -73,7 +73,7 @@ def dmm():
 `pytest -v` now shows three failed tests, each with its reason:
 
 ```text
-E       testerkit.execution.verify.LimitFailure: v_rail = 3.12 V fails limit 3.2 ≤ v_rail ≤ 3.4 V
+E       testerkit.execution.verify.LimitFailure: rail_3v3 = 3.12 V fails limit 3.2 ≤ rail_3v3 ≤ 3.4 V
 ```
 
 The readings are saved, although the tests failed:
@@ -81,9 +81,9 @@ The readings are saved, although the tests failed:
 ```text
 Measurements:
   i_in: 0.05 A [passed]  limit <= 0.1
-  v_rail: 3.12 V [failed]  limit 3.2 to 3.4  at vin=4.5
-  v_rail: 3.12 V [failed]  limit 3.2 to 3.4  at vin=5
-  v_rail: 3.12 V [failed]  limit 3.2 to 3.4  at vin=5.5
+  rail_3v3: 3.12 V [failed]  limit 3.2 to 3.4  at vin=4.5
+  rail_3v3: 3.12 V [failed]  limit 3.2 to 3.4  at vin=5
+  rail_3v3: 3.12 V [failed]  limit 3.2 to 3.4  at vin=5.5
 ```
 
 `verify` saves the reading first, then stops the test at that line. `supply` still switches the output off.
@@ -114,7 +114,7 @@ Measurements:
   i_in: 0.05 A [passed]  limit <= 0.1
 ```
 
-**Failed** means a reading was outside its limit or an `assert` was false. **Errored** means something else stopped the test, so the board wasn't judged. [Outcomes](../../runs/outcomes.md) lists the others.
+**Failed** means a reading was outside its limit, an `assert` was false or the test called `pytest.fail()`. **Errored** means something else stopped the test, so the board wasn't judged. [Outcomes](../../runs/outcomes.md) lists the others.
 
 Change the line back to `simulated.measure_dc_voltage.return_value = 3.31`.
 

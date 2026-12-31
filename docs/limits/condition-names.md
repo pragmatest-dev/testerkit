@@ -61,7 +61,7 @@ You can list your project's names in `testerkit.yaml`, the [project file](../ref
 ```yaml
 # testerkit.yaml
 name: ripple_example
-dimensions:
+condition_names:
   temperature:
     description: Board temperature in degC
   load_current:

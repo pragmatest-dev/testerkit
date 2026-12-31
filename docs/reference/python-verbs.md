@@ -113,7 +113,7 @@ Returns the channel's address, which starts with `channel://`.
 
 ```text
 ValueError: Channel 's1': unit 'V' is fixed for this session; cannot change to 'mV'
-ValueError: Channel 's1': type 'scalar:float' is fixed for this session; cannot change to 'scalar:str'
+ValueError: Channel 's1': type 'float' is fixed for this session; cannot change to 'str'
 ValueError: Channel s2: value type bytes is not numeric. Save it as a file: from testerkit import files; files.write(name, value)
 ```
 

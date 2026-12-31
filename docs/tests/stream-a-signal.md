@@ -46,6 +46,8 @@ Measurements:
 
 For one sample at a time, the `stream` fixture is shorter: `stream("v_rail_drift", volts)`.
 
+A sample can also be a record, such as `{"volts": 3.3, "amps": 0.1}`. [Every field is saved](../data/channels.md#record-fields), also one that a later sample adds.
+
 ## Script recording
 
 A script without a test connects to the station itself:
@@ -103,7 +105,7 @@ default_station: bench_01
 
 channels:
   writer_flush_threshold: 10    # samples
-  writer_flush_interval: 0.2    # seconds
+  writer_flush_interval_seconds: 0.2    # seconds
 ```
 
 Only the `channels` lines are new. The disk is then written to more often. They apply to tests and to scripts that connect to a station.

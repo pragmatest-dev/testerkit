@@ -20,7 +20,7 @@ description: "Production line, tighter than development"
 test_phase: production            # the run's phase
 sequence: buck                    # the sequence this profile runs
 stations: [production_bench]      # the chosen station (or one it builds on with base:) must be listed
-fixture: buck_3v3_production      # CLI --fixture wins
+fixture: buck_3v3_production      # CLI --fixture-definition wins
 steps:                            # overrides keyed by step path
   rail:
     limits:
@@ -69,17 +69,19 @@ test's own code → sequence → step → profile → CLI flags
 ```
 
 The profile is the last file layer. Outside `development` a run with mocks or
-auto answers on, or uncommitted test files, does not start.
+auto answers on, or uncommitted test files, does not start by default
+(`require_real_hardware`, `require_operator_answers`, `require_committed_files`).
 
 ## What a phase requires is not in the profile
 
 A profile picks the phase (`test_phase:`); what a run of that phase must satisfy
 is repo-wide policy under `phases:` in `testerkit.yaml`, and a profile cannot
-loosen it. Every phase but `development` is declared there, and each requirement
-is a yes/no setting (`phases.production.instruments_in_calibration: true`); one
+loosen it. Any phase name runs with the default policies; listing it there changes
+them, and each policy
+is a yes/no setting (`phases.production.require_calibration: true`); one
 left out keeps its default. A run is saved in the phase it asked for, or it does
-not start. `--test-phase development` runs a profile's settings without the rules;
-`--rehearse` runs with the rules and saves the run in its phase with `run_rehearsal: true`,
+not start. `--test-phase development` runs a profile's settings without the policies;
+`--rehearse` runs with the policies and saves the run in its phase with `run_rehearsal: true`,
 which does not count; a reader outside TesterKit must check `run_rehearsal`. See
 `testerkit docs show profiles/policies`.
 
@@ -96,7 +98,7 @@ testerkit validate                  # profiles/*.yaml against ProfileConfig
   once — that's a CLI flag.
 - Put what every scenario shares in the sequence; a profile holds only deltas.
 - List `stations:` and `fixture` when a scenario always runs on one bench
-  design — don't make the operator remember a matching `--fixture`.
+  design — don't make the operator remember a matching `--fixture-definition`.
 
 ## Deeper
 ```bash

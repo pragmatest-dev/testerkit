@@ -9,7 +9,7 @@ Decisions: Y21, Y54, Y161, Y187, Y111
 Claims:
 - "a file in the same sequences/ folder", unknown name: src/testerkit/execution/sequence.py, load_called
 - undeclared params, sweeps and roles, cycles: src/testerkit/execution/sequence.py, check_calls
-- what a call can and can't state: src/testerkit/models/sequence.py, CallStep, _CALL_REMOVED_KEYS
+- what a call can and can't state: src/testerkit/models/sequence.py, SequenceStepConfig, _CALL_REMOVED_KEYS
 - "roles gives the called sequence another instrument": src/testerkit/execution/sequence.py, translate_roles
 - "A stop there ends only the call", the call's own on_fail and on_error: src/testerkit/pytest_plugin/hooks.py, _stop_failed_calls
 - "never to a sequence it calls": src/testerkit/execution/sequence.py, called_sequence

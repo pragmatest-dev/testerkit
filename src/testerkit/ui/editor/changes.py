@@ -300,9 +300,11 @@ def checkable(workspace: Workspace, id: str) -> Workspace:
             once = list(dict.fromkeys(as_list(channels)))
             if len(once) < len(as_list(channels)):
                 edits.append(SetValue(kind="fixture", id=id, path=(*at, "channels"), value=once))
-            wait = route.get("settling_ms")
+            wait = route.get("settling_seconds")
             if isinstance(wait, int | float) and wait < 0:
-                edits.append(SetValue(kind="fixture", id=id, path=(*at, "settling_ms"), value=0))
+                edits.append(
+                    SetValue(kind="fixture", id=id, path=(*at, "settling_seconds"), value=0)
+                )
     if not edits:
         return workspace
     trial = workspace.copy()

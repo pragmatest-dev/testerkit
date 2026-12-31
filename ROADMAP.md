@@ -135,7 +135,7 @@ to confirm direction.
 | UI Extensions API — third-party plugins | high | 3 | 0.5 | 8.0 | The OpenHTF-killer pitch; needs early adopters to shape the API |
 | Alternate runner wrappers (OpenHTF / unittest / Robot) | high | 3 | 0.4 | 6.0 | Migration story; build *one* (OpenHTF) once we know which mappings stick |
 | Split into `pytest-testerkit` + `testerkit` | high | 2 | 0.5 | 4.0 | Packaging refactor; only worth it once API surfaces stabilize |
-| Production yield metrics by sequence (+ component → product genealogy) | high | 3 | 0.6 | 4.0 | Owner adopted 2026-11-27 (for the metrics/server design, not the config redesign). Four metrics, all per `sequence_id`: **product first-pass yield** = % of component groups that fully pass first time across all sequences, over all components in the product plus the finished product (needs component → product genealogy, not modelled today); **total yield** = passes / runs; **runs per component** = runs / components; **throughput yield** = % of components/products that pass every sequence with first-to-last time within a window (30/90 days…). Data foundation (`sequence_id` on every run, first/latest keyed by sequence) is built by the config redesign (D-1, D-7). |
+| Production yield metrics by sequence (+ component → product genealogy) | high | 3 | 0.6 | 4.0 | **Built (2026-12-24):** total yield and runs per unit per sequence, sequence as a filter and as separate rows, first-pass and final yield by the usual rules (Y244, Y246, Y249). **Left:** throughput yield, product first-pass yield, targets per product. Owner adopted 2026-11-27 (for the metrics/server design, not the config redesign). Four metrics, all per `sequence_id`: **product first-pass yield** = % of component groups that fully pass first time across all sequences, over all components in the product plus the finished product (needs component → product genealogy, not modelled today); **total yield** = passes / runs; **runs per component** = runs / components; **throughput yield** = % of components/products that pass every sequence with first-to-last time within a window (30/90 days…). Data foundation (`sequence_id` on every run, first/latest keyed by sequence) is built by the config redesign (D-1, D-7). |
 | Re-measure index read speed when DuckDB ships its text-read fixes | — | — | — | — | Owner decided 2026-12-17 (Y218 (178)) to keep DuckDB 2.0.1's default storage format although text reads are slower (100k generated runs: the 6 Metrics queries 171 ms, against 84 ms on the older `v1.2.0` format). The fixes (duckdb PRs 29035 and 29153) are merged upstream but not in 2.0.1; 2.1 is planned for the first half of 2027. When a release has them: re-run the Metrics comparison on a small dataset and raise the `duckdb` floor if it helps. |
 | Copy-seed: start a new runs index from a copy of the old one | — | — | — | — | Owner decided 2026-12-17 (Y218 (181)): 0.7.1 only records `derivation_fingerprint` in each index. Build the copy step when a release changes only views, lookup indexes or declared copy-safe columns; changed values always need a full rebuild. Saves a full re-read of the run files (10,000 runs: 30 s → 0.3 s). Design, with its questions closed: `.tmp/rebuild-cost-design/copy-seed-closure.md`. |
 | Forwarder records per server, for all four stores | — | — | — | — | Owner decided 2026-12-18 (Y218 (186)): the forwarder's records (sent lists, watermarks, set-aside log) do not know which server they belong to, so after changing servers the docs say to run `testerkit forward --once --no-cursor` and let it finish before pruning. Keep separate records per server for events, channels, files and runs. Open point: recognise a server whose address changed, likely by an id it reports, which needs the cloud side. |
@@ -200,6 +200,22 @@ to confirm direction.
 ---
 
 ## Backlog
+
+### The upgrade of 0.7 run files as SQL — not before 0.8.0
+
+`run_table_upgrade_sql(source_relation) -> str`, so that DuckDB renames in the scan instead of
+`upgrade_run_table` doing it in memory; the runs service and a server could both use it. Looked into
+2026-12-30, nothing tried in DuckDB:
+
+- DuckDB has no struct-field rename: `inputs`, `outputs` and `measurements` are rebuilt with
+  `list_transform` and `struct_pack`. A fixed field list is safe, the structs are the same in
+  v0.7.0 to v0.7.4.
+- No units to convert in run files.
+- The hard part is typing a `list` from `value_json` (`json_type` of the elements): a NaN or
+  infinity is wrapped (`{"$numberDouble": ...}`) or bare in older files, and mixed lists, empty
+  lists and large integers need checking.
+- If built, the SQL is the only implementation and `upgrade_run_table(table)` runs it. Test it
+  against the results of today's function on 0.7.4 files.
 
 ### Channels — streaming & liveness
 
@@ -1507,6 +1523,19 @@ never changes, so its thumbnail could be made once, the first time a card
 is seen, and kept beside the file; making it at save time would slow the
 test. Open: where the thumbnail of a channel capture is kept.
 
+### Uncommitted changes saved with a run — after 0.8.0
+
+A run saves the commit and, with uncommitted changes, the `-dirty` mark. It
+saves the settings it used, but not changed test code. Planned: the run also
+saves the changes since that commit as `uncommitted.diff`, beside
+`run_config.json`, so the commit and the diff give back the files that ran.
+No file when everything is committed. Weights & Biases, MLflow and ClearML
+save the diff in the same way. It only adds a file: older runs stay readable,
+and a page says that their changes were not saved.
+
+To work out: the full text of test files never added to git, a diff for each
+submodule, passwords removed as in the saved settings, and a size limit.
+
 ### Operator-UI store browser — Sessions + Artifacts pages
 
 The first cut shipped Events + Channels under "DATA STORES" in the
@@ -1728,7 +1757,7 @@ Profiles can now select `station_type` + `fixture`, closing the
 "profile is a half-config" gap from before. Selecting
 `--test-phase=production` sets limits, the required station-type,
 AND the fixture in one flag — the operator no longer has to remember
-a matching `--fixture=...` per phase.
+a matching `--fixture-definition=...` per phase.
 
 Schema additions (all optional, additive):
 
@@ -1742,7 +1771,7 @@ Schema additions (all optional, additive):
 - `ProfileConfig.station_type: str | None` — required station-type
   contract for the phase. Profile cascades merge it last-wins via
   `extends:`.
-- `ProfileConfig.fixture: str | None` — fixture id; CLI `--fixture`
+- `ProfileConfig.fixture: str | None` — fixture id; CLI `--fixture-definition`
   wins on conflict (warning emitted).
 
 New `validate_station_against_type` (pure data check) +

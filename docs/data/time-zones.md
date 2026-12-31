@@ -63,7 +63,7 @@ Period          Total  Passed   Yield
 2026-12-25          1       1  100.0%
 ```
 
-This is the output of `testerkit metrics trend --period day`. In the charts, the axis names the zone: `Day (station time, America/Los_Angeles)`.
+This is the output of `testerkit metrics trend --period day`, without its `Sequence` column. In the charts, the axis names the zone: `Day (station time, America/Los_Angeles)`.
 
 Write the zone as region and city, as in the [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones). Daylight saving time is then handled for you. An unknown name stops `pytest` before the first test (path shortened):
 

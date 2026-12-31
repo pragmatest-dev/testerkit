@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,31 +16,21 @@ from testerkit.data.measurement_text import (
     conditions_text,
     last_attempts,
     limit_text,
-    never_ran_vectors,
+    not_started_vectors,
     number_text,
     observed_lines,
+    shown_reason,
     step_status,
     values_text,
 )
 from testerkit.data.models import Outcome, station_label
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
+from testerkit.data.step_names import with_files
 from testerkit.execution.phase_policy import phase_label, rehearsal_line
 
 if TYPE_CHECKING:
     from testerkit.analysis.runs_query import RunRow, RunsQuery
     from testerkit.data.event_log import EventSubscriber
-
-
-def _wait_for_index(q: RunsQuery) -> None:
-    """Wait until a new or rebuilt index has read every run file, saying so.
-
-    It lists runs only as it reads their files, so an unfinished one would read as missing runs.
-    """
-    if q.index_built():
-        return
-    click.echo("Reading the run files into a new index...", err=True)
-    while not q.index_built():
-        time.sleep(0.25)
 
 
 def _run_named(q: RunsQuery, run_id: str) -> RunRow | None:
@@ -53,12 +42,10 @@ def _run_named(q: RunsQuery, run_id: str) -> RunRow | None:
 
 
 def _whole_run_id(run_id: str, data_dir: str) -> str:
-    """The whole id of the run *run_id* names, once the index has read every run file; *run_id*
-    itself when there is no such run."""
+    """The whole id of the run *run_id* names; *run_id* itself when there is no such run."""
     from testerkit.analysis.runs_query import RunsQuery
 
     with RunsQuery(_data_dir=data_dir) as q:
-        _wait_for_index(q)
         run = _run_named(q, run_id)
     return run.run_id if run is not None and run.run_id else run_id
 
@@ -201,7 +188,6 @@ def runs(
 
     try:
         with RunsQuery(_data_dir=data_dir) as q:
-            _wait_for_index(q)
             test_runs = q.list_recent(
                 limit=limit,
                 since=since_utc,
@@ -401,7 +387,7 @@ def show(
     # the UI and API use (StepsQuery). Resolving the run already goes through
     # the daemon (RunsQuery, via load_run_data above), so this adds no new
     # dependency and uses the one blessed per-(step, vector) grouping.
-    # include_incomplete=True keeps collected-but-never-ran steps (ended_at
+    # include_incomplete=True keeps collected steps that did not start, (ended_at
     # NULL) visible. step_path already carries the function identity, so no
     # separate file/function location suffix is shown.
     with StepsQuery(_data_dir=data_dir) as q:
@@ -410,7 +396,7 @@ def show(
 
     click.echo(f"Test Run: {data.run_id}")
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
-    click.echo(f"  Station: {data.station_definition}")
+    click.echo(f"  Station: {data.station}")
     click.echo(f"  Outcome: {data.outcome or 'running'}")
     click.echo(f"  Phase: {data.test_phase or ''}")
     if data.run_rehearsal and data.test_phase:
@@ -431,24 +417,33 @@ def show(
         # The section (setup, main, cleanup) is shown only when the run has setup or
         # cleanup steps, as the run page does.
         with_sections = any(s.step_section in ("setup", "cleanup") for s in steps)
-        for s in steps:
+        # Default shows the concise step_name; -v shows the full step_path
+        # (container/function locator). Either gets its file where two files share it.
+        names = with_files(
+            [
+                (
+                    ((s.step_path or s.step_name) if verbose else (s.step_name or s.step_path))
+                    or "",
+                    s.step_target,
+                )
+                for s in steps
+            ]
+        )
+        for s, name in zip(steps, names, strict=True):
             section = f" [{s.step_section}]" if with_sections and s.step_section else ""
             meas_info = f" ({s.measurement_count} measurements)" if s.measurement_count else ""
             outcome = step_status(s, run_ended=bool(data.ended_at))
-            # Default shows the concise step_name; -v shows the full
-            # step_path (container/function locator).
-            name = (s.step_path or s.step_name) if verbose else (s.step_name or s.step_path)
-            click.echo(f"  {(s.step_index or 0):>2}. {name or ''}{section}: {outcome}{meas_info}")
+            click.echo(f"  {(s.step_index or 0):>2}. {name}{section}: {outcome}{meas_info}")
             # The stated reason: an error's text, a skip reason, a fail message.
-            for text in (s.message or "").splitlines():
+            for text in shown_reason(s.message or "", outcome).splitlines():
                 click.echo(f"      {text}")
             for line in observed_lines(s, steps, vectors):
                 click.echo(f"      observed {line}")
-            for vector in never_ran_vectors(s, steps, vectors):
+            for vector in not_started_vectors(s, steps, vectors):
                 at = conditions_text(vector.inputs)
                 where = f" at {at}" if at else ""
-                word = vector.outcome or "never_ran"
-                click.echo(f"      {word}{where}: {vector.message or ''}")
+                word = vector.outcome or "not_started"
+                click.echo(f"      {word}{where}: {shown_reason(vector.message or '', word)}")
 
     if data.measurements and not env:
         click.echo("\nMeasurements:")
@@ -646,7 +641,7 @@ def _export_events(
             click.echo(note)
     if not written:
         why = ""
-        if not any(e.get("event_type") == "test.measurement" for e in events):
+        if not any(e.get("event_type") == "measurement.recorded" for e in events):
             why = f": {subject} has no measurements"
         click.echo(f"No file written{why}.", err=True)
 

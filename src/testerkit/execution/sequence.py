@@ -29,6 +29,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, S
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar
 from unittest import mock
 
@@ -36,14 +37,21 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import Outcome
+from testerkit.execution.connections import (
+    ConnectionResolutionError,
+    declared_connections,
+    function_misfit,
+)
 from testerkit.execution.limits import band_gap_error
 from testerkit.execution.sidecar import (
+    bare_tolerance,
     bare_tolerance_error,
     callable_read,
     characteristics_read,
     check_characteristic_units,
     limit_characteristics,
     unknown_characteristic_error,
+    unknown_characteristics,
 )
 from testerkit.models.capability import (
     describe_values,
@@ -51,23 +59,25 @@ from testerkit.models.capability import (
     select_band,
     unsupplied_when_name,
 )
-from testerkit.models.config_problem import config_error_from_validation
-from testerkit.models.names_and_units import get_project_root
+from testerkit.models.config_problem import config_error_from_validation, warning_line
+from testerkit.models.names_and_units import get_project_root, near_condition_name
 from testerkit.models.part import PartDefinition
 from testerkit.models.sequence import (
     CLEANUP_REQUIRES_FIX,
     CODE_STEPS,
     ActionStep,
-    CallStep,
     CodeStep,
     PromptStep,
     SequenceConfig,
     SequenceLimit,
-    SequenceStep,
+    SequenceStepConfig,
     Step,
+    TestStepConfig,
     check_auto_answer,
 )
 from testerkit.models.test_config import (
+    FixtureConnection,
+    FixtureDefinition,
     GeneratorCall,
     MeasurementLimitConfig,
     ParamRef,
@@ -199,6 +209,8 @@ class CodeLayers:
     unread: dict[str, str] = field(default_factory=dict)
     # Whether the test carries ``@pytest.mark.skip``.
     skipped: bool = False
+    # The limits that only a marker of the module or the class states, so several tests get them.
+    shared_limits: frozenset[str] = frozenset()
     # Whether it carries ``skipif``, whose condition only a run decides.
     may_skip: bool = False
 
@@ -239,6 +251,10 @@ UNREAD_MARK = "testerkit:unread"
 """Stands for the arguments of a marker that is computed in code."""
 
 
+# The connections of each site of each of the project's fixtures, one set per site.
+ConnectionSets = Sequence[Mapping[str, FixtureConnection]]
+
+
 class StepWarning(BaseModel):
     """A warning about one step. ``step`` is named as in :class:`StepVectors`; ``argument`` is
     the argument of its test that gets no value, empty for a warning about something else."""
@@ -249,11 +265,14 @@ class StepWarning(BaseModel):
     problem: str
     fix: str
     argument: str = ""
+    # The key in the file, when it is not ``steps.<step>``.
+    field: str = ""
+    # For a warning about what the test's own markers write: the test and the key in them.
+    in_test: str = ""
 
     def line(self) -> str:
         """The line ``validate`` prints."""
-        joint = ". " if self.fix[:1].isupper() else "; "
-        return f"warning: {self.problem}{joint}{self.fix}"
+        return warning_line(self.problem, self.fix, self.in_test)
 
 
 class LevelValues(BaseModel):
@@ -353,6 +372,8 @@ class EffectiveStep(BaseModel):
     step_limits: list[str] = Field(default_factory=list)
     # For each name in ``file_limits``, what each file layer states, the replaced ones too.
     limit_layers: dict[str, list[MeasurementLimitConfig | None]] = Field(default_factory=dict)
+    # The names whose limit is stated only at the top of the step's sequence.
+    default_limits: list[str] = Field(default_factory=list)
 
 
 def _layer_entries(
@@ -593,6 +614,11 @@ def effective_step(
         file_limits=file_limits,
         limit_layers={name: _layer_entries(step, name, layers, defaults) for name in file_limits},
         step_limits=sorted(n for n, v in step_layer.get("limits", {}).items() if v is not None),
+        default_limits=sorted(
+            set(_layer(sequence).get("limits") or {}).difference(
+                step_layer.get("limits", {}), *step._under_limits
+            )
+        ),
         removed_limits=sorted(
             (set(code.limits) | _nulled(sequence, step, "limits")) - set(entry.limits)
         ),
@@ -760,7 +786,7 @@ def param_refs(value: Any) -> Iterator[str]:
 def _step_refs(step: Step) -> Iterator[str]:
     yield from param_refs(step.params)
     yield from param_refs(step.sweeps)
-    if not isinstance(step, (CallStep, PromptStep)):
+    if not isinstance(step, (SequenceStepConfig, PromptStep)):
         yield from param_refs(step.limits)
 
 
@@ -914,6 +940,7 @@ def check_when_names(
     maybe: Collection[str] = (),
     gaps: bool = False,
     unknown: bool = False,
+    shared: Collection[str] = (),
 ) -> list[str]:
     """Every ``when:`` name of a limit's bands has a value source; no planned vector is in a gap.
 
@@ -929,7 +956,8 @@ def check_when_names(
 
     For the same entries of a step that is *judged* (not skipped), a ``characteristic:`` that no
     part in *parts* has is an error, and so is a planned vector that no band of the
-    characteristic holds in any part that has it (Y23).
+    characteristic holds in any part that has it (Y23). A limit in *shared*, which a marker
+    gives several tests, is not refused for an unknown one.
     """
     params = params or {}
     supplied = set(params)
@@ -942,6 +970,13 @@ def check_when_names(
     for limit_name, cfg in limits.items():
         if cfg is None:
             continue
+        # One named beside the limit's own numbers reads no band, and the reading errors on it.
+        for char_id in unknown_characteristics(cfg, parts) if unknown and parts else ():
+            refused = limit_name in own and limit_name not in shared
+            if refused and char_id not in limit_characteristics(limit_name, cfg):
+                raise unknown_characteristic_error(
+                    parts[0], char_id, f"{where}.limits.{limit_name}"
+                )
         for part in parts if limit_name in own else ():
             try:
                 check_characteristic_units(limit_name, cfg, part)
@@ -956,6 +991,7 @@ def check_when_names(
             named = {row.characteristic for row in (cfg, *cfg.bands)}
             if (
                 unknown
+                and limit_name not in shared
                 and parts
                 and not declaring
                 and char_id in named
@@ -1148,6 +1184,7 @@ def plan_step(
                 where=step.where,
                 gaps=judged,
                 unknown=judged and validating,
+                shared=code.shared_limits - set(step.limits),
             )
         )
         if judged and check_callable is not None and not code.partial:
@@ -1413,6 +1450,26 @@ def _check_test_arguments(
     ]
 
 
+def _near_names_in_code(step: CodeStep, name: str, code: CodeLayers) -> list[StepWarning]:
+    """The condition names of the bands in the test's markers that are close to a declared
+    one. The test is their place, so the lines of two steps that run it are the same."""
+    found: list[StepWarning] = []
+    for measurement, limit in code.limits.items():
+        for index, band in enumerate((limit.bands or []) if limit is not None else []):
+            for condition in band.when:
+                if near := near_condition_name(condition):
+                    where = f"limits.{measurement}.bands.{index}.when"
+                    found.append(
+                        StepWarning(
+                            step=name,
+                            problem=near[0],
+                            fix=near[1],
+                            in_test=f"{step.test}: {where}",
+                        )
+                    )
+    return found
+
+
 def _roles_not_taken(step: CodeStep, func: Callable[..., Any] | None) -> list[StepWarning]:
     """The roles under the step's ``roles:`` that nothing of the project can ask for. A warning:
     a fixture of an installed plugin can still take one."""
@@ -1451,24 +1508,57 @@ def _named_nowhere(role: str) -> bool:
 
 
 def _check_connections(
-    step: CodeStep, effective: EffectiveStep, known: Collection[str] | None, file: Path
+    step: CodeStep, effective: EffectiveStep, fixtures: ConnectionSets | None, file: Path
 ) -> None:
     """A connection that no fixture of the project has stops the run."""
-    named = effective.entry.connections
-    if known is None or getattr(step, "skip", None) or not isinstance(named, list):
+    if fixtures is None or getattr(step, "skip", None):
         return
-    for name in named:
-        if name not in known:
-            raise ConfigError(
-                file=file,
+    named = effective.entry.connections
+    if isinstance(named, list):
+        known = {name for connections in fixtures for name in connections}
+        for name in named:
+            if name not in known:
+                raise ConfigError(
+                    file=file,
+                    field=f"{step.where}.connections",
+                    problem=f"Fixture connection {name!r} not found in fixture config.",
+                    fix=(
+                        f"use one of the fixtures' connections: {', '.join(sorted(known))}"
+                        if known
+                        else "add it to a file in fixtures/"
+                    ),
+                )
+
+
+def _misfit_warnings(
+    step: CodeStep,
+    effective: EffectiveStep,
+    code: CodeLayers,
+    fixtures: ConnectionSets | None,
+    parts: Sequence[PartDefinition],
+) -> Iterator[StepWarning]:
+    """A warning where no listed connection measures a characteristic the step lists (Y404):
+    a loop for it stops the test, and a lookup by name does not."""
+    listed = effective.entry.connections or code.stated.get("connections")
+    characteristics = effective.entry.characteristics or code.characteristics
+    if fixtures is None or getattr(step, "skip", None) or not listed or not characteristics:
+        return
+    for part, connections in itertools.product(parts, fixtures):
+        if not set(characteristics) <= part.characteristics.keys():
+            continue
+        try:
+            fixture = FixtureDefinition(id="checked", connections=dict(connections))
+            taken = declared_connections(listed, fixture)
+        except ConnectionResolutionError:
+            continue
+        if misfit := function_misfit(taken, characteristics, SimpleNamespace(part=part)):
+            yield StepWarning(
+                step=step.name,
+                problem=f"{step.where}.connections: {misfit.problem}",
+                fix=misfit.fix or "",
                 field=f"{step.where}.connections",
-                problem=f"Fixture connection {name!r} not found in fixture config.",
-                fix=(
-                    f"use one of the fixtures' connections: {', '.join(sorted(known))}"
-                    if known
-                    else "add it to a file in fixtures/"
-                ),
             )
+            return
 
 
 def takes_verify(func: Callable[..., Any]) -> bool:
@@ -1495,29 +1585,31 @@ def _check_bare_tolerance(
     effective: EffectiveStep,
     code: CodeLayers,
     set_by_profile: Collection[str],
+    parts: Iterable[PartDefinition],
 ) -> Iterator[StepWarning]:
     """Warn about a limit of the file that states only a tolerance, where a run would refuse
     it: the test names it, and nothing names or can bind a characteristic.
     Not certain (the name may be in a branch that does not run, or another profile may give the
     whole limit), so the file is not refused."""
     limits = effective.entry.limits
-    if not isinstance(step, SequenceStep) or step.skip:
+    if not isinstance(step, TestStepConfig) or step.skip:
         return
-    if effective.entry.characteristics or code.characteristics:
-        return
-    if any(limit is not None and limit.characteristic for limit in limits.values()):
+    listed = effective.entry.characteristics or code.characteristics
+    if len(listed) == 1:
         return
     try:
         read = getattr(func, "tk_source", None)  # a test that was read, not imported
         source = read() if read else inspect.getsource(inspect.unwrap(func))
-        arguments = inspect.signature(func).parameters
     except (OSError, TypeError, ValueError):
         return
-    if "characteristic" in source or "connections" in arguments:
+    if "characteristic" in source or "connections" in source:
         return
+    on_parts = {name for part in parts for name in part.characteristics}
     for name in sorted({*step.limits, *sequence.limits} - set(set_by_profile)):
         limit = limits.get(name)
-        if limit is None or not any(map(_bare_tolerance, (limit, *limit.bands))):
+        if name in on_parts:  # it takes the characteristic of its own name
+            continue
+        if limit is None or not any(map(bare_tolerance, (limit, *limit.bands))):
             continue
         if f'"{name}"' not in source and f"'{name}'" not in source:
             continue
@@ -1528,13 +1620,6 @@ def _check_bare_tolerance(
             "`characteristic:`; the run errors where the step judges it",
             fix=error.fix or "",
         )
-
-
-def _bare_tolerance(limit: MeasurementLimitConfig) -> bool:
-    """Whether the limit, or the band, states a tolerance and nothing to be a tolerance of."""
-    stated = (limit.low, limit.high, limit.nominal, limit.callable, limit.characteristic)
-    tolerance = limit.tolerance_pct is not None or limit.tolerance_abs is not None
-    return tolerance and all(value is None for value in stated)
 
 
 def _takes_verify_warning(name: str) -> StepWarning:
@@ -1571,7 +1656,7 @@ def missing_test_warnings(
     """For each step whose test does not exist, what ``validate`` says of it."""
     found: list[str] = []
     for step in sequence.all_steps:
-        if isinstance(step, (CallStep, PromptStep)):
+        if isinstance(step, (SequenceStepConfig, PromptStep)):
             continue
         try:
             load_step_test(load_test, step, file)
@@ -1594,7 +1679,7 @@ def check_sequence(
     warned: list[StepWarning] | None = None,
     profiled_limits: Mapping[str, Collection[str]] | None = None,
     layer: Layer | None = None,
-    connections: Collection[str] | None = None,
+    connections: ConnectionSets | None = None,
     check_callable: CallableCheck | None = None,
 ) -> list[str]:
     """Resolve and check a sequence; the preview lines of each swept step.
@@ -1682,7 +1767,7 @@ def check_sequence(
                 counted.append(_preview(step.name, vectors, written))
                 previews.extend(counted[-1].lines())
                 continue
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 previews.extend(
                     _call_previews(
                         step,
@@ -1713,8 +1798,8 @@ def check_sequence(
                 func, code = load_step_test(load_test, step, file)
             all_read = all_read and not code.partial
             vectors = []
-            notes: list[str] = []
-            unfilled: list[StepWarning] = []
+            unfilled = _near_names_in_code(step, step.name, code)
+            notes = [w.line() for w in unfilled]
             written: list[dict[str, Any]] = []
             for p in passes:
                 effective, rows, pass_notes = plan_step(
@@ -1761,10 +1846,20 @@ def check_sequence(
                 unfilled.extend(found)
                 notes.extend(w.line() for w in found)
                 _check_connections(step, effective, connections, file)
+                found = list(_misfit_warnings(step, effective, code, connections, parts))
+                unfilled.extend(found)
+                notes.extend(w.line() for w in found)
+                for name in sorted(code.shared_limits - set(step.limits) - set(sequence.limits)):
+                    if (limit := effective.entry.limits.get(name)) is not None and parts:
+                        found = list(_unknown_warnings(name, limit, parts, step.name))
+                        unfilled.extend(found)
+                        notes.extend(w.line() for w in found)
                 if func is not None and not code.partial:
                     set_by_profile = (profiled_limits or {}).get(step.name) or ()
                     found = list(
-                        _check_bare_tolerance(sequence, step, func, effective, code, set_by_profile)
+                        _check_bare_tolerance(
+                            sequence, step, func, effective, code, set_by_profile, parts
+                        )
                     )
                     unfilled.extend(found)
                     notes.extend(w.line() for w in found)
@@ -1784,7 +1879,47 @@ def check_sequence(
             previews.extend(counted[-1].lines())
     if all_read:
         check_auto_answer_names(sequence, file, prompt_names)
+    # A limit at the top may be for steps of one of the sequence's parts only: a warning.
+    for name, limit in sequence.limits.items():
+        if limit is None or not parts:
+            continue
+        for warning in _unknown_warnings(name, _as_the_params_give(limit, sequence), parts):
+            previews.append(warning.line())
+            warned.append(warning)
     return previews
+
+
+def _unknown_warnings(
+    name: str,
+    limit: MeasurementLimitConfig,
+    parts: Sequence[PartDefinition],
+    step: str = "",
+) -> Iterator[StepWarning]:
+    """A warning for each characteristic that *limit*, one that several tests or steps share,
+    names and no part has: the test that judges by it is the one that errors."""
+    for char_id in unknown_characteristics(limit, parts):
+        error = unknown_characteristic_error(parts[0], char_id)
+        yield StepWarning(
+            step=step,
+            problem=f"limits.{name}: {error.problem}",
+            fix=error.fix or "",
+            field=f"limits.{name}",
+        )
+
+
+def _as_the_params_give(limit: SequenceLimit, sequence: SequenceConfig) -> MeasurementLimitConfig:
+    """*limit* with each ``characteristic: {param:}`` read from the sequence's params; ``None``
+    where they give no name, or a loop of the sequence does, so nothing is said about it."""
+    swept = {arg for entry in sequence.sweeps for arg in entry.root}
+
+    def named(row: MeasurementLimitConfig) -> str | None:
+        value: Any = row.characteristic
+        if isinstance(value, ParamRef):
+            value = None if value.param in swept else sequence.params.get(value.param)
+        return value if isinstance(value, str) else None
+
+    bands = [band.model_copy(update={"characteristic": named(band)}) for band in limit.bands]
+    return limit.model_copy(update={"characteristic": named(limit), "bands": bands})
 
 
 def _blaming(layer: Layer | None, within: str = "") -> AbstractContextManager[None]:
@@ -1826,7 +1961,7 @@ def _passes(
 
 
 def _call_previews(
-    call: CallStep,
+    call: SequenceStepConfig,
     passes: Sequence[_Pass],
     caller_file: Path,
     run_file: Path,
@@ -1842,7 +1977,7 @@ def _call_previews(
     replaced: dict[str, set[str]],
     role_maps: Sequence[Mapping[str, str]] | None,
     station_roles: Collection[str] | None,
-    connections: Collection[str] | None,
+    connections: ConnectionSets | None,
     skips: Mapping[str, SkipChoice],
     check_callable: CallableCheck | None,
 ) -> list[str]:
@@ -1879,7 +2014,7 @@ def _call_previews(
     for step in callee.all_steps:
         with _blaming(layer, f"{path}/"):
             name = f"{path}/{step.name}"
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 previews.extend(
                     _call_previews(
                         step,
@@ -1933,7 +2068,7 @@ def _call_previews(
                     warned.append(_takes_verify_warning(name))
                     previews.append(warned[-1].line())
                 own_written = []
-                unfilled: list[StepWarning] = []
+                unfilled = _near_names_in_code(step, name, code)
                 for p in inner:
                     effective_child, rows, _ = plan_step(
                         p.sequence,
@@ -1977,6 +2112,7 @@ def _call_previews(
                         )
                     unfilled += _roles_not_taken(step, func)
                     _check_connections(step, effective_child, connections, run_file)
+                    unfilled += _misfit_warnings(step, effective_child, code, connections, parts)
                     own_written = effective_child.written_sweep_layers
                     vectors.append(_Vectors(p.above, effective_child.entry.sweeps))
                 previews.extend(dict.fromkeys(w.line() for w in unfilled))
@@ -2264,7 +2400,7 @@ def check_requires(sequence: SequenceConfig, file: Path) -> None:
 # --- calls: a step that runs another sequence ---
 
 
-def load_called(call: CallStep, file: Path) -> tuple[SequenceConfig, Path]:
+def load_called(call: SequenceStepConfig, file: Path) -> tuple[SequenceConfig, Path]:
     """The sequence a call step runs: ``<id>.yaml`` in the calling sequence's folder."""
     path = file.parent / f"{call.sequence}.yaml"
     if not pending.is_file(path):
@@ -2287,7 +2423,7 @@ def sequences_run(sequence: SequenceConfig, file: Path) -> list[SequenceConfig]:
     seen = {file}
     for caller, caller_file in found:  # grows while it is walked
         for step in caller.all_steps:
-            if not isinstance(step, CallStep):
+            if not isinstance(step, SequenceStepConfig):
                 continue
             try:
                 callee, path = load_called(step, caller_file)
@@ -2309,7 +2445,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
     """
     chain = (*chain, sequence.id)
     for step in sequence.all_steps:
-        if not isinstance(step, CallStep):
+        if not isinstance(step, SequenceStepConfig):
             continue
         if step.sequence in chain:
             cycle = " -> ".join([*chain[chain.index(step.sequence) :], step.sequence])
@@ -2377,7 +2513,7 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
 
 def called_sequence(
     caller: SequenceConfig,
-    call: CallStep,
+    call: SequenceStepConfig,
     callee: SequenceConfig,
     values: Mapping[str, Any],
     file: Path,

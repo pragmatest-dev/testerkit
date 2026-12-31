@@ -135,9 +135,7 @@ _limit_layers_var: ContextVar[dict[str, tuple[MeasurementLimitConfig | None, ...
 )
 _active_test_characteristics_var: ContextVar[list[str]] = ContextVar("_active_test_characteristics")
 # The characteristic, and whether it is only what another limit of the test names.
-_active_characteristic_var: ContextVar[tuple[str | None, bool]] = ContextVar(
-    "_active_characteristic"
-)
+_active_characteristic_var: ContextVar[str | None] = ContextVar("_active_characteristic")
 _active_profile_var: ContextVar[ProfileConfig | None] = ContextVar("_active_profile")
 _active_profile_name_var: ContextVar[str | None] = ContextVar("_active_profile_name", default=None)
 _session_inputs_var: ContextVar[dict[str, SessionInput]] = ContextVar("_session_inputs")
@@ -450,10 +448,8 @@ def get_active_test_characteristics() -> list[str]:
     """Return the chars declared in scope for the active test, or ``[]``.
 
     Set per-test by :func:`set_active_test_characteristics` from the
-    ``testerkit_characteristics`` marker (or, when the marker is absent, the
-    union derived from per-limit ``characteristic:`` values). The list
-    drives ``ctx.connections`` resolution and bounds which chars can be
-    referenced by per-limit ``characteristic:`` fields.
+    ``testerkit_characteristics`` marker. The list drives ``ctx.connections``
+    resolution.
     """
     try:
         return _active_test_characteristics_var.get()
@@ -477,31 +473,25 @@ def get_active_characteristic() -> str | None:
     is set and the explicit ``verify(characteristic=...)`` override is
     not used.
     """
-    return _active_characteristic_var.get((None, False))[0]
+    return _active_characteristic_var.get(None)
 
 
-def get_named_characteristic() -> str | None:
-    """The active characteristic when the test, the call or the loop names it, else ``None``."""
-    value, of_a_limit = _active_characteristic_var.get((None, False))
-    return None if of_a_limit else value
+def push_active_characteristic(value: str | None) -> Token[str | None]:
+    """Push the active characteristic; returns a token for :func:`reset_active_characteristic`."""
+    return _active_characteristic_var.set(value)
 
 
-def push_active_characteristic(
-    value: str | None, *, of_a_limit: bool = False
-) -> Token[tuple[str | None, bool]]:
-    """Push the active characteristic; returns a token for :func:`reset_active_characteristic`.
-
-    `of_a_limit`: only a limit of the test names it, so it says nothing about other readings.
-    """
-    return _active_characteristic_var.set((value, of_a_limit))
-
-
-def reset_active_characteristic(token: Token[tuple[str | None, bool]]) -> None:
+def reset_active_characteristic(token: Token[str | None]) -> None:
     """Restore the prior active characteristic.
 
     Pass a token from :func:`push_active_characteristic`.
     """
     _active_characteristic_var.reset(token)
+
+
+_call_characteristic_var: ContextVar[str | None] = ContextVar(
+    "testerkit_call_characteristic", default=None
+)
 
 
 @contextmanager
@@ -518,10 +508,17 @@ def pushed_active_characteristic(value: str | None) -> Iterator[None]:
             reset_active_characteristic(token)
     """
     token = push_active_characteristic(value)
+    named = _call_characteristic_var.set(value)
     try:
         yield
     finally:
+        _call_characteristic_var.reset(named)
         reset_active_characteristic(token)
+
+
+def characteristic_of_the_call() -> str | None:
+    """The characteristic the running call names with ``characteristic=``."""
+    return _call_characteristic_var.get()
 
 
 def get_active_profile() -> ProfileConfig | None:

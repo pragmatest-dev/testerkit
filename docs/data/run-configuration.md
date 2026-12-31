@@ -4,6 +4,8 @@ The run configuration is a file, `run_config.json`, that TesterKit saves with ea
 
 A YAML file can change after the run. The saved configuration has a fingerprint of the content each file had, and TesterKit [keeps that content](#sections) separately.
 
+The [Configuration tab](../operator-ui/run-page.md#configuration-tab) of a run compares it with git.
+
 ## Saved configuration
 
 This is part of the configuration of a production run. The project checks the 3.3 V rail of a board:
@@ -21,8 +23,8 @@ This is part of the configuration of a production run. The project checks the 3.
   ],
   "env_launch": [],
   "overrides": [
-    {"name": "--station-serial", "value": "BENCH-01-A"},
-    {"name": "--fixture-serial", "value": "FX-01"},
+    {"name": "--station-serial-number", "value": "BENCH-01-A"},
+    {"name": "--fixture-serial-number", "value": "FX-01"},
     {"name": "--test-profile", "value": "production"}
   ],
   "phase": {"requested": "production", "phase": "production"}
@@ -50,7 +52,7 @@ A run without a sequence has no `sequence` section, and so on.
 
 `source` compares the file with git:
 
-- `committed`: it is the same as in the last commit.
+- `committed`: it is the same as in the last commit of the repository that contains the file, which can be a git submodule.
 - `modified`: it is different, or git doesn't track it.
 - `unknown`: the project is not in git, or git did not answer.
 - `inline`: the launch passed the content itself, without a file.
@@ -61,7 +63,7 @@ The sections don't contain your test code. A limit written in a test, with a mar
 
 ## Launch settings
 
-`overrides` lists the options of the `pytest` command that choose or change the configuration, such as `--station`, `--test-profile` or `--mock-instruments`. `env_launch` lists the environment variables that do the same, such as `TESTERKIT_MOCK_INSTRUMENTS`. [Run configuration file](../reference/run-config-file.md) has both lists.
+`overrides` lists the options of the `pytest` command that choose or change the configuration, such as `--station-definition`, `--test-profile` or `--mock-instruments`. `env_launch` lists the environment variables that do the same, such as `TESTERKIT_MOCK_INSTRUMENTS`. [Run configuration file](../reference/run-config-file.md) has both lists.
 
 The serial number of the unit and the operator are not here. They are saved in the run itself.
 

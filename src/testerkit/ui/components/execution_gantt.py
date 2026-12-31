@@ -17,6 +17,8 @@ from nicegui import ui
 
 from testerkit.analysis.steps_query import StepRow
 from testerkit.data.outcome_colors import outcome_bar
+from testerkit.ui.components.artifact_grid import step_names
+from testerkit.ui.shared.theme import data_range
 
 
 def render_execution_gantt(
@@ -31,7 +33,8 @@ def render_execution_gantt(
     lane's label is highlighted with an arrow marker.
     """
     # Group steps by site_index (one lane per site, deduplicated by step_name)
-    sites: dict[int, dict[str, dict[str, Any]]] = {}
+    sites: dict[int, dict[tuple[str, str | None], dict[str, Any]]] = {}
+    labels = step_names(steps, by="step_name")
     site_names: dict[int, str | None] = {}
     for s in steps:
         # site_index is Optional on StepRow only to tolerate the
@@ -43,13 +46,13 @@ def render_execution_gantt(
         # fan-out, not on any per-step field).
         if s.site_index is None or s.started_at is None or s.ended_at is None:
             continue
-        step_name = s.step_name or ""
+        key = (s.step_name or "", s.step_target)
         site = sites.setdefault(s.site_index, {})
         site_names.setdefault(s.site_index, s.site_name)
-        existing = site.get(step_name)
+        existing = site.get(key)
         if existing is None:
-            site[step_name] = {
-                "step_name": step_name,
+            site[key] = {
+                "step_name": labels[key],
                 "started": s.started_at,
                 "ended": s.ended_at,
                 "outcome": s.outcome,
@@ -63,7 +66,7 @@ def render_execution_gantt(
                 existing["outcome"] = "errored"
 
     if not sites:
-        ui.label("No multi-site execution data available.").classes("text-slate-500 italic")
+        ui.label("No multi-site execution data available.").classes("text-muted italic")
         return None
 
     # Reference time and duration
@@ -175,8 +178,7 @@ def render_execution_gantt(
             "name": "Time (s)",
             "nameLocation": "middle",
             "nameGap": 25,
-            "min": 0,
-            "max": round(parallel_duration * 1.05, 3),
+            **data_range(0, parallel_duration * 1.05, round_low=True),
         },
         "yAxis": {
             "type": "category",
@@ -197,5 +199,5 @@ def render_execution_gantt(
 def _stat(label: str, value: str) -> None:
     """Render a small stat badge."""
     with ui.column().classes("items-center"):
-        ui.label(value).classes("text-xl font-bold text-slate-700")
-        ui.label(label).classes("text-xs text-slate-500")
+        ui.label(value).classes("text-xl font-bold text-text")
+        ui.label(label).classes("text-xs text-muted")
