@@ -1,87 +1,38 @@
 # Run configuration file
 
-Every field of `run_config.json`, the file that TesterKit saves with each `pytest` run. [Run configuration](../data/run-configuration.md) explains what it is for. It is in the project's [data directory](../data/data-directory.md), at `files/<date>/<session>/run_config.json`.
+`run_config.yaml` is the file that TesterKit saves with each `pytest` run. [Run configuration](../data/run-configuration.md) explains what it is for. It is in the project's [data directory](../data/data-directory.md), at `files/<date>/<session>/run_config.yaml`.
 
-This is the file of a run with [mock](../stations/mocks.md) instruments, with some sections left out and the hashes shortened:
+It is one YAML map with no other keys: each key is the path of a file the run used, and its value is that file's text exactly as written.
 
-```json
-{
-  "sections": [
-    {
-      "kind": "project",
-      "name": "power-board",
-      "source": "committed",
-      "path": "testerkit.yaml",
-      "content_hash": "c9be2092..."
-    },
-    {
-      "kind": "sequence",
-      "name": "obs",
-      "source": "modified",
-      "path": "sequences/obs.yaml",
-      "content_hash": "b759983a..."
-    }
-  ],
-  "env_launch": [],
-  "overrides": [
-    {"name": "--sequence", "value": "obs"},
-    {"name": "--mock-instruments", "value": "true"}
-  ],
-  "phase": {"requested": null, "phase": "development", "reasons": []},
-  "derived_from_run_id": null
-}
+```yaml
+# run_config.yaml
+sequences/rail.yaml: |
+  steps:
+    - name: rail
+      test: tests/test_rail.py::test_rail
+testerkit.yaml: |
+  name: buck-tests
 ```
 
-`derived_from_run_id` is meant for the ID of the run this one was started from. TesterKit writes `null`.
+## Files
 
-## Sections
-
-One entry for each definition the run used:
-
-| Field | What it holds |
+| File | When it is in |
 |---|---|
-| `kind` | `project`, `profile`, `station`, `part`, `fixture`, `instrument` or `sequence` |
-| `name` | its ID, which is the file name without `.yaml`; a fixed name for `inline`; for the project, the `name` in `testerkit.yaml` |
-| `source` | `committed`, `modified`, `inline` or `unknown`, [compared with git](../data/run-configuration.md#sections) |
-| `path` | the file, from the project folder, or the full path of one outside it; `null` for `inline` |
-| `content_hash` | a checksum of the settings in it (SHA-256); a changed comment gives the same one |
+| `testerkit.yaml` | the project has one |
+| the profile | the run has a profile |
+| the station, part and test fixture | the run used one |
+| the instrument definitions | a role of the station or fixture names one |
+| the sequence | the run has a sequence, with each [sequence it calls](../sequences/called-sequences.md) |
 
-A definition with a [base](../configuration/base-definitions.md) is `committed` only if the base is too.
+A file that another one is built on with [`base:`](../configuration/base-definitions.md) is in too. Test code, [asset](../stations/assets.md) files and files the run did not use are not.
 
-## Launch settings
+## Paths
 
-`env_launch` lists the [environment variables](environment-variables.md) that were set and choose or change the configuration, each with `name` and `value`:
-
-- `TESTERKIT_USE_AUTO_ANSWERS`
-- `TESTERKIT_FIXTURE_SERIAL_NUMBER`
-- `TESTERKIT_MOCK_INSTRUMENTS`
-- `TESTERKIT_TEST_PHASE`
-- `TESTERKIT_TEST_PROFILE`
-- `TESTERKIT_UUT_PART_NUMBER`
-- `TESTERKIT_UUT_REVISION`
-
-## Overrides
-
-`overrides` lists the [options of the `pytest` command](pytest-options.md) that do the same, each with `name` and `value`. An option without a value has `true`.
-
-| Choice | Options |
+| File | Path |
 |---|---|
-| station | `--station-definition`, `--station-serial-number` |
-| part | `--uut-part-number`, `--uut-revision` |
-| test fixture | `--fixture-definition`, `--fixture-serial-number` |
-| sequence | `--sequence`, `--no-sequence` |
-| profile and phase | `--test-profile`, `--no-test-profile`, `--test-phase` |
-| mock instruments | `--mock-instruments`, `--no-mock-instruments` |
-| prompts | `--use-auto-answers` |
+| in the project folder | from the project folder, such as `stations/bench_01.yaml` |
+| outside the project folder | its full path |
+| a sequence the launch passed without a file | `sequences/_inline/inline.yaml` |
+| a profile the launch passed without a file | `profiles/_inline/inline.yaml` |
 
-`mock_instruments: true` in `testerkit.yaml` isn't listed here.
-
-## Phase
-
-| Field | What it holds |
-|---|---|
-| `requested` | the [phase](../profiles/phases.md) you asked for, or `null` |
-| `phase` | the phase the run is saved in |
-| `reasons` | empty; older versions of TesterKit wrote here why the two differ |
-
-A [rehearsal](../profiles/rehearsals.md) is saved in the phase you asked for, so the two are the same; the run's column `run_rehearsal` marks it.
+The folder name `_inline` is reserved: a definition in a folder of that name in the project is a load error.

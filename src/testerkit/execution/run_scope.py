@@ -525,7 +525,7 @@ class RunScope:
         git_branch: str | None = None,
         git_remote: str | None = None,
         project_name: str | None = None,
-        # SHA-256 of the run's config manifest (the config sections it used)
+        # SHA-256 of the run's run_config.yaml (the configuration files it used)
         config_hash: str | None = None,
         # Project directory — used for auto-detection (git, etc.)
         project_dir: str | Path | None = None,

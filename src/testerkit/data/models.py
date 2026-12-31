@@ -646,7 +646,7 @@ class TestRun(RefusesOldNames):
     # ``get_or_create_machine_id()``.
     machine_id: str | None = None
 
-    # SHA-256 of the run's config manifest (the config sections it used). ``None`` when no
+    # SHA-256 of the run's run_config.yaml (the configuration files it used). ``None`` when no
     # manifest was written; additive on the run row, like ``machine_id``.
     config_hash: str | None = None
 

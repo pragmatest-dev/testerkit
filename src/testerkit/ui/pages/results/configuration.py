@@ -36,7 +36,6 @@ from testerkit.ui.shared.config_parts import (
     load_failed,
     settings_list,
     text,
-    words,
 )
 
 _log = logging.getLogger(__name__)
@@ -45,7 +44,7 @@ _STATES = {
     "committed": "As committed",
     "modified": "Not committed",
     "same_settings": "Not committed, same settings",
-    "unknown": "Saved settings",
+    "saved": "Saved settings",
     "inline": "Given at launch",
 }
 _NO_OPTIONS = "No options that choose the configuration"
@@ -58,14 +57,9 @@ def _problem_text(problem: Problem, commit: str) -> str:
         "submodule_commit_unknown": "The submodule's commit for this run is not known",
         "outside_project": "The file is outside the project folder",
         "other_project": "This run is from another project",
-        "fixture_outside_project": (
-            "The fixture file is outside the project folder, so this cannot be compared"
-        ),
-        "fixture_inline": "The fixture was given at launch, so this cannot be compared",
         "link_not_followed": "The file is a link this page cannot follow",
         "file_not_in_commit": f"Commit {commit} does not have this file",
         "unreadable": "This version cannot be read by this release",
-        "content_missing": "The run's configuration is no longer saved",
         "content_unreadable": "The run's saved settings cannot be read",
     }[problem]
 
@@ -165,7 +159,8 @@ def render_configuration(
                         partial(_section_panel, panel, section, found),
                     )
                 line(_code_row(found), partial(_code_panel, panel, found))
-                line(_command_row(found), partial(_command_panel, panel, found))
+                if found.options is not None:
+                    line(_command_row(found), partial(_command_panel, panel, found))
     pick(*picks[0], opened=False)
 
 
@@ -202,10 +197,9 @@ def _summary(found: RunConfiguration) -> None:
             text(f" on {found.branch}")
         changed = sum(section.changed for section in found.sections)
         files = f"{changed} {'file' if changed == 1 else 'files'} changed and not committed."
-        # One other file can change several sections, so these are not counted as files.
-        if any(section.elsewhere for section in found.sections):
-            files = "settings that were not committed."
-        if found.git != "found":
+        if found.git == "not_compared":
+            text(". The run saved the settings it used.")
+        elif found.git != "found":
             text(
                 " is not found here."
                 if found.git == "commit_not_found"
@@ -285,8 +279,8 @@ def _counted(number: int, word: str) -> str:
 def _command_row(found: RunConfiguration) -> ui.element:
     row, middle = _row("", "Command line", "")
     counts = (
-        _counted(len(found.options), "option"),
-        _counted(len(found.env), "environment variable"),
+        _counted(len(found.options or ()), "option"),
+        _counted(len(found.env or ()), "environment variable"),
     )
     if not any(counts):
         with middle:
@@ -305,14 +299,10 @@ def _section_panel(panel: SidePanel, section: SectionVersion, found: RunConfigur
     def in_git() -> None:
         if section.state == "inline":
             text("Not a file: given at launch")
-        elif section.state == "unknown":
-            text("The project is not in git")
         elif section.problem and section.state == "committed":
             text("The definition file was as committed")
         elif section.problem:
             text(_problem_text(section.problem, commit))
-        elif section.elsewhere:
-            text(f"The definition file is as in commit {commit}")
         elif section.state == "modified":
             text(f"Commit {commit} has another value")
         elif section.hidden:
@@ -332,13 +322,8 @@ def _section_panel(panel: SidePanel, section: SectionVersion, found: RunConfigur
     def in_run() -> None:
         if section.problem and section.state == "committed":
             text(f"Not compared: {_problem_text(section.problem, commit)}")
-        elif section.state in ("unknown", "inline") or section.problem:
+        elif section.state in ("saved", "inline") or section.problem:
             text("The saved settings")
-        elif section.elsewhere:
-            text("The difference comes from another file")
-            if section.elsewhere_file:
-                text(": ")
-                words(section.elsewhere_file)
         elif section.state == "modified":
             text("Saved with the change")
         elif section.hidden:
@@ -347,9 +332,11 @@ def _section_panel(panel: SidePanel, section: SectionVersion, found: RunConfigur
             text("The same settings")
 
     with _panel(panel, f"{section.kind.title()} {section.name}"):
-        facts([("In git", in_git), ("In the run", in_run)])
+        # A file that is not compared with git has nothing to say about it.
+        compared = [] if section.state == "saved" else [("In git", in_git)]
+        facts([*compared, ("In the run", in_run)])
         if section.changes:
-            if found.other_release and not section.elsewhere:
+            if found.other_release:
                 ran, now = found.other_release
                 ui.label(
                     f"Saved by TesterKit {ran}. This is {now}, so some differences may come "

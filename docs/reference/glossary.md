@@ -86,7 +86,7 @@ What each word means in TesterKit, and the page that explains it.
 | Role | the name a test uses for an instrument on the bench, such as `dmm` | [Roles](../stations/roles.md) |
 | Route | the path through a switch that connects an instrument to a pin | [Routes](../fixtures/routes.md) |
 | Run | the results of testing one unit once | [Runs](../runs/runs.md) |
-| Run configuration | a file that names the files and settings a run was made with | [Run configuration](../data/run-configuration.md) |
+| Run configuration | a file that holds the text of the configuration files a run used | [Run configuration](../data/run-configuration.md) |
 | Sample | one saved value of a channel | [Channels](../data/channels.md) |
 | Sequence | an ordered list of steps for one test run, written in a YAML file | [Sequences](../sequences/sequences.md) |
 | Session | the period from when a program starts using TesterKit until it finishes, such as one start of `pytest` | [Sessions](../data/sessions.md) |

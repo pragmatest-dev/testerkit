@@ -376,7 +376,7 @@ class RunParquetRow(BaseModel):
     # from ``station_definition``.
     machine_id: str | None = None
 
-    # SHA-256 of the run's config manifest.
+    # SHA-256 of the run's run_config.yaml.
     config_hash: str | None = None
 
     # Fixture

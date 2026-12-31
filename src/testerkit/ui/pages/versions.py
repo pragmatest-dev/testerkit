@@ -72,7 +72,6 @@ def _title(history: History, version: Version) -> tuple[str, str]:
             return commit.message, f"{commit.commit}, {commit.author}, {_day(commit.date)}"
         return "Where this clone's history starts", "no commit or author"
     on = f"based on {version.sha[:7]}" if version.sha else ""
-    on = ", ".join(filter(None, (version.applied, on)))
     if version.source == "file" and not version.runs:
         day = f"Changed {_day(version.changed_on_disk)}" if version.changed_on_disk else "Changed"
         if history.git == "found":
@@ -82,8 +81,7 @@ def _title(history: History, version: Version) -> tuple[str, str]:
         return "Commit not found here", f"{version.missing_commit}, run on {_day(version.first)}"
     if history.git == "found":
         return f"Not committed, {_day(version.first)}", on
-    used = ", ".join(filter(None, (version.applied, f"last used {_day(version.last)}")))
-    return f"First used {_day(version.first)}", used
+    return f"First used {_day(version.first)}", f"last used {_day(version.last)}"
 
 
 def _change(change: SettingChange, more: int) -> None:
@@ -236,9 +234,7 @@ class _View:
         await self._show_more(first=True)
 
     def _describe(self, keys: list[str]) -> dict[str, Detail]:
-        return describe_versions(
-            self.history, keys, project_dir=self.root, data_dir=resolve_data_dir()
-        )
+        return describe_versions(self.history, keys, project_dir=self.root)
 
     # -- the list ----------------------------------------------------------------
 
@@ -378,7 +374,7 @@ class _View:
         with cell:
             if version.removed:
                 text("File removed", "tk-mute")
-            elif detail is None or detail.problem in ("unreadable", "content_missing"):
+            elif detail is None or detail.problem == "unreadable":
                 text("Cannot be read", "tk-mute")
             elif detail.changes:
                 _change(detail.changes[0], len(detail.changes) - 1)
@@ -417,11 +413,10 @@ class _View:
                 ui.run_javascript(PICKED_ABOVE_SHEET)
         if version.removed:
             return
-        data_dir = resolve_data_dir()
         written, reusable = await run.io_bound(
             lambda: (
-                version_text(self.history, key, project_dir=self.root, data_dir=data_dir),
-                reusable_text(self.history, key, project_dir=self.root, data_dir=data_dir),
+                version_text(self.history, key, project_dir=self.root),
+                reusable_text(self.history, key, project_dir=self.root),
             )
         )
         if self.picked != key:
@@ -444,8 +439,7 @@ class _View:
             elif version.missing_commit:
                 text(f"The runs name commit {version.missing_commit}, which is not here")
             elif version.sha:
-                said = f", {version.applied}" if version.applied else ""
-                text(f"Not committed{said}. Commit before it: {version.sha[:7]}")
+                text(f"Not committed. Commit before it: {version.sha[:7]}")
             else:
                 text("Not committed")
 
@@ -476,9 +470,7 @@ class _View:
             return
         if detail is None:
             return
-        if detail.problem == "content_missing":
-            ui.label("The run's configuration is no longer saved.")
-        elif detail.problem == "unreadable":
+        if detail.problem == "unreadable":
             ui.label("This version cannot be read by this release.")
         elif detail.changes:
             before = history.version(version.previous or "")
@@ -498,10 +490,8 @@ class _View:
         if written.text is None:
             ui.label(f"{written.why_not}.")
             return
-        if version.applied:
-            note = f"What the run used, {version.applied}: not the file."
-        elif written.written:
-            note = "Written from the settings the run saved. Comments of the file are not in it."
+        if version.source == "saved":
+            note = f"{version.path}, as the run saved it"
         else:
             at = f" at {version.commit.commit}" if version.commit else ""
             note = f"{version.path}{at}"
@@ -573,8 +563,6 @@ class _View:
                     "Use this version",
                     on_click=partial(self._use, version, reusable.text, url),
                 ).classes("testerkit-button").props("color=primary no-caps")
-                if reusable.written:
-                    ui.label("Comments of the file are not kept.").classes("tk-cfg-note tk-mute")
 
     def _use(self, version: Version, content: str, url: str) -> None:
         """Fill the editor with the version's settings; the editor saves, or not."""

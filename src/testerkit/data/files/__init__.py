@@ -87,11 +87,12 @@ def read_run_file(
     session_id: str,
     run_id: str | None,
     started_at: datetime,
+    extension: str = ".json",
 ) -> bytes | None:
-    """One of a run's files (``run_config.json``), or ``None`` when it is not saved.
+    """One of a run's files (``run_config.yaml``), or ``None`` when it is not saved.
 
     Read by address from the run's file store, which may be a configured files backend:
-    ``file://{date}/{session_id}/{name}.json``, numbered ``{name}_2.json`` and on when
+    ``file://{date}/{session_id}/{name}{extension}``, numbered ``{name}_2`` and on when
     several runs of one session saved theirs.
     """
     store = run_file_store(data_dir)
@@ -100,7 +101,7 @@ def read_run_file(
     for date in (started, started + timedelta(days=1)):
         for number in count(1):
             suffix = f"_{number}" if number > 1 else ""
-            uri = f"file://{date.isoformat()}/{session_id}/{name}{suffix}.json"
+            uri = f"file://{date.isoformat()}/{session_id}/{name}{suffix}{extension}"
             meta = store.read_attributes(uri)
             if meta is None:
                 break
@@ -118,7 +119,7 @@ def write_run_file(
     data_dir: Path | str | None,
     attributes: dict[str, Any],
 ) -> str:
-    """Write one of a run's files (``run_config.json``) into the run's data folder."""
+    """Write one of a run's files (``run_config.yaml``) into the run's data folder."""
     return run_file_store(data_dir).write(
         name, value, session_id=str(session_id), run_id=run_id, attributes=attributes
     )

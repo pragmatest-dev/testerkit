@@ -270,6 +270,10 @@ class ConfigurationRuns(BaseModel):
     station_serial_number: str | None = None
     fixture_serial_number: str | None = None
     fixture_definition: str | None = None
+    station_definition: str | None = None
+    part_definition: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
     git_remote: str | None = None
 
     @field_validator("first", "last")
@@ -761,6 +765,10 @@ class RunsQuery:
             "station_serial_number",
             "fixture_serial_number",
             "fixture_definition",
+            "station_definition",
+            "part_definition",
+            "sequence_id",
+            "profile_id",
         )
         columns = ", ".join(f"arg_max({c}, started_at) AS {c}" for c in newest)
         key = "config_hash, git_commit, git_remote, uut_part_number, uut_serial_number, outcome"

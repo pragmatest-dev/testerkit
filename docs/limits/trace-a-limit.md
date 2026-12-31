@@ -56,22 +56,15 @@ A limit that only a marker or a `verify` call states isn't listed. For a run wit
 
 ## Old results
 
-The view shows the files as they are now. For an older run, open its [Configuration tab](../operator-ui/run-page.md#configuration-tab), or look at its [run configuration](../data/run-configuration.md), `run_config.json`. The [Files screen](../operator-ui/files.md) lists it. It names each file the run used:
+The view shows the files as they are now. For an older run, open its [Configuration tab](../operator-ui/run-page.md#configuration-tab), or look at its [run configuration](../data/run-configuration.md), `run_config.yaml`. The [Files screen](../operator-ui/files.md) lists it. It holds the text of each file the run used. If the profile has since changed to 0.2, the saved entry still has:
 
-```json
-{
-  "kind": "profile",
-  "name": "tight",
-  "source": "modified",
-  "path": "profiles/tight.yaml",
-  "content_hash": "b4b38517..."
-}
-```
-
-`modified` means that the file differed from the last git commit, or wasn't in git. The hash is shortened here. The content is saved in the [data directory](../data/data-directory.md), in `files/_sections/`, in a folder named after the first two characters of the hash: `b4/b4b38517....json`. If the profile has since changed to 0.2, this copy still has:
-
-```text
-"tolerance_pct":1.0
+```yaml
+# run_config.yaml
+profiles/tight.yaml: |
+  steps:
+    rail:
+      limits:
+        v_rail: {nominal: 3.3, tolerance_pct: 1.0}
 ```
 
 A limit in a marker or a `verify` call is part of the test's code, which isn't saved there. The run's [git commit](../data/traceability.md) leads to it.

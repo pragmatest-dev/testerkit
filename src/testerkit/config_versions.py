@@ -1,7 +1,9 @@
 """The configuration a run used, beside what git has: UI-free and runner-neutral.
 
-For one run, :func:`load_run_configuration` says for each section of its saved
-configuration whether the run used what is committed, and if not, which settings differ.
+For one run, :func:`load_run_configuration` says for each definition among the files its
+``run_config.yaml`` holds what the run used and, when it is known that the file was not
+committed, which settings differ. The saved texts are read back with the same loaders as
+the files of a project (:func:`saved_project`).
 
 The pieces are separate, so that a history of one definition can use them too: the
 project's definition folders at a commit (:func:`commit_snapshot`), the model a section is
@@ -18,7 +20,7 @@ import json
 import posixpath
 import re
 import tempfile
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from difflib import SequenceMatcher
@@ -29,19 +31,14 @@ from typing import Any, Literal, TypedDict
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-from testerkit.analysis.runs_query import RunRow
+from testerkit.analysis.runs_query import ConfigurationRuns, RunRow
 from testerkit.config_errors import ConfigError
-from testerkit.copies import choose_fixture_copy, station_on_copy
 from testerkit.data.files import read_run_file
 from testerkit.execution._git import git_output
-from testerkit.execution.run_config import (
-    MANIFEST_NAME,
-    fixture_at_site,
-    project_section_content,
-    section_path,
-    section_text,
-)
-from testerkit.models.asset import FixtureAsset, StationAsset
+from testerkit.execution.inline import INLINE_FOLDER
+from testerkit.execution.phase_policy import policy_for
+from testerkit.execution.redaction import redact_section
+from testerkit.execution.run_config import RUN_CONFIG_NAME, key_place
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.models.part import PartDefinition
@@ -49,8 +46,8 @@ from testerkit.models.project import DEVELOPMENT, ProfileConfig, ProjectConfig
 from testerkit.models.run_config import (
     ConfigSection,
     LaunchValue,
-    RunConfigManifest,
     SectionKind,
+    SectionSource,
     canonical_json,
 )
 from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
@@ -58,9 +55,6 @@ from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.sbom import saved_packages
 from testerkit.store import (
-    find_asset_in,
-    fixture_roles,
-    list_assets,
     load_fixture,
     load_part,
     load_profile,
@@ -69,10 +63,9 @@ from testerkit.store import (
     load_station,
     load_strict,
     merged_definition_files,
-    overlay_fixture_asset,
+    parse_definition_text,
+    parse_file_map,
     resolve_catalog_ref,
-    station_base_chain,
-    station_with_fixture,
 )
 
 _COMMIT = re.compile(r"^[0-9a-f]{4,64}$")
@@ -87,8 +80,6 @@ _DEFINITION_FOLDERS = (
     "sequences",
     "stations",
 )
-# What an asset or a fixture's copy can set on a role.
-_COPY_FIELDS = ("resource_name", "serial_number")
 # How many links of a chain of symlinks are followed.
 _MAX_LINKS = 8
 # What a redacted value reads in saved content (:mod:`testerkit.execution.redaction`).
@@ -103,22 +94,29 @@ _KIND_ORDER: tuple[SectionKind, ...] = (
     "project",
 )
 
-SectionState = Literal["committed", "modified", "same_settings", "unknown", "inline"]
+SectionState = Literal["committed", "modified", "same_settings", "saved", "inline"]
 
 Problem = Literal[
     "no_git",
     "commit_not_found",
     "submodule_commit_unknown",
     "outside_project",
-    "fixture_outside_project",
-    "fixture_inline",
     "link_not_followed",
     "other_project",
     "file_not_in_commit",
     "unreadable",
-    "content_missing",
     "content_unreadable",
 ]
+
+# The kind folders of definitions, by kind.
+KIND_FOLDERS: dict[SectionKind, str] = {
+    "station": "stations",
+    "fixture": "fixtures",
+    "part": "parts",
+    "instrument": "instruments",
+    "sequence": "sequences",
+    "profile": "profiles",
+}
 
 
 class CommitInfo(BaseModel):
@@ -170,10 +168,6 @@ class SectionVersion(BaseModel):
     changes: list[SettingChange] = Field(default_factory=list)
     # The saved settings that are not defaults, when there is nothing to compare them with.
     settings: list[Setting] = Field(default_factory=list)
-    # The definition file is as committed; the changes come from another file, named
-    # when it is known.
-    elsewhere: bool = False
-    elsewhere_file: str | None = None
     # A redacted value is on both sides, so whether it changed is not known.
     hidden: bool = False
     # The clone's history is cut before the last change of the files.
@@ -200,10 +194,12 @@ class RunConfiguration(BaseModel):
     branch: str | None = None
     # The project had changes that were not committed when the run started.
     dirty: bool = False
-    git: Literal["found", "no_git", "commit_not_found"] = "no_git"
+    # ``not_compared``: no file is compared, so git was not asked.
+    git: Literal["found", "no_git", "commit_not_found", "not_compared"] = "no_git"
     sections: list[SectionVersion] = Field(default_factory=list)
-    options: list[LaunchValue] = Field(default_factory=list)
-    env: list[LaunchValue] = Field(default_factory=list)
+    # The options and environment variables of the launch; ``None``: the run saved none.
+    options: list[LaunchValue] | None = None
+    env: list[LaunchValue] | None = None
     # The run's TesterKit and the installed one, when the run saved another.
     other_release: tuple[str, str] | None = None
 
@@ -436,19 +432,6 @@ def commit_snapshot(
         )
 
 
-class RunFacts(BaseModel):
-    """What a run row and manifest say that a section's model depends on."""
-
-    model_config = ConfigDict(frozen=True)
-
-    phase: str = DEVELOPMENT
-    site_index: int = 0
-    station_serial_number: str | None = None
-    fixture_serial_number: str | None = None
-    fixture: ConfigSection | None = None
-    dirty: bool = False
-
-
 class _Blocked(Exception):
     """A section cannot be rebuilt, for the reason it carries."""
 
@@ -458,99 +441,72 @@ class _Blocked(Exception):
 
 
 def _outside(path: str) -> bool:
-    """Whether a path from a manifest leaves the project folder."""
+    """Whether a saved file's path leaves the project folder."""
     return PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts
 
 
-def _asset(
-    kind: SectionKind, path: Path, root: Path, facts: RunFacts
-) -> StationAsset | FixtureAsset | None:
-    """The asset the run's serial number names for the definition at *path*."""
-    if kind == "station" and facts.station_serial_number:
-        chain = station_base_chain(path)
-        assets = list_assets(project_root=root)
-        found = find_asset_in(assets, "station", chain, facts.station_serial_number)
-        return found if isinstance(found, StationAsset) else None
-    if kind == "fixture" and facts.fixture_serial_number:
-        assets = list_assets(project_root=root)
-        return choose_fixture_copy(path, facts.fixture_serial_number, assets=assets).asset
-    return None
+def project_settings(project: ProjectConfig) -> ProjectConfig:
+    """The ``testerkit.yaml`` settings as they are compared and shown: no profiles (they
+    have their own files) and every phase with its defaults filled in."""
+    return project.model_copy(
+        update={
+            "profiles": {},
+            "phases": {
+                name: policy_for(name, project).complete(name)
+                for name in dict.fromkeys((DEVELOPMENT, *project.phases))
+            },
+        }
+    )
 
 
-def _load_station_on_copy(path: Path, root: Path, facts: RunFacts) -> BaseModel:
-    """The station as the run used it: its copy's asset facts and the fixture's roles."""
-    station = load_strict(load_station, path)
-    asset = _asset("station", path, root, facts)
-    if isinstance(asset, StationAsset):
-        station = load_strict(lambda file: station_on_copy(file, asset, project_root=root), path)
-    if facts.fixture is not None:
-        if facts.fixture.path is None:
-            raise _Blocked("fixture_inline")
-        if _outside(facts.fixture.path):
-            raise _Blocked("fixture_outside_project")
-        fixture = _load_fixture_on_copy(root / facts.fixture.path, root, facts)
-        # A serial no asset has is a new copy, recorded as given.
-        serial = (facts.fixture_serial_number or "").strip() or None
-        station = station_with_fixture(station, fixture, serial=serial)
-    return station
-
-
-def _load_fixture_on_copy(path: Path, root: Path, facts: RunFacts) -> FixtureDefinition:
-    fixture = load_strict(load_fixture, path)
-    asset = _asset("fixture", path, root, facts)
-    if isinstance(asset, FixtureAsset):
-        fixture = overlay_fixture_asset(fixture, asset)
-    return fixture
-
-
-def section_at_commit(
-    snapshot: CommitSnapshot, section: ConfigSection, facts: RunFacts
-) -> BaseModel:
-    """The model a run would have built this section from at the snapshot's commit.
+def section_model(root: Path, section: ConfigSection) -> BaseModel:
+    """The model of the section's file in the project folder *root*, with its bases.
 
     Raises:
         ConfigError: the files do not load with this release, or are not there.
     """
-    root = snapshot.root
-    path = root / (section.path or "")
+    path = key_place(section.path, root)
     kind = section.kind
     if kind == "project":
-        return project_section_content(load_project_file(root), facts.phase)
-    if kind == "station":
-        return _load_station_on_copy(path, root, facts)
-    if kind == "fixture":
-        fixture = _load_fixture_on_copy(path, root, facts)
-        return fixture_at_site(fixture, facts.site_index)
+        return project_settings(load_project_file(root))
     if kind == "instrument":
         entry = resolve_catalog_ref(section.name, project_root=root)
         if entry is None:
             raise ConfigError(file=path, problem=f"there is no instrument {section.name!r}")
         return entry
-    loader = {"part": load_part, "profile": load_profile, "sequence": load_sequence}[kind]
+    loader = {
+        "station": load_station,
+        "fixture": load_fixture,
+        "part": load_part,
+        "profile": load_profile,
+        "sequence": load_sequence,
+    }[kind]
     return load_strict(loader, path)
 
 
-def section_in_snapshot(
-    snapshot: CommitSnapshot, section: ConfigSection, facts: RunFacts
-) -> BaseModel:
-    """:func:`section_at_commit`, with a linked file loaded where its link stands.
+def section_text(content: BaseModel) -> str:
+    """A section's model as canonical JSON with secrets hidden: what is compared and shown."""
+    return canonical_json(redact_section(content.model_dump(mode="json")))
+
+
+def section_in_snapshot(snapshot: CommitSnapshot, section: ConfigSection) -> BaseModel:
+    """:func:`section_model` at a commit, with a linked file loaded where its link stands.
 
     Raises:
         ConfigError: the files do not load, or are not in the copy.
     """
     try:
         section = section.model_copy(update={"path": _place(snapshot, section)})
-        path = section.path or ""
-        if any(path.startswith(folder) for folder in snapshot.unknown):
+        if any(section.path.startswith(folder) for folder in snapshot.unknown):
             raise _Blocked("submodule_commit_unknown")
-        return section_at_commit(snapshot, section, facts)
+        return section_model(snapshot.root, section)
     except _Blocked as blocked:
         raise ConfigError(file=snapshot.root, problem=blocked.problem) from blocked
 
 
 def _definition_files(snapshot: CommitSnapshot, section: ConfigSection) -> list[str]:
     """The project-relative files the section is built from: its own, then each base."""
-    own = [section.path] if section.path else []
+    own = [section.path]
     if section.kind not in ("station", "fixture", "part", "instrument"):
         return own
     found = merged_definition_files(section.kind, section.name, project_root=snapshot.root)
@@ -889,15 +845,6 @@ def settings_fingerprint(kind: SectionKind, saved: str) -> str:
     return canonical_json(_without_defaults(kind, json.loads(saved)))
 
 
-def model_of(kind: SectionKind, saved: str, name: str) -> BaseModel:
-    """The model a saved content (canonical JSON text) of the definition *name* holds.
-
-    Raises:
-        ValueError: this release cannot read it.
-    """
-    return _validated(kind, json.loads(saved), name)
-
-
 def _count(items: Any, word: str) -> str:
     number = len(items or ())
     return f"{number} {word}{'' if number == 1 else 's'}" if number else ""
@@ -917,23 +864,22 @@ def _summary(kind: SectionKind, content: dict[str, Any]) -> str:
     return ""
 
 
-def _saved_content(section: ConfigSection, data_dir: Path) -> tuple[str | None, Problem | None]:
-    """The section's saved text, or why there is none to read."""
+def _saved_content(section: ConfigSection, root: Path) -> tuple[str | None, Problem | None]:
+    """The section's saved settings, from the project rebuilt in *root*, or why they can't
+    be read."""
+    token = set_project_root(root)
     try:
-        text = section_path(section.content_hash, data_dir).read_text(encoding="utf-8")
-        if not isinstance(json.loads(text), dict):
-            return None, "content_unreadable"
-    except FileNotFoundError:
-        return None, "content_missing"
-    except (OSError, ValueError):
+        return section_text(section_model(root, section)), None
+    except (ConfigError, ValueError, OSError, yaml.YAMLError):
         return None, "content_unreadable"
-    return text, None
+    finally:
+        reset_project_root(token)
 
 
-def _other_project(snapshot: CommitSnapshot, manifest: RunConfigManifest, here: Path) -> bool:
+def _other_project(snapshot: CommitSnapshot, sections: Sequence[ConfigSection], here: Path) -> bool:
     """Whether the run is of another project than the one in this folder of the repository:
     its name is neither the one at the commit nor the one the folder has now."""
-    ran = next((s.name for s in manifest.sections if s.kind == "project"), None)
+    ran = next((s.name for s in sections if s.kind == "project"), None)
     if ran is None:
         return False
     names = []
@@ -946,9 +892,9 @@ def _other_project(snapshot: CommitSnapshot, manifest: RunConfigManifest, here: 
 
 
 def _place(snapshot: CommitSnapshot, section: ConfigSection) -> str:
-    """The section's file as the copy holds it. A linked file was saved by its target's
-    path and is loaded where the link stands, so its bases and roles resolve from there."""
-    path = section.path or ""
+    """The section's file as the copy holds it. A linked file saved by its target's path
+    is loaded where the link stands, so its bases and roles resolve from there."""
+    path = section.path
     here = snapshot.repository.resolve()
     target = here / snapshot.prefix / path
     links = [link for link, to in snapshot.links.items() if here / to == target]
@@ -978,73 +924,17 @@ def stated_text(snapshot: CommitSnapshot, kind: SectionKind, content: BaseModel)
     return json.dumps(content.model_dump(mode="json", exclude_unset=True))
 
 
-def _asset_file(
-    snapshot: CommitSnapshot,
-    section: ConfigSection,
-    facts: RunFacts,
-    changes: Sequence[SettingChange],
-) -> str | None:
-    """The asset file the changes come from, when the asset at the commit sets every one
-    of them; else ``None``."""
-    root = snapshot.root
-    asset = _asset(section.kind, root / (section.path or ""), root, facts)
-    if asset is None:
-        return None
-    sets = {
-        f"instruments.{role}.{field}"
-        for role, facts_ in asset.instruments.items()
-        for field in facts_.model_dump(exclude_none=True)
-    } | {"location", "uut_resource_name", "resource_name"}
-    if not all(change.setting in sets for change in changes):
-        return None
-    for name in (f"assets/{asset.id}.yaml", f"assets/{asset.id}.yml"):
-        if (root / name).is_file():
-            return name
-    return None
-
-
-def _on_copy(kind: SectionKind, facts: RunFacts) -> bool:
-    """Whether a committed file can still have made other settings, through a file its
-    source does not count: an asset, or a fixture that is not committed."""
-    if kind == "station":
-        return bool(facts.dirty or facts.station_serial_number or facts.fixture_serial_number)
-    return kind == "fixture" and bool(facts.dirty or facts.fixture_serial_number)
-
-
-def _set_by_a_copy(
-    snapshot: CommitSnapshot, kind: SectionKind, facts: RunFacts, changes: list[SettingChange]
-) -> list[SettingChange]:
-    """The changes in settings that an asset or a fixture can set; the others in a file
-    as committed come from the release."""
-    if kind == "fixture":
-        fields = (*_COPY_FIELDS, "uut_resource_name")
-        return [c for c in changes if c.setting.split(".")[-1] in fields]
-    roles: set[str] = set()
-    if facts.fixture is not None and facts.fixture.path is not None:
-        path = snapshot.root / facts.fixture.path
-        roles = set(fixture_roles(_load_fixture_on_copy(path, snapshot.root, facts)))
-
-    def counts(setting: str) -> bool:
-        parts = setting.split(".")
-        if parts[0] != "instruments":
-            return setting == "location"
-        return len(parts) == 2 or parts[1] in roles or parts[2] in _COPY_FIELDS
-
-    return [c for c in changes if counts(c.setting)]
-
-
 def _compare(
     section: ConfigSection,
     version: SectionVersion,
     saved: str | None,
     snapshot: CommitSnapshot,
-    facts: RunFacts,
 ) -> None:
     """Fill *version* from the files at the run's commit."""
     token = set_project_root(snapshot.root)
     try:
         section = section.model_copy(update={"path": _place(snapshot, section)})
-        path = section.path or ""
+        path = section.path
         if any(path.startswith(folder) for folder in snapshot.unknown):
             raise _Blocked("submodule_commit_unknown")
         if not (snapshot.root / path).is_file():
@@ -1055,24 +945,19 @@ def _compare(
             raise _Blocked("submodule_commit_unknown" if in_submodule else "file_not_in_commit")
         files = _definition_files(snapshot, section)
         version.last_change, version.history_cut = last_change(snapshot, files)
-        if saved is None or (section.source != "modified" and not _on_copy(section.kind, facts)):
+        if saved is None or section.source != "modified":
             return
-        content = section_at_commit(snapshot, section, facts)
-        changes, version.hidden = setting_changes(
+        content = section_model(snapshot.root, section)
+        version.changes, version.hidden = setting_changes(
             section_text(content), saved, stated_text(snapshot, section.kind, content)
         )
-        if section.source == "modified":
-            version.changes = changes
-            if not changes:
-                version.state = "same_settings"
-        elif changes := _set_by_a_copy(snapshot, section.kind, facts, changes):
-            version.changes, version.state, version.elsewhere = changes, "modified", True
-            version.elsewhere_file = _asset_file(snapshot, section, facts, changes)
+        if not version.changes:
+            version.state = "same_settings"
     except _Blocked as blocked:
         version.problem = blocked.problem
     except (ConfigError, ValueError, OSError, yaml.YAMLError):
         # A submodule that cannot be known may hold a base of a definition beside it.
-        folder = (section.path or "").split("/")[0]
+        folder = section.path.split("/")[0]
         hidden_base = any(u.split("/")[0] == folder for u in snapshot.unknown)
         version.problem = "submodule_commit_unknown" if hidden_base else "unreadable"
     finally:
@@ -1081,9 +966,8 @@ def _compare(
 
 def _section_version(
     section: ConfigSection,
-    data_dir: Path,
+    saved_root: Path,
     snapshot: CommitSnapshot | None,
-    facts: RunFacts,
     git_problem: Problem | None,
     other: bool,
 ) -> SectionVersion:
@@ -1091,9 +975,9 @@ def _section_version(
         kind=section.kind,
         name=section.name,
         path=section.path,
-        state="inline" if section.source == "inline" else section.source,
+        state=section.source or "saved",
     )
-    saved, saved_problem = _saved_content(section, data_dir)
+    saved, saved_problem = _saved_content(section, saved_root)
     if saved is not None:
         version.summary = _summary(section.kind, json.loads(saved))
     if section.source in ("committed", "modified"):
@@ -1102,18 +986,17 @@ def _section_version(
         elif other:
             version.problem = "other_project"
         else:
-            _compare(section, version, saved, snapshot, facts)
-    # The run found a committed file committed: only what a copy can set is in question.
-    if section.source == "committed" and not _on_copy(section.kind, facts):
+            _compare(section, version, saved, snapshot)
+    # The run found a committed file committed: nothing is in question.
+    if section.source == "committed":
         version.problem = None
         return version
     if saved is None:
         version.problem = saved_problem
-    elif version.state in ("unknown", "inline") or (
+    elif version.state in ("saved", "inline") or (
         version.state == "modified" and version.problem is not None
     ):
-        content = json.loads(saved)
-        version.settings = list(_settings(content, _without_defaults(section.kind, content), ()))
+        version.settings = saved_settings(section.kind, saved)
     return version
 
 
@@ -1128,31 +1011,125 @@ def _other_release(run: RunRow, data_dir: Path) -> tuple[str, str] | None:
     return (ran, now) if ran and ran != now else None
 
 
-class ManifestUnreadable(Exception):
+class RunConfigUnreadable(Exception):
     """The run's saved configuration is there and this release cannot read it."""
 
 
-def read_manifest(run: RunRow, data_dir: Path) -> RunConfigManifest | None:
-    """The run's saved configuration, or ``None`` when it is not there.
+def read_run_config(run: RunRow, data_dir: Path) -> dict[str, str] | None:
+    """The files of the run's ``run_config.yaml``, or ``None`` when it is not there.
 
     Raises:
-        ManifestUnreadable: this release cannot read it.
+        RunConfigUnreadable: this release cannot read it.
     """
     if not run.session_id or run.started_at is None:
         return None
     raw = read_run_file(
         data_dir,
-        MANIFEST_NAME,
+        RUN_CONFIG_NAME,
         session_id=run.session_id,
         run_id=run.run_id,
         started_at=run.started_at,
+        extension=".yaml",
     )
     if raw is None:
         return None
     try:
-        return RunConfigManifest.model_validate_json(raw)
+        files = parse_file_map(raw.decode("utf-8"))
+        for key in files:
+            key_place(key, Path())
     except ValueError as exc:
-        raise ManifestUnreadable from exc
+        raise RunConfigUnreadable from exc
+    return files
+
+
+@contextmanager
+def saved_project(files: Mapping[str, str]) -> Iterator[Path]:
+    """A temporary project folder holding the saved *files*, for the loaders to read."""
+    with tempfile.TemporaryDirectory(prefix="testerkit-run-config-") as temporary:
+        root = Path(temporary).resolve()
+        for key, text in files.items():
+            target = key_place(key, root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(text.encode("utf-8"))
+        yield root
+
+
+def _source_of(key: str) -> SectionSource | None:
+    """What is known of where the file saved under *key* came from.
+
+    The one place that says whether a file was committed: ``run_config.yaml`` does not, so
+    only an inline file is told apart.
+    """
+    return "inline" if INLINE_FOLDER in PurePosixPath(key).parts else None
+
+
+def _stated(key: str, text: str) -> dict[str, Any]:
+    try:
+        return parse_definition_text(text, Path(key))
+    except ConfigError:
+        return {}
+
+
+def _kind_of(key: str, ids: Mapping[SectionKind, str | None]) -> SectionKind | None:
+    """The kind of a saved file: by its kind folder, else, for a file the run was given by
+    path, by the definition the run names."""
+    path = PurePosixPath(key)
+    folders: dict[str, SectionKind] = {folder: kind for kind, folder in KIND_FOLDERS.items()}
+    if not path.is_absolute() and path.parts[0] in folders:
+        return folders[path.parts[0]]
+    return next((kind for kind, name in ids.items() if name == path.stem), None)
+
+
+def _role_definitions(stated: Mapping[str, Any]) -> set[str]:
+    """The instrument definitions that the roles of a station or fixture file name."""
+    roles = stated.get("instruments")
+    if not isinstance(roles, dict):
+        return set()
+    return {
+        str(role["definition"])
+        for role in roles.values()
+        if isinstance(role, dict) and role.get("definition")
+    }
+
+
+def sections_of(
+    files: Mapping[str, str], ids: Mapping[SectionKind, str | None]
+) -> list[ConfigSection]:
+    """The definitions among the saved *files*; a file that another one only builds on
+    (``base:``) is part of that one. *ids* are the definitions the run names; an instrument
+    definition is also listed when a role names it."""
+    stated = {key: _stated(key, text) for key, text in files.items()}
+    kinds: dict[str, SectionKind | None] = {
+        key: "project" if PurePosixPath(key).name == "testerkit.yaml" else _kind_of(key, ids)
+        for key in files
+    }
+    bases = {(kinds[key], str(data["base"])) for key, data in stated.items() if "base" in data}
+    used = {("instrument", name) for data in stated.values() for name in _role_definitions(data)}
+    used |= {(kind, name) for kind, name in ids.items() if name}
+    found = []
+    for key in sorted(files):
+        kind, stem = kinds[key], PurePosixPath(key).stem
+        if kind is None or ((kind, stem) in bases and (kind, stem) not in used):
+            continue
+        source = _source_of(key)
+        name = stem
+        if kind == "project":
+            name = str(stated[key].get("name") or stem)
+        found.append(ConfigSection(kind=kind, name=name, source=source, path=key))
+    return found
+
+
+def definition_ids(
+    run: RunRow | ConfigurationRuns,
+) -> dict[SectionKind, str | None]:
+    """The definitions a run names."""
+    return {
+        "station": run.station_definition,
+        "fixture": run.fixture_definition,
+        "part": run.part_definition,
+        "sequence": run.sequence_id,
+        "profile": run.profile_id,
+    }
 
 
 def load_run_configuration(run: RunRow, *, project_dir: Path, data_dir: Path) -> RunConfiguration:
@@ -1164,44 +1141,39 @@ def load_run_configuration(run: RunRow, *, project_dir: Path, data_dir: Path) ->
         saved="saved", commit=commit or None, branch=run.git_branch, dirty=dirty
     )
     try:
-        manifest = read_manifest(run, data_dir)
-    except ManifestUnreadable:
+        files = read_run_config(run, data_dir)
+    except RunConfigUnreadable:
         result.saved = "unreadable"
         return result
-    if manifest is None:
+    if files is None:
         result.saved = "no_longer_saved" if run.config_hash else "never_saved"
         return result
     result.other_release = _other_release(run, data_dir)
-    result.options = manifest.overrides
-    result.env = manifest.env_launch
-    facts = RunFacts(
-        phase=manifest.phase.phase if manifest.phase else DEVELOPMENT,
-        site_index=run.site_index or 0,
-        station_serial_number=run.station_serial_number,
-        fixture_serial_number=run.fixture_serial_number,
-        fixture=next((s for s in manifest.sections if s.kind == "fixture"), None),
-        dirty=dirty,
-    )
+    sections = sections_of(files, definition_ids(run))
 
-    def versions(snapshot: CommitSnapshot | None, problem: Problem | None) -> None:
-        other = snapshot is not None and _other_project(snapshot, manifest, project_dir)
-        result.sections = [
-            _section_version(s, data_dir, snapshot, facts, problem, other)
-            for s in manifest.sections
-        ]
+    with saved_project(files) as saved_root:
 
-    if not commit:
-        versions(None, "no_git")
-    else:
-        try:
-            paths = [s.path for s in manifest.sections if s.path and not _outside(s.path)]
-            with commit_snapshot(project_dir, commit, dirty=dirty, paths=paths) as snapshot:
-                result.git = "found"
-                versions(snapshot, None)
-        except GitUnavailable:
+        def versions(snapshot: CommitSnapshot | None, problem: Problem | None) -> None:
+            other = snapshot is not None and _other_project(snapshot, sections, project_dir)
+            result.sections = [
+                _section_version(s, saved_root, snapshot, problem, other) for s in sections
+            ]
+
+        if not commit:
             versions(None, "no_git")
-        except CommitNotFound:
-            result.git = "commit_not_found"
-            versions(None, "commit_not_found")
+        elif not any(s.source in ("committed", "modified") for s in sections):
+            result.git = "not_compared"
+            versions(None, None)
+        else:
+            try:
+                paths = [s.path for s in sections if not _outside(s.path)]
+                with commit_snapshot(project_dir, commit, dirty=dirty, paths=paths) as snapshot:
+                    result.git = "found"
+                    versions(snapshot, None)
+            except GitUnavailable:
+                versions(None, "no_git")
+            except CommitNotFound:
+                result.git = "commit_not_found"
+                versions(None, "commit_not_found")
     result.sections.sort(key=lambda s: (not s.changed, _KIND_ORDER.index(s.kind), s.name))
     return result

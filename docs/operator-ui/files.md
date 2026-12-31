@@ -6,7 +6,7 @@ The Files screen lists the files that tests saved, such as pictures, logs and in
 
 ## Contents
 
-Each row has the **Filename**, **Type**, **Size** and time **Created**, newest first. `run_config.json` and `packages.json` are written by TesterKit: they are the [configuration the run used](../data/run-configuration.md) and the [packages it used](../data/trace-a-unit.md#environment).
+Each row has the **Filename**, **Type**, **Size** and time **Created**, newest first. `run_config.yaml` and `packages.json` are written by TesterKit: they are the [configuration the run used](../data/run-configuration.md) and the [packages it used](../data/trace-a-unit.md#environment).
 
 **Live** says **● live** for a file that is still being written, if it was started while the screen was open, and **○ done** for a saved file.
 
@@ -24,7 +24,7 @@ The screen reads the newest 1000 files and lists up to 200 of those that match t
 
 ## Empty state
 
-"No artifact files yet." or "FileStore directory not found." means that nothing is saved, not even the `run_config.json` of a run. "No files match the current filters." means that there are files, and the filters leave all of them out.
+"No artifact files yet." or "FileStore directory not found." means that nothing is saved, not even the `run_config.yaml` of a run. "No files match the current filters." means that there are files, and the filters leave all of them out.
 
 ## Related pages
 

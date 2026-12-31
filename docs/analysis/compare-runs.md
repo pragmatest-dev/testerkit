@@ -110,21 +110,13 @@ The step `ripple` errored before it had a reading, and that ended the run. `test
 
 ## Configuration difference
 
-If limits changed, the configuration tells you which file did. The [Configuration tab](../operator-ui/run-page.md#configuration-tab) of each run compares its files with git. To compare two runs from the command line, start from the file. Each `pytest` run saves a [`run_config.json`](../data/run-configuration.md). This prints its place under `files/` in the [data directory](../data/data-directory.md), and needs the whole run ID:
+If limits changed, the configuration tells you which file did. Each `pytest` run saves a [`run_config.yaml`](../data/run-configuration.md), which holds the text of the files it used. This prints its place under `files/` in the [data directory](../data/data-directory.md), and needs the whole run ID:
 
 ```bash
 testerkit files --run-id 3ebf4636-4c54-4037-b8da-b76f05775c5a
 ```
 
-Run it for the other run too. Then compare the `content_hash` of each section in the two files: a short code computed from the content, so two equal codes mean the same content. The hashes are shortened here:
-
-| Section | Passed run | Failed run |
-|---|---|---|
-| project `power-board` | `4009ebfe` | `4009ebfe` |
-| station `bench_1` | `04c88aac` | `04c88aac` |
-| sequence `rail` | `c21fdce1` | `6dd34413` |
-
-Only the sequence `rail` changed, the file with the limits. If all are the same, compare [the other settings](../data/run-configuration.md#configuration-comparison). A limit written in the test code isn't in this file; compare the git commits of the runs.
+Run it for the other run too. Then compare the two files with a diff tool: each entry is a file under its path, so the lines that differ are the settings that changed. If the two runs have the same `config_hash`, the files are the same. A limit written in the test code isn't in this file; compare the git commits of the runs.
 
 ## Related pages
 

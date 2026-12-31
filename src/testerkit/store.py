@@ -477,7 +477,14 @@ def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
             ),
         )
     for yaml_file in pending.rglob(kind_dir, "*.yaml"):
-        if not _is_skipped(yaml_file.relative_to(kind_dir).parts):
+        inside = yaml_file.relative_to(kind_dir).parts
+        if "_inline" in inside[:-1]:
+            raise ConfigError(
+                file=yaml_file,
+                problem="the folder name `_inline` is reserved",
+                fix="move the file, or rename the folder",
+            )
+        if not _is_skipped(inside):
             yield yaml_file
 
 
@@ -3639,6 +3646,51 @@ def _represent_text(self: RoundTripRepresenter, value: str) -> Any:
 
 
 _Representer.add_representer(str, _represent_text)
+
+
+class _FileMapDumper(yaml.SafeDumper):
+    """Writes each file's text as a block where YAML can hold it exactly, else quoted."""
+
+
+# Line breaks that a block would read back as ``\n``; only a double-quoted text keeps them.
+_OTHER_BREAKS = ("\x85", "\u2028", "\u2029")
+
+
+def _file_text_style(dumper: yaml.SafeDumper, value: str) -> yaml.ScalarNode:
+    if any(mark in value for mark in _OTHER_BREAKS):
+        style = '"'
+    else:
+        style = "|" if "\n" in value else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", value, style=style)
+
+
+_FileMapDumper.add_representer(str, _file_text_style)
+
+
+def dump_file_map(files: Mapping[str, str]) -> str:
+    """The text of ``run_config.yaml``: each project path, in order, with that file's text."""
+    if not files:
+        return "{}\n"
+    return yaml.dump(
+        dict(sorted(files.items())), Dumper=_FileMapDumper, allow_unicode=True, width=1000
+    )
+
+
+def parse_file_map(text: str) -> dict[str, str]:
+    """The files a ``run_config.yaml`` holds, by project path.
+
+    Raises:
+        ValueError: it is not a map of paths to texts.
+    """
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ValueError("not YAML") from exc
+    if not isinstance(data, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in data.items()
+    ):
+        raise ValueError("not a map of paths to file texts")
+    return data
 
 
 def dump_yaml(

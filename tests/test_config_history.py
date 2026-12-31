@@ -6,9 +6,7 @@ runs are built as a run saves them, and a stand-in for the runs query hands them
 
 from __future__ import annotations
 
-import os
 import shutil
-import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -16,7 +14,7 @@ from uuid import uuid4
 
 import pytest
 
-from testerkit import config_history, store
+from testerkit import config_history, config_versions
 from testerkit.analysis.runs_query import ConfigurationRuns, RunRow, RunsQuery
 from testerkit.config_history import (
     History,
@@ -27,28 +25,14 @@ from testerkit.config_history import (
     reusable_text,
     version_text,
 )
-from testerkit.config_versions import RunFacts
-from testerkit.copies import station_on_copy
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.run_store import RunStore
 from testerkit.editing import Workspace
 from testerkit.execution import run_config
 from testerkit.execution._git import get_git_commit, git_output
-from testerkit.execution.run_config import build_section, fixture_at_site, project_section_content
-from testerkit.models.asset import StationAsset
-from testerkit.models.run_config import PhaseDecision, RunConfigManifest, SectionKind
-from testerkit.store import (
-    list_assets,
-    load_fixture,
-    load_part,
-    load_profile,
-    load_project_file,
-    load_sequence,
-    load_station,
-    resolve_catalog_ref,
-)
+from testerkit.models.run_config import SectionKind
 from tests import test_read_models
-from tests.test_config_versions import _run, _saved_run, git_in
+from tests.test_config_versions import _run, _write, git_in
 from tests.test_read_models import _Meas, _synthetic_run
 
 _BASE = "instruments:\n  dmm: {type: dmm, driver: drivers.DMM, resource_name: 'TCPIP::1'}\n"
@@ -189,23 +173,25 @@ def _named(history: History) -> list[tuple[str, int, bool]]:
 
 
 def test_versions_of_a_renamed_station_and_its_base(
-    project: Path, data: Path, runs: list[ConfigurationRuns], monkeypatch: pytest.MonkeyPatch
+    project: Path, data: Path, runs: list[ConfigurationRuns]
 ) -> None:
     # A run at the unrelated commit belongs to the file's version there, and so does one
     # that was saved under the old name, before the rename.
+    bench = project / "stations" / "bench.yaml"
+    now = bench.read_text()
+    bench.write_text(_BENCH)
     here = _run(project, data, commit=_commit(project, 1))
+    bench.write_text(now)
     before = here.model_copy(update={"git_commit": _commit(project, 3), "config_hash": None})
     old = project / "stations" / "old.yaml"
     old.write_text(_BENCH)
-    # As a checkout of that commit would have found it.
-    monkeypatch.setattr(
-        run_config, "file_source_kinds", lambda files: dict.fromkeys(files, "committed")
-    )
-    under_old = _saved_run(
+    under_old = _write(
         project,
         data,
-        ("station", "old", load_station(old), [old, project / "stations" / "base_bench.yaml"]),
-    ).model_copy(update={"git_commit": _commit(project, 3)})
+        [old, project / "stations" / "base_bench.yaml"],
+        station_definition="old",
+        commit=_commit(project, 3),
+    )
     old.unlink()
     runs += [_group(here, "SN1"), _group(under_old, "SN2", "failed"), _group(before, "SN3")]
 
@@ -219,9 +205,7 @@ def test_versions_of_a_renamed_station_and_its_base(
     ]
     assert history.versions[2].failed == 1
     assert history.unsaved_runs == 1  # the run with no saved configuration
-    described = describe_versions(
-        history, [v.key for v in history.versions], project_dir=project, data_dir=data
-    )
+    described = describe_versions(history, [v.key for v in history.versions], project_dir=project)
     details = [described[v.key] for v in history.versions]
     assert [(c.label, c.committed, c.run) for c in details[0].changes] == [
         ("location", "room 1", "room 2")
@@ -258,21 +242,21 @@ def test_what_a_run_saved_and_git_does_not_have(
     assert _named(history) == [("file", 1, True), ("Room 2", 0, False), ("First bench", 0, False)]
     saved = history.versions[0]
     assert saved.sha and saved.previous == history.versions[1].key
-    detail = describe_versions(history, [saved.key], project_dir=project, data_dir=data)
+    detail = describe_versions(history, [saved.key], project_dir=project)
     assert [c.run for c in detail[saved.key].changes] == ["bench by the door"]
 
-    # It can be used again once the file holds something else: written from the run.
+    # It can be used again once the file holds something else: the text the run saved.
     station.write_text("name: Solo\nlocation: b\n")
     history = _load(project, data, "solo")
     saved = next(v for v in history.versions if v.source == "saved")
-    reuse = reusable_text(history, saved.key, project_dir=project, data_dir=data)
-    assert reuse.written and reuse.text and "bench by the door" in reuse.text
+    reuse = reusable_text(history, saved.key, project_dir=project)
+    assert reuse.text and "bench by the door" in reuse.text
 
 
 def _run_solo(project: Path, data: Path, commit: int = 0) -> RunRow:
     path = project / "stations" / "solo.yaml"
-    row = _saved_run(project, data, ("station", "solo", load_station(path), [path]))
-    return row.model_copy(update={"git_commit": f"{_commit(project, commit)}-dirty"})
+    dirty = f"{_commit(project, commit)}-dirty"
+    return _write(project, data, [path], station_definition="solo", commit=dirty)
 
 
 def test_an_older_commit_can_be_used_unless_its_base_changed(
@@ -280,15 +264,15 @@ def test_an_older_commit_can_be_used_unless_its_base_changed(
 ) -> None:
     history = _load(project, data, "solo")
     first = history.versions[-1]
-    reuse = reusable_text(history, first.key, project_dir=project, data_dir=data)
+    reuse = reusable_text(history, first.key, project_dir=project)
     assert reuse.text == "name: Solo\nlocation: a\n"
-    assert version_text(history, first.key, project_dir=project, data_dir=data).text == reuse.text
+    assert version_text(history, first.key, project_dir=project).text == reuse.text
     current = history.versions[0]
-    assert reusable_text(history, current.key, project_dir=project, data_dir=data).text is None
+    assert reusable_text(history, current.key, project_dir=project).text is None
 
     history = _load(project, data)
     old_base = history.versions[-1]
-    reuse = reusable_text(history, old_base.key, project_dir=project, data_dir=data)
+    reuse = reusable_text(history, old_base.key, project_dir=project)
     assert (reuse.text, reuse.why_not) == (None, "Its base file has changed since")
 
 
@@ -304,16 +288,16 @@ def test_a_password_is_neither_shown_nor_used(
     history = _load(project, data, "solo")
     current = history.versions[0]
     assert current.hidden  # the passwords of the run and of the file cannot be compared
-    text = version_text(history, current.key, project_dir=project, data_dir=data)
+    text = version_text(history, current.key, project_dir=project)
     assert text.why_not == "Not shown: the file holds a password or token"
 
     station.write_text("name: Solo\nlocation: b\n")
     history = _load(project, data, "solo")
     saved = next(v for v in history.versions if v.source == "saved")
-    text = version_text(history, saved.key, project_dir=project, data_dir=data)
-    assert text.text and "secret" not in text.text
-    reuse = reusable_text(history, saved.key, project_dir=project, data_dir=data)
-    assert (reuse.text, reuse.why_not) == (None, "A password or token is hidden in it")
+    text = version_text(history, saved.key, project_dir=project)
+    assert text.why_not == "Not shown: the file holds a password or token"
+    reuse = reusable_text(history, saved.key, project_dir=project)
+    assert (reuse.text, reuse.why_not) == (None, "It holds a password or token")
 
 
 def test_a_commit_that_is_not_here(
@@ -339,7 +323,7 @@ def test_without_git_versions_are_what_runs_saved(
     station = project / "stations" / "solo.yaml"
     for location in ("x", "y"):
         station.write_text(f"name: Solo\nlocation: {location}\n")
-        row = _saved_run(project, data, ("station", "solo", load_station(station), [station]))
+        row = _write(project, data, [station], station_definition="solo")
         runs.append(_group(row, location))
     history = _load(project, data, "solo")
     assert history.git == "no_git"
@@ -368,10 +352,10 @@ def test_one_saved_file_is_read_for_each_configuration(
     row = _run_solo(project, data)
     runs += [_group(row, f"SN{n}") for n in range(50)]
     read = []
-    real = config_history.read_manifest
+    real = config_history.read_run_config
     monkeypatch.setattr(
         config_history,
-        "read_manifest",
+        "read_run_config",
         lambda run, folder: read.append(run) or real(run, folder),
     )
     history = _load(project, data, "solo")
@@ -413,64 +397,23 @@ def test_the_query_groups_runs_of_one_project_by_configuration_and_unit(
         )
 
 
-_LOADERS = {
-    "station": load_station,
-    "fixture": load_fixture,
-    "part": load_part,
-    "sequence": load_sequence,
-    "profile": load_profile,
-}
-
-
-def _saved(
-    project: Path,
-    data: Path,
-    kind: SectionKind,
-    *,
-    facts: RunFacts | None = None,
-    **serials: str,
-) -> ConfigurationRuns:
-    """A run of the definition of *kind* as its file is now, with what *facts* apply."""
+def _saved(project: Path, data: Path, kind: SectionKind) -> ConfigurationRuns:
+    """A run of the definition of *kind* as its file is now."""
     path = project / _KINDS[kind][0]
-    name = path.stem
-    facts = facts or RunFacts()
-    if kind == "project":
-        content = project_section_content(load_project_file(project), facts.phase)
-        name = "cfg-history"
-    elif kind == "instrument":
-        content = resolve_catalog_ref(name, project_root=project)
-    else:
-        content = _LOADERS[kind](path)
-    if kind == "fixture":
-        content = fixture_at_site(load_fixture(path), facts.site_index)
-    if serial := facts.station_serial_number:
-        [asset] = [
-            a
-            for a in list_assets(project_root=project)
-            if isinstance(a, StationAsset) and a.serial_number == serial
-        ]
-        content = station_on_copy(path, asset, project_root=project)
-    assert content is not None
-    manifest = RunConfigManifest(
-        sections=[build_section(kind, name, content, [path], project, data)]
-        + ([facts.fixture] if facts.fixture else []),
-        phase=PhaseDecision(phase=facts.phase),
-    )
+    files = run_config.config_files([path], project)
     run_id, session_id = uuid4(), uuid4()
-    run_config.write_run_config(manifest, run_id=run_id, session_id=session_id, data_dir=data)
+    run_config.write_run_config(files, run_id=run_id, session_id=session_id, data_dir=data)
     now = datetime.now(UTC)
     return ConfigurationRuns(
-        config_hash=manifest.config_hash(),
+        config_hash=run_config.config_hash(files),
         git_commit=get_git_commit(project),
-        uut_serial_number=serials.get("serial", "SN1"),
+        uut_serial_number="SN1",
         outcome="passed",
         runs=1,
         first=now,
         last=now,
         run_id=str(run_id),
         session_id=str(session_id),
-        site_index=facts.site_index,
-        station_serial_number=facts.station_serial_number,
     )
 
 
@@ -505,110 +448,27 @@ def test_use_this_version_saves_nothing_and_loses_nothing(
     history = _history(project, data, kind)
 
     [saved] = [v for v in history.versions if v.source == "saved"]
-    offered = reusable_text(history, saved.key, project_dir=project, data_dir=data)
-    refused = {
-        "fixture": "The run does not say whether this fixture has sites",
-        "project": "The run saved testerkit.yaml with its phase applied",
-    }
-    if kind in refused:
-        assert (offered.text, offered.why_not) == (None, refused[kind])
-    else:
-        assert offered.text, offered.why_not
-        target = project / _KINDS[kind][0]
-        workspace = Workspace(project)
-        name = "testerkit" if kind == "project" else history.name
-        assert workspace.replace_text(kind, name, offered.text, "use")
-        assert target.read_text() == committed  # nothing is saved yet
-        with store.pending_texts({target: offered.text}):
-            used = _saved(project, data, kind)
-        with store.pending_texts({target: edited}):
-            assert used.config_hash == _saved(project, data, kind).config_hash
+    offered = reusable_text(history, saved.key, project_dir=project)
+    assert offered.text == edited, offered.why_not
+    target = project / _KINDS[kind][0]
+    workspace = Workspace(project)
+    name = "testerkit" if kind == "project" else history.name
+    assert workspace.replace_text(kind, name, edited, "use")
+    assert target.read_text() == committed  # nothing is saved yet
 
     # A commit's version is the file itself, for every kind.
     (project / _KINDS[kind][0]).write_text(edited)
     history = _history(project, data, kind)
     commit = next(v for v in history.versions if v.source == "commit" and not v.current)
-    offered = reusable_text(history, commit.key, project_dir=project, data_dir=data)
+    offered = reusable_text(history, commit.key, project_dir=project)
     assert offered.text == committed, offered.why_not
-
-
-def test_an_asset_applied_to_one_edited_file_is_one_row(
-    project: Path, data: Path, runs: list[ConfigurationRuns]
-) -> None:
-    _edit(project, "station")
-    for serial in ("S1", "S2"):
-        facts = RunFacts(station_serial_number=serial)
-        runs.append(_saved(project, data, "station", facts=facts, serial=serial))
-    # File times say nothing: a clone, a checkout or a copy gives every file a new one.
-    later = time.time() + 60
-    for path in project.rglob("*.yaml"):
-        os.utime(path, (later, later))
-
-    history = _history(project, data, "station")
-    current = history.versions[0]
-    assert (current.source, current.current, current.runs) == ("file", True, 2)
-    assert len([v for v in history.versions if v.source != "commit"]) == 1
-
-    # An asset replaced since: the file no longer gives the settings that run saved.
-    asset = project / "assets" / "a.yaml"
-    asset.write_text(asset.read_text().replace("'S1'", "'S9'"))
-    history = _history(project, data, "station")
-    assert [(v.applied, v.runs) for v in history.versions if v.source != "commit"] == [
-        ("", 1),
-        ("with asset S1", 1),
-    ]
-    left = next(v for v in history.versions if v.source == "saved")
-    offered = reusable_text(history, left.key, project_dir=project, data_dir=data)
-    assert offered.why_not == "Includes the values of asset S1"
-
-
-@pytest.mark.parametrize(
-    ("kind", "facts"),
-    [
-        ("fixture", [RunFacts(site_index=0), RunFacts(site_index=1)]),
-        ("project", [RunFacts(), RunFacts(phase="production")]),
-    ],
-)
-def test_sites_and_phases_of_one_edited_file_are_one_row(
-    project: Path,
-    data: Path,
-    runs: list[ConfigurationRuns],
-    kind: SectionKind,
-    facts: list[RunFacts],
-) -> None:
-    _edit(project, kind)
-    runs += [_saved(project, data, kind, facts=f, serial=f"SN{n}") for n, f in enumerate(facts)]
-    history = _history(project, data, kind)
-    assert [(v.source, v.runs) for v in history.versions] == [("file", 2), ("commit", 0)]
-
-
-def test_one_row_for_two_sites_and_the_fixture_compared_beyond_the_first(
-    project: Path, data: Path, runs: list[ConfigurationRuns]
-) -> None:
-    before = _edit(project, "fixture")
-    for site in (0, 1):
-        facts = RunFacts(site_index=site)
-        runs.append(_saved(project, data, "fixture", facts=facts, serial=f"SN{site}"))
-    jig = project / "fixtures" / "jig.yaml"
-    jig.write_text(before.replace("name: right", "name: far"))
-
-    history = _history(project, data, "fixture")
-
-    saved = [v for v in history.versions if v.source == "saved"]
-    assert [(v.applied, v.runs) for v in saved] == [("at sites 1, 2", 2)]
-    current = history.versions[0]
-    assert (current.source, current.current) == ("file", True)
-    detail = describe_versions(history, [current.key], project_dir=project, data_dir=data)
-    assert [c.label for c in detail[current.key].changes] == ["site right", "site far"]
 
 
 def test_settings_committed_later_belong_to_that_commit(
     project: Path, data: Path, runs: list[ConfigurationRuns], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The run tried the settings before the last commit had them.
-    monkeypatch.setattr(
-        run_config, "file_source_kinds", lambda files: dict.fromkeys(files, "modified")
-    )
+    monkeypatch.setattr(config_versions, "_source_of", lambda key: "modified")
     runs.append(_group(_run_solo(project, data, commit=2)))
     history = _load(project, data, "solo")
     assert _named(history) == [("Room 2", 1, True), ("First bench", 0, False)]
@@ -626,11 +486,9 @@ def test_a_base_that_is_a_symlink(project: Path, data: Path, runs: list[Configur
         ("First bench", False),
     ]
     old = history.versions[-1]
-    offered = reusable_text(history, old.key, project_dir=project, data_dir=data)
+    offered = reusable_text(history, old.key, project_dir=project)
     assert offered.why_not == "Its base file has changed since"
-    detail = describe_versions(
-        history, [history.versions[0].key], project_dir=project, data_dir=data
-    )
+    detail = describe_versions(history, [history.versions[0].key], project_dir=project)
     assert [c.run for c in detail[history.versions[0].key].changes] == ["TCPIP::7"]
 
 
@@ -700,37 +558,7 @@ def test_a_base_that_cannot_be_read_still_lists_the_older_versions(
     history = _load(project, data)
     assert history.unreadable.startswith(said)
     assert [v.source for v in history.versions] == ["commit"] * 4
-    describe_versions(
-        history, [v.key for v in history.versions], project_dir=project, data_dir=data
-    )
-
-
-@pytest.mark.parametrize(
-    ("kind", "file", "facts"),
-    [
-        ("station", "assets/a.yaml", RunFacts(station_serial_number="S1")),
-        ("station", "fixtures/jig.yaml", None),
-    ],
-)
-def test_a_broken_file_a_run_applied_is_named(
-    project: Path,
-    data: Path,
-    runs: list[ConfigurationRuns],
-    kind: SectionKind,
-    file: str,
-    facts: RunFacts | None,
-) -> None:
-    if facts is None:  # a run with the fixture
-        jig = project / file
-        section = build_section("fixture", "jig", load_fixture(jig), [jig], project, data)
-        facts = RunFacts(fixture=section)
-    _edit(project, kind)
-    runs.append(_saved(project, data, kind, facts=facts))
-    (project / file).write_text("a: [\n")
-    history = _history(project, data, kind)
-    assert history.unreadable == f"{file} can't be read"
-    assert sum(v.runs for v in history.versions) == 1
-    assert [v.source for v in history.versions if v.current] == ["file"]
+    describe_versions(history, [v.key for v in history.versions], project_dir=project)
 
 
 def test_a_password_in_a_comment_is_not_shown(
@@ -739,7 +567,7 @@ def test_a_password_in_a_comment_is_not_shown(
     station = project / "stations" / "solo.yaml"
     station.write_text("# was http://admin:hunter2@rack\nname: Solo\nlocation: c\n")
     history = _load(project, data, "solo")
-    shown = version_text(history, "file", project_dir=project, data_dir=data)
+    shown = version_text(history, "file", project_dir=project)
     assert "location: c" in (shown.text or "") and "hunter2" not in (shown.text or "")
 
 

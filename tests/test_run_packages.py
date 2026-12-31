@@ -29,7 +29,6 @@ from testerkit.data.backends import parquet
 from testerkit.data.files import catalog, catalog_manager
 from testerkit.environment import EnvironmentSnapshot
 from testerkit.execution.run_config import write_package_list
-from testerkit.models.run_config import RunConfigManifest
 from testerkit.reports import core as reports_core
 
 
@@ -188,18 +187,12 @@ def test_a_run_writes_its_files_into_its_data_dir(
 ) -> None:
     """What ``pytest --data-dir`` gives the run is where its run files go."""
     data = tmp_path / "given"
-    given: list[Path] = []
-
-    def build_config(_config: object, _get: object, data_dir: Path) -> RunConfigManifest:
-        given.append(data_dir)
-        return RunConfigManifest()
-
     monkeypatch.setattr(
         plugin,
         "_build_run_metadata",
         lambda *_: {"uut_serial": "SN", "station_definition": None, "data_dir": str(data)},
     )
-    monkeypatch.setattr(plugin, "_build_run_config", build_config)
+    monkeypatch.setattr(plugin, "_build_run_config", lambda *_: {})
     monkeypatch.setattr(plugin, "phase_rules", lambda _: SimpleNamespace(committed=False))
     for name in ("record_required_inputs", "_emit_run_start_events", "set_current_run_scope"):
         monkeypatch.setattr(plugin, name, lambda *_: None)
@@ -213,6 +206,5 @@ def test_a_run_writes_its_files_into_its_data_dir(
 
     scope = plugin._open_run(session, lambda _: None)  # type: ignore[arg-type]
 
-    assert given == [data]
     rows = catalog_manager.list_artifacts(data / "files", run_id=str(scope.test_run.run_id))
-    assert sorted(row["name"] for row in rows) == ["packages.json", "run_config.json"]
+    assert sorted(row["name"] for row in rows) == ["packages.json", "run_config.yaml"]

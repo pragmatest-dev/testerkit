@@ -1,6 +1,8 @@
 """A run's saved configuration beside what git has (``testerkit.config_versions``).
 
-Real git repositories and real definition files; the manifest is built as a run builds it.
+Real git repositories and real definition files; ``run_config.yaml`` is written as a run
+writes it. A run does not say whether a file was committed, so the tests of the comparison
+give that answer (the ``committed`` and ``modified`` fixtures).
 One repository is made for the module; a test changes its own copy.
 """
 
@@ -25,24 +27,12 @@ from testerkit.config_versions import (
     load_run_configuration,
     setting_changes,
 )
-from testerkit.copies import station_on_copy
 from testerkit.environment import Package
 from testerkit.execution._git import get_git_commit
 from testerkit.execution.run_config import (
-    MANIFEST_NAME,
-    build_section,
-    section_path,
+    config_files,
+    config_hash,
     write_run_config,
-)
-from testerkit.models.asset import StationAsset
-from testerkit.models.run_config import LaunchValue, RunConfigManifest, sha256_hex
-from testerkit.store import (
-    list_assets,
-    load_fixture,
-    load_project_file,
-    load_sequence,
-    load_station,
-    station_with_fixture,
 )
 
 _PROJECT = "name: cfg-test\n"
@@ -134,6 +124,24 @@ def _edit(project: Path, name: str, old: str, new: str) -> None:
     file.write_text(file.read_text().replace(old, new))
 
 
+def _write(project: Path, data: Path, files: list[Path], **row: Any) -> RunRow:
+    """A run that used *files*: its row, and its saved ``run_config.yaml``."""
+    saved = config_files(files, project)
+    run_id, session_id = uuid4(), uuid4()
+    if row.pop("save", True):
+        write_run_config(saved, run_id=run_id, session_id=session_id, data_dir=data)
+    commit = row.pop("commit", None) or get_git_commit(project)
+    return RunRow(
+        run_id=str(run_id),
+        session_id=str(session_id),
+        started_at=datetime.now(UTC),
+        git_commit=commit,
+        git_branch="main",
+        config_hash=config_hash(saved),
+        **row,
+    )
+
+
 def _run(
     project: Path,
     data: Path,
@@ -142,61 +150,35 @@ def _run(
     commit: str | None = None,
     save: bool = True,
 ) -> RunRow:
-    """A run of the project as it is now: its row, and its saved configuration."""
+    """A run of the station *name* and its base, as they are now."""
     station = project / "stations" / f"{name}.yaml"
     files = [station, project / "stations" / "base_bench.yaml"]
-    section = build_section("station", name, load_station(station), files, project, data)
-    manifest = RunConfigManifest(
-        sections=[section], overrides=[LaunchValue(name="--test-phase", value="development")]
-    )
-    run_id, session_id = uuid4(), uuid4()
-    if save:
-        write_run_config(manifest, run_id=run_id, session_id=session_id, data_dir=data)
-    return RunRow(
-        run_id=str(run_id),
-        session_id=str(session_id),
-        started_at=datetime.now(UTC),
-        git_commit=commit or get_git_commit(project),
-        git_branch="main",
-        config_hash=manifest.config_hash(),
-    )
-
-
-def _saved_run(
-    project: Path, data: Path, *sections: tuple[Any, Any, Any, Any], **row: Any
-) -> RunRow:
-    """A run that saved *sections*, each built from its arguments of ``build_section``."""
-    manifest = RunConfigManifest(
-        sections=[
-            build_section(kind, name, content, files, project, data)
-            for kind, name, content, files in sections
-        ]
-    )
-    run_id, session_id = uuid4(), uuid4()
-    write_run_config(manifest, run_id=run_id, session_id=session_id, data_dir=data)
-    return RunRow(
-        run_id=str(run_id),
-        session_id=str(session_id),
-        started_at=datetime.now(UTC),
-        git_commit=get_git_commit(project),
-        config_hash=manifest.config_hash(),
-        **row,
-    )
+    return _write(project, data, files, station_definition=name, commit=commit, save=save)
 
 
 def _station_run(project: Path, data: Path, file: str) -> RunRow:
     path = project / file
-    return _saved_run(project, data, ("station", path.stem, load_station(path), [path]))
+    return _write(project, data, [path], station_definition=path.stem)
 
 
-def _manifest_file(data: Path) -> Path:
-    [file] = [f for f in data.rglob(f"*{MANIFEST_NAME}*.json") if "meta" not in f.name]
+def _config_file(data: Path) -> Path:
+    [file] = [f for f in data.rglob("run_config*.yaml") if "meta" not in f.name]
     return file
 
 
 def _station(found: RunConfiguration) -> SectionVersion:
     [section] = found.sections
     return section
+
+
+@pytest.fixture
+def committed_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config_versions, "_source_of", lambda key: "committed")
+
+
+@pytest.fixture
+def modified_source(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(config_versions, "_source_of", lambda key: "modified")
 
 
 @pytest.fixture
@@ -213,6 +195,22 @@ def _load(run: RunRow, project: Path, data: Path) -> RunConfiguration:
     return load_run_configuration(run, project_dir=project, data_dir=data)
 
 
+def test_the_saved_files_are_shown_and_not_compared(project: Path, data: Path) -> None:
+    found = _load(_run(project, data), project, data)
+    section = _station(found)
+    assert (found.git, section.kind, section.name, section.state, section.problem) == (
+        "not_compared",
+        "station",
+        "bench",
+        "saved",
+        None,
+    )
+    assert section.summary == "1 instrument"
+    assert "instruments.dmm.driver" in [s.setting for s in section.settings]
+    assert (found.options, found.env) == (None, None)
+
+
+@pytest.mark.usefixtures("committed_source")
 def test_committed(project: Path, data: Path) -> None:
     found = _load(_run(project, data), project, data)
     section = _station(found)
@@ -222,12 +220,11 @@ def test_committed(project: Path, data: Path) -> None:
         "committed",
         None,
     )
-    assert section.summary == "1 instrument"
     assert section.last_change is not None
     assert (section.last_change.author, section.last_change.message) == ("Kim", "First bench")
-    assert [o.name for o in found.options] == ["--test-phase"]
 
 
+@pytest.mark.usefixtures("modified_source")
 @pytest.mark.parametrize(
     ("name", "label", "kind"),
     [
@@ -249,12 +246,14 @@ def test_modified_value_in_the_file_or_its_base(
     assert (_station(found).state, change.label, change.kind) == ("modified", label, kind)
 
 
+@pytest.mark.usefixtures("modified_source")
 def test_comment_only_has_the_same_settings(project: Path, data: Path) -> None:
     _edit(project, "bench.yaml", "name: Bench", "# by the window\nname: Bench")
     section = _station(_load(_run(project, data), project, data))
     assert (section.state, section.changes, section.problem) == ("same_settings", [], None)
 
 
+@pytest.mark.usefixtures("modified_source")
 def test_a_redacted_secret_stays_redacted_on_both_sides(project: Path, data: Path) -> None:
     _edit(project, "base_bench.yaml", "first-secret", "second-secret")
     found = _load(_run(project, data), project, data)
@@ -262,12 +261,14 @@ def test_a_redacted_secret_stays_redacted_on_both_sides(project: Path, data: Pat
     assert "secret" not in found.model_dump_json()
 
 
+@pytest.mark.usefixtures("modified_source")
 def test_a_changed_address_password_is_not_called_the_same(project: Path, data: Path) -> None:
     _edit(project, "web.yaml", "u:one", "bob:two")
     section = _station(_load(_station_run(project, data, "stations/web.yaml"), project, data))
     assert (section.state, section.changes, section.hidden) == ("same_settings", [], True)
 
 
+@pytest.mark.usefixtures("modified_source")
 def test_never_tracked_file_shows_what_the_run_saved(project: Path, data: Path) -> None:
     (project / "stations" / "new.yaml").write_text(_STATION)
     section = _station(_load(_run(project, data, name="new"), project, data))
@@ -281,10 +282,11 @@ def test_no_git(tmp_path: Path, data: Path) -> None:
     (folder / "stations" / "base_bench.yaml").write_text(_BASE)
     (folder / "stations" / "bench.yaml").write_text(_STATION)
     found = _load(_run(folder, data), folder, data)
-    assert (found.commit, found.git, _station(found).state) == (None, "no_git", "unknown")
+    assert (found.commit, found.git, _station(found).state) == (None, "no_git", "saved")
     assert _station(found).settings
 
 
+@pytest.mark.usefixtures("modified_source")
 @pytest.mark.parametrize("commit", ["abcdef123456", "--upload-pack=x"])
 def test_commit_not_here(project: Path, data: Path, commit: str) -> None:
     _edit(project, "base_bench.yaml", "10.0.0.2", "10.0.0.12")
@@ -293,6 +295,7 @@ def test_commit_not_here(project: Path, data: Path, commit: str) -> None:
     assert (_station(found).problem, _station(found).changes) == ("commit_not_found", [])
 
 
+@pytest.mark.usefixtures("modified_source")
 def test_project_in_a_subfolder(project: Path, data: Path) -> None:
     benches = project / "benches"
     _edit(benches, "base_bench.yaml", "10.0.0.2", "10.0.0.12")
@@ -301,29 +304,14 @@ def test_project_in_a_subfolder(project: Path, data: Path) -> None:
     assert section.last_change is not None and section.last_change.message == "First bench"
 
 
+@pytest.mark.usefixtures("modified_source")
 def test_committed_file_this_release_cannot_read(project: Path, data: Path) -> None:
     _edit(project, "odd.yaml", "\nno_such_key: 1", "")
     section = _station(_load(_run(project, data, name="odd"), project, data))
     assert (section.state, section.problem) == ("modified", "unreadable")
 
 
-def test_an_edited_asset_is_not_called_as_committed(project: Path, data: Path) -> None:
-    _edit(project, "../assets/bench_s1.yaml", "0.5", "0.99")
-    file = project / "stations" / "bench.yaml"
-    [asset] = list_assets(project_root=project)
-    assert isinstance(asset, StationAsset)
-    ran = station_on_copy(file, asset, project_root=project)
-    files = [file, project / "stations" / "base_bench.yaml"]
-    run = _saved_run(project, data, ("station", "bench", ran, files), station_serial_number="S1")
-    section = _station(_load(run, project, data))
-    assert (section.state, section.elsewhere, section.elsewhere_file) == (
-        "modified",
-        True,
-        "assets/bench_s1.yaml",
-    )
-    assert [c.label for c in section.changes] == ["dmm resource_name"]
-
-
+@pytest.mark.usefixtures("modified_source")
 @pytest.mark.parametrize(
     ("added", "setting"),
     [
@@ -335,12 +323,13 @@ def test_an_edited_asset_is_not_called_as_committed(project: Path, data: Path) -
 def test_a_written_null_is_cleared(project: Path, data: Path, added: str, setting: str) -> None:
     file = project / "sequences" / "s.yaml"
     file.write_text(_SEQUENCE.replace("test_a\n", f"test_a\n    {added}\n", 1))
-    run = _saved_run(project, data, ("sequence", "s", load_sequence(file), [file]))
+    run = _write(project, data, [file])
     section = _station(_load(run, project, data))
     [change] = section.changes
     assert (section.state, change.label, change.run) == ("modified", setting, "cleared")
 
 
+@pytest.mark.usefixtures("committed_source")
 @pytest.mark.parametrize(
     ("file", "base"),
     [("stations/linked.yaml", None), ("stations/virtual.yaml", "stations/linked.yaml")],
@@ -349,13 +338,13 @@ def test_a_symlinked_definition_is_read_through_its_link(
     project: Path, data: Path, file: str, base: str | None
 ) -> None:
     files = [project / f for f in (file, base) if f]
-    path = project / file
-    run = _saved_run(project, data, ("station", path.stem, load_station(path), files))
+    run = _write(project, data, files, station_definition=Path(file).stem)
     section = _station(_load(run, project, data))
     assert (section.state, section.problem) == ("committed", None)
     assert section.last_change is not None
 
 
+@pytest.mark.usefixtures("modified_source")
 def test_a_link_out_of_the_repository_is_its_own_state(project: Path, data: Path) -> None:
     link = project / "config" / "away.yaml"
     link.unlink()
@@ -364,6 +353,7 @@ def test_a_link_out_of_the_repository_is_its_own_state(project: Path, data: Path
     assert section.problem == "link_not_followed"
 
 
+@pytest.mark.usefixtures("modified_source")
 def test_a_file_outside_the_definition_folders_is_compared(project: Path, data: Path) -> None:
     file = project / "config" / "elsewhere.yaml"
     file.write_text(_BASE.replace("10.0.0.2", "10.0.0.3"))
@@ -371,6 +361,7 @@ def test_a_file_outside_the_definition_folders_is_compared(project: Path, data: 
     assert (section.problem, [c.label for c in section.changes]) == (None, ["dmm resource_name"])
 
 
+@pytest.mark.usefixtures("committed_source")
 def test_a_shallow_clone_names_no_last_change(project: Path, data: Path) -> None:
     head = (project / ".git" / "refs" / "heads" / "main").read_text()
     (project / ".git" / "shallow").write_text(head)
@@ -378,28 +369,7 @@ def test_a_shallow_clone_names_no_last_change(project: Path, data: Path) -> None
     assert (section.last_change, section.history_cut) == (None, True)
 
 
-def test_a_fixture_outside_the_project_is_not_read(
-    project: Path, data: Path, tmp_path: Path
-) -> None:
-    jig = tmp_path / "outside" / "jig.yaml"
-    jig.parent.mkdir()
-    jig.write_text("instruments:\n  load: {type: load, driver: d.L, resource_name: A}\n")
-    _edit(project, "bench.yaml", "name: Bench", "# c\nname: Bench")
-    file = project / "stations" / "bench.yaml"
-    fixture = load_fixture(jig)
-    run = _saved_run(
-        project,
-        data,
-        ("station", "bench", station_with_fixture(load_station(file), fixture), [file]),
-        ("fixture", "jig", fixture, [jig]),
-    )
-    found = _load(run, project, data)
-    assert {s.kind: s.problem for s in found.sections} == {
-        "station": "fixture_outside_project",
-        "fixture": None,
-    }
-
-
+@pytest.mark.usefixtures("committed_source")
 def test_a_missing_submodule_commit_touches_only_its_folder(
     project: Path, data: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -421,48 +391,39 @@ def test_a_missing_submodule_commit_touches_only_its_folder(
     )
 
 
-@pytest.mark.parametrize(
-    ("damage", "problem"), [("{", "content_unreadable"), (None, "content_missing")]
-)
-def test_saved_content_that_cannot_be_read_is_said(
-    project: Path, data: Path, damage: str | None, problem: str
-) -> None:
-    _edit(project, "base_bench.yaml", "10.0.0.2", "10.0.0.12")
-    run = _run(project, data)
-    for file in (data / "files" / "_sections").rglob("*.json"):
-        assert file == section_path(file.stem, data)
-        if damage is None:
-            file.unlink()
-        else:
-            file.write_text(damage)
-    assert _station(_load(run, project, data)).problem == problem
+def test_a_saved_file_that_does_not_load_is_said(project: Path, data: Path) -> None:
+    (project / "stations" / "bench.yaml").write_text("no_such_key: 1\n")
+    section = _station(_load(_station_run(project, data, "stations/bench.yaml"), project, data))
+    assert (section.state, section.problem) == ("saved", "content_unreadable")
 
 
-def test_a_manifest_that_is_gone_or_cannot_be_read(project: Path, data: Path) -> None:
+def test_a_config_that_is_gone_or_cannot_be_read(project: Path, data: Path) -> None:
     pruned = _run(project, data, save=False)
     assert _load(pruned, project, data).saved == "no_longer_saved"
     assert _load(pruned.model_copy(update={"config_hash": None}), project, data).saved == (
         "never_saved"
     )
     run = _run(project, data)
-    manifest = _manifest_file(data)
-    manifest.write_text('{"of": "another release"}')
+    _config_file(data).write_text("- of another release\n")
     assert _load(run, project, data).saved == "unreadable"
 
 
-def test_a_default_the_run_did_not_have_is_no_change(project: Path, data: Path) -> None:
-    _edit(project, "bench.yaml", "name: Bench", "# c\nname: Bench")
-    run = _run(project, data)
-    [file] = (data / "files" / "_sections").rglob("*.json")
-    older = json.loads(file.read_text())
-    del older["instruments"]["dmm"]["mock"]
-    text = json.dumps(older, sort_keys=True, separators=(",", ":"))
-    saved = section_path(sha256_hex(text), data)
-    saved.parent.mkdir(exist_ok=True)
-    saved.write_text(text)
-    manifest = _manifest_file(data)
-    manifest.write_text(manifest.read_text().replace(file.stem, saved.stem))
-    assert _station(_load(run, project, data)).state == "same_settings"
+@pytest.mark.parametrize(("roles", "listed"), [(("m",), ["m"]), (("m", "plain"), ["m", "plain"])])
+def test_an_instrument_definition_used_and_built_on_is_listed(
+    roles: tuple[str, ...], listed: list[str]
+) -> None:
+    """A file only built on is part of the one that builds on it; one a role names too is
+    listed on its own."""
+    station = "".join(
+        f"  r{i}: {{type: dmm, definition: {name}}}\n" for i, name in enumerate(roles)
+    )
+    files = {
+        "stations/bench.yaml": f"instruments:\n{station}",
+        "instruments/plain.yaml": "type: dmm\n",
+        "instruments/m.yaml": "base: plain\n",
+    }
+    sections = config_versions.sections_of(files, {"station": "bench"})
+    assert [s.name for s in sections if s.kind == "instrument"] == listed
 
 
 def _changes(committed: object, ran: object, stated: object = None) -> list[tuple]:
@@ -506,15 +467,17 @@ def test_setting_changes(committed, ran, stated, expected) -> None:
     assert _changes(committed, ran, stated) == expected
 
 
+@pytest.mark.usefixtures("modified_source")
 def test_a_linked_file_finds_its_base_where_the_link_stands(project: Path, data: Path) -> None:
     link = project / "stations" / "derived.yaml"
     base = project / "stations" / "base_bench.yaml"
     link.write_text("# c\n" + link.read_text())
-    run = _saved_run(project, data, ("station", "derived", load_station(link), [link, base]))
+    run = _write(project, data, [link, base], station_definition="derived")
     section = _station(_load(run, project, data))
     assert (section.state, section.problem) == ("same_settings", None)
 
 
+@pytest.mark.usefixtures("modified_source")
 def test_links_that_lead_round_copy_nothing_twice(project: Path, data: Path) -> None:
     _edit(project, "base_bench.yaml", "10.0.0.2", "10.0.0.12")
     section = _station(_load(_run(project, data), project, data))
@@ -523,45 +486,6 @@ def test_links_that_lead_round_copy_nothing_twice(project: Path, data: Path) -> 
     with config_versions.commit_snapshot(project, head, dirty=True) as snapshot:
         assert not (snapshot.root / "sequences" / "up").exists()
         assert len(list(snapshot.root.rglob("bench.yaml"))) == 1
-
-
-def test_an_asset_counts_when_the_commit_is_clean(project: Path, data: Path) -> None:
-    (project / "assets" / "new.yaml").write_text(_ASSET.replace("S1", "S2") + "location: Lab 9\n")
-    file = project / "stations" / "bench.yaml"
-    asset = next(a for a in list_assets(project_root=project) if a.serial_number == "S2")
-    assert isinstance(asset, StationAsset)
-    ran = station_on_copy(file, asset, project_root=project)
-    files = [file, project / "stations" / "base_bench.yaml"]
-    run = _saved_run(project, data, ("station", "bench", ran, files), station_serial_number="S2")
-    run = run.model_copy(update={"git_commit": (run.git_commit or "").removesuffix("-dirty")})
-    section = _station(_load(run, project, data))
-    assert (section.state, section.elsewhere, section.elsewhere_file) == ("modified", True, None)
-    assert [c.label for c in section.changes] == ["dmm resource_name", "location"]
-
-
-def test_a_release_difference_does_not_change_a_committed_file(project: Path, data: Path) -> None:
-    """A run of another release holds other fields; a file the run found committed stays so."""
-    (project / "notes.txt").write_text("uncommitted")
-    other = load_project_file(project / "testerkit.yaml").model_copy(update={"name": "older"})
-    files = [project / "testerkit.yaml"]
-    run = _saved_run(project, data, ("project", "cfg-test", other, files))
-    run = run.model_copy(update={"git_commit": f"{(run.git_commit or '')[:12]}-dirty"})
-    [section] = _load(run, project, data).sections
-    assert (section.state, section.changes, section.problem) == ("committed", [], None)
-    gone = _load(run.model_copy(update={"git_commit": "abcdef123456"}), project, data)
-    assert (gone.sections[0].state, gone.sections[0].problem) == ("committed", None)
-
-
-def test_a_station_that_cannot_be_compared_says_why(project: Path, data: Path) -> None:
-    _edit(project, "base_bench.yaml", "10.0.0.2", "10.0.0.12")
-    run = _station_run(project, data, "stations/virtual.yaml")
-    run = run.model_copy(update={"git_commit": "abcdef123456-dirty"})
-    section = _station(_load(run, project, data))
-    assert (section.state, section.problem, section.settings) == (
-        "committed",
-        "commit_not_found",
-        [],
-    )
 
 
 @pytest.mark.parametrize(("release", "noted"), [("0.0.1", True), (None, False)])

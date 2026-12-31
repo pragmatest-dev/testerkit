@@ -42,7 +42,7 @@ A word you don't know is in the [Glossary](glossary.md).
 ## Saved data
 
 - [Run file](run-file.md), [events](event-types.md), [channel file](channels-schema.md) and [file records](files-schema.md): the columns and fields on disk.
-- [Run configuration file](run-config-file.md): the files and settings a run was made with.
+- [Run configuration file](run-config-file.md): the configuration files a run used.
 - [Export formats](export-formats.md): what each format holds.
 - [Metric definitions](metric-definitions.md): every formula.
 - [Performance limits](performance-limits.md): speeds and fixed limits.

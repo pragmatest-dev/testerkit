@@ -2419,6 +2419,15 @@ def load_called(call: SequenceStepConfig, file: Path) -> tuple[SequenceConfig, P
 def sequences_run(sequence: SequenceConfig, file: Path) -> list[SequenceConfig]:
     """*sequence* and every sequence it calls, directly or through others, each once. A called
     one that does not load is left out: the check of the calls says why."""
+    return [one for one, _ in _with_called(sequence, file)]
+
+
+def sequence_files(sequence: SequenceConfig, file: Path) -> list[Path]:
+    """*file*, which holds *sequence*, and the file of every sequence it calls."""
+    return [path for _, path in _with_called(sequence, file)]
+
+
+def _with_called(sequence: SequenceConfig, file: Path) -> list[tuple[SequenceConfig, Path]]:
     found = [(sequence, file)]
     seen = {file}
     for caller, caller_file in found:  # grows while it is walked
@@ -2432,7 +2441,7 @@ def sequences_run(sequence: SequenceConfig, file: Path) -> list[SequenceConfig]:
             if path not in seen:
                 seen.add(path)
                 found.append((callee, path))
-    return [one for one, _ in found]
+    return found
 
 
 def _swept_names(entries: Sequence[SequenceSweepEntry]) -> list[str]:
