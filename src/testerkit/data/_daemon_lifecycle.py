@@ -275,16 +275,24 @@ def write_state_atomic(state: Path, data: dict[str, Any]) -> None:
     os.replace(tmp, state)
 
 
-def _pid_alive(pid: int) -> bool:
-    """Check if a process is alive (cross-platform). A number that cannot be a process id
-    (a file name can carry any) is not one."""
+def _check_pid_liveness(pid: int) -> bool | None:
+    """Check without sending a signal. Return None if the OS cannot tell us."""
     if pid <= 0:
         return False
     try:
-        os.kill(pid, 0)
-        return True
-    except (OSError, OverflowError):
+        return psutil.pid_exists(pid)
+    except (ProcessLookupError, OverflowError):
+        # A file name can carry numbers too large to be process IDs.
         return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+
+
+def _pid_alive(pid: int) -> bool:
+    """Whether the process is known to exist."""
+    return _check_pid_liveness(pid) is True
 
 
 def _still_running(pid: int, seen: dict[int, psutil.Process]) -> bool:

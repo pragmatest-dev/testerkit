@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -27,6 +28,7 @@ from testerkit.data._daemon_lifecycle import (
     DaemonManager,
     MaintenanceTimeout,
     _installed_version,
+    _pid_alive,
     _still_running,
     maintenance_marker,
     write_state_atomic,
@@ -290,6 +292,25 @@ def test_acquire_gives_up_after_the_bound_naming_the_cause(
     with pytest.warns(UserWarning), pytest.raises(MaintenanceTimeout, match="a slow rebuild"):
         mgr.acquire()
     thread.join()
+
+
+def test_pid_alive_never_signals_a_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected_signal(pid: int, sig: int) -> None:
+        pytest.fail(f"liveness check sent signal {sig} to {pid}")
+
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    with subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.read()"],
+        stdin=subprocess.PIPE,
+        creationflags=flags,
+    ) as child:
+        monkeypatch.setattr(os, "kill", unexpected_signal)
+        assert _pid_alive(child.pid)
+        child.communicate(timeout=10)
+        assert child.returncode == 0
+        assert not _pid_alive(child.pid)
+    assert not _pid_alive(0)
+    assert not _pid_alive(1 << 100)
 
 
 def test_a_marker_from_a_dead_process_is_ignored_and_removed(
