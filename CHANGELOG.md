@@ -10,6 +10,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ## [Unreleased]
 
+### Added
+
+- The operator UI can be dark. The last line of the sidebar chooses **Device**, **Light** or **Dark**; it starts on Light, and the browser remembers the choice. A page of your own with fixed colours can be hard to read in dark: use the [named colours](docs/operator-ui/custom-pages.md#colours-and-fonts).
+
 ### Changed
 
 - **Breaking:** `uut_identity_source` says who or what gave the serial number or part number, in the same words as other saved values ([#231](https://github.com/pragmatest-dev/testerkit/issues/231), Y280): `operator`, `agent_relayed`, `agent`, `config` or `reported`, no longer `entered`. A number given by an option or a variable in a CI job is `config`, and a prompt that an AI agent answers is `agent_relayed` or `agent`. Runs saved before still say `entered`, so a filter for `operator` doesn't find them.

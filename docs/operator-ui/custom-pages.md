@@ -130,6 +130,8 @@ The page is grey, and what you read stands on white cards and tables. **Put a ch
 
 A class or a style that you put on an element wins over the built-in look.
 
+**A colour of your own, such as `bg-white` or `#333333`, stays the same when the page is [dark](tour.md#screens), so its text can become unreadable.** Use the names above: each has a light and a dark value. A page with `create_layout` has the light and dark switch in its menu. A page without it stays light.
+
 Importing from `testerkit.ui` also changes NiceGUI's defaults: tabs are compact with the icon beside the word, input fields are compact, and a `ui.echart` takes the colours of the built-in charts. A chart or an element that sets its own keeps it. There are eight chart colours, and a ninth series starts again with the first. Give that one `"lineStyle": {"type": "dashed"}`, as the built-in charts do.
 
 ## Load errors

@@ -146,6 +146,13 @@ body.body--dark{
   .q-field__label,.q-field__marginal,.q-field__bottom{color:var(--tk-text-muted)}
   .q-field{font-size:13px}
   .q-linear-progress{border-radius:4px;height:8px}
+  /* Quasar writes white on the main colour here; in dark that colour is light. */
+  body.body--dark :is(.q-date__header,.q-time__header){color:var(--tk-on-accent)}
+  body.body--dark .q-badge:is(.bg-primary,.bg-positive,.bg-negative,.bg-info,.bg-warning):not([class*="text-"]){color:var(--tk-on-accent)}
+  /* and fades the year and the names of the days; its tooltip is grey with white */
+  body.body--dark .q-date__header-link:not(.q-date__header-link--active){opacity:.85}
+  body.body--dark .q-date__calendar-weekdays>div{opacity:1;color:var(--tk-text-muted)}
+  body.body--dark .q-tooltip{background:var(--tk-surface-sunken);color:var(--tk-text);border:1px solid var(--tk-line-strong)}
   a.nicegui-link{color:var(--tk-accent)}
 
   /* A field is outlined, as in the editors. These are Quasar's underlined fields, the ones given
@@ -184,6 +191,15 @@ body.body--dark{
   /* as in the editors: Quasar's .7 looks like a lighter button that works */
   .q-btn.testerkit-button.disabled{opacity:.4!important}
   .q-tab__icon{font-size:17px!important}
+  /* In dark the named colours are light, so what stands on them is dark: a notification, a badge,
+     a filled button, the chosen day. */
+  body.body--dark :is(.bg-primary,.bg-secondary,.bg-accent,.bg-positive,.bg-negative,.bg-info,.bg-warning).text-white{color:var(--tk-on-accent)!important}
+  /* the copy button of a block of code, faded so far that in dark it can't be seen */
+  body.body--dark .nicegui-code>.q-btn{opacity:.7!important}
+  /* a comment in a block of code, too faint; NiceGUI's rule is in no layer */
+  body.body--dark .codehilite :is(.c,.c1,.ch,.cm,.cs,.cpf){color:var(--tk-text-muted)!important}
+  /* a table's page arrows, which Quasar makes a dark grey */
+  body.body--dark .q-table__bottom .q-btn.text-grey-8{color:var(--tk-text-muted)!important}
   /* !important, or Quasar's class no-outline hides the ring on every button and tab. */
   :focus-visible{outline:2px solid var(--tk-accent)!important;outline-offset:2px}
   .q-tab:focus-visible{outline-offset:-3px}
