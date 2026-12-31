@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- A run's page shows a run while it goes on ([#388](https://github.com/pragmatest-dev/testerkit/issues/388)): the current step and how many are done, the step in progress as a row of **Measurements**, operator questions, what pytest printed (**Output**), and on **Files** each file being written with `testerkit.files.stream`. It opens on **Measurements** while the run goes on.
 - The operator UI can be dark. The last line of the sidebar chooses **Device**, **Light** or **Dark**; it starts on Light, and the browser remembers the choice. A page of your own with fixed colours can be hard to read in dark: use the [named colours](docs/operator-ui/custom-pages.md#colours-and-fonts).
 
 ### Changed

@@ -18,6 +18,7 @@ from testerkit.ui.components.channel_values import create_channel_values_panel
 from testerkit.ui.components.event_timeline import create_event_timeline
 from testerkit.ui.components.file_streams import create_file_streams_panel
 from testerkit.ui.components.site_scope import SiteScope
+from testerkit.ui.pages.results.live_parts import pending_by_run
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
@@ -28,11 +29,7 @@ from testerkit.ui.shared.components import (
     render_no_data_card,
     status_chip_classes,
 )
-from testerkit.ui.shared.dialogs import (
-    PromptsUnavailableError,
-    create_prompt_container,
-    get_open_prompts,
-)
+from testerkit.ui.shared.dialogs import create_prompt_container
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     LaunchSite,
@@ -70,19 +67,6 @@ _RUN_CELL = (
 
 _RUNNING_CHIP = "bg-run-soft text-run"
 _MIXED_CHIP = "bg-skip-soft text-text"
-
-
-def pending_by_run(launch_id: str) -> dict[str | None, Any]:
-    """The launch's pending prompts keyed by the run asking (the first of each run); a prompt
-    asked before its run exists is under ``None``."""
-    by_run: dict[str | None, Any] = {}
-    try:
-        prompts = get_open_prompts(session_id=launch_id)
-    except PromptsUnavailableError:
-        return by_run  # the header bell says why
-    for prompt in prompts:
-        by_run.setdefault(prompt.run_id, prompt)
-    return by_run
 
 
 def site_rows(sites: list[LaunchSite], launch_id: str) -> list[dict[str, Any]]:

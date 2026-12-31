@@ -32,10 +32,20 @@ from testerkit.ui.components.artifact_grid import (
     step_labels,
     step_names,
 )
+from testerkit.ui.components.file_streams import create_file_streams_panel
+from testerkit.ui.components.site_scope import SiteScope
 from testerkit.ui.editor.marks import reading_places
 from testerkit.ui.pages.channels.list import build_channels_table, channel_row
 from testerkit.ui.pages.events.list import MAX_EVENTS, event_rows, render_events_table
 from testerkit.ui.pages.results.configuration import configuration_container, load_configuration
+from testerkit.ui.pages.results.live_parts import (
+    create_output_panel,
+    pending_by_run,
+    reached,
+    render_waiting,
+    step_of,
+    step_rows,
+)
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
@@ -55,8 +65,11 @@ from testerkit.ui.shared.components import (
     status_row_fields,
     subscribe_with_refresh,
 )
+from testerkit.ui.shared.dialogs import create_prompt_container
+from testerkit.ui.shared.event_binding import unsubscribe_when_page_closes
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
+    LaunchSite,
     aggregate_run_stats,
     get_launch_runs,
     get_run_channels,
@@ -64,6 +77,7 @@ from testerkit.ui.shared.services import (
     get_run_events,
     get_run_vectors,
     get_run_warnings,
+    get_running_sites,
     get_session_steps,
     list_all_runs,
     warnings_text,
@@ -142,6 +156,9 @@ async def result_detail_page(
         data = await run.io_bound(_load_runs, chosen)
 
         is_live = any(r.ended_at is None for r in launch)
+        session_id = run_obj.session_id
+        launch_id = str(session_id) if session_id else ""
+        progress = await run.io_bound(_progress, launch) if is_live else {}
 
         # Per-connection state.  All reactive bindings and closures below
         # read from this dict; there is one instance per page load.
@@ -160,7 +177,15 @@ async def result_detail_page(
             "warnings": len(await run.io_bound(get_run_warnings, [r.run_id for r in chosen])),
             # Events tab "Show" filter: every event, or the warnings only.
             "events_show": "warnings" if events == "warnings" else "all",
+            # While running: where each site is, and the questions waiting, by run id.
+            "progress": progress,
+            "waiting": pending_by_run(launch_id) if is_live and launch_id else {},
         }
+        # Operator questions of the launch open here; a closed one leaves its amber line.
+        reopen = create_prompt_container(launch_id) if is_live and launch_id else None
+
+        def chosen_progress() -> list[LaunchSite]:
+            return [state["progress"][r.run_id] for r in chosen if r.run_id in state["progress"]]
 
         def steps_rows() -> list[dict]:
             rows: list[dict] = []
@@ -179,7 +204,8 @@ async def result_detail_page(
             return [s for d in state["data"] for s in d.steps]
 
         def meas_rows() -> list[dict]:
-            return _site_meas_rows(state["data"], shown_sites)
+            live = step_rows(chosen_progress(), shown_sites, state["waiting"])
+            return _site_meas_rows(state["data"], shown_sites, live)
 
         def step_columns() -> list[dict]:
             return _with_site(_step_columns(all_steps()), several)
@@ -199,7 +225,7 @@ async def result_detail_page(
             push_url_state(
                 f"/results/{run_id}",
                 {
-                    "tab": active_tab if active_tab != "Overview" else "",
+                    "tab": active_tab if active_tab != _default_tab(is_live) else "",
                     "show": "" if state["show"] == "all" else state["show"],
                     "step": state["step"],
                     "site": site,
@@ -208,7 +234,9 @@ async def result_detail_page(
             )
 
         def render_saved() -> None:
-            _render_saved(files_slot, state["saved"].files, state["step"], on_step, _FILES)
+            # A run with files listed below has files, though none is a step's yet.
+            files_kind = _Kind("files", "") if state.get("streamed") else _FILES
+            _render_saved(files_slot, state["saved"].files, state["step"], on_step, files_kind)
             _render_saved(captures_slot, state["saved"].captures, state["step"], on_step, _CAPTURES)
 
         def on_step(selected: str) -> None:
@@ -262,28 +290,65 @@ async def result_detail_page(
                 )
                 for d in state["data"]
             )
-            if several:
+            if several and not counts["Running"]:
                 for status, count in counts.most_common():
                     ui.label(f"{count} {status.upper()}").classes(
                         f"px-2 py-0.5 rounded text-xs font-medium {status_chip_classes(status)}"
                     )
                 return
             r: RunSummary = state["run"]
-            status = display_status(
-                started_at=r.started_at,
-                ended_at=r.ended_at,
-                outcome=r.outcome or None,
-            )
+            status = "Running"
+            if not several:
+                status = display_status(
+                    started_at=r.started_at,
+                    ended_at=r.ended_at,
+                    outcome=r.outcome or None,
+                )
             chip_cls = status_chip_classes(status)
             ui.label(status.upper()).classes(f"px-2 py-0.5 rounded text-xs font-medium {chip_cls}")
-            if r.ended_at is None:
+            if several or r.ended_at is None:
                 with ui.row().classes("items-center gap-1"):
                     ui.element("span").classes("w-2 h-2 rounded-full bg-accent animate-pulse")
                     ui.label("Live").classes("text-xs text-accent font-medium")
+                sites_now = [] if several else chosen_progress()
+                if sites_now and r.ended_at is None:
+                    name, count = step_of(sites_now[0])
+                    with ui.element("div").classes("text-sm").props('data-testid="result-step"'):
+                        ui.label(name).classes("inline font-semibold")
+                        if name and count:
+                            count = f", {count}"
+                        ui.label(count).classes("inline text-muted")
+
+        @ui.refreshable
+        def render_progress() -> None:
+            """A thin bar on the lower edge of the header card, while a run shown goes on."""
+            if any(not s.ended_at for s in chosen_progress()):
+                ui.linear_progress(
+                    value=reached(chosen_progress()), size="3px", show_value=False
+                ).classes("absolute-bottom").props('aria-label="Steps done"')
+
+        @ui.refreshable
+        def render_questions() -> None:
+            if reopen is None or not state["waiting"]:
+                return
+            units = {
+                r.run_id: ", ".join(
+                    filter(None, [names[r.run_id] if len(launch) > 1 else "", r.uut_serial_number])
+                )
+                for r in state["launch"]
+            }
+            render_waiting(state["waiting"], units, reopen)
 
         @ui.refreshable
         def render_sites() -> None:
-            _render_site_filter(state["launch"], names, [r.run_id for r in chosen], go_to_sites)
+            _render_site_filter(
+                state["launch"],
+                names,
+                [r.run_id for r in chosen],
+                go_to_sites,
+                progress=state["progress"],
+                waiting=state["waiting"],
+            )
 
         @ui.refreshable
         def render_overview() -> None:
@@ -368,16 +433,17 @@ async def result_detail_page(
                         ui.html(content=state["ended_text"], sanitize=False).bind_content_from(
                             state, "ended_text"
                         ).classes("font-semibold")
+            render_progress()
 
         # Parallel-gantt gate: session→runs fan-out, not site_index
         # null-ness (site_index is always present now — 0-based,
         # default 0 — so it can no longer distinguish a single-UUT run
         # from a multi-site sibling).
         has_sites = is_multi_site
-        session_id = run_obj.session_id
 
         if len(launch) > 1:
             render_sites()
+        render_questions()
 
         timeline_tab: Any = None
         with ui.tabs().classes("w-full") as tabs:
@@ -388,6 +454,7 @@ async def result_detail_page(
             files_tab = ui.tab("Files", icon="folder")
             channels_tab = ui.tab("Channels", icon="signal_cellular_alt")
             events_tab = ui.tab("Events", icon="notifications")
+            output_tab = ui.tab("Output", icon="terminal")
             if has_sites and session_id:
                 timeline_tab = ui.tab("Execution Timeline", icon="timeline")
             history_tab = ui.tab("UUT History", icon="history")
@@ -397,7 +464,7 @@ async def result_detail_page(
 
         # Initial tab from URL ?tab= param. By name: the address and the links carry the name.
         shown_tabs = {t._props["name"] for t in tabs.default_slot.children}
-        initial_tab = tab if tab in shown_tabs else "Overview"
+        initial_tab = tab if tab in shown_tabs else _default_tab(is_live)
 
         # tab_panels / steps_tab / measurements_tab are now in scope for the
         # render_overview closure (late-binding).
@@ -434,6 +501,7 @@ async def result_detail_page(
 
             with ui.tab_panel(files_tab).props('data-testid="result-files"'):
                 files_slot = ui.column().classes("testerkit-holder w-full")
+                streams_slot = ui.column().classes("testerkit-holder w-full pt-3")
 
             with ui.tab_panel(channels_tab).props('data-testid="result-channels"'):
                 channels_slot = ui.column().classes("testerkit-holder w-full")
@@ -454,6 +522,9 @@ async def result_detail_page(
                 events_slot = ui.column().classes("testerkit-holder w-full h-full gap-0")
                 render_skeleton(events_slot, "h-64")
 
+            with ui.tab_panel(output_tab).props('data-testid="result-output"'):
+                create_output_panel(launch_id, live=is_live)
+
             if has_sites and timeline_tab is not None and session_id:
                 with ui.tab_panel(timeline_tab):
                     timeline_container = ui.column().classes("testerkit-holder w-full")
@@ -464,6 +535,28 @@ async def result_detail_page(
                 render_skeleton(history_container, "h-32")
 
         render_saved()
+
+        def on_streamed() -> None:
+            state["streamed"] = True
+            render_saved()
+
+        # The files a run writes with files.stream(), also those never passed to observe():
+        # from the event log, so an open one shows before its step ends.
+        try:
+            with streams_slot:
+                _, unsubscribe_streams = create_file_streams_panel(
+                    EventStore.get_shared(resolve_data_dir()),
+                    session_id=UUID(launch_id) if launch_id else None,
+                    run_id=None if launch_id else UUID(run_id),
+                    scope=SiteScope(lambda rid: shown_sites.get(rid or "", ""))
+                    if several
+                    else None,
+                    only_runs={r.run_id for r in chosen},
+                    on_first=on_streamed,
+                )
+            unsubscribe_when_page_closes(unsubscribe_streams)
+        except (ConfigError, FlightQueryError, OSError, RuntimeError, ValueError) as exc:
+            logger.debug("Files being written are not listed: %s", exc)
 
         # ── Lazy secondary tabs (static; no live refresh needed) ──────────
         timeline_loaded = {"done": False}
@@ -587,6 +680,10 @@ async def result_detail_page(
             ui.timer(0.1, _load_history, once=True)
         if tab in ("Configuration", "Channels", "Events"):
             ui.timer(0.1, lambda: _load_tab(tab), once=True)
+        elif tab == "Execution Timeline":
+            ui.timer(0.1, _load_timeline, once=True)
+        elif tab == "UUT History" and is_live:
+            ui.timer(0.1, _load_history, once=True)
 
         # ── Live refresh (in-flight runs only) ────────────────────────────
         if is_live:
@@ -599,6 +696,7 @@ async def result_detail_page(
                     return
                 new = await run.io_bound(_load_runs, chosen)
                 state.update({"run": new[0].run, "data": new, "launch": now})
+                state["progress"] = await run.io_bound(_progress, now)
                 state["warnings"] = len(
                     await run.io_bound(get_run_warnings, [r.run_id for r in chosen])
                 )
@@ -607,6 +705,7 @@ async def result_detail_page(
                     render_sites.refresh()
 
                 # @ui.refreshable: structural/CSS sections.
+                render_progress.refresh()
                 render_status_chip.refresh()
                 render_overview.refresh()
 
@@ -627,6 +726,25 @@ async def result_detail_page(
                 state["ended_text"] = _ended_text(new)
                 if all(r.ended_at is not None for r in now) and unsubscribe_ref:
                     unsubscribe_ref[0]()  # stop receiving events
+                    question_timer.deactivate()
+                    state["waiting"] = {}
+                    render_questions.refresh()
+
+            def _watch_questions() -> None:
+                """A question opening or closing is no event of the run: read each second."""
+                waiting = pending_by_run(launch_id) if launch_id else {}
+                if {k: p.id for k, p in waiting.items()} == {
+                    k: p.id for k, p in state["waiting"].items()
+                }:
+                    return
+                state["waiting"] = waiting
+                render_questions.refresh()
+                if len(launch) > 1:
+                    render_sites.refresh()
+                meas_table.rows = meas_rows()
+                meas_table.update()
+
+            question_timer = ui.timer(0.5, _watch_questions)
 
             try:
                 es = EventStore.get_shared(resolve_data_dir())
@@ -658,6 +776,17 @@ async def result_detail_page(
 
 _SHOW_LABELS = {"all": "All", "ran": "Ran", "not_run": "Didn't run"}
 _EVENT_LABELS = {"all": "All", "warnings": "Warnings"}
+
+
+def _default_tab(live: bool) -> str:
+    """The tab the page opens on: the readings while running, the summary afterwards."""
+    return "Measurements" if live else "Overview"
+
+
+def _progress(launch: list[RunSummary]) -> dict[str, LaunchSite]:
+    """Where each run of *launch* that has not ended is, by run id."""
+    going = [r.run_id for r in launch if r.ended_at is None]
+    return {s.run_id: s for s in get_running_sites(going)}
 
 
 def _normalize_show(value: str) -> str:
@@ -923,8 +1052,11 @@ def _together(data: list[_RunData], sites: dict[str, str]) -> _Saved:
     return _Saved(files, captures, {})
 
 
-def _site_meas_rows(data: list[_RunData], sites: dict[str, str]) -> list[dict]:
-    """The measurements of every run shown, the same step's together."""
+def _site_meas_rows(
+    data: list[_RunData], sites: dict[str, str], live: list[dict] | None = None
+) -> list[dict]:
+    """The measurements of every run shown, the same step's together; then, or among several
+    sites in step order, the *live* rows of the steps in progress."""
     rows = []
     for d in data:
         site = sites.get(d.run.run_id, "")
@@ -935,6 +1067,7 @@ def _site_meas_rows(data: list[_RunData], sites: dict[str, str]) -> list[dict]:
                     order,
                     {
                         **row,
+                        "step_index": m.get("step_index") or 0,
                         "row_key": f"{site}#{row['row_key']}",
                         "site": site,
                         "opens": f"{row['saved_by']}{_AT_SITE}{site}" if site else row["saved_by"],
@@ -943,7 +1076,14 @@ def _site_meas_rows(data: list[_RunData], sites: dict[str, str]) -> list[dict]:
             )
     if sites:
         rows.sort(key=lambda found: found[0])
-    return _with_headings([row for _, row in rows])
+    shown = _with_headings([row for _, row in rows])
+    for row in live or []:
+        at = len(shown)
+        if sites:
+            while at and shown[at - 1]["step_index"] > row["step_index"]:
+                at -= 1
+        shown.insert(at, {**row, "under": False, "heading": "", "conditions": "", "places": None})
+    return shown
 
 
 def _with_headings(rows: list[dict]) -> list[dict]:
@@ -976,6 +1116,9 @@ def _render_site_filter(
     names: dict[str, str],
     chosen: list[str],
     on_choose: Callable[[str], None],
+    *,
+    progress: Mapping[str, LaunchSite] | None = None,
+    waiting: Mapping[str | None, Any] | None = None,
 ) -> None:
     """The launch's sites with each unit and its outcome. A click adds or removes one; All
     shows every one. The tabs below show what is chosen."""
@@ -998,14 +1141,23 @@ def _render_site_filter(
             status = display_status(
                 started_at=r.started_at, ended_at=r.ended_at, outcome=r.outcome or None
             )
-            with ui.row().classes(f"{box} {on if name in picked else ''}") as chip:
+            asks = r.ended_at is None and r.run_id in (waiting or {})
+            look = status_chip_classes(status)
+            if asks:
+                status, look = "Waiting", "bg-warn-soft text-warn"
+            marked = "border-warn bg-warn-soft" if asks else on if name in picked else ""
+            with ui.row().classes(f"{box} {marked}") as chip:
                 ui.icon("check_box" if name in picked else "check_box_outline_blank", size="xs")
                 ui.label(name).classes("font-medium")
                 if (serial := r.uut_serial_number or "") and serial != name:
                     ui.label(serial).classes("text-muted")
-                ui.label(status.upper()).classes(
-                    f"px-1 rounded text-xs {status_chip_classes(status)}"
-                )
+                ui.label(status.upper()).classes(f"px-1 rounded text-xs {look}")
+                if r.ended_at is None and (site := (progress or {}).get(r.run_id)):
+                    step, count = step_of(site)
+                    # With more than two sites the count would wrap the row of sites.
+                    if len(launch) <= 2 and count:
+                        step = f"{step}, {count.removeprefix('step ')}"
+                    ui.label(step).classes("text-muted gt-xs")
             chip.on("click", partial(choose, name))
 
 
@@ -1151,14 +1303,16 @@ _MEAS_LINE = """<div class="col-12 testerkit-reading"
     <q-icon role="img" :aria-label="props.row.outcome" :class="props.row.outcome_color"
       :name="{passed: 'check', done: 'circle', failed: 'close', errored: 'priority_high'
         }[props.row.outcome] || 'radio_button_unchecked'" />
-    <span class="testerkit-reading-what"><span>{{ props.row.name }}</span>
+    <span class="testerkit-reading-what">
+      <span>{{ props.row.live ? props.row.step_name : props.row.name }}</span>
       <i v-if="props.row.site || props.row.conditions">{{
         [props.row.site, props.row.conditions].filter(Boolean).join(' ') }}</i></span>
     <span class="testerkit-reading-band"><template v-if="props.row.places">
       <s :style="{left: props.row.places[0] + '%',
         width: (props.row.places[1] - props.row.places[0]) + '%'}"></s>
       <b :style="{left: props.row.places[2] + '%'}"></b></template></span>
-    <span class="testerkit-reading-value">{{ props.row.value }}</span>
+    <span class="testerkit-reading-value">
+      {{ props.row.live ? props.row.outcome : props.row.value }}</span>
   </div>
   <div v-if="props.expand" class="testerkit-reading-more">
     <span>{{ props.row.outcome }}</span>
@@ -1167,6 +1321,16 @@ _MEAS_LINE = """<div class="col-12 testerkit-reading"
     [links]
   </div>
 </div>"""
+
+# Cells of the measurements table: the step in progress is grey, "failed" is red.
+_MUTED_CELL = (
+    '<q-td :props="props" :class="{\'text-muted\': props.row.live}">{{ props.value }}</q-td>'
+)
+_OUTCOME_CELL = (
+    '<q-td :props="props"><span :class="props.row.live ? props.row.outcome_color '
+    ": props.row.outcome === 'failed' ? 'text-fail font-bold' : ''\">"
+    "{{ props.value }}</span></q-td>"
+)
 
 _SAVED_LINKS = """<q-btn v-if="props.row.files" flat dense no-caps size="sm"
     color="primary" icon="folder"
@@ -1215,6 +1379,10 @@ def _create_meas_table(
     with ui.card().classes("w-full h-full flex flex-col"):
         table = data_table(columns=_with_site(_MEAS_COLUMNS, several), rows=rows, row_key="row_key")
     table.add_slot("body-cell-saved", f'<q-td :props="props">{_SAVED_LINKS}</q-td>')
+    table.add_slot("body-cell-step", _MUTED_CELL)
+    if several:
+        table.add_slot("body-cell-site", _MUTED_CELL)
+    table.add_slot("body-cell-outcome", _OUTCOME_CELL)
     table.add_slot("item", _MEAS_LINE.replace("[links]", _SAVED_LINKS))
     table.props(':grid="Quasar.Screen.lt.sm"')
     table.on("saved", on_saved)

@@ -5,6 +5,9 @@ Code:
 - src/testerkit/ui/components/artifact_grid.py
 - src/testerkit/ui/components/execution_gantt.py
 - src/testerkit/ui/pages/results/configuration.py
+- src/testerkit/ui/pages/results/live_parts.py
+- src/testerkit/ui/components/file_streams.py
+- src/testerkit/ui/shared/dialogs.py
 - src/testerkit/config_versions.py
 Decisions: Y150, Y255, Y398
 Claims:
@@ -18,6 +21,10 @@ Claims:
 - tabs, Live, the Show filter: src/testerkit/ui/pages/results/detail.py, result_detail_page, _normalize_show
 - Saved opens the step's files or captures: src/testerkit/ui/pages/results/detail.py, show_saved
 - Sites: src/testerkit/ui/pages/results/detail.py, _chosen_runs, _render_site_filter
+- the step beside Live, the bar, the step's row, the tab it opens on: src/testerkit/ui/pages/results/detail.py, _default_tab, render_progress; live_parts.py, step_of, step_rows
+- the amber line and Stop run: live_parts.py, render_waiting; src/testerkit/ui/shared/dialogs.py, create_prompt_container
+- Output: live_parts.py, create_output_panel
+- files being written: src/testerkit/ui/components/file_streams.py, create_file_streams_panel
 - the unit's newest 100 other runs: src/testerkit/ui/pages/results/detail.py, _load_unit_history, _render_history_tab
 - Files from, Captures from: src/testerkit/ui/pages/results/detail.py, _render_saved
 - a capture is one sample saved in a channel: src/testerkit/ui/components/artifact_grid.py, captures_by_step

@@ -1618,6 +1618,8 @@ class LaunchSite(BaseModel):
     ended_at: datetime | None = None
     outcome: str | None = None
     current_step: str = ""
+    running_step: str = ""  # the step in flight, "" between steps
+    running_index: int = 0
     steps_done: int = 0
     steps_total: int = 0
 
@@ -1690,6 +1692,8 @@ def _launch_sites(runs: list[RunRow], steps: list[StepRow]) -> list[LaunchSite]:
                 ended_at=run.ended_at,
                 outcome=run.outcome,
                 current_step=(current.step_name or "") if current else "",
+                running_step=(running.step_name or "") if running else "",
+                running_index=(running.step_index or 0) if running else 0,
                 steps_done=len(done),
                 steps_total=len(logical),
             )

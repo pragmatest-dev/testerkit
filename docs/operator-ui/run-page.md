@@ -6,7 +6,7 @@ The run page shows everything one run recorded. Open it with a click on a run in
 
 ## Contents
 
-The top has the outcome, part number, serial number, station, hostname, project and times. While the run goes on, it says **Live** and the page updates. A run with [warnings](../data/events.md#warnings) of TesterKit also has their number there, such as **2 warnings**. A click opens them on the **Events** tab.
+The top has the outcome, part number, serial number, station, hostname, project and times. While the run goes on, it says **Live** and the page updates, as [While the run goes on](#while-the-run-goes-on) describes. A run with [warnings](../data/events.md#warnings) of TesterKit also has their number there, such as **2 warnings**. A click opens them on the **Events** tab.
 
 | Tab | Content |
 |---|---|
@@ -14,11 +14,24 @@ The top has the outcome, part number, serial number, station, hostname, project 
 | **Steps** | Every [step](../data/step-records.md), also those that did not start, with its message, inputs and outputs. |
 | **Measurements** | Each value with its limits. A step with a [sweep](../tests/sweeps.md) has one row for each vector; its inputs are on the **Steps** tab. **Saved** counts the files and captures of the same step. |
 | **Configuration** | The settings files the run used, compared with git. See [Configuration tab](#configuration-tab). |
-| **Files** | Pictures, logs and data the steps saved. |
+| **Files** | Pictures, logs and data the steps saved. Below them, each file the run writes with `testerkit.files.stream`, also one that no step saved: its name, format, status, size, time it was opened and a link. The link and size appear when the file is closed. |
 | **Channels** | The signals of the run, and the captures of each step. A capture is one saved reading of a signal, such as a [waveform](../tests/waveforms.md). |
 | **Events** | What happened, in order. **Show** narrows the list to the warnings. |
+| **Output** | What pytest printed, for a run that was started with this server. |
 | **Execution Timeline** | When each unit's steps ran. Only for several units. |
 | **UUT History** | The newest 100 other runs with the same serial number and part number. A run without a part number lists those without one. Each run has its phase, with a rehearsal marked. The tab says when there are more. |
+
+## While the run goes on
+
+The page opens on **Measurements**, and on **Overview** once the run has ended.
+
+- Beside **Live** stands the step the run is at, such as **line_regulation, step 7 of 10**. A bar on the lower edge of the top shows how many steps are done.
+- The step in progress is the grey row of **Measurements**, marked **running…**, or **waiting** when it waits for an answer.
+- A question opens by itself. If you close it, an amber line keeps it, and **Answer** opens it again. **Stop run** in the question stops the run, with several units only that unit's run. It asks once before it does.
+- With several units, each site shows its current step, and turns amber while it waits.
+- **Output** shows what pytest prints. For a run started in a terminal, the output stays there.
+
+Leaving the page doesn't stop the run.
 
 ## Configuration tab
 

@@ -40,6 +40,8 @@ def create_file_streams_panel(
     run_id: UUID | None = None,
     session_id: UUID | None = None,
     scope: SiteScope | None = None,
+    only_runs: set[str] | None = None,
+    on_first: Callable[[], None] | None = None,
 ) -> tuple[ui.column, Callable[[], None]]:
     """Live streams table — scoped to ``run_id`` when supplied.
 
@@ -51,7 +53,8 @@ def create_file_streams_panel(
     matches — used by ``/live/{run_id}`` so operators only see streams
     from the run they're looking at. ``None`` shows everything (for
     diagnostic / aggregate views). ``session_id`` covers every site of a launch instead:
-    each row names its site and *scope* filters by it.
+    each row names its site and *scope* filters by it. *only_runs* lists the files of those
+    runs only. With *on_first* the panel shows nothing until its first file, then calls it.
 
     Returns ``(container, unsubscribe)`` so the caller can stop
     updates on page teardown.
@@ -63,18 +66,19 @@ def create_file_streams_panel(
 
     container = ui.column().classes("w-full gap-2")
 
+    container.set_visibility(on_first is None)
     with container:
         placeholder = ui.label("No streams yet").classes("text-sm text-muted italic")
-        header = ui.row().classes("w-full px-3 py-1 border-b border-line hidden")
+        header = ui.row().classes("w-full px-3 py-1 border-b border-line no-wrap gap-2 hidden")
         with header:
             if scope is not None:
-                ui.label("Site").classes("w-16 text-xs font-semibold text-muted")
-            ui.label("Name").classes("w-1/4 text-xs font-semibold text-muted")
-            ui.label("Format").classes("w-1/6 text-xs font-semibold text-muted")
-            ui.label("Status").classes("w-1/6 text-xs font-semibold text-muted")
-            ui.label("Size").classes("w-1/6 text-xs font-semibold text-muted")
-            ui.label("Opened").classes("w-1/6 text-xs font-semibold text-muted")
-            ui.label("Artifact").classes("w-auto text-xs font-semibold text-muted")
+                ui.label("Site").classes("w-10 text-xs font-semibold text-muted")
+            ui.label("Name").classes("flex-1 min-w-0 text-xs font-semibold text-muted")
+            ui.label("Format").classes("w-16 text-xs font-semibold text-muted gt-xs")
+            ui.label("Status").classes("w-14 text-xs font-semibold text-muted")
+            ui.label("Size").classes("w-16 text-xs font-semibold text-muted")
+            ui.label("Opened").classes("w-20 text-xs font-semibold text-muted gt-xs")
+            ui.label("Artifact").classes("w-14 text-xs font-semibold text-muted")
         rows_container = ui.column().classes("w-full gap-0")
 
     placeholder_removed = False
@@ -85,6 +89,8 @@ def create_file_streams_panel(
         sid = evt.get("file_id")
         if not sid:
             return
+        if only_runs is not None and evt.get("run_id") not in only_runs:
+            return
         if sid in stream_rows:
             return  # idempotent — already shown
 
@@ -92,29 +98,32 @@ def create_file_streams_panel(
             placeholder_removed = True
             placeholder.delete()
             header.classes(remove="hidden")
+            if on_first is not None:
+                container.set_visibility(True)
+                on_first()
 
         name = evt.get("name") or "(unnamed)"
         fmt = evt.get("format") or "?"
         opened_at = format_time_short(evt.get("occurred_at") or evt.get("received_at") or "")
 
         with rows_container:
-            with ui.row().classes("w-full px-3 py-1.5 border-b border-line items-center") as line:
+            with ui.row().classes(
+                "w-full px-3 py-1.5 border-b border-line items-center no-wrap gap-2"
+            ) as line:
                 site_lbl = (
                     ui.label(scope.site_of(evt) or "—").classes(
-                        "w-16 text-sm font-semibold text-muted"
+                        "w-10 text-sm font-semibold text-muted"
                     )
                     if scope is not None
                     else None
                 )
-                ui.label(name).classes("w-1/4 text-sm font-mono text-text")
-                ui.label(fmt).classes("w-1/6 text-xs text-muted font-mono")
-                status_lbl = ui.label("OPEN").classes(_STATUS_OPEN_CLS)
-                # wrap status so we can swap classes via remove/add later
-                status_wrap = ui.row().classes("w-1/6 items-center")
-                status_wrap.move(status_lbl)  # no-op container for layout consistency
-                size_lbl = ui.label("—").classes("w-1/6 text-xs font-mono text-muted")
-                ui.label(opened_at).classes("w-1/6 text-xs text-muted")
-                link_container = ui.row().classes("w-auto items-center")
+                ui.label(name).classes("flex-1 min-w-0 truncate text-sm font-mono text-text")
+                ui.label(fmt).classes("w-16 text-xs text-muted font-mono gt-xs")
+                with ui.element("div").classes("w-14"):
+                    status_lbl = ui.label("OPEN").classes(_STATUS_OPEN_CLS)
+                size_lbl = ui.label("—").classes("w-16 text-xs font-mono text-muted")
+                ui.label(opened_at).classes("w-20 text-xs text-muted gt-xs")
+                link_container = ui.row().classes("w-14 items-center")
         stream_rows[sid] = (status_lbl, size_lbl, link_container)
         lines[sid] = (line, site_lbl, evt)
         line.set_visibility(scope is None or scope.shows(evt))
