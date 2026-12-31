@@ -22,8 +22,8 @@ For the ordered timeline (connect, mock, retry, failure) read the events: `teste
 operator UI `/events` page. `testerkit show <run_id> -v` adds each step's `step_path` and
 parquet file as a location locator; `--env` swaps in the captured
 environment snapshot; `-f html|pdf|json|csv` writes a report instead of
-printing. For the UI: `/results/<run_id>` (finished) or `/live/<run_id>`
-(in progress) — same data as `show`, rendered.
+printing. For the UI: `/results/<run_id>`, finished or
+in progress — same data as `show`, rendered.
 
 ## 1. Read the failure signature
 

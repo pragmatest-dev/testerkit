@@ -322,7 +322,7 @@ def _launch(**request: object) -> str:
 
 
 def _capture_live(project: Path) -> None:
-    """The shots that need a launch in progress: a question, the live page, the sidebar, a gauge."""
+    """The shots that need a launch in progress: a question, the sidebar, a gauge."""
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         ctx = browser.new_context(viewport=VIEWPORT, device_scale_factor=2)
@@ -330,7 +330,7 @@ def _capture_live(project: Path) -> None:
         try:
             page.set_viewport_size({"width": 1240, "height": VIEWPORT["height"]})
             one = _launch(uut_serial_number="PB-0109", test_profile="bench_check")
-            page.goto(f"{SERVE_URL}/live/{one}")
+            page.goto(f"{SERVE_URL}/results/{one}")
             dialog = page.locator(".q-dialog .q-card")
             dialog.first.wait_for(timeout=60_000)
             # Nothing of the page behind may show at the dialog's rounded corners.
@@ -344,15 +344,14 @@ def _capture_live(project: Path) -> None:
             page.get_by_role("button", name="Stop run").last.click()
             page.get_by_text("TERMINATED", exact=True).wait_for(state="attached", timeout=60_000)
             both = _launch(uut_serial_numbers=PAGE_LIVE_UNITS, test_profile="two_boards")
-            page.goto(f"{SERVE_URL}/live/{both}")
+            page.goto(f"{SERVE_URL}/results/{both}")
             dialog.first.wait_for(timeout=60_000)
-            # Answer the left board, close the right one's question: the table then shows both.
+            # Answer the left board and close the right one's question, for the sidebar's shot.
             dialog.last.get_by_role("button", name="Confirm").click()
             page.wait_for_timeout(4000)
             while dialog.count():
                 page.keyboard.press("Escape")
                 page.wait_for_timeout(500)
-            _shoot(page, "[data-testid='live-sites']", "live.png")
             page.goto(f"{SERVE_URL}/", wait_until="networkidle")
             page.wait_for_timeout(1500)
             while dialog.count():

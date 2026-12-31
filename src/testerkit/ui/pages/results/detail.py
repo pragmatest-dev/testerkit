@@ -11,6 +11,7 @@ from typing import Any, NamedTuple
 from urllib.parse import urlencode
 from uuid import UUID
 
+from fastapi.responses import RedirectResponse
 from nicegui import run, ui
 
 from testerkit.config_errors import ConfigError
@@ -32,6 +33,7 @@ from testerkit.ui.components.artifact_grid import (
     step_labels,
     step_names,
 )
+from testerkit.ui.components.event_timeline import all_kinds, kind_shown, render_kind_switches
 from testerkit.ui.components.file_streams import create_file_streams_panel
 from testerkit.ui.components.site_scope import SiteScope
 from testerkit.ui.editor.marks import reading_places
@@ -40,8 +42,10 @@ from testerkit.ui.pages.events.list import MAX_EVENTS, event_rows, render_events
 from testerkit.ui.pages.results.configuration import configuration_container, load_configuration
 from testerkit.ui.pages.results.live_parts import (
     create_output_panel,
+    is_launch,
     pending_by_run,
     reached,
+    render_launching,
     render_waiting,
     step_of,
     step_rows,
@@ -72,6 +76,7 @@ from testerkit.ui.shared.services import (
     LaunchSite,
     aggregate_run_stats,
     get_launch_runs,
+    get_launch_sites,
     get_run_channels,
     get_run_detail,
     get_run_events,
@@ -93,6 +98,13 @@ _LIVE_EVENT_TYPES = [
     "measurement.recorded",
     "warning.raised",
 ]
+
+
+@ui.page("/live/{launch_id}")
+def old_live_address(launch_id: str, site: str = "") -> RedirectResponse:
+    """The address the Live Run page had: links and bookmarks lead to the run's page."""
+    query = f"?{urlencode({'site': site})}" if site and site != "All sites" else ""
+    return RedirectResponse(f"/results/{launch_id}{query}")
 
 
 @ui.page("/results/{run_id}")
@@ -144,7 +156,15 @@ async def result_detail_page(
             render_index_building("runs", building)
             return
         if not run_obj:
-            _render_not_found("Run not found.")
+            # A launch's address: a site's run is not its id, and there may be no run yet.
+            if sites := await run.io_bound(get_launch_sites, run_id):
+                params = {"tab": tab, "site": site or _ALL_SITES}
+                query = urlencode({k: v for k, v in params.items() if v})
+                ui.navigate.to(f"/results/{sites[0].run_id}?{query}")
+            elif await run.io_bound(is_launch, run_id):
+                render_launching(run_id)
+            else:
+                _render_not_found("Run not found.")
             return
         run_id = str(run_obj.run_id)
 
@@ -177,6 +197,7 @@ async def result_detail_page(
             "warnings": len(await run.io_bound(get_run_warnings, [r.run_id for r in chosen])),
             # Events tab "Show" filter: every event, or the warnings only.
             "events_show": "warnings" if events == "warnings" else "all",
+            "event_kinds": all_kinds(),  # the kinds switched on
             # While running: where each site is, and the questions waiting, by run id.
             "progress": progress,
             "waiting": pending_by_run(launch_id) if is_live and launch_id else {},
@@ -206,6 +227,20 @@ async def result_detail_page(
         def meas_rows() -> list[dict]:
             live = step_rows(chosen_progress(), shown_sites, state["waiting"])
             return _site_meas_rows(state["data"], shown_sites, live)
+
+        def show_the_end() -> None:
+            """Scroll the measurements to the steps in progress when one of them changes."""
+            going = [
+                (r["row_key"], r["step"], r["outcome"]) for r in meas_table.rows if r.get("live")
+            ]
+            if going and going != state.get("going"):
+                meas_table.client.run_javascript(
+                    "setTimeout(() => { for (const box of getElement("
+                    f"{meas_table.id}).$el.querySelectorAll("
+                    "'.q-table__middle, .q-table__grid-content'))"
+                    " box.scrollTop = box.scrollHeight; }, 200)"
+                )
+            state["going"] = going
 
         def step_columns() -> list[dict]:
             return _with_site(_step_columns(all_steps()), several)
@@ -509,16 +544,18 @@ async def result_detail_page(
                 captures_slot = ui.column().classes("testerkit-holder w-full pt-3")
 
             with ui.tab_panel(events_tab).props('data-testid="result-events"'):
-                events_select = (
-                    ui.select(
-                        list(_EVENT_LABELS.values()),
-                        value=_EVENT_LABELS[state["events_show"]],
-                        label="Show",
-                        on_change=lambda e: on_events_show_change(e.value),
+                with ui.row().classes("items-center gap-3 pb-2"):
+                    events_select = (
+                        ui.select(
+                            list(_EVENT_LABELS.values()),
+                            value=_EVENT_LABELS[state["events_show"]],
+                            label="Show",
+                            on_change=lambda e: on_events_show_change(e.value),
+                        )
+                        .classes("w-40")
+                        .props('data-testid="events-show"')
                     )
-                    .classes("w-40 mb-2")
-                    .props('data-testid="events-show"')
-                )
+                    render_kind_switches(state["event_kinds"], lambda: show_event_rows())
                 events_slot = ui.column().classes("testerkit-holder w-full h-full gap-0")
                 render_skeleton(events_slot, "h-64")
 
@@ -599,6 +636,8 @@ async def result_detail_page(
                 if r.site_index is not None and r.site_name
             }
             rows = sorted((channel_row(s, names) for s in streams), key=lambda r: r["key"])
+            if not rows and "Channels" in opened:
+                return  # the card that says so is already there
             table = opened.get("Channels")
             if table is not None:
                 table.rows = rows
@@ -620,6 +659,16 @@ async def result_detail_page(
                         icon="signal_cellular_off",
                     )
 
+        def show_event_rows() -> None:
+            """The events read, less the kinds switched off."""
+            if (table := opened.get("Events")) is not None:
+                table.rows = [
+                    row
+                    for row in event_rows(events_shown, shown_sites)
+                    if kind_shown(row["event_type"], state["event_kinds"])
+                ]
+                table.update()
+
         async def _load_events() -> None:
             ids = [r.run_id for r in chosen]
             if state["events_show"] == "warnings":
@@ -632,10 +681,8 @@ async def result_detail_page(
                 )
                 title = "This run has no events."
                 reason = "Its event log is no longer kept, or it was imported without one."
-            table = opened.get("Events")
-            if table is not None:
-                table.rows = event_rows(events_shown, shown_sites)
-                table.update()
+            if opened.get("Events") is not None:
+                show_event_rows()
                 return
             opened["Events"] = render_events_table(
                 events_slot,
@@ -644,6 +691,7 @@ async def result_detail_page(
                 none_title=title,
                 none_reason=reason,
             )
+            show_event_rows()
 
         async def _load_configuration() -> None:
             if state.get("configured"):  # written at run start: it does not change
@@ -716,6 +764,7 @@ async def result_detail_page(
                 state["saved"] = saved
                 meas_table.rows = meas_rows()
                 meas_table.update()
+                show_the_end()
                 # Redrawn only for a new file: a card reads its file.
                 if (saved.files, saved.captures) != (before.files, before.captures):
                     render_saved()
@@ -727,6 +776,7 @@ async def result_detail_page(
                 if all(r.ended_at is not None for r in now) and unsubscribe_ref:
                     unsubscribe_ref[0]()  # stop receiving events
                     question_timer.deactivate()
+                    channel_timer.deactivate()
                     state["waiting"] = {}
                     render_questions.refresh()
 
@@ -743,8 +793,16 @@ async def result_detail_page(
                     render_sites.refresh()
                 meas_table.rows = meas_rows()
                 meas_table.update()
+                show_the_end()
 
             question_timer = ui.timer(0.5, _watch_questions)
+
+            async def _watch_channels() -> None:
+                """Each channel's latest value, once a second while its tab is shown."""
+                if str(tabs.value or "") == "Channels" and "Channels" in opened:
+                    await _load_channels()
+
+            channel_timer = ui.timer(1.0, _watch_channels)
 
             try:
                 es = EventStore.get_shared(resolve_data_dir())
@@ -763,6 +821,8 @@ async def result_detail_page(
                 # page stays static (no live refresh) but otherwise renders
                 # normally. Same narrow scope as channels/list.py:131-144.
                 logger.debug("Live updates unavailable: %s", exc)
+
+            ui.timer(0.5, show_the_end, once=True)
 
             # One immediate refresh catches anything emitted between page
             # load and subscription attachment.
@@ -1055,8 +1115,8 @@ def _together(data: list[_RunData], sites: dict[str, str]) -> _Saved:
 def _site_meas_rows(
     data: list[_RunData], sites: dict[str, str], live: list[dict] | None = None
 ) -> list[dict]:
-    """The measurements of every run shown, the same step's together; then, or among several
-    sites in step order, the *live* rows of the steps in progress."""
+    """The measurements of every run shown, the same step's together; after them all the
+    *live* rows of the steps in progress."""
     rows = []
     for d in data:
         site = sites.get(d.run.run_id, "")
@@ -1067,7 +1127,6 @@ def _site_meas_rows(
                     order,
                     {
                         **row,
-                        "step_index": m.get("step_index") or 0,
                         "row_key": f"{site}#{row['row_key']}",
                         "site": site,
                         "opens": f"{row['saved_by']}{_AT_SITE}{site}" if site else row["saved_by"],
@@ -1077,13 +1136,10 @@ def _site_meas_rows(
     if sites:
         rows.sort(key=lambda found: found[0])
     shown = _with_headings([row for _, row in rows])
-    for row in live or []:
-        at = len(shown)
-        if sites:
-            while at and shown[at - 1]["step_index"] > row["step_index"]:
-                at -= 1
-        shown.insert(at, {**row, "under": False, "heading": "", "conditions": "", "places": None})
-    return shown
+    return shown + [
+        {**row, "under": False, "heading": "", "conditions": "", "places": None}
+        for row in live or []
+    ]
 
 
 def _with_headings(rows: list[dict]) -> list[dict]:

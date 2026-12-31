@@ -337,7 +337,7 @@ def launch_page(
             logger.exception("Failed to start test run")
             ui.notify(f"Failed to start test run: {exc}", type="negative")
             return
-        ui.navigate.to(f"/live/{launched.run_id}")
+        ui.navigate.to(f"/results/{launched.run_id}")
 
     # data-testid attribute is a stable selector for the
     # screenshot-regeneration script (scripts/regenerate-ui-

@@ -123,7 +123,7 @@ class RunLaunchResponse(BaseModel):
 
     run_id: str
     status: Literal["running"]
-    #: The run's live page, when ``testerkit serve`` is running on this machine.
+    #: The run's page, when ``testerkit serve`` is running on this machine.
     live_url: str | None = None
     #: What to check about the launch's settings, such as a phase that
     #: ``testerkit.yaml`` does not list.

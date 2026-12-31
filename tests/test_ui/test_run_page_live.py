@@ -18,6 +18,7 @@ from testerkit.analysis.steps_query import StepRow
 from testerkit.data.event_store import EventStore
 from testerkit.data.models import RunSummary
 from testerkit.prompts.relay import OpenPrompts
+from testerkit.ui.components.event_timeline import all_kinds, kind_shown
 from testerkit.ui.pages.results import detail, live_parts
 from testerkit.ui.shared import dialogs as dialogs_module
 from testerkit.ui.shared import services
@@ -33,13 +34,12 @@ def _site(run_id: str, step: str, index: int) -> LaunchSite:
         site=run_id,
         current_step=step,
         running_step=step,
-        running_index=index,
         steps_done=index,
         steps_total=10,
     )
 
 
-def test_the_step_in_progress_is_a_row_in_step_order_among_the_sites() -> None:
+def test_the_steps_in_progress_are_the_last_rows() -> None:
     def measured(run_id: str, step: str, index: int) -> detail._RunData:
         rows = [{"step_path": step, "step_name": step, "step_index": index, "name": step}]
         return detail._RunData(RunSummary(run_id=run_id), [], rows, detail._saved([], []))
@@ -51,10 +51,10 @@ def test_the_step_in_progress_is_a_row_in_step_order_among_the_sites() -> None:
     rows = detail._site_meas_rows(data, {"a": "left", "b": "right"}, live)
     assert [(r["site"], r["step"], r.get("live", False)) for r in rows] == [
         ("left", "dropout", False),
-        ("left", "dropout", True),
         ("right", "line", False),
+        ("left", "dropout", True),
     ]
-    assert rows[1]["outcome"] == "waiting"
+    assert rows[2]["outcome"] == "waiting"
     assert live_parts.step_rows([_site("a", "x", 0)], {}, {})[0]["outcome"] == "running…"
     assert live_parts.step_of(_site("a", "line", 6)) == ("line", "step 7 of 10")
     assert live_parts.reached([_site("a", "x", 6), _site("b", "y", 2)]) == 0.4
@@ -123,3 +123,55 @@ async def test_an_ended_run_opens_on_its_overview_with_no_step(
         assert _open_tab(user) == "Overview"
         await user.should_not_see(", step 7 of 10")
         await user.should_not_see("Answer")
+
+
+async def test_an_old_live_address_opens_the_run_page(
+    page: tuple[dict[str, Any], OpenPrompts],
+) -> None:
+    run, _ = page
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/live/{run['run_id']}")
+        await user.should_see(", step 7 of 10", retries=50)
+
+
+async def test_a_launch_with_no_run_yet_names_the_cause_and_asks_its_question(
+    page: tuple[dict[str, Any], OpenPrompts], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, questions = page
+    launch = str(uuid4())
+    monkeypatch.setattr(services, "get_run_detail", lambda _: (None, [], [], False))
+    monkeypatch.setattr(services, "get_launch_sites", lambda _: [])
+    monkeypatch.setattr(live_parts, "is_launch", lambda _: True)
+    questions.apply(
+        {
+            "event_type": "prompt.opened",
+            "prompt_id": str(uuid4()),
+            "prompt_type": "choice",
+            "title": "Select",
+            "message": "Lamp colour?",
+            "choices": ["green", "amber"],
+            "session_id": launch,
+        }
+    )
+    answers: list[int | None] = []
+    monkeypatch.setattr(
+        dialogs_module, "offer_answer", lambda _log, _prompt, answer: answers.append(answer.choice)
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/results/{launch}")
+        await user.should_see("No site has started its run yet.", retries=50)
+        await user.should_see(kind=ui.radio, retries=50)
+        radio = next(iter(user.find(ui.radio).elements))
+        assert radio.value is None  # a choice has no answer picked for the operator
+        user.find("OK").click()
+        await user.should_see("Pick an answer.")
+        assert answers == []
+        radio.set_value(1)
+        user.find("OK").click()
+        assert answers == [1]
+
+
+def test_a_kind_switched_off_hides_its_events_and_an_unknown_kind_always_shows() -> None:
+    kinds = all_kinds() - {"channel"}
+    assert not kind_shown("channel.started", kinds)
+    assert kind_shown("step.started", kinds) and kind_shown("lamp.lit", kinds)

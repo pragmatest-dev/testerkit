@@ -171,7 +171,7 @@ def _render_recent_runs(runs: list) -> None:
 
     The Outcome cell carries the standard status chip and — when the
     run has pending operator prompts — a ``warn`` bell badge that
-    deep-links straight to ``/live/{run_id}``. Same shape as the
+    deep-links straight to ``/results/{run_id}``. Same shape as the
     main ``/results`` table so the operator sees one visual idiom
     everywhere they look at run outcomes.
     """

@@ -315,14 +315,12 @@ def _create_index_notice() -> None:
     ui.timer(2.0, refresh)
 
 
-def _running_test_address(launch_id: str, sites: list[LaunchSite], waits: bool) -> str:
-    """Where a click on a running test leads: its readings, or the live page.
-
-    The live page answers prompts, and follows a launch whose run isn't saved yet.
-    """
-    if waits or not sites:
-        return f"/live/{launch_id}"
-    return f"/results/{sites[0].run_id}?tab=Measurements"
+def _running_test_address(launch_id: str, sites: list[LaunchSite]) -> str:
+    """Where a click on a running test leads: the launch's run page, with all its sites."""
+    if not sites:
+        return f"/results/{launch_id}"  # no run is saved yet
+    address = f"/results/{sites[0].run_id}?tab=Measurements"
+    return f"{address}&site=all" if len(sites) > 1 else address
 
 
 def _running_test_text(sites: list[LaunchSite], waits: bool) -> tuple[str, str]:
@@ -387,7 +385,7 @@ def _create_running_tests() -> None:
         for launch_id, run_ids in launches.items():
             own = [site for site in sites or [] if site.run_id in run_ids]
             waits = any(run_id in prompts for run_id in (launch_id, *run_ids))
-            address = _running_test_address(launch_id, own, waits)
+            address = _running_test_address(launch_id, own)
             rows.append((not waits, address, *_running_test_text(own, waits)))
         rows.sort(key=lambda row: row[0])  # those that wait for an answer first
         if rows == shown:  # NiceGUI searches every open page to clear a list
@@ -428,7 +426,7 @@ def _create_prompts_bell() -> None:
     with the prompt title, the operator-readable run identifier
     (``<uut_serial_number> · <YYYY-MM-DD HH:MM:SS>`` via
     :func:`lookup_run_label`), and a ``Go →`` link straight to
-    ``/live/{run_id}`` — bypasses the run detail page so the operator
+    ``/results/{run_id}``, where the question opens, so the operator
     can answer in one click. Refreshed by a 1 s timer, as the running
     tests beside it.
     """
@@ -507,7 +505,7 @@ def _render_bell_row(prompt: dict, lookup_run_label) -> None:
 
     Layout: bell glyph in ``text-warn``, title (top), step + UUT (mid),
     operator-readable run label (bottom), right-aligned ``Go →`` link
-    that navigates straight to ``/live/{run_id}``.
+    that navigates to ``/results/{run_id}``.
     """
     run_id = prompt.get("run_id") or ""
     run_label, _found = lookup_run_label(run_id) if run_id else ("(no run)", False)
@@ -522,6 +520,6 @@ def _render_bell_row(prompt: dict, lookup_run_label) -> None:
                 ui.label(f"Step: {step_name}").classes("text-xs text-muted")
             ui.label(run_label).classes("text-xs text-muted")
         if run_id:
-            ui.button("Go →", on_click=lambda rid=run_id: ui.navigate.to(f"/live/{rid}")).classes(
-                "testerkit-button"
-            ).props("flat dense color=primary").classes("text-xs")
+            ui.button(
+                "Go →", on_click=lambda rid=run_id: ui.navigate.to(f"/results/{rid}")
+            ).classes("testerkit-button").props("flat dense color=primary").classes("text-xs")

@@ -1713,7 +1713,7 @@ def attach_status_chip(
     When ``with_prompt_badge=True``, the cell also renders a ``warn``
     bell + numeric badge to the right of the chip whenever the row
     carries ``prompt_count > 0``. The bell is clickable: it navigates
-    straight to ``/live/{full_run_id}`` so the operator can answer
+    straight to ``/results/{full_run_id}`` so the operator can answer
     the prompt in one click without first opening the run detail
     page. Adds a fourth required row field:
 
@@ -1739,7 +1739,7 @@ def attach_status_chip(
     if with_prompt_badge:
         badge = (
             '<a v-if="props.row.prompt_count > 0" '
-            ':href="`/live/${props.row.full_run_id}`" '
+            ':href="`/results/${props.row.full_run_id}`" '
             'class="inline-flex items-center gap-1 ml-2 text-warn '
             'hover:text-warn cursor-pointer" '
             'title="Operator prompt waiting — click to answer">'

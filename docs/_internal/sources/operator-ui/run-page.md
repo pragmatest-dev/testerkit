@@ -7,6 +7,7 @@ Code:
 - src/testerkit/ui/pages/results/configuration.py
 - src/testerkit/ui/pages/results/live_parts.py
 - src/testerkit/ui/components/file_streams.py
+- src/testerkit/ui/components/event_timeline.py
 - src/testerkit/ui/shared/dialogs.py
 - src/testerkit/config_versions.py
 Decisions: Y150, Y255, Y398
@@ -23,7 +24,10 @@ Claims:
 - Sites: src/testerkit/ui/pages/results/detail.py, _chosen_runs, _render_site_filter
 - the step beside Live, the bar, the step's row, the tab it opens on: src/testerkit/ui/pages/results/detail.py, _default_tab, render_progress; live_parts.py, step_of, step_rows
 - the amber line and Stop run: live_parts.py, render_waiting; src/testerkit/ui/shared/dialogs.py, create_prompt_container
+- latest values each second: detail.py, _watch_channels
+- the kinds as switches: src/testerkit/ui/components/event_timeline.py, render_kind_switches
 - Output: live_parts.py, create_output_panel
+- before the first run, and the old /live address: live_parts.py, is_launch, render_launching; detail.py, old_live_address, result_detail_page
 - files being written: src/testerkit/ui/components/file_streams.py, create_file_streams_panel
 - the unit's newest 100 other runs: src/testerkit/ui/pages/results/detail.py, _load_unit_history, _render_history_tab
 - Files from, Captures from: src/testerkit/ui/pages/results/detail.py, _render_saved

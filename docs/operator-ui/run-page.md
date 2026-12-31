@@ -1,6 +1,6 @@
 # Run page
 
-The run page shows everything one run recorded. Open it with a click on a run in [Results](results.md), or, while the run goes on and waits for no answer, in the list of running tests at the top right.
+The run page shows everything one run recorded. It opens when you press **Start Test**, with a click on a run in [Results](results.md), from the list of running tests at the top right, from the bell's **Go →**, and from the address a launch prints.
 
 ![The page of a failed run on the Measurements tab, with each value, its limits and its outcome](../_assets/operator-ui/run-page.png)
 
@@ -14,9 +14,9 @@ The top has the outcome, part number, serial number, station, hostname, project 
 | **Steps** | Every [step](../data/step-records.md), also those that did not start, with its message, inputs and outputs. |
 | **Measurements** | Each value with its limits. A step with a [sweep](../tests/sweeps.md) has one row for each vector; its inputs are on the **Steps** tab. **Saved** counts the files and captures of the same step. |
 | **Configuration** | The settings files the run used, compared with git. See [Configuration tab](#configuration-tab). |
-| **Files** | Pictures, logs and data the steps saved. Below them, each file the run writes with `testerkit.files.stream`, also one that no step saved: its name, format, status, size, time it was opened and a link. The link and size appear when the file is closed. |
+| **Files** | Pictures, logs and data the steps saved. Below them, each file the run writes with `testerkit.files.stream`, also one that no step saved: its name, format, status, size, time it was opened and a link. Until the file is closed, its size says **still being written** and it has no link. |
 | **Channels** | The signals of the run, and the captures of each step. A capture is one saved reading of a signal, such as a [waveform](../tests/waveforms.md). |
-| **Events** | What happened, in order. **Show** narrows the list to the warnings. |
+| **Events** | What happened, in order. **Show** narrows the list to the warnings, and a click on a kind, such as **Channel**, hides or shows it. |
 | **Output** | What pytest printed, for a run that was started with this server. |
 | **Execution Timeline** | When each unit's steps ran. Only for several units. |
 | **UUT History** | The newest 100 other runs with the same serial number and part number. A run without a part number lists those without one. Each run has its phase, with a rehearsal marked. The tab says when there are more. |
@@ -29,7 +29,10 @@ The page opens on **Measurements**, and on **Overview** once the run has ended.
 - The step in progress is the grey row of **Measurements**, marked **running…**, or **waiting** when it waits for an answer.
 - A question opens by itself. If you close it, an amber line keeps it, and **Answer** opens it again. **Stop run** in the question stops the run, with several units only that unit's run. It asks once before it does.
 - With several units, each site shows its current step, and turns amber while it waits.
+- **Channels** shows each signal's latest value, read once a second.
 - **Output** shows what pytest prints. For a run started in a terminal, the output stays there.
+
+With no question open, no button stops the run. See [Stop a run](../runs/stop-a-run.md#stopped-server).
 
 Leaving the page doesn't stop the run.
 
@@ -92,9 +95,11 @@ no_load_voltage v_rail at no conditions: 3.47220779 V [failed]
 
 ## Empty state
 
-An empty tab says why, such as "This run recorded no channels." A wrong address gives "Run not found." While the [runs index is built](../data/manage-data.md#index-rebuild), a run that isn't read yet gives "The runs index is still being built." with the files read and the total, and the page loads again when the index is built.
+An empty tab says why, such as "This run recorded no channels." A wrong address gives "Run not found." Before the first run of a launch starts, the page says "No site has started its run yet.", with the questions and the output of the launch, and changes to the run when it starts. A launch that ends without a run says "The launch ended before any site's run started." and why. While the [runs index is built](../data/manage-data.md#index-rebuild), a run that isn't read yet gives "The runs index is still being built." with the files read and the total, and the page loads again when the index is built.
 
 ## Related pages
 
 - [Find a run](../analysis/find-a-run.md): get to the right run.
+- [Answer a prompt](../runs/answer-a-prompt.md): answer from the terminal or another place.
+- [Stop a run](../runs/stop-a-run.md): end a run early.
 - [Command line](../reference/cli.md): `testerkit show` prints a run or writes a report.

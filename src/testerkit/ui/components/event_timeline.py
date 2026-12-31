@@ -139,6 +139,44 @@ def _relative_time(evt: dict, t0: str | None) -> str:
         return ts[:19]
 
 
+def render_kind_switches(active: set[str], on_change: Callable[[], None]) -> None:
+    """One switch per kind of event; a click adds the kind to *active* or takes it out."""
+    with ui.row().classes("flex-wrap gap-1").props('data-testid="event-kinds"'):
+        switches: dict[str, ui.button] = {}
+        for cat, (_, badge_cls, label) in _CATEGORIES.items():
+
+            def make_toggle(c: str, b_cls: str):
+                def toggle():
+                    if c in active:
+                        active.discard(c)
+                        switches[c].classes(remove=b_cls, add="bg-sunken text-muted opacity-60")
+                    else:
+                        active.add(c)
+                        switches[c].classes(remove="bg-sunken text-muted opacity-60", add=b_cls)
+                    on_change()
+
+                return toggle
+
+            off = "bg-sunken text-muted opacity-60"
+            switches[cat] = (
+                ui.button(label, on_click=make_toggle(cat, badge_cls), color=None)
+                .classes("testerkit-button")
+                .classes(f"text-xs px-2 py-0.5 rounded-full {badge_cls if cat in active else off}")
+                .props("flat dense")
+            )
+
+
+def all_kinds() -> set[str]:
+    """Every kind that has a switch."""
+    return set(_CATEGORIES)
+
+
+def kind_shown(event_type: str, active: set[str]) -> bool:
+    """Whether the switches show *event_type*: a kind without a switch always shows."""
+    kind = _category_for(event_type)
+    return kind in active or kind not in _CATEGORIES
+
+
 def create_event_timeline(
     store: EventStore,
     run_id: UUID | None = None,
@@ -167,34 +205,7 @@ def create_event_timeline(
     container = ui.column().classes("w-full")
 
     with container:
-        # Filter chips
-        with ui.row().classes("flex-wrap gap-1 mb-2"):
-            chip_elements: dict[str, ui.button] = {}
-            for cat, (dot_cls, badge_cls, label) in _CATEGORIES.items():
-
-                def make_toggle(c: str, b_cls: str):
-                    def toggle():
-                        if c in active_filters:
-                            active_filters.discard(c)
-                            chip_elements[c].classes(
-                                remove=b_cls, add="bg-sunken text-muted opacity-60"
-                            )
-                        else:
-                            active_filters.add(c)
-                            chip_elements[c].classes(
-                                remove="bg-sunken text-muted opacity-60", add=b_cls
-                            )
-                        _rebuild_rows()
-
-                    return toggle
-
-                btn = (
-                    ui.button(label, on_click=make_toggle(cat, badge_cls), color=None)
-                    .classes("testerkit-button")
-                    .classes(f"text-xs px-2 py-0.5 rounded-full {badge_cls}")
-                    .props("flat dense")
-                )
-                chip_elements[cat] = btn
+        render_kind_switches(active_filters, lambda: _rebuild_rows())
 
         # Scrollable event rows
         scroll_area = ui.scroll_area().classes("w-full max-h-96")

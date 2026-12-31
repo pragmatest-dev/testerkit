@@ -1,6 +1,6 @@
 """The runtime file ``testerkit serve`` leaves while it runs: where it listens.
 
-A launch reads it to link the run's live page (``<serve>/live/{run_id}``). The file holds
+A launch reads it to link the run's page (``<serve>/results/{run_id}``). The file holds
 the host, port and pid of the serve process, and the folder of the project it serves, under
 TesterKit's home directory; serve
 removes it on exit, and a file whose pid is gone (a killed serve) is ignored.
@@ -73,6 +73,6 @@ def running_serve() -> ServeState | None:
 
 
 def live_url(run_id: str) -> str | None:
-    """The live page of *run_id* on the running serve, else None."""
+    """The page of *run_id* on the running serve, else None."""
     state = running_serve()
-    return f"{state.url}/live/{run_id}" if state else None
+    return f"{state.url}/results/{run_id}" if state else None

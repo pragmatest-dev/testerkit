@@ -5,12 +5,21 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from typing import Any
+from uuid import UUID
 
-from nicegui import ui
+from nicegui import run, ui
 
 from testerkit.api.runner import get_runner
-from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_prompts
-from testerkit.ui.shared.services import LaunchSite
+from testerkit.config_errors import ConfigError
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.event_store import EventStore
+from testerkit.ui.shared.components import render_no_data_card
+from testerkit.ui.shared.dialogs import (
+    PromptsUnavailableError,
+    create_prompt_container,
+    get_open_prompts,
+)
+from testerkit.ui.shared.services import LaunchSite, get_launch_sites
 
 RUNNING = "running…"
 WAITING = "waiting"
@@ -63,7 +72,6 @@ def step_rows(
             {
                 "row_key": f"live#{s.run_id}",
                 "live": True,
-                "step_index": s.running_index,
                 "site": names.get(s.run_id, ""),
                 "step": s.running_step,
                 "step_name": s.running_step,
@@ -125,3 +133,69 @@ def create_output_panel(session_id: str, *, live: bool) -> None:
 
     timer = ui.timer(0.5, push)
     push()
+
+
+def is_launch(launch_id: str) -> bool:
+    """Whether *launch_id* is a launch with no run yet: this server started it, or the event
+    log has its session."""
+    if launch_id in get_runner().runs:
+        return True
+    try:
+        session_id = UUID(launch_id)
+        return bool(
+            EventStore.get_shared(resolve_data_dir()).events(session_id=session_id, limit=1)
+        )
+    except (ValueError, OSError, RuntimeError, ConfigError):
+        return False
+
+
+def render_launching(launch_id: str) -> None:
+    """A launch before its first run: why there is none, its questions and its output. The
+    run's page takes over when the first run starts."""
+    reopen = create_prompt_container(launch_id)
+    shown: dict[str, Any] = {"state": None}
+
+    @ui.refreshable
+    def why(ended: bool, message: str, waiting: Mapping[str | None, Any]) -> None:
+        if ended:
+            render_no_data_card(
+                ui.column().classes("w-full"),
+                title="The launch ended before any site's run started.",
+                reason=message or "The output below says why. Fix it and launch again.",
+                icon="error_outline",
+            )
+        else:
+            render_no_data_card(
+                ui.column().classes("w-full"),
+                title="No site has started its run yet.",
+                reason="The run's page opens here when the first run starts. If nothing "
+                "happens, the output below shows what the launch is doing.",
+                icon="hourglass_empty",
+            )
+        render_waiting(waiting, {}, reopen)
+
+    def state() -> tuple[bool, str, dict[str | None, Any]]:
+        info = get_runner().runs.get(launch_id)
+        ended = info is not None and info.status == "ended"
+        message = ""
+        if info is not None and ended:
+            message = get_runner().refusal(launch_id) or info.message or ""
+        return ended, message, pending_by_run(launch_id)
+
+    async def watch() -> None:
+        if sites := await run.io_bound(get_launch_sites, launch_id):
+            timer.deactivate()
+            ui.navigate.to(f"/results/{sites[0].run_id}?site=all")
+            return
+        now = state()
+        key = (now[0], now[1], [p.id for p in now[2].values()])
+        if key != shown["state"]:
+            shown["state"] = key
+            why.refresh(*now)
+
+    first = state()
+    shown["state"] = (first[0], first[1], [p.id for p in first[2].values()])
+    why(*first)
+    create_output_panel(launch_id, live=True)
+    ui.link("← Back to Results", "/results").classes("text-accent hover:underline")
+    timer = ui.timer(1.0, watch)

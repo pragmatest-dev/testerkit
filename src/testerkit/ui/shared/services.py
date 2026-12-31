@@ -1568,7 +1568,7 @@ def get_run_warnings(run_ids: list[str]) -> list[dict[str, Any]]:
 
 
 def warnings_text(count: int) -> str:
-    """How many warnings, as the result and the live page say it."""
+    """How many warnings, as the run's page says it."""
     return f"{count} warning{'' if count == 1 else 's'}"
 
 
@@ -1608,7 +1608,7 @@ def resolve_link_notice(uri: str) -> LinkNotice | None:
 
 
 class LaunchSite(BaseModel):
-    """One site of a launch, as the live page's sites table shows it."""
+    """One site of a launch, as the run's page shows it."""
 
     run_id: str
     site: str
@@ -1619,13 +1619,12 @@ class LaunchSite(BaseModel):
     outcome: str | None = None
     current_step: str = ""
     running_step: str = ""  # the step in flight, "" between steps
-    running_index: int = 0
     steps_done: int = 0
     steps_total: int = 0
 
 
 def get_launch_sites(launch_id: str) -> list[LaunchSite]:
-    """The runs of one launch, one per site, in site order (``/live/<launch id>``).
+    """The runs of one launch, one per site, in site order.
 
     A launch is its session: every site's run carries the launch id as its session id. The
     current step is the one in flight, else the last one that ended; progress counts the
@@ -1693,7 +1692,6 @@ def _launch_sites(runs: list[RunRow], steps: list[StepRow]) -> list[LaunchSite]:
                 outcome=run.outcome,
                 current_step=(current.step_name or "") if current else "",
                 running_step=(running.step_name or "") if running else "",
-                running_index=(running.step_index or 0) if running else 0,
                 steps_done=len(done),
                 steps_total=len(logical),
             )
@@ -1708,19 +1706,6 @@ def get_running_runs() -> list[tuple[str, str]]:
     with RunsQuery() as q:
         rows = q._query_dicts(sql)  # noqa: SLF001 — documented escape hatch
     return [(str(r["run_id"]), str(r["session_id"] or "")) for r in rows]
-
-
-def resolve_launch_id(any_id: str) -> str:
-    """The launch (session) *any_id* belongs to: itself, or the session of the run it names.
-
-    ``/live/<id>`` is the live page of a launch; an operator may arrive with a launch id or
-    with one site's run id (the bell on the Results list links by run).
-    """
-    with RunsQuery() as rq:
-        if rq.list_for_session(any_id, include_incomplete=True):
-            return any_id
-        run = rq.get(any_id)
-    return run.session_id if run is not None and run.session_id else any_id
 
 
 def step_counts(run_ids: list[str]) -> dict[str, int]:

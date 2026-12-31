@@ -26,7 +26,7 @@ The project's [required inputs](../runs/required-inputs.md) follow as extra fiel
 
 ## Actions
 
-**Start Test** starts the run and opens its [live page](live.md). A choice that doesn't fit, such as a sequence that isn't the profile's, ends the launch there, with the reason at the top of the page and in the **Output** tab.
+**Start Test** starts the run and opens its [run page](run-page.md). A choice that doesn't fit, such as a sequence that isn't the profile's, ends the launch there, with the reason on the page and the output below it.
 
 ## Filters
 

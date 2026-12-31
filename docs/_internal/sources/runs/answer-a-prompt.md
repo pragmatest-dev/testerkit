@@ -15,7 +15,7 @@ Claims:
 - terminal and event log asked at once, first valid answer wins: src/testerkit/prompts/core.py, _ask_interactively, _ask_at_terminal_or_relay; src/testerkit/prompts/relay.py, OfferWatch
 - terminal counts from 1: src/testerkit/prompts/core.py, _tty_handler; the command from 0: src/testerkit/cli/prompts_cmd.py, _describe; src/testerkit/prompts/relay.py, answer_problem
 - a confirm discards what was typed before, others take it: Y218 (119); src/testerkit/prompts/core.py, _Keyboard, _ask_at_terminal_or_relay (typed_ahead; not run)
-- bell lists all open questions of the project, Go opens the Live Run page: src/testerkit/ui/shared/layout.py, _create_prompts_bell, _render_bell_row
+- bell lists all open questions of the project, Go opens the run page: src/testerkit/ui/shared/layout.py, _create_prompts_bell, _render_bell_row
 - Confirm / OK / Cancel, Answer button: src/testerkit/ui/shared/dialogs.py, create_prompt_container; src/testerkit/ui/pages/live.py, _QUESTION_CELL
 - cancel ends the run: src/testerkit/prompts/core.py, _take_offer
 - the start of an ID is enough; options of the command: src/testerkit/cli/prompts_cmd.py, prompts_answer

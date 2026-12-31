@@ -76,7 +76,7 @@ def create_file_streams_panel(
             ui.label("Name").classes("flex-1 min-w-0 text-xs font-semibold text-muted")
             ui.label("Format").classes("w-16 text-xs font-semibold text-muted gt-xs")
             ui.label("Status").classes("w-14 text-xs font-semibold text-muted")
-            ui.label("Size").classes("w-16 text-xs font-semibold text-muted")
+            ui.label("Size").classes("w-24 text-xs font-semibold text-muted")
             ui.label("Opened").classes("w-20 text-xs font-semibold text-muted gt-xs")
             ui.label("Artifact").classes("w-14 text-xs font-semibold text-muted")
         rows_container = ui.column().classes("w-full gap-0")
@@ -121,7 +121,7 @@ def create_file_streams_panel(
                 ui.label(fmt).classes("w-16 text-xs text-muted font-mono gt-xs")
                 with ui.element("div").classes("w-14"):
                     status_lbl = ui.label("OPEN").classes(_STATUS_OPEN_CLS)
-                size_lbl = ui.label("—").classes("w-16 text-xs font-mono text-muted")
+                size_lbl = ui.label("still being written").classes("w-24 text-xs text-muted")
                 ui.label(opened_at).classes("w-20 text-xs text-muted gt-xs")
                 link_container = ui.row().classes("w-14 items-center")
         stream_rows[sid] = (status_lbl, size_lbl, link_container)

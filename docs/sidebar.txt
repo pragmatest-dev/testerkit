@@ -162,7 +162,6 @@ Operator UI
   operator-ui/operator-guide: Operator guide
   operator-ui/dashboard: Dashboard
   operator-ui/launch: Launch
-  operator-ui/live: Live run
   operator-ui/results: Results
   operator-ui/run-page: Run page
   operator-ui/metrics: Metrics
