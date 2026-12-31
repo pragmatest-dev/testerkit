@@ -47,7 +47,7 @@ A file that another part builds on, or that a fixture lists under `parts:`, is n
 
 ## Past readings
 
-The strip beside a condition row shows up to 140 of the newest saved readings for the part number, from every revision and also from simulated runs. A reading is red only where the row has a low or a high and the reading is outside them.
+The strip beside a condition row shows up to 140 of the newest saved readings for the part number, from every revision and also from runs with mock instruments. A reading is red only where the row has a low or a high and the reading is outside them.
 
 A reading is drawn on the row that a run would take at the conditions recorded with it, and judged by that row. It is not drawn when:
 

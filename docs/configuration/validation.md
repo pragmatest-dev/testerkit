@@ -135,7 +135,7 @@ A value that can never be right is refused with one message, which names the fil
 |---|---|
 | a range whose `low` is above its `high` (equal ends are allowed) | `range` of a signal, condition, control, attribute or band, and a band's `when`, in instrument and part definitions |
 | a negative accuracy (`pct_reading`, `pct_range`, `absolute`) or resolution (`bits`, `digits`, `value`) | instrument and part definitions |
-| a negative `sigma` of a simulated reading | `mock_config` of a station or fixture role |
+| a negative `sigma` of a mock reading | `mock_config` of a station or fixture role |
 | `cal_due` before `cal_last` | instrument and fixture assets |
 | a switch route with no channel, one channel twice, or a negative `settling_seconds` | fixture connections |
 | a route channel that the switch doesn't have, or an instrument channel or terminal that the instrument doesn't have | fixture connections, when the role's instrument definition lists its `channels` (or the channel its `terminals`) |

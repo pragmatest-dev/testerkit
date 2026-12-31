@@ -10,7 +10,9 @@ reason each keep a third from appearing.
 a name breaks them. It has the rule for each kind of name, the word list with the words no longer used,
 and the exceptions with their reasons. Whoever needs a new name reads it first; a new kind of name needs
 a new rule from the owner. Names that users give their phases, steps or parts are never checked.
-*Why (owner):* "naming and consistency is so important to a good framework". Not built yet: #238.
+*Why (owner):* "naming and consistency is so important to a good framework". The word list is checked
+by `tests/test_naming.py`, which reads it from the page (#238). The page replaces the ontology file
+(`testerkit.ontology`), which only its own script and test read and which is removed.
 
 **Y352 – The list of condition names in `testerkit.yaml` is `condition_names:`, not `dimensions:`
 (2026-12-29).** *Why:* a "dimension" is a condition everywhere else. It is not `conditions:`, because that key

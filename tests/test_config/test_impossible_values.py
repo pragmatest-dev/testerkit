@@ -165,7 +165,7 @@ _CASES = {
         "sigma: 0.1",
         "sigma: -1",
         "instruments.dmm.mock_config.read.sigma",
-        "`sigma: -1` is below zero; the spread of a simulated reading is 0 or more",
+        "`sigma: -1` is below zero; the spread of a mock reading is 0 or more",
         lambda ed: ed.reading("dmm", "read", "1", "-1"),
     ),
     "calibration": Case(

@@ -115,7 +115,7 @@ class StationInstrumentConfig(BaseModel):
                 raise ImpossibleValue(
                     field=f"mock_config.{method}.sigma",
                     problem=(
-                        f"`sigma: {sigma:g}` is below zero; the spread of a simulated reading "
+                        f"`sigma: {sigma:g}` is below zero; the spread of a mock reading "
                         "is 0 or more"
                     ),
                     fix=f"write `sigma: {-sigma:g}`, or remove it for the same answer every time",
@@ -145,7 +145,7 @@ class StationInstrumentConfig(BaseModel):
                 "  - resource_name: 'GPIB::1::INSTR' (PyVISA-discovered driver)\n"
                 "  - driver:   'pymeasure.instruments.keithley.Keithley2400'\n"
                 "  - definition: the instruments/ file that gives the driver\n"
-                "  - mock:     true  (simulated instrument; resource/driver optional)"
+                "  - mock:     true  (mock instrument; resource/driver optional)"
             )
         return self
 

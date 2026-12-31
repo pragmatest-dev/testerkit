@@ -55,7 +55,7 @@ def role_clash(
     else:
         reads = "test file's"
         fix = (
-            f"delete `{role}` from {source.name}, or {wrapper}. For a stand-in, use mocks "
+            f"delete `{role}` from {source.name}, or {wrapper}. To mock it, use mocks "
             "(`--mock-instruments`, `mock: true` on the role, or `testerkit_mocks`)"
         )
     return ConfigError(

@@ -36,7 +36,7 @@ If you [run only some steps](step-selection.md), for example with `-k rail_3v3`,
 
 ## Failure by list
 
-Here a stand-in for the multimeter gives no reply, so `rail_3v3` errors:
+Here a mock of the multimeter gives no reply, so `rail_3v3` errors:
 
 ```text
 Step Results:

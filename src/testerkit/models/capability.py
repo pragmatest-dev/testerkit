@@ -831,7 +831,7 @@ class Capability(BaseModel):
             if overlap:
                 raise ValueError(
                     f"{self.function.value}: keys {sorted(overlap)} appear in "
-                    f"both {a_name} and {b_name} — each dimension must appear "
+                    f"both {a_name} and {b_name} — each name must appear "
                     f"in exactly one"
                 )
 

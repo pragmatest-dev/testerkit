@@ -176,6 +176,16 @@ def test_a_changed_reader_runs_the_counts_scan() -> None:
         assert commit_tests.chosen_tests([path], tests) == sorted(commit_tests.COUNTS_TESTS)
 
 
+def test_a_changed_page_or_code_runs_the_naming_tests() -> None:
+    tests = {**_TESTS, **dict.fromkeys(commit_tests.NAMES_TESTS, "the naming tests\n")}
+    for path in (
+        "src/testerkit/ui/app.py",
+        "docs/_internal/naming.md",
+        "editors/vscode/extension.js",
+    ):
+        assert set(commit_tests.NAMES_TESTS) <= set(commit_tests.chosen_tests([path], tests))
+
+
 def test_a_change_no_test_names_runs_nothing() -> None:
     assert commit_tests.chosen_tests(["README.md", "src/testerkit/ui/app.py"], _TESTS) == []
 

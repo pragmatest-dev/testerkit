@@ -106,9 +106,9 @@ def _render_station_compatibility(part_id: str, part: dict):
                     ui.label("Needs Additional Instruments").classes(
                         "text-lg font-semibold text-warn"
                     )
-                ui.label(
-                    "Add missing instruments to enable full testing, or use simulation."
-                ).classes("text-sm text-muted")
+                ui.label("Add missing instruments to enable full testing, or use mocks.").classes(
+                    "text-sm text-muted"
+                )
 
             with ui.card_section():
                 for station in partial:
