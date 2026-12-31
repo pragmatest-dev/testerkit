@@ -75,10 +75,11 @@ serial numbers count as one, and naming a bench later starts a new row. *Not bui
 
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,
-sequence and `test_phase` (Y35). An old name is an error that gives the new one. Options of `pytest`
-may stay shorter (Y36). *Why:* the name you see in a result is the name you filter by. Not built yet:
-the fields `part`, `station` and `phase` of the metrics' result rows, which the HTTP API and the AI
-tools answer with too, and the key `phase` of the run's configuration file (#230, #236).
+sequence and `test_phase` (Y35). The rows of the metrics carry the same names, in Python, the HTTP API,
+the AI tools and `--json`: `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`. A column
+heading that a person reads stays a word (Part, Station, Phase). An old name is an error that gives the
+new one. Options of `pytest` may stay shorter (Y36). *Why:* the name you see in a result is the name you
+filter by. Not built yet: the key `phase` of the run's configuration file (#230, #236).
 
 **Y282 – An agent that starts a run lists the values it only passes on:** `"relayed": ["uut_serial_number"]`,
 by the names in the request. Those are saved as `agent_relayed`, every other value it sends as `agent`

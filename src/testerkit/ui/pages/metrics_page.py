@@ -1296,7 +1296,7 @@ def _render_sequence_table(container: Any, rows: list[Any]) -> None:
             ],
             rows=[
                 {
-                    "sequence": r.sequence,
+                    "sequence": r.sequence_id,
                     "units": r.first_pass_total,
                     "fpy": _percent(
                         r.first_pass_passed / r.first_pass_total if r.first_pass_total else None
@@ -1464,8 +1464,8 @@ def _render_ppk_table(container: Any, ppk_data: list[Any], readings: str) -> Non
                 key = "|".join(
                     str(part)
                     for part in (
-                        item.part,
-                        item.station,
+                        item.uut_part_number,
+                        item.station_hostname,
                         item.step_path,
                         item.step_target,
                         item.input_set_code,
@@ -1578,7 +1578,7 @@ def _trend_series(trend_data: list[Any]) -> tuple[list[str], dict[str, list[floa
     over every part, station and phase in view."""
     counts: dict[tuple[str, str], list[int]] = {}
     for row in trend_data:
-        cell = counts.setdefault((row.sequence, str(row.period)), [0, 0])
+        cell = counts.setdefault((row.sequence_id, str(row.period)), [0, 0])
         cell[0] += row.passed
         cell[1] += row.total
     dates = sorted({period for _, period in counts})

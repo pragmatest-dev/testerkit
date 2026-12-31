@@ -787,8 +787,13 @@ def _yield_sql(keys: tuple[str, ...], period_placeholder: str) -> str:
         on = " AND ".join(f"{alias}.{k} IS NOT DISTINCT FROM c.{k}" for k in keys) or "TRUE"
         return f"LEFT JOIN {alias} ON {on}"
 
-    row_fields = {"part": "part", "station": "station", "phase": "phase", "sequence": "sequence"}
-    row_fields["period"] = "period_day"
+    row_fields = {
+        "uut_part_number": "part",
+        "station_hostname": "station",
+        "test_phase": "phase",
+        "sequence_id": "sequence",
+        "period": "period_day",
+    }
     identity = ",\n    ".join(
         f"c.{column} AS {field}" if column in keys else f"'all' AS {field}"
         for field, column in row_fields.items()
@@ -898,8 +903,8 @@ _YIELD_BY_SEQUENCE_SQL = _yield_sql(("sequence",), "day_expr")
 
 _PARETO_SQL = """
 SELECT
-    COALESCE(uut_part_number, 'unknown') AS part,
-    COALESCE(station_hostname, 'unknown') AS station,
+    COALESCE(uut_part_number, 'unknown') AS uut_part_number,
+    COALESCE(station_hostname, 'unknown') AS station_hostname,
     COALESCE(NULLIF(step_path, ''), step_name) AS step_path,
     ANY_VALUE(step_name) AS step_name,
     {step_target} AS step_target,
@@ -911,7 +916,7 @@ SELECT
 FROM measurements
 WHERE true
     {and_clauses}
-GROUP BY part, station, COALESCE(NULLIF(step_path, ''), step_name), {step_target}, measurement_name
+GROUP BY 1, 2, COALESCE(NULLIF(step_path, ''), step_name), {step_target}, measurement_name
 HAVING COUNT(*) FILTER (WHERE measurement_outcome = 'failed') > 0
 ORDER BY fail_count DESC
 LIMIT {top_n}
@@ -936,8 +941,8 @@ WHERE isfinite(measurement_value)
 
 _PPK_ROWS_SQL = """
 SELECT
-    part,
-    station,
+    part AS uut_part_number,
+    station AS station_hostname,
     measurement_name,
     characteristic,
     uut_pin,
@@ -1042,10 +1047,10 @@ kept AS (SELECT * FROM viewed WHERE {kept})
 _TREND_SQL = f"""
 WITH {_RUN_CTES}
 SELECT
-    part,
-    station,
-    phase,
-    sequence,
+    part AS uut_part_number,
+    station AS station_hostname,
+    phase AS test_phase,
+    sequence AS sequence_id,
     period_day AS period,
     COUNT(*) AS total,
     COUNT(*) FILTER (WHERE run_outcome = 'passed') AS passed,
@@ -1078,9 +1083,9 @@ units AS (
     ) = 1
 )
 SELECT
-    part,
-    station,
-    phase,
+    part AS uut_part_number,
+    station AS station_hostname,
+    phase AS test_phase,
     period_day AS period,
     COUNT(*) AS total_serials,
     COUNT(*) FILTER (WHERE retries > 0) AS retested_count,
@@ -1115,9 +1120,9 @@ timed AS (
     {window}
 )
 SELECT
-    part,
-    station,
-    phase,
+    part AS uut_part_number,
+    station AS station_hostname,
+    phase AS test_phase,
     period_day AS period,
     ROUND(SUM(duration_seconds), 2) AS total_time_seconds,
     ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'passed'), 2) AS pass_time_seconds,
@@ -1364,7 +1369,8 @@ class MeasurementsQuery:
     ) -> list[YieldRow]:
         """Yield summary: FPY, final yield, total yield, run counts, duration stats.
 
-        Returns one row per (part, station, phase, sequence, period). A unit is in the row of
+        Returns one row per (uut_part_number, station_hostname, test_phase, sequence_id,
+        period). A unit is in the row of
         its first attempt; ``first_pass_total`` is the units of that row, the denominator of
         both first-pass and final yield. ``station_hostname``, ``uut_lot_number``, ``profile_id``,
         ``since`` and ``until`` pick runs, and units by their first attempt; a picked unit's later
@@ -1403,8 +1409,9 @@ class MeasurementsQuery:
     ) -> YieldRow | None:
         """Pooled yield metrics over the entire filtered set — no grouping.
 
-        Returns one :class:`YieldRow` with ``part``, ``station``, ``phase``, ``sequence`` and
-        ``period`` all set to ``"all"``, or ``None`` when no runs match the filters.
+        Returns one :class:`YieldRow` with ``uut_part_number``, ``station_hostname``,
+        ``test_phase``, ``sequence_id`` and ``period`` all set to ``"all"``, or ``None`` when no
+        runs match the filters.
 
         Use this for headline cards (FPY, Final Yield, RTY, DPMO) where
         per-group aggregation would produce incorrect values:
@@ -1485,8 +1492,8 @@ class MeasurementsQuery:
     ) -> list[ParetoRow]:
         """Failure pareto analysis: top failure modes by count.
 
-        Returns one row per (part, station, step, measurement). A step is identified by its
-        path, so one that two calls of a sequence share has a row for each.
+        Returns one row per (uut_part_number, station_hostname, step, measurement). A step is
+        identified by its path, so one that two calls of a sequence share has a row for each.
         """
         sql = _PARETO_SQL.format(
             step_target=identity_target_expr(),
@@ -1592,10 +1599,10 @@ class MeasurementsQuery:
         is an error (outputs have no limits). ``None`` includes all
         measurements (existing behavior).
 
-        Returns one row per part, station, step, set of conditions (the vector's inputs),
-        measurement name, characteristic, pin and pair of limits, so Ppk is computed over one
-        distribution. Readings and limits are first converted to the unit of the latest
-        reading; a unit that doesn't convert to it has rows of its own.
+        Returns one row per uut_part_number, station_hostname, step, set of conditions (the vector's
+        inputs), measurement name, characteristic, pin and pair of limits, so Ppk is computed over
+        one distribution. Readings and limits are first converted to the unit of the latest reading;
+        a unit that doesn't convert to it has rows of its own.
 
         ``readings`` says which readings of a unit count when it was measured more than once:
         ``first`` (its first ever, for that row, phase and sequence), ``last`` or ``all``.
@@ -1746,7 +1753,8 @@ class MeasurementsQuery:
     ) -> list[TrendRow]:
         """Yield trend over time.
 
-        Returns one row per (part, station, phase, sequence, period). ``total`` and ``yield_pct``
+        Returns one row per (uut_part_number, station_hostname, test_phase, sequence_id,
+        period). ``total`` and ``yield_pct``
         count attempts (runs that passed, failed or errored).
         """
         where, range_where = self._yield_where(
@@ -1780,11 +1788,11 @@ class MeasurementsQuery:
     ) -> list[RetestRow]:
         """Retest rates: the units that were attempted more than once.
 
-        Returns one row per (part, station, phase, period). A unit is in the row of its first
-        attempt, and counts once however many sequences it ran; it is retested when any of them
-        was attempted again. ``station_hostname``, ``uut_lot_number``, ``profile_id``, ``since``
-        and ``until`` pick units by their first attempt; a picked unit's later attempts count even
-        outside them.
+        Returns one row per (uut_part_number, station_hostname, test_phase, period). A unit is in
+        the row of its first attempt, and counts once however many sequences it ran; it is retested
+        when any of them was attempted again. ``station_hostname``, ``uut_lot_number``,
+        ``profile_id``, ``since`` and ``until`` pick units by their first attempt; a picked unit's
+        later attempts count even outside them.
         """
         where, range_where = self._yield_where(
             uut_part_number=uut_part_number,
@@ -1817,8 +1825,8 @@ class MeasurementsQuery:
     ) -> list[TimeLossRow]:
         """Time lost to failures and errors.
 
-        Returns one row per (part, station, phase, period), over every run that has ended,
-        also one without a reading.
+        Returns one row per (uut_part_number, station_hostname, test_phase, period), over every run
+        that has ended, also one without a reading.
         """
         where = _build_where(
             uut_part_number=uut_part_number,

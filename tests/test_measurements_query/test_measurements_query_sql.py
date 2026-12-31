@@ -242,7 +242,7 @@ class TestYieldSummary:
     def test_phase_filter(self, fixture_data):
         store = MeasurementsQuery()
         rows = store.yield_summary(uut_part_number=fixture_data["part"])
-        assert all(r.phase != "development" for r in rows)
+        assert all(r.test_phase != "development" for r in rows)
 
     def test_duration_stats(self, fixture_data):
         store = MeasurementsQuery()
@@ -492,7 +492,7 @@ class TestFilters:
     def test_part_filter(self, fixture_data):
         store = MeasurementsQuery()
         rows = store.yield_summary(uut_part_number=fixture_data["part"], test_phase="all")
-        assert all(r.part == fixture_data["part"] for r in rows)
+        assert all(r.uut_part_number == fixture_data["part"] for r in rows)
 
     def test_station_filter(self, fixture_data):
         store = MeasurementsQuery()
@@ -501,7 +501,7 @@ class TestFilters:
             uut_part_number=fixture_data["part"],
             test_phase="all",
         )
-        assert all(r.station == fixture_data["station"] for r in rows)
+        assert all(r.station_hostname == fixture_data["station"] for r in rows)
 
     def test_nonexistent_part(self):
         store = MeasurementsQuery()
@@ -1490,6 +1490,6 @@ class TestYieldOverall:
         store = MeasurementsQuery()
         row = store.yield_overall(test_phase="all", uut_part_number=overall_fixture_data["part"])
         assert row is not None
-        assert row.part == "all"
-        assert row.station == "all"
+        assert row.uut_part_number == "all"
+        assert row.station_hostname == "all"
         assert row.period == "all"

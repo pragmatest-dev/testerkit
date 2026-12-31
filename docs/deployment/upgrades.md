@@ -93,7 +93,7 @@ Check your limits too: a limit that only names a characteristic passed exactly t
 
 ## Python names
 
-From 0.8.0, Python uses the names of the saved data: the name that you read in a result is the name that you filter by. Change these in your scripts, tests and UUT provider:
+From 0.8.0, Python uses the names of the saved data: the name that you read in a result is the name that you filter by. Change these in your scripts, tests and UUT provider, and in programs that read the answers of the metrics:
 
 | Where | 0.7 | 0.8.0 |
 |---|---|---|
@@ -103,6 +103,7 @@ From 0.8.0, Python uses the names of the saved data: the name that you read in a
 | a run in Python, such as `context.run` | `run.id`, `run.profile` | `run.run_id`, `run.profile_id` |
 | a run from `list_runs` or `get_run` | `test_run_id`, `operator` | `run_id`, `operator_id` |
 | the unit, `context.run.uut` and `UUT(...)` | `serial`, `part_number`, `revision`, `lot_number` | `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` |
+| the rows of the [metrics](../analysis/metrics.md), in Python, `--json`, the HTTP API and the AI tools | `part`, `station`, `phase`, `sequence` | `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id` |
 
 An old keyword is an error that gives the new one:
 
@@ -110,7 +111,13 @@ An old keyword is an error that gives the new one:
 TypeError: list_recent() no longer takes 'serial'; use 'uut_serial_number'
 ```
 
-So is an old name in `UUT(...)`. Reading an old attribute gives Python's usual message, such as `'UUT' object has no attribute 'serial'`. Options of `pytest` and `testerkit`, the HTTP API and the AI tools stay as they are.
+So is an old name in `UUT(...)`, and reading an old one, such as `row.part`:
+
+```text
+AttributeError: YieldRow has no 'part'; it is now 'uut_part_number'
+```
+
+The options of `pytest` and `testerkit` and the requests of the HTTP API and the AI tools stay as they are.
 
 ## Limits and numbers
 

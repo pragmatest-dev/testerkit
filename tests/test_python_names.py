@@ -4,6 +4,14 @@ from __future__ import annotations
 
 import pytest
 
+from testerkit.analysis.measurement_facets import (
+    ParetoRow,
+    PpkRow,
+    RetestRow,
+    TimeLossRow,
+    TrendRow,
+    YieldRow,
+)
 from testerkit.client import RunBuilder, TesterKitClient
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import UUT, RunSummary, TestRun
@@ -106,3 +114,30 @@ def test_the_results_client_names_the_new_keyword(old: str, new: str) -> None:
 def test_an_old_field_names_the_new_one(model: type, old: str, new: str) -> None:
     with pytest.raises((ConfigError, ValueError), match=f"has no '{old}'; it is now '{new}'"):
         model(**{old: "x"})
+
+
+_ROWS = [
+    (YieldRow, ("part", "station", "phase", "sequence")),
+    (TrendRow, ("part", "station", "phase", "sequence")),
+    (RetestRow, ("part", "station", "phase")),
+    (TimeLossRow, ("part", "station", "phase")),
+    (ParetoRow, ("part", "station")),
+    (PpkRow, ("part", "station")),
+    (UUT, ("serial", "part_number", "revision", "lot_number")),
+    (RunSummary, ("test_run_id", "operator")),
+    (TestRun, ("id", "profile")),
+]
+
+
+@pytest.mark.parametrize(("cls", "old"), [(cls, old) for cls, names in _ROWS for old in names])
+def test_reading_an_old_name_names_the_new_one(cls: type, old: str) -> None:
+    new = {**_FILTERS, **cls.renamed_fields}[old]  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError, match=f"has no '{old}'; it is now '{new}'"):
+        getattr(cls.model_construct(), old)  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("cls", [cls for cls, _ in _ROWS[:6]])
+def test_a_metric_row_has_the_names_it_is_filtered_by(cls: type) -> None:
+    fields = cls.model_fields  # type: ignore[attr-defined]
+    assert {"uut_part_number", "station_hostname"} <= set(fields)
+    assert not {"part", "station", "phase", "sequence"} & set(fields)

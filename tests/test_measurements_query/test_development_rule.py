@@ -100,8 +100,8 @@ def test_other_filters_decide_whether_another_phase_exists(
     with MeasurementsQuery() as q:
         both = q.yield_summary(uut_part_number=[mixed_part, dev_only_part])
         window = q.yield_summary(uut_part_number=mixed_part, since="2026-01-03", until="2026-01-03")
-    assert {r.phase for r in both} == {"production"}  # production exists in view: dev hidden
-    assert {r.phase for r in window} == {"development"}  # only the third (development) run
+    assert {r.test_phase for r in both} == {"production"}  # production exists in view: dev hidden
+    assert {r.test_phase for r in window} == {"development"}  # only the third (development) run
 
 
 def test_explicit_phase_still_wins(mixed_part: str) -> None:
@@ -127,25 +127,25 @@ def test_ppk_only_development_is_shown(dev_only_part: str) -> None:
 def test_yield_summary_development_hidden_when_other_phases_exist(mixed_part: str) -> None:
     with MeasurementsQuery() as q:
         rows = q.yield_summary(uut_part_number=mixed_part)
-    assert {r.phase for r in rows} == {"production"}
+    assert {r.test_phase for r in rows} == {"production"}
 
 
 def test_yield_summary_only_development_is_shown(dev_only_part: str) -> None:
     with MeasurementsQuery() as q:
         rows = q.yield_summary(uut_part_number=dev_only_part)
-    assert {r.phase for r in rows} == {"development"}
+    assert {r.test_phase for r in rows} == {"development"}
 
 
 def test_trend_development_hidden_when_other_phases_exist(mixed_part: str) -> None:
     with MeasurementsQuery() as q:
         rows = q.trend(uut_part_number=mixed_part)
-    assert {r.phase for r in rows} == {"production"}
+    assert {r.test_phase for r in rows} == {"production"}
 
 
 def test_trend_only_development_is_shown(dev_only_part: str) -> None:
     with MeasurementsQuery() as q:
         rows = q.trend(uut_part_number=dev_only_part)
-    assert {r.phase for r in rows} == {"development"}
+    assert {r.test_phase for r in rows} == {"development"}
 
 
 # Pareto by Part (RunsQuery) and by Step (StepsQuery) follow the same rule: they are what the

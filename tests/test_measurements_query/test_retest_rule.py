@@ -13,7 +13,8 @@ def _retest(part: str, **filters) -> list[tuple[str, str, int, int, float | None
     with MeasurementsQuery() as q:
         rows = q.retest(uut_part_number=part, test_phase="all", **filters)
     return [
-        (r.station, str(r.period), r.total_serials, r.retested_count, r.avg_retries) for r in rows
+        (r.station_hostname, str(r.period), r.total_serials, r.retested_count, r.avg_retries)
+        for r in rows
     ]
 
 

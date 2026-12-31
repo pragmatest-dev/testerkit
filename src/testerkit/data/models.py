@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
@@ -250,8 +250,8 @@ def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
 
 
 class RefusesOldNames(BaseModel):
-    """For a class that code of your own can construct: a field's old name is an error that
-    gives the new one, where it would otherwise be ignored without a word."""
+    """A field's old name is an error that gives the new one: passed to the constructor, where it
+    would otherwise be ignored without a word, and read as an attribute."""
 
     renamed_fields: ClassVar[Mapping[str, str]] = {}
 
@@ -267,6 +267,15 @@ class RefusesOldNames(BaseModel):
                         fix=f"pass {new!r}",
                     )
         return data
+
+    # Not seen by a type checker, which would take it to mean that any attribute exists.
+    if not TYPE_CHECKING:
+
+        def __getattr__(self, name: str) -> Any:
+            new = type(self).renamed_fields.get(name)
+            if new:
+                raise AttributeError(f"{type(self).__name__} has no {name!r}; it is now {new!r}")
+            return super().__getattr__(name)
 
 
 def refuse_old_value_type(owner: str, value_type: str | None) -> None:

@@ -12,7 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
-- **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword, or an old field name in a call that makes a `TestRun`, `UUT` or `RunSummary`, is an error that gives the new one. Reading an old attribute, such as `run.id` of a saved run, is Python's `AttributeError`. Saved data, the HTTP API, the AI tools and the commands stay as they are.
+- **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword or an old field name, passed or read, is an error that gives the new one. The rows of the metrics have the new names also in the answers of the HTTP API and the AI tools and in `--json`, where a program that reads them has to change. Saved data, requests, the column headings and the commands' options stay as they are.
 
   | Where | Old | New |
   |---|---|---|
@@ -22,6 +22,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
   | `TestRun`, such as `context.run` and what `run.finish()` returns | `id`, `profile` | `run_id`, `profile_id` |
   | `RunSummary`, from `list_runs` and `get_run` | `test_run_id`, `operator` | `run_id`, `operator_id` |
   | `UUT`, also from your own UUT provider | `serial`, `part_number`, `revision`, `lot_number` | `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` |
+  | the rows of the metrics: `yield`, `pareto`, `ppk`, `trend`, `retest` and `time_loss` | `part`, `station`, `phase`, `sequence` | `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id` |
 - Docs, examples, the `testerkit init` test and error messages loop over the `connections` argument (Y394). It is the same object as `context.connections`, which keeps working.
 - **Breaking:** a limit of a test or step that names a characteristic the run's part doesn't have stops the run before its first step, with the name that is close to it. At the top of a sequence, and in a marker on a class or module, it is a warning, and the test that judges by it is errored. `testerkit validate` says the same.
 - **Breaking:** `len(connections)`, `connections.keys()`, `connections.values()` and `if connections:` are errors where a loop over `connections` is one, instead of giving nothing.

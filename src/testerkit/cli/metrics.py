@@ -187,8 +187,9 @@ def metrics_yield(
             avg_d = r.avg_duration_seconds
             avg = f"{avg_d:.1f}" if avg_d is not None else "N/A"
             click.echo(
-                f"{str(r.period):<12} {str(r.part):<16} "
-                f"{str(r.station):<16} {r.phase:<12} {r.sequence:<16} {r.total_runs:>5} "
+                f"{str(r.period):<12} {str(r.uut_part_number):<16} "
+                f"{str(r.station_hostname):<16} {r.test_phase:<12} {r.sequence_id:<16} "
+                f"{r.total_runs:>5} "
                 f"{r.passed:>5} {r.failed:>5} "
                 f"{percent(fpy):>6} {percent(final):>6} {percent(r.total_yield):>6} "
                 f"{per_unit:>9} {r.units_without_attempt:>10} "
@@ -467,7 +468,7 @@ def metrics_trend(
         click.echo("-" * 55)
         for r in rows:
             click.echo(
-                f"{str(r.period):<14} {r.sequence:<16} {r.total:>6} {r.passed:>7} "
+                f"{str(r.period):<14} {r.sequence_id:<16} {r.total:>6} {r.passed:>7} "
                 f"{r.yield_pct or 0:>6.1f}%"
             )
 

@@ -58,7 +58,7 @@ def test_later_run_of_another_sequence_does_not_replace_earlier_result() -> None
     with MeasurementsQuery() as q:
         overall = q.yield_overall(uut_part_number=part, test_phase="all")
         by_sequence = {
-            r.sequence: r for r in q.yield_summary(uut_part_number=part, test_phase="all")
+            r.sequence_id: r for r in q.yield_summary(uut_part_number=part, test_phase="all")
         }
     assert overall is not None
     # One result per sequence, and the unit is good only if both passed.
@@ -73,7 +73,7 @@ def test_bare_run_does_not_hide_a_sequenced_run() -> None:
     with MeasurementsQuery() as q:
         overall = q.yield_overall(uut_part_number=part, test_phase="all")
         by_sequence = {
-            r.sequence: r for r in q.yield_summary(uut_part_number=part, test_phase="all")
+            r.sequence_id: r for r in q.yield_summary(uut_part_number=part, test_phase="all")
         }
     assert overall is not None
     assert (overall.first_pass_passed, overall.final_passed) == (0, 0)
@@ -88,7 +88,7 @@ def test_retest_on_another_station_is_a_retest_not_a_second_first_pass() -> None
     _ingest(part, serial="S3", minutes=10, outcome="passed", station="bench-b")
     with MeasurementsQuery() as q:
         rows = q.yield_summary(uut_part_number=part, test_phase="all")
-    by_station = {r.station: r for r in rows}
+    by_station = {r.station_hostname: r for r in rows}
     assert by_station["bench-a"].first_pass_total == 1
     assert by_station["bench-b"].first_pass_total == 0
     # The later pass counts for the unit where it was first tested.

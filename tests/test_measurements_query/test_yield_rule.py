@@ -86,7 +86,7 @@ def test_a_unit_that_fails_one_sequence_is_not_good(two_sequences: str) -> None:
     assert _units(_overall(two_sequences, sequence_id=["fct"])) == (1, 0, 0)
     with MeasurementsQuery() as q:
         rows = q.yield_summary(uut_part_number=two_sequences)
-    assert {r.sequence: r.total_yield for r in rows} == {"ict": 1.0, "fct": 0.0}
+    assert {r.sequence_id: r.total_yield for r in rows} == {"ict": 1.0, "fct": 0.0}
 
 
 def test_phases_as_tests_and_no_sequence_give_the_same_answer() -> None:
@@ -94,8 +94,8 @@ def test_phases_as_tests_and_no_sequence_give_the_same_answer() -> None:
     assert _units(_overall(part)) == (1, 0, 0)
     with MeasurementsQuery() as q:
         rows = q.yield_summary(uut_part_number=part)
-    assert {r.phase: r.total_yield for r in rows} == {"ict": 1.0, "fct": 0.0}
-    assert {r.sequence for r in rows} == {"(no sequence)"}
+    assert {r.test_phase: r.total_yield for r in rows} == {"ict": 1.0, "fct": 0.0}
+    assert {r.sequence_id for r in rows} == {"(no sequence)"}
 
 
 def test_errored_is_an_attempt_and_final_yield_is_eventually_passed() -> None:
@@ -226,13 +226,13 @@ def test_runs_without_a_reading_hide_development() -> None:
     assert ict is not None and overall is not None
     assert (ict.total_runs, _units(ict)) == (3, (3, 0, 0))
     assert (overall.total_runs, _units(overall)) == (4, (4, 1, 1))
-    assert {r.sequence: (r.total_runs, _units(r)) for r in table} == {
+    assert {r.sequence_id: (r.total_runs, _units(r)) for r in table} == {
         "fct": (1, (1, 1, 1)),
         "ict": (3, (3, 0, 0)),
     }
     assert [(r.total, r.passed) for r in trend] == [(3, 0)]
     assert [r.total_serials for r in retest] == [3]
-    assert [r.phase for r in time_loss] == ["production"]
+    assert [r.test_phase for r in time_loss] == ["production"]
     page = _fetch_yield_data(str(resolve_data_dir()), None, [part], None, None, None)
     assert page is not None
     assert page["by_sequence"] == table

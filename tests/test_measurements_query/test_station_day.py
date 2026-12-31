@@ -119,7 +119,7 @@ def test_metrics_daily_buckets_follow_station_days(zoned_part: str) -> None:
     with MeasurementsQuery() as q:
         rows = q.trend(uut_part_number=zoned_part, test_phase="all", since="2026-09-20")
     # Yield trend rows are keyed by (station, day): LA runs on 09-26, Tokyo runs on 09-27.
-    days = {(r.station, str(r.period)) for r in rows}
+    days = {(r.station_hostname, str(r.period)) for r in rows}
     assert days == {("bench-la", "2026-09-26"), ("bench-tokyo", "2026-09-27")}
 
 
@@ -129,8 +129,8 @@ def test_metrics_since_and_until_are_station_days(zoned_part: str) -> None:
         tokyo_only = q.trend(uut_part_number=zoned_part, test_phase="all", since="2026-09-27")
         weekly = q.trend(uut_part_number=zoned_part, test_phase="all", period="week")
         overall = q.yield_overall(uut_part_number=zoned_part, test_phase="all", since="2026-09-27")
-    assert {r.station for r in la_only} == {"bench-la"}
-    assert {r.station for r in tokyo_only} == {"bench-tokyo"}
+    assert {r.station_hostname for r in la_only} == {"bench-la"}
+    assert {r.station_hostname for r in tokyo_only} == {"bench-tokyo"}
     # 2026-09-26 and 09-27 are a Saturday and a Sunday: one ISO week (Mon 09-21) on station days.
     assert {str(r.period) for r in weekly} == {"2026-09-21"}
     assert overall is not None and overall.total_runs == 3

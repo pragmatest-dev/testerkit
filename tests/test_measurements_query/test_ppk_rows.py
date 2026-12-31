@@ -53,7 +53,7 @@ def _rail(value: float, *, load: float, index: int, retry: int = 0) -> _Meas:
 def _ppk(part: str, **kwargs) -> dict[tuple[str, str | None], PpkRow]:
     with MeasurementsQuery() as q:
         rows = q.ppk(uut_part_number=part, test_phase="all", **kwargs)
-    return {(r.station, r.conditions): r for r in rows}
+    return {(r.station_hostname, r.conditions): r for r in rows}
 
 
 def _numbers(row: PpkRow) -> tuple[int, int, float | None, float | None]:
