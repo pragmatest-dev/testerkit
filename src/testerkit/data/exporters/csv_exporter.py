@@ -51,6 +51,7 @@ _FIXED_COLUMNS = [
     "operator_id",
     "test_phase",
     "run_rehearsal",
+    "step_target",
 ]
 
 
@@ -84,6 +85,8 @@ class CsvSubscriber(EventSubscriber):
         self._measurements: list[MeasurementRecorded] = []
         # The section (setup, main or cleanup) each step path started in.
         self._sections: dict[str, str] = {}
+        # The file and function of the test of each step, by ``step_index``.
+        self._targets: dict[int, str] = {}
         self._plain = PlainStepOutputs()
         self._written = False
 
@@ -94,6 +97,8 @@ class CsvSubscriber(EventSubscriber):
         if isinstance(event, RunStarted):
             self._run_started = event
         elif isinstance(event, StepStarted):
+            if event.step_target:
+                self._targets[event.step_index] = event.step_target
             if event.step_section:
                 self._sections[event.step_path or event.step_name] = event.step_section
         elif isinstance(event, MeasurementRecorded):
@@ -149,6 +154,7 @@ class CsvSubscriber(EventSubscriber):
                 "operator_id": s.operator_id or "",
                 "test_phase": s.test_phase,
                 "run_rehearsal": s.run_rehearsal,
+                "step_target": self._targets.get(m.step_index, ""),
             }
             # Dynamic columns from inputs/outputs
             for k, v in m.inputs.items():

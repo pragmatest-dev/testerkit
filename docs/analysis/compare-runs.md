@@ -106,7 +106,7 @@ The step `ripple` errored before it had a reading, and that ended the run. `test
 
 - **After a retry, the last reading counts.** It replaces the earlier ones.
 - **Inputs must be written the same way.** `5` in one run and `5.0` in the other don't pair up.
-- **Step names must be unique.** If two [called sequences](../sequences/called-sequences.md) have a step of the same name, the later one replaces the earlier. The same happens without a sequence when two files have a test of the same name: the CSV file doesn't say which file a reading is from.
+- **Step names must be unique.** If two [called sequences](../sequences/called-sequences.md) have a step of the same name, the later one replaces the earlier. The same happens without a sequence when two files have a test of the same name. The column `step_target` names the file of each reading: add `row["step_target"]` to the name the script builds to keep them apart.
 
 ## Configuration difference
 
