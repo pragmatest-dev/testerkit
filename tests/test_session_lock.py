@@ -2,6 +2,8 @@
 
 import fcntl
 import os
+import threading
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -47,6 +49,31 @@ def test_two_narrowed_runs_at_once_and_the_third_waits(slots: Callable[[], list[
         _narrowed(third)
     fcntl.flock(first[0], fcntl.LOCK_UN)
     assert len(_narrowed(third)) == 1
+
+
+def test_a_run_that_came_later_does_not_get_the_slot_first(slots: Callable[[], list[int]]) -> None:
+    first, second, third, fourth = _narrowed(slots()), _narrowed(slots()), slots(), slots()
+    later = threading.Thread(
+        target=session_lock.take,
+        args=(fourth, True, "later"),
+        kwargs={"memory": lambda: 9000, "pause": lambda _seconds: time.sleep(0.01)},
+        daemon=True,
+    )
+
+    def the_later_run_asks_and_a_slot_is_freed(_seconds: float) -> None:
+        if later.ident is not None:
+            raise _StillWaiting
+        later.start()
+        fcntl.flock(first[0], fcntl.LOCK_UN)
+        later.join(0.3)
+
+    session_lock.take(
+        third, True, "third", memory=lambda: 9000, pause=the_later_run_asks_and_a_slot_is_freed
+    )
+    assert later.is_alive()
+    fcntl.flock(second[0], fcntl.LOCK_UN)
+    later.join(5)
+    assert not later.is_alive()
 
 
 def test_the_second_run_waits_for_memory_and_the_first_does_not(
