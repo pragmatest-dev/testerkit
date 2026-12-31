@@ -1187,15 +1187,6 @@ def _mark_ingested_ok(
 # Both source from the nested ``inputs``/``outputs`` IO lists (the at-rest
 # EAV form). The catalog stores ``(role, name, value_type)`` pairs —
 # the query client reads these directly to build FieldRef-based selectors.
-# Signal-path IO names (``*_instrument`` / ``*_resource`` / ``*_channel`` /
-# ``*_uut_pin`` / ``*_fixture_connection``) are excluded, same as before.
-_SIGNAL_PATH_SUFFIX_PRED = (
-    "u.name NOT LIKE '%\\_instrument' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_resource' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_channel' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_uut\\_pin' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_fixture\\_connection' ESCAPE '\\'"
-)
 # Distinct from _DYNAMIC_ROLES (same values, different use): _IO_ROLES drives
 # io_schema/refs indexing; _DYNAMIC_ROLES drives the EAV unnest.
 _IO_ROLES: tuple[tuple[str, str], ...] = (
@@ -1221,7 +1212,7 @@ def _index_io_and_refs(
         f"SELECT DISTINCT step_index, '{role}' AS role, "
         f"u.name AS name, u.value_type AS value_type "
         f"FROM {src}, UNNEST({col}) AS t(u) "
-        f"WHERE u.name IS NOT NULL AND {_SIGNAL_PATH_SUFFIX_PRED}"
+        "WHERE u.name IS NOT NULL"
         for col, role in _IO_ROLES
     ]
     conn.execute(
@@ -1273,7 +1264,7 @@ def _batch_index_io_and_refs(
         f"SELECT DISTINCT filename, step_index, '{role}' AS role, "
         f"u.name AS name, u.value_type AS value_type "
         f"FROM {src}, UNNEST({col}) AS t(u) "
-        f"WHERE u.name IS NOT NULL AND {_SIGNAL_PATH_SUFFIX_PRED}"
+        "WHERE u.name IS NOT NULL"
         for col, role in _IO_ROLES
     ]
     conn.execute(f"""

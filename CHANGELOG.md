@@ -131,7 +131,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
-- Reading a Parquet file now keeps vector inputs such as `switch_channel` and `heater_resource` when listing vectors or reconstructing a run ([#412](https://github.com/pragmatest-dev/testerkit/issues/412)).
+- The runs index now lists inputs and outputs with names such as `switch_channel` and `heater_resource`. Reading vectors and reconstructing a run from Parquet also keep those inputs ([#412](https://github.com/pragmatest-dev/testerkit/issues/412)).
 - A programmatic `TestHarness.step()` that raises outside a vector now records the exception on the step and rolls its outcome up to the run, rather than reporting a completed step ([#406](https://github.com/pragmatest-dev/testerkit/issues/406)).
 
 - `--no-test-profile` now skips both `TESTERKIT_TEST_PROFILE` and the project's `default_profile`. Giving it with `--test-profile` is an error. The launch form also offers **(none)** when the server sets the variable ([#361](https://github.com/pragmatest-dev/testerkit/issues/361)).
