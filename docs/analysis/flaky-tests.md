@@ -39,7 +39,7 @@ from collections import defaultdict
 from testerkit.queries import RunsQuery, StepsQuery
 
 with RunsQuery() as runs, StepsQuery() as steps:
-    for run in runs.list_recent(limit=200, part="PB-100"):
+    for run in runs.list_recent(limit=200, uut_part_number="PB-100"):
         attempts = defaultdict(list)
         for step in steps.list_for_run(run.run_id):  # attempts come in order
             attempts[step.step_path, step.step_target, step.vector_outer_index].append(step)

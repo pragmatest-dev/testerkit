@@ -79,7 +79,7 @@ def rail_3v3(test, dmm):
 
 def save_to_testerkit(record):
     run = TesterKitClient().start_run(
-        uut_serial=record.dut_id,
+        uut_serial_number=record.dut_id,
         station_definition="openhtf_bench",
         test_phase="production",
     )

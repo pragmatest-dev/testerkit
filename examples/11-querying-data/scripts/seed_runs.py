@@ -41,11 +41,11 @@ def main() -> None:
     for i, (serial, part_no) in enumerate(uut_specs):
         station = stations[i % len(stations)]
         run = client.start_run(
-            uut_serial=serial,
+            uut_serial_number=serial,
             uut_part_number=part_no,
             station_definition=station,
             test_phase="production",
-            operator="bench_tech",
+            operator_id="bench_tech",
         )
 
         # Rail voltage measurement — target value depends on part number;

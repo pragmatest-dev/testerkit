@@ -28,7 +28,7 @@ sent = set(SENT.read_text().split()) if SENT.exists() else set()
 client = TesterKitClient()
 
 with RunsQuery() as query:
-    runs = query.list_recent(limit=500, phase="production")
+    runs = query.list_recent(limit=500, test_phase="production")
 
 for run in reversed(runs):
     if run.run_id in sent:

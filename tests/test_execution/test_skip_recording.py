@@ -192,4 +192,4 @@ def test_a_session_that_pytest_skips_whole_saves_no_run(
     # A later run that is in the store marks the point by which the first would be too.
     run_all_steps(pytester, "tests/test_ok.py", want=1)
     with RunsQuery() as rq:
-        assert rq.list_recent(limit=1, serial=serial) == []
+        assert rq.list_recent(limit=1, uut_serial_number=serial) == []

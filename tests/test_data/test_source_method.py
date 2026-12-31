@@ -183,7 +183,7 @@ def context_and_log(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Context, 
     log = _Log()
     scope = SimpleNamespace(
         event_log=log,
-        test_run=SimpleNamespace(id=uuid.uuid4()),
+        test_run=SimpleNamespace(run_id=uuid.uuid4()),
         _current_step_index=0,
         announce_vector=lambda vector: None,
     )

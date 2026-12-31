@@ -50,7 +50,7 @@ def _started() -> tuple[_Events, RunScope]:
     events.emit(
         RunStarted(
             session_id=scope.session_id,
-            run_id=scope.test_run.id,
+            run_id=scope.test_run.run_id,
             station_definition="st",
             uut_serial_number="SN",
         )

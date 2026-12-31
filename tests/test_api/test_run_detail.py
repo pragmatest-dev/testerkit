@@ -67,10 +67,10 @@ def test_every_stored_column_is_returned_or_left_out_on_purpose() -> None:
 def _make_run(*, run_id, steps):
     """Build a TestRun. ``steps`` is a list of (name, vectors_or_None) tuples."""
     return TestRun(
-        id=run_id,
+        run_id=run_id,
         started_at=datetime(2026, 5, 2, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 5, 2, 12, 1, 0, tzinfo=UTC),
-        uut=UUT(serial="SN-001"),
+        uut=UUT(uut_serial_number="SN-001"),
         outcome=Outcome.PASSED,
         steps=[
             TestStep(name=name, outcome=Outcome.PASSED, vectors=vectors or [])
@@ -101,7 +101,7 @@ def client_with_run_factory():
             notifier.close()
         app = FastAPI()
         app.include_router(create_api_router())
-        return TestClient(app), str(test_run.id)
+        return TestClient(app), str(test_run.run_id)
 
     return make
 
@@ -125,7 +125,7 @@ class TestMeasurementLessRun:
         path = ParquetBackend(data_dir=resolve_data_dir()).save_test_run(
             run, instrument_records=records
         )
-        run_id = str(run.id)
+        run_id = str(run.run_id)
         mistyped = run_id[:-1] + ("0" if run_id[-1] != "0" else "1")
 
         with RunStore() as store:

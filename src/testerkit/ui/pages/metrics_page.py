@@ -784,14 +784,14 @@ def _fetch_development_view(
     try:
         with MeasurementsQuery(_data_dir=data_dir) as q:
             filters = {
-                "part": part,
-                "station": station,
-                "phase": phase,
+                "uut_part_number": part,
+                "station_hostname": station,
+                "test_phase": phase,
                 "since": since,
                 "until": until,
-                "lot": lot,
-                "profile": profile,
-                "sequence": sequence,
+                "uut_lot_number": lot,
+                "profile_id": profile,
+                "sequence_id": sequence,
             }
             if q.development_hidden(**filters, readings_only=readings_only):
                 return "hidden"
@@ -822,14 +822,14 @@ def _fetch_yield_data(
     """Compute all yield dashboard data. Returns None when filters match no data."""
     with MeasurementsQuery(_data_dir=data_dir) as store:
         overall = store.yield_overall(
-            part=part,
-            station=station,
-            phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            test_phase=phase,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
         )
         if overall is None:
             return None
@@ -841,38 +841,38 @@ def _fetch_yield_data(
         final_yield = overall.final_passed / fpy_den if fpy_den else None
 
         by_sequence = store.yield_by_sequence(
-            part=part,
-            station=station,
-            phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            test_phase=phase,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
         )
 
         ppk_data = store.ppk(
-            part=part,
-            station=station,
-            phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            test_phase=phase,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
             readings=readings,
         )
 
         trend_data = store.trend(
-            part=part,
-            station=station,
-            phase=phase,
+            uut_part_number=part,
+            station_hostname=station,
+            test_phase=phase,
             since=since,
             until=until,
             period="day",
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
         )
 
     time_stats = {
@@ -912,12 +912,12 @@ def _fetch_run_level_counts(
     """Return outcome → count over the page's filters from RunsQuery. Empty dict on error."""
     phases = [p for p in (phase if isinstance(phase, list) else [phase]) if p]
     filters: dict[str, Any] = {
-        "phase": None if _PHASE_ALL in phases else (phases or None),
-        "part": part,
-        "station": station,
-        "lot": lot,
-        "profile": profile,
-        "sequence": sequence,
+        "test_phase": None if _PHASE_ALL in phases else (phases or None),
+        "uut_part_number": part,
+        "station_hostname": station,
+        "uut_lot_number": lot,
+        "profile_id": profile,
+        "sequence_id": sequence,
         "since": since or None,
         "until": until or None,
     }
@@ -958,22 +958,22 @@ def _fetch_pareto_data(
             with StepsQuery(_data_dir=data_dir) as q:
                 rows = q.pareto(
                     top_n=15,
-                    phase=phase,
-                    part=part,
-                    station=station,
-                    lot=lot,
-                    profile=profile,
-                    sequence=sequence,
+                    test_phase=phase,
+                    uut_part_number=part,
+                    station_hostname=station,
+                    uut_lot_number=lot,
+                    profile_id=profile,
+                    sequence_id=sequence,
                     since=since,
                     until=until,
                 )
                 if not rows and q._failures_lack_value(
-                    phase=phase,
-                    part=part,
-                    station=station,
-                    lot=lot,
-                    profile=profile,
-                    sequence=sequence,
+                    test_phase=phase,
+                    uut_part_number=part,
+                    station_hostname=station,
+                    uut_lot_number=lot,
+                    profile_id=profile,
+                    sequence_id=sequence,
                     since=since,
                     until=until,
                 ):
@@ -994,15 +994,15 @@ def _fetch_pareto_data(
         try:
             with MeasurementsQuery(_data_dir=data_dir) as q:
                 raw = q.pareto(
-                    part=part,
-                    station=station,
-                    phase=phase,
+                    uut_part_number=part,
+                    station_hostname=station,
+                    test_phase=phase,
                     since=since,
                     until=until,
                     top_n=15,
-                    lot=lot,
-                    profile=profile,
-                    sequence=sequence,
+                    uut_lot_number=lot,
+                    profile_id=profile,
+                    sequence_id=sequence,
                 )
         except (OSError, ValueError, RuntimeError):
             raw = []
@@ -1019,23 +1019,23 @@ def _fetch_pareto_data(
                 rows = q.pareto(
                     group_by="uut_part_number",
                     top_n=15,
-                    phase=phase,
-                    part=part,
-                    station=station,
-                    lot=lot,
-                    profile=profile,
-                    sequence=sequence,
+                    test_phase=phase,
+                    uut_part_number=part,
+                    station_hostname=station,
+                    uut_lot_number=lot,
+                    profile_id=profile,
+                    sequence_id=sequence,
                     since=since,
                     until=until,
                 )
                 if not rows and q._failures_lack_value(
                     "uut_part_number",
-                    phase=phase,
-                    part=part,
-                    station=station,
-                    lot=lot,
-                    profile=profile,
-                    sequence=sequence,
+                    test_phase=phase,
+                    uut_part_number=part,
+                    station_hostname=station,
+                    uut_lot_number=lot,
+                    profile_id=profile,
+                    sequence_id=sequence,
                     since=since,
                     until=until,
                 ):
@@ -1071,15 +1071,15 @@ def _safe_metric_query(
         with MeasurementsQuery(_data_dir=data_dir) as store:
             fn = getattr(store, method)
             return fn(
-                part=part,
-                station=station,
-                phase=phase,
+                uut_part_number=part,
+                station_hostname=station,
+                test_phase=phase,
                 since=since,
                 until=until,
                 period="day",
-                lot=lot,
-                profile=profile,
-                sequence=sequence,
+                uut_lot_number=lot,
+                profile_id=profile,
+                sequence_id=sequence,
             )
     except (OSError, ValueError, RuntimeError):
         return []
@@ -1521,8 +1521,8 @@ def _fetch_day_label(
     """The station-day label for the page's filters: the picked parts and stations narrow it."""
     with MeasurementsQuery(_data_dir=data_dir) as q:
         return q.station_day_label(
-            part=part,
-            station=station,
+            uut_part_number=part,
+            station_hostname=station,
             since=since or None,
             until=until or None,
         ).label

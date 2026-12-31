@@ -228,7 +228,9 @@ class ParquetBackend:
         # UTC timestamp for filename (compact ISO 8601 basic format)
         timestamp = test_run.started_at.strftime("%Y%m%dT%H%M%SZ")
         date_str = test_run.started_at.strftime("%Y-%m-%d")
-        uut_serial = test_run.uut.serial.strip() if test_run.uut.serial else ""
+        uut_serial = (
+            test_run.uut.uut_serial_number.strip() if test_run.uut.uut_serial_number else ""
+        )
 
         # Create date directory under runs/
         date_dir = self._runs_dir / date_str
@@ -237,7 +239,7 @@ class ParquetBackend:
         # timestamp, then run_id (always present, fixed position), then the
         # optional serial last — so serial's absence never shifts the leading
         # parts and the run_id breaks same-second same-serial collisions.
-        filename = _run_parquet_filename(timestamp, str(test_run.id), uut_serial)
+        filename = _run_parquet_filename(timestamp, str(test_run.run_id), uut_serial)
 
         # Determine parquet path for _ref/ directory creation
         parquet_path = date_dir / filename

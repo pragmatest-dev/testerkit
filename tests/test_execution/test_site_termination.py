@@ -35,8 +35,8 @@ class TestSiteRunnerPropagateTermination:
             ResolvedSite(site_index=1),
         ]
         uuts = {
-            0: UUT(serial="A"),
-            1: UUT(serial="B"),
+            0: UUT(uut_serial_number="A"),
+            1: UUT(uut_serial_number="B"),
         }
         return SiteRunner(sites=sites, uuts=uuts)
 

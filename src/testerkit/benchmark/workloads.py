@@ -67,10 +67,10 @@ def build_run(seed: int, *, n_steps: int = 10, n_meas: int = 5):
     )
 
     return TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 6, 1, 12, 1, 0, tzinfo=UTC),
-        uut=UUT(serial=f"SN-{seed:06d}"),
+        uut=UUT(uut_serial_number=f"SN-{seed:06d}"),
         outcome=Outcome.PASSED,
         steps=[
             TestStep(

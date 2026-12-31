@@ -147,7 +147,7 @@ def _resolve_event_log_and_run_id() -> tuple[EventLog | None, UUID | None]:
     if run_scope is None:
         return None, None
     event_log = getattr(run_scope, "event_log", None)
-    run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
+    run_id = getattr(getattr(run_scope, "test_run", None), "run_id", None)
     return event_log, run_id
 
 

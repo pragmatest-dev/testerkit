@@ -193,12 +193,12 @@ def runs(
                 since=since_utc,
                 until=until_utc,
                 include_incomplete=True,
-                serial=uut_serial_number,
-                part=uut_part_number,
-                lot=uut_lot_number,
+                uut_serial_number=uut_serial_number,
+                uut_part_number=uut_part_number,
+                uut_lot_number=uut_lot_number,
                 station_definition=station_definition,
-                station=station_hostname,
-                phase=test_phase,
+                station_hostname=station_hostname,
+                test_phase=test_phase,
                 outcome=outcome,
             )
             notice = q.refused_files().notice_lines(display_data_dir(data_dir))

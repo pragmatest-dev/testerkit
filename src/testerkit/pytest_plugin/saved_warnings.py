@@ -138,7 +138,7 @@ class RunWarnings:
         if self._writer is not None or run_scope.event_log is None:
             return
         self._run_scope = run_scope
-        self._start_writer(run_scope.event_log, run_scope.session_id, run_scope.test_run.id)
+        self._start_writer(run_scope.event_log, run_scope.session_id, run_scope.test_run.run_id)
 
     def hand_over(self, event_log: Any, session_id: UUID) -> list[str]:
         """The sites of this process are about to start: the texts for each of them to save in

@@ -6,7 +6,7 @@
 # tests/test_context.py
 def test_print_context(context) -> None:
     """Print which unit is being tested, and where."""
-    print("Unit:", context.run.uut.serial)
+    print("Unit:", context.run.uut.uut_serial_number)
     print("Phase:", context.run.test_phase)
     print("Station:", context.station.name)
     print("Part:", context.part.part_number)
@@ -29,7 +29,7 @@ SN001 was given when the tests were started; `development` is the default phase.
 
 `context.run` is the current [run](../runs/runs.md). A run is one unit tested once, with its results. It has:
 
-- **`context.run.uut`** is the UUT, with its `serial`, `part_number`, `revision` and `lot_number`. The serial is an empty string when none was given.
+- **`context.run.uut`** is the UUT, with its `uut_serial_number`, `uut_part_number`, `uut_revision` and `uut_lot_number`. The serial number is an empty string when none was given.
 - **`context.run.test_phase`** is the [phase](../profiles/phases.md), the stage of testing the product is in, such as `development` or validation.
 
 ## Station and part

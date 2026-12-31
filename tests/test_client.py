@@ -24,7 +24,7 @@ from testerkit.data.models import Outcome
 
 def test_passing_measure_step_propagates_passed(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-PASS", station_definition="bench")
+    run = client.start_run(uut_serial_number="SN-PASS", station_definition="bench")
     with run.step("rail_check") as step:
         step.measure("vcc", 3.30, unit="V", low=3.0, high=3.6)
     tr = run.finish()
@@ -35,7 +35,7 @@ def test_passing_measure_step_propagates_passed(tmp_path):
 
 def test_failing_measure_step_propagates_failed(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-FAIL", station_definition="bench")
+    run = client.start_run(uut_serial_number="SN-FAIL", station_definition="bench")
     with run.step("rail_check") as step:
         step.measure("vcc", 9.99, unit="V", low=3.0, high=3.6)
     tr = run.finish()
@@ -46,7 +46,7 @@ def test_failing_measure_step_propagates_failed(tmp_path):
 
 def test_no_value_with_a_limit_errors_the_step_and_the_run(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-EMPTY", station_definition="bench")
+    run = client.start_run(uut_serial_number="SN-EMPTY", station_definition="bench")
     with run.step("rail_check") as step:
         step.measure("vcc", None, unit="V", low=3.0, high=3.6)
     tr = run.finish()
@@ -155,7 +155,7 @@ def test_a_finished_run_without_a_judged_reading_is_done(tmp_path, steps):
 
 def test_start_run_stores_station_definition(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-DEF", station_definition="bench_7")
+    run = client.start_run(uut_serial_number="SN-DEF", station_definition="bench_7")
     assert run.finish().station_definition == "bench_7"
 
 
@@ -173,7 +173,7 @@ def test_finished_run_is_listed_while_the_runs_service_is_up(monkeypatch):
     # keeps the shared service busy for longer than finish() waits.
     monkeypatch.setattr(run_store, "_ANNOUNCE_TIMEOUT_S", 60.0)
     with RunStore() as store:
-        run = TesterKitClient().start_run(uut_serial="SN-LIVE", station_definition="bench_1")
+        run = TesterKitClient().start_run(uut_serial_number="SN-LIVE", station_definition="bench_1")
         with run.step("s") as step:
             step.measure("v", 1.0)
         run.finish()
@@ -210,7 +210,7 @@ def test_a_runs_service_that_hangs_is_waited_for_briefly_and_left_alone(tmp_path
 
 def test_abort_saves_the_run_with_its_reason_and_what_was_still_open(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-ABORT", station_definition="bench")
+    run = client.start_run(uut_serial_number="SN-ABORT", station_definition="bench")
     with run.step("rail_check") as step:
         step.measure("vcc", 3.30, unit="V", low=3.0, high=3.6)
     with run.step("sweep") as step:

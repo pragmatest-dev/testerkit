@@ -62,11 +62,11 @@ def build_run(i: int, total: int, session: UUID | None = None):
 
     v = 3.3 + ((i % 11) - 5) * 0.004 + (0.5 if failed else 0.0)
     return TestRun(
-        id=run_uuid(i),
+        run_id=run_uuid(i),
         session_id=session or uuid4(),
         started_at=start,
         ended_at=start + timedelta(seconds=45),
-        uut=UUT(serial=f"SN{i:07d}", part_number=PARTS[i % len(PARTS)]),
+        uut=UUT(uut_serial_number=f"SN{i:07d}", uut_part_number=PARTS[i % len(PARTS)]),
         station_definition=STATIONS[i % len(STATIONS)],
         part_definition=PARTS[i % len(PARTS)],
         test_phase="production",
@@ -131,7 +131,7 @@ def _write_slice(args: tuple[str, int, int, int]) -> int:
         for i in range(lo, hi):
             run = build_run(i, total, session)
             backend.save_test_run(run)
-            rid = run.id
+            rid = run.run_id
             log.emit(
                 RunStarted(
                     session_id=session, run_id=rid, station_definition=run.station_definition

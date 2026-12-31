@@ -25,7 +25,7 @@ from testerkit.execution._state import get_current_run_scope
 
 def keep(name):
     "Save the reading's row once a query of the running run shows its last output."
-    run_id = str(get_current_run_scope().test_run.id)
+    run_id = str(get_current_run_scope().test_run.run_id)
     deadline = time.monotonic() + 20.0
     while time.monotonic() < deadline:
         rows = ParquetBackend().get_measurements(run_id)

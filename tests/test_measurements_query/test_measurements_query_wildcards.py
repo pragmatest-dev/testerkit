@@ -56,7 +56,9 @@ def test_in_or_eq_without_wildcards_flag_never_globs() -> None:
 
 
 def test_build_filter_clauses_globs_part_and_station() -> None:
-    clauses = _build_filter_clauses(part="PN-*", station="bench-?", phase="all")
+    clauses = _build_filter_clauses(
+        uut_part_number="PN-*", station_hostname="bench-?", test_phase="all"
+    )
     joined = " ".join(clauses)
     assert r"part LIKE 'PN-%' ESCAPE '\'" in joined
     assert r"station LIKE 'bench-_' ESCAPE '\'" in joined
@@ -64,7 +66,7 @@ def test_build_filter_clauses_globs_part_and_station() -> None:
 
 def test_build_filter_clauses_phase_stays_exact_even_with_glob_chars() -> None:
     """`phase` is not a wildcard column — matches cloud's scope exactly."""
-    clauses = _build_filter_clauses(phase="prod*")
+    clauses = _build_filter_clauses(test_phase="prod*")
     joined = " ".join(clauses)
     assert "phase = 'prod*'" in joined
     assert "LIKE" not in joined

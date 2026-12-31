@@ -505,13 +505,20 @@ class CollectedItem(BaseModel):
     skip_reason: str | None = None
 
 
-class UUT(BaseModel):
+class UUT(RefusesOldNames):
     """Device under test identification."""
 
-    serial: str
-    part_number: str | None = None
-    revision: str | None = None
-    lot_number: str | None = None
+    renamed_fields: ClassVar[Mapping[str, str]] = {
+        "serial": "uut_serial_number",
+        "part_number": "uut_part_number",
+        "revision": "uut_revision",
+        "lot_number": "uut_lot_number",
+    }
+
+    uut_serial_number: str
+    uut_part_number: str | None = None
+    uut_revision: str | None = None
+    uut_lot_number: str | None = None
 
 
 def station_label(
@@ -528,10 +535,15 @@ def station_label(
     return " · ".join(part for part in (name or definition or hostname, serial_number) if part)
 
 
-class RunSummary(BaseModel):
+class RunSummary(RefusesOldNames):
     """Lightweight run header read from parquet index (no steps/measurements)."""
 
-    test_run_id: str
+    renamed_fields: ClassVar[Mapping[str, str]] = {
+        "test_run_id": "run_id",
+        "operator": "operator_id",
+    }
+
+    run_id: str
     session_id: str | None = None
     # Optional to tolerate the pre-RunStarted-correlation in-flight row
     # (see ``_row_helpers.py``'s placeholder branch); persisted/correlated
@@ -550,7 +562,7 @@ class RunSummary(BaseModel):
     fixture_definition: str | None = None
     test_phase: str | None = None
     run_rehearsal: bool | None = None
-    operator: str | None = None
+    operator_id: str | None = None
     outcome: str | None = None
     total_measurements: int = 0
     total_steps: int = 0
@@ -568,12 +580,13 @@ class RunSummary(BaseModel):
         )
 
 
-class TestRun(BaseModel):
+class TestRun(RefusesOldNames):
     """A complete test run with steps and measurements."""
 
     __test__ = False  # Prevent pytest collection
+    renamed_fields: ClassVar[Mapping[str, str]] = {"id": "run_id", "profile": "profile_id"}
 
-    id: UUID = Field(default_factory=uuid4)
+    run_id: UUID = Field(default_factory=uuid4)
     session_id: UUID = Field(default_factory=uuid4)  # Cross-store join key; set by logger
     started_at: datetime = Field(default_factory=_utcnow)
     ended_at: datetime | None = None
@@ -638,7 +651,7 @@ class TestRun(BaseModel):
     test_phase: str | None = None
     run_rehearsal: bool | None = None
     sequence_id: str | None = None  # the sequence the run followed; None on a bare run
-    profile: str | None = None  # active --test-profile name, if any
+    profile_id: str | None = None  # active --test-profile name, if any
     # Resolved required_inputs at session start (serial_number, operator, etc.).
     # Each project declares the keys; the values come from CLI flags, env
     # vars, or operator prompts at the start of the run.

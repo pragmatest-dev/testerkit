@@ -14,7 +14,7 @@ from testerkit.data.models import UUT, TestRun, TestStep
 
 def _run() -> TestRun:
     return TestRun(
-        uut=UUT(serial="SN-BATCH-RUN-ROW"),
+        uut=UUT(uut_serial_number="SN-BATCH-RUN-ROW"),
         message="operator pressed Stop",
         inputs={"shift": "day"},
         outputs={"lab_temp": 21.5},

@@ -623,12 +623,12 @@ def create_api_router() -> APIRouter:
             rows = q.list_recent(
                 limit=limit,
                 include_incomplete=True,
-                serial=uut_serial_number,
-                part=uut_part_number,
-                lot=uut_lot_number,
+                uut_serial_number=uut_serial_number,
+                uut_part_number=uut_part_number,
+                uut_lot_number=uut_lot_number,
                 station_definition=station_definition,
-                station=station_hostname,
-                phase=test_phase,
+                station_hostname=station_hostname,
+                test_phase=test_phase,
                 outcome=outcome,
             )
         finally:
@@ -690,7 +690,7 @@ def create_api_router() -> APIRouter:
         run = backend.get_run(run_id)
         if run is None:
             raise HTTPException(status_code=404, detail=f"Run '{run_id}' not found")
-        measurements = backend.get_measurements(str(run.test_run_id))
+        measurements = backend.get_measurements(str(run.run_id))
         # ``file_path`` is a storage path, not part of the answer.
         return {
             "measurements": [
@@ -1362,12 +1362,12 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.yield_summary(
-                        part=uut_part_number,
-                        station=station_hostname,
-                        lot=uut_lot_number,
-                        profile=profile_id,
-                        sequence=sequence_id,
-                        phase=test_phase,
+                        uut_part_number=uut_part_number,
+                        station_hostname=station_hostname,
+                        uut_lot_number=uut_lot_number,
+                        profile_id=profile_id,
+                        sequence_id=sequence_id,
+                        test_phase=test_phase,
                         since=since,
                         until=until,
                         period=period,
@@ -1399,12 +1399,12 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.pareto(
-                        part=uut_part_number,
-                        station=station_hostname,
-                        lot=uut_lot_number,
-                        profile=profile_id,
-                        sequence=sequence_id,
-                        phase=test_phase,
+                        uut_part_number=uut_part_number,
+                        station_hostname=station_hostname,
+                        uut_lot_number=uut_lot_number,
+                        profile_id=profile_id,
+                        sequence_id=sequence_id,
+                        test_phase=test_phase,
                         since=since,
                         until=until,
                         top_n=top_n,
@@ -1434,12 +1434,12 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.ppk(
-                        part=uut_part_number,
-                        station=station_hostname,
-                        lot=uut_lot_number,
-                        profile=profile_id,
-                        sequence=sequence_id,
-                        phase=test_phase,
+                        uut_part_number=uut_part_number,
+                        station_hostname=station_hostname,
+                        uut_lot_number=uut_lot_number,
+                        profile_id=profile_id,
+                        sequence_id=sequence_id,
+                        test_phase=test_phase,
                         since=since,
                         until=until,
                         min_samples=min_samples,
@@ -1469,12 +1469,12 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.trend(
-                        part=uut_part_number,
-                        station=station_hostname,
-                        lot=uut_lot_number,
-                        profile=profile_id,
-                        sequence=sequence_id,
-                        phase=test_phase,
+                        uut_part_number=uut_part_number,
+                        station_hostname=station_hostname,
+                        uut_lot_number=uut_lot_number,
+                        profile_id=profile_id,
+                        sequence_id=sequence_id,
+                        test_phase=test_phase,
                         since=since,
                         until=until,
                         period=period,
@@ -1503,12 +1503,12 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.retest(
-                        part=uut_part_number,
-                        station=station_hostname,
-                        lot=uut_lot_number,
-                        profile=profile_id,
-                        sequence=sequence_id,
-                        phase=test_phase,
+                        uut_part_number=uut_part_number,
+                        station_hostname=station_hostname,
+                        uut_lot_number=uut_lot_number,
+                        profile_id=profile_id,
+                        sequence_id=sequence_id,
+                        test_phase=test_phase,
                         since=since,
                         until=until,
                         period=period,
@@ -1604,7 +1604,9 @@ def create_api_router() -> APIRouter:
         """The measurement identities (step, name, characteristic ID, pin) seen on each part
         and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given."""
         with _measurements_query() as q:
-            rows = q.measurement_identities(part=uut_part_number, station=station_hostname)
+            rows = q.measurement_identities(
+                uut_part_number=uut_part_number, station_hostname=station_hostname
+            )
             return {"data": [r.model_dump(mode="json") for r in rows]}
 
     @router.get(
@@ -1640,8 +1642,8 @@ def create_api_router() -> APIRouter:
         America/Los_Angeles; older runs in UTC)``)."""
         with _measurements_query() as q:
             label = q.station_day_label(
-                part=uut_part_number,
-                station=station_hostname,
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
                 since=since,
                 until=until,
             )
@@ -1691,12 +1693,12 @@ def create_api_router() -> APIRouter:
                 "data": [
                     r.model_dump()
                     for r in q.time_loss(
-                        part=uut_part_number,
-                        station=station_hostname,
-                        lot=uut_lot_number,
-                        profile=profile_id,
-                        sequence=sequence_id,
-                        phase=test_phase,
+                        uut_part_number=uut_part_number,
+                        station_hostname=station_hostname,
+                        uut_lot_number=uut_lot_number,
+                        profile_id=profile_id,
+                        sequence_id=sequence_id,
+                        test_phase=test_phase,
                         since=since,
                         until=until,
                         period=period,

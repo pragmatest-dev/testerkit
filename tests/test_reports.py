@@ -34,10 +34,10 @@ from testerkit.reports.core import (
 def sample_run():
     """Create a test run with known data."""
     run = TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=datetime(2026, 2, 7, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 2, 7, 12, 5, 0, tzinfo=UTC),
-        uut=UUT(serial="SN-001", part_number="PN-100", revision="A"),
+        uut=UUT(uut_serial_number="SN-001", uut_part_number="PN-100", uut_revision="A"),
         station_definition="bench_01",
         station_name="Power bench",
         station_serial_number="BENCH-1",
@@ -102,7 +102,7 @@ def sample_run():
 def data_dir(sample_run):
     """Save sample run to the canonical data_dir.
 
-    Per-test isolation is via the ``sample_run.id`` (uuid4) which
+    Per-test isolation is via the ``sample_run.run_id`` (uuid4) which
     is the parquet filename's run_id segment. Saving only writes the
     file, so the canonical daemon is told about it here and
     ``load_run_data`` can find the run via the daemon's index.
@@ -120,7 +120,7 @@ def data_dir(sample_run):
 
 @pytest.fixture
 def run_id(sample_run):
-    return str(sample_run.id)
+    return str(sample_run.run_id)
 
 
 class TestLoadRunData:
@@ -227,7 +227,7 @@ class TestGenerateReport:
         vector.params = {"vin": float("inf")}
         vector.measurements[0].value = float("nan")
         data_dir = request.getfixturevalue("data_dir")
-        data = load_run_data(str(sample_run.id), str(data_dir))
+        data = load_run_data(str(sample_run.run_id), str(data_dir))
 
         rows = generate_report(data, tmp_path / "r.csv", fmt="csv").read_text().splitlines()
         assert ",vout,nan," in rows[1] and rows[1].endswith(",inf")
@@ -392,10 +392,10 @@ class TestShowOfARetriedSweptRun:
     @classmethod
     def shown(cls):
         run = TestRun(
-            id=uuid4(),
+            run_id=uuid4(),
             started_at=datetime.now(UTC),
             station_definition="bench",
-            uut=UUT(serial="SN-SHOW"),
+            uut=UUT(uut_serial_number="SN-SHOW"),
             outcome=Outcome.FAILED,
         )
         for attempt, outcome in enumerate((Outcome.FAILED, Outcome.PASSED)):
@@ -422,8 +422,8 @@ class TestShowOfARetriedSweptRun:
             )
         ParquetBackend(data_dir=resolve_data_dir()).save_test_run(run)
         with RunStore() as store:
-            store.notify_new_run(next(resolve_data_dir().glob(f"runs/*/*{str(run.id)[:8]}*")))
-        return load_run_data(str(run.id))
+            store.notify_new_run(next(resolve_data_dir().glob(f"runs/*/*{str(run.run_id)[:8]}*")))
+        return load_run_data(str(run.run_id))
 
     def test_each_reading_shows_once_in_the_order_taken(self, shown):
         assert shown.total_measurements == 4
@@ -502,9 +502,9 @@ def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
         name="i_idle", value=0.042, unit="A", limit_high=0.05, outcome=Outcome.DONE
     )
     run = TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=started,
-        uut=UUT(serial="SN-SWEEP"),
+        uut=UUT(uut_serial_number="SN-SWEEP"),
         station_definition="bench",
         outcome=Outcome.FAILED,
         steps=[
@@ -525,7 +525,7 @@ def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
     with RunStore() as store:
         store.notify_new_run(path)
 
-    data = load_run_data(str(run.id))
+    data = load_run_data(str(run.run_id))
     html = generate_report(data, tmp_path / "r.html", fmt="html").read_text()
     tables = _Tables(html).tables
 

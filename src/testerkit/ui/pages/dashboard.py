@@ -193,7 +193,7 @@ def _render_recent_runs(runs: list) -> None:
         ]
         rows = []
         for r in runs:
-            run_id = r.test_run_id or ""
+            run_id = r.run_id or ""
             status = display_status(
                 started_at=r.started_at,
                 ended_at=r.ended_at,

@@ -51,7 +51,7 @@ def _run_scope(emit) -> SimpleNamespace:
     return SimpleNamespace(
         event_log=SimpleNamespace(emit=emit),
         session_id=uuid4(),
-        test_run=SimpleNamespace(id=uuid4()),
+        test_run=SimpleNamespace(run_id=uuid4()),
         current_step_index=3,
     )
 
@@ -75,7 +75,7 @@ def _saved(body) -> list[tuple[str, str | None, int | None]]:
         warnings.simplefilter("always")
         body(lambda: run_warnings.start(scope))
     run_warnings.close()
-    assert all(e.run_id == scope.test_run.id for e in events)
+    assert all(e.run_id == scope.test_run.run_id for e in events)
     return [(e.message, e.step_path, e.step_index) for e in events]
 
 

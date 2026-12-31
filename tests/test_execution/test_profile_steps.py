@@ -166,7 +166,7 @@ steps:
     )
     assert result.ret == 0
     with RunsQuery() as rq:
-        assert rq.list_recent(limit=1, serial=serial) == []
+        assert rq.list_recent(limit=1, uut_serial_number=serial) == []
 
 
 def test_a_profile_un_skips_a_sequence_skip(pytester: pytest.Pytester) -> None:

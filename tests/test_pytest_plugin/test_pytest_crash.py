@@ -53,7 +53,7 @@ def test_a_broken_hook_partway_ends_the_run_errored(pytester: pytest.Pytester) -
 
     def ended():
         with RunsQuery() as runs:
-            found = runs.list_recent(limit=1, serial=serial)
+            found = runs.list_recent(limit=1, uut_serial_number=serial)
         return found[0] if found and found[0].outcome else None
 
     run = wait_until(ended, timeout=30, what=f"the run of {serial}")
@@ -100,7 +100,7 @@ def test_a_crash_is_recorded_although_the_reporter_cannot_write_it(
 
     def ended():
         with RunsQuery() as runs:
-            found = runs.list_recent(limit=1, serial=serial)
+            found = runs.list_recent(limit=1, uut_serial_number=serial)
         return found[0] if found and found[0].outcome else None
 
     run = wait_until(ended, timeout=30, what=f"the run of {serial}")
@@ -151,7 +151,7 @@ def test_losing_the_output_pipe_lets_the_run_finish(pytester: pytest.Pytester) -
 
     def ended():
         with RunsQuery() as runs:
-            found = runs.list_recent(limit=1, serial=serial)
+            found = runs.list_recent(limit=1, uut_serial_number=serial)
         return found[0] if found and found[0].outcome else None
 
     run = wait_until(ended, timeout=30, what=f"the run of {serial}")
@@ -191,7 +191,7 @@ def test_a_crash_in_the_xdist_controller_errors_the_workers_runs(pytester: pytes
 
     def ended():
         with RunsQuery() as runs:
-            found = runs.list_recent(limit=5, serial=serial)
+            found = runs.list_recent(limit=5, uut_serial_number=serial)
         return found if found and all(run.outcome for run in found) else None
 
     found = wait_until(ended, timeout=30, what=f"the runs of {serial}")

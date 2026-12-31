@@ -214,5 +214,5 @@ def test_a_run_writes_its_files_into_its_data_dir(
     scope = plugin._open_run(session, lambda _: None)  # type: ignore[arg-type]
 
     assert given == [data]
-    rows = catalog_manager.list_artifacts(data / "files", run_id=str(scope.test_run.id))
+    rows = catalog_manager.list_artifacts(data / "files", run_id=str(scope.test_run.run_id))
     assert sorted(row["name"] for row in rows) == ["packages.json", "run_config.json"]

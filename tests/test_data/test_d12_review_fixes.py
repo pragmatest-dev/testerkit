@@ -33,9 +33,9 @@ def test_no_instrument_source_is_null_not_empty() -> None:
 
 
 def test_batch_save_sets_profile_id_from_the_run_profile() -> None:
-    run = TestRun(uut=UUT(serial="SN1"), profile="bench_a")
+    run = TestRun(uut=UUT(uut_serial_number="SN1"), profile_id="bench_a")
     assert build_run_metadata(run)["profile_id"] == "bench_a"
-    assert build_run_metadata(TestRun(uut=UUT(serial="SN2")))["profile_id"] is None
+    assert build_run_metadata(TestRun(uut=UUT(uut_serial_number="SN2")))["profile_id"] is None
 
 
 def test_instrument_view_exposes_the_new_instrument_fields() -> None:

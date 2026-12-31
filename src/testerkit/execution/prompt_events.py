@@ -20,7 +20,7 @@ from testerkit.execution.run_scope import launched_run_id
 def _target(run_scope: Any) -> tuple[Any, UUID, UUID | None] | None:
     """Where an event goes: ``(event_log, session_id, run_id)``, or ``None``."""
     if run_scope is not None and run_scope.event_log is not None:
-        return run_scope.event_log, run_scope._session_id, run_scope.test_run.id
+        return run_scope.event_log, run_scope._session_id, run_scope.test_run.run_id
     session = get_session_scope()
     if session is not None and session.event_log is not None:
         return session.event_log, session.session_id, launched_run_id()

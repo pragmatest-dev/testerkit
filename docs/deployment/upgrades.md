@@ -91,6 +91,27 @@ From 0.8.0, a band of a [part file](../parts/characteristics.md#bands) takes `lo
 
 Check your limits too: a limit that only names a characteristic passed exactly the `value` before. With only `nominal` or `typical` in the band, the reading is now [not judged](../limits/limits.md#unjudged-readings). Instrument files don't change.
 
+## Python names
+
+From 0.8.0, Python uses the names of the saved data: the name that you read in a result is the name that you filter by. Change these in your scripts, tests and UUT provider:
+
+| Where | 0.7 | 0.8.0 |
+|---|---|---|
+| filters of `RunsQuery`, `StepsQuery` and `MeasurementsQuery` | `phase=`, `part=`, `station=`, `lot=`, `profile=`, `sequence=` | `test_phase=`, `uut_part_number=`, `station_hostname=`, `uut_lot_number=`, `profile_id=`, `sequence_id=` |
+| `list_recent` | `serial=` | `uut_serial_number=` |
+| `start_run` of the [results client](../integrations/results-client.md) | `uut_serial=`, `operator=` | `uut_serial_number=`, `operator_id=` |
+| a run in Python, such as `context.run` | `run.id`, `run.profile` | `run.run_id`, `run.profile_id` |
+| a run from `list_runs` or `get_run` | `test_run_id`, `operator` | `run_id`, `operator_id` |
+| the unit, `context.run.uut` and `UUT(...)` | `serial`, `part_number`, `revision`, `lot_number` | `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` |
+
+An old keyword is an error that gives the new one:
+
+```text
+TypeError: list_recent() no longer takes 'serial'; use 'uut_serial_number'
+```
+
+So is an old name in `UUT(...)`. Reading an old attribute gives Python's usual message, such as `'UUT' object has no attribute 'serial'`. Options of `pytest` and `testerkit`, the HTTP API and the AI tools stay as they are.
+
 ## Limits and numbers
 
 From 0.8.0, these change what a file means. Check them even when `validate` passes:

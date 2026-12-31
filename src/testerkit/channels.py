@@ -73,7 +73,7 @@ def _resolve_run_id() -> UUID | None:
     events stay valid without run context.
     """
     run_scope = get_current_run_scope()
-    return getattr(getattr(run_scope, "test_run", None), "id", None)
+    return getattr(getattr(run_scope, "test_run", None), "run_id", None)
 
 
 def _resolve_store() -> Any:

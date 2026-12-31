@@ -73,14 +73,14 @@ def test_only_real_values_are_ranked(
     lots: dict[str, str], group_by: str, expected: dict[str, int]
 ) -> None:
     with RunsQuery() as q:
-        rows = q.pareto(group_by=group_by, lot=lots["mixed"])
+        rows = q.pareto(group_by=group_by, uut_lot_number=lots["mixed"])
     assert {r["bucket"]: r["failed_count"] for r in rows} == expected
 
 
 def test_by_step_still_counts_every_run(lots: dict[str, str]) -> None:
     with StepsQuery() as q:
-        rows = q.pareto(lot=lots["mixed"])
-        no_path = q.pareto(lot=lots["no path"])
+        rows = q.pareto(uut_lot_number=lots["mixed"])
+        no_path = q.pareto(uut_lot_number=lots["no path"])
     assert [(r["bucket"], r["failed_count"], r["total"]) for r in rows] == [("sum/step", 3, 4)]
     assert no_path == []
 

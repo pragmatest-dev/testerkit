@@ -134,10 +134,10 @@ def main() -> None:
 
     started = datetime.now(UTC)
     run = TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=started,
         ended_at=started,
-        uut=UUT(serial="DEMO-UUT-001", part_number="ART-VIEW", revision="A"),
+        uut=UUT(uut_serial_number="DEMO-UUT-001", uut_part_number="ART-VIEW", uut_revision="A"),
         part_definition=None,
         part_name="Artifact Viewing Demo",
         operator_id="demo",
@@ -174,13 +174,13 @@ def main() -> None:
     )
 
     parquet_path = backend.save_test_run(run)
-    print(f"Wrote run: {run.id}")
+    print(f"Wrote run: {run.run_id}")
     print(f"Parquet: {parquet_path}")
     print(f"Sidecar: {parquet_path.parent / (parquet_path.stem + '_ref')}")
     print()
     print("Next:")
     print("  uv run testerkit serve")
-    print(f"  Open http://localhost:8000/results/{run.id}")
+    print(f"  Open http://localhost:8000/results/{run.run_id}")
     print("  Click the Measurements tab → 'View ...' buttons under Artifacts")
 
 

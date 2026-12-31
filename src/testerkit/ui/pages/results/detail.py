@@ -132,13 +132,13 @@ async def result_detail_page(
         if not run_obj:
             _render_not_found("Run not found.")
             return
-        run_id = str(run_obj.test_run_id)
+        run_id = str(run_obj.run_id)
 
         launch = _sites_of(await run.io_bound(get_launch_runs, run_obj), run_obj)
         names = _run_names(launch)
         chosen = _chosen_runs(launch, names, run_id, site)
         several = len(chosen) > 1
-        shown_sites = {r.test_run_id: names[r.test_run_id] for r in chosen} if several else {}
+        shown_sites = {r.run_id: names[r.run_id] for r in chosen} if several else {}
         data = await run.io_bound(_load_runs, chosen)
 
         is_live = any(r.ended_at is None for r in launch)
@@ -157,7 +157,7 @@ async def result_detail_page(
             # The step whose files and captures are shown; "" shows every step's.
             "step": step,
             "saved": _together(data, shown_sites),
-            "warnings": len(await run.io_bound(get_run_warnings, [r.test_run_id for r in chosen])),
+            "warnings": len(await run.io_bound(get_run_warnings, [r.run_id for r in chosen])),
             # Events tab "Show" filter: every event, or the warnings only.
             "events_show": "warnings" if events == "warnings" else "all",
         }
@@ -171,7 +171,7 @@ async def result_detail_page(
                     show=state["show"],
                     expanded=state["expanded"],
                 )
-                name = shown_sites.get(d.run.test_run_id, "")
+                name = shown_sites.get(d.run.run_id, "")
                 rows += [{**r, "row_key": f"{name}#{r['row_key']}", "site": name} for r in own]
             return sorted(rows, key=lambda r: (r["step_index"], r["step_name"]))
 
@@ -283,9 +283,7 @@ async def result_detail_page(
 
         @ui.refreshable
         def render_sites() -> None:
-            _render_site_filter(
-                state["launch"], names, [r.test_run_id for r in chosen], go_to_sites
-            )
+            _render_site_filter(state["launch"], names, [r.run_id for r in chosen], go_to_sites)
 
         @ui.refreshable
         def render_overview() -> None:
@@ -299,7 +297,7 @@ async def result_detail_page(
             stats = aggregate_run_stats(
                 all_steps(),
                 [m for d in state["data"] for m in d.measurements],
-                [str(d.run.test_run_id) for d in state["data"] if d.run.ended_at],
+                [str(d.run.run_id) for d in state["data"] if d.run.ended_at],
             )
             _render_overview_tab(
                 stats["total_steps"],
@@ -530,7 +528,7 @@ async def result_detail_page(
                     )
 
         async def _load_events() -> None:
-            ids = [r.test_run_id for r in chosen]
+            ids = [r.run_id for r in chosen]
             if state["events_show"] == "warnings":
                 events_shown[:] = await run.io_bound(get_run_warnings, ids)
                 title = "This run has no warnings."
@@ -602,7 +600,7 @@ async def result_detail_page(
                 new = await run.io_bound(_load_runs, chosen)
                 state.update({"run": new[0].run, "data": new, "launch": now})
                 state["warnings"] = len(
-                    await run.io_bound(get_run_warnings, [r.test_run_id for r in chosen])
+                    await run.io_bound(get_run_warnings, [r.run_id for r in chosen])
                 )
                 render_warnings.refresh()
                 if len(launch) > 1:
@@ -869,8 +867,8 @@ class _RunData(NamedTuple):
 def _load_runs(runs: list[RunSummary]) -> list[_RunData]:
     loaded = []
     for r in runs:
-        summary, steps, measurements, _ = get_run_detail(r.test_run_id)
-        vectors = get_run_vectors(r.test_run_id)
+        summary, steps, measurements, _ = get_run_detail(r.run_id)
+        vectors = get_run_vectors(r.run_id)
         saved = _saved(steps, vectors)
         unrun = [v for v in vectors if _did_not_run(v)]
         loaded.append(_RunData(summary or r, steps, measurements, saved, unrun))
@@ -886,7 +884,7 @@ def _sites_of(launch: list[RunSummary], own: RunSummary) -> list[RunSummary]:
 
 def _run_names(launch: list[RunSummary]) -> dict[str, str]:
     """Each run's site, by its run id."""
-    return {r.test_run_id: site_label(r.site_name, r.site_index) for r in launch}
+    return {r.run_id: site_label(r.site_name, r.site_index) for r in launch}
 
 
 def _chosen_runs(
@@ -895,11 +893,11 @@ def _chosen_runs(
     """The runs ``?site=`` names (site names joined by commas, or ``all``); else the page's
     own."""
     wanted = set(site.split(","))
-    if found := [r for r in launch if names[r.test_run_id] in wanted]:
+    if found := [r for r in launch if names[r.run_id] in wanted]:
         return found
     if site == _ALL_SITES:
         return launch
-    return [r for r in launch if r.test_run_id == run_id]
+    return [r for r in launch if r.run_id == run_id]
 
 
 _ALL_SITES = "all"
@@ -917,7 +915,7 @@ def _together(data: list[_RunData], sites: dict[str, str]) -> _Saved:
     files: SavedGroups = {}
     captures: SavedGroups = {}
     for d in data:
-        site = sites.get(d.run.test_run_id, "")
+        site = sites.get(d.run.run_id, "")
         for into, own in ((files, d.saved.files), (captures, d.saved.captures)):
             for label, found in own.items():
                 into.setdefault(label, []).extend(f._replace(site=site) for f in found)
@@ -928,7 +926,7 @@ def _site_meas_rows(data: list[_RunData], sites: dict[str, str]) -> list[dict]:
     """The measurements of every run shown, the same step's together."""
     rows = []
     for d in data:
-        site = sites.get(d.run.test_run_id, "")
+        site = sites.get(d.run.run_id, "")
         for m, row in zip(d.measurements, _build_meas_rows(d.measurements, d.saved), strict=True):
             order = (m.get("step_index") or 0, row["saved_by"], row["name"])
             rows.append(
@@ -980,7 +978,7 @@ def _render_site_filter(
 ) -> None:
     """The launch's sites with each unit and its outcome. A click adds or removes one; All
     shows every one. The tabs below show what is chosen."""
-    everything = [names[r.test_run_id] for r in launch]
+    everything = [names[r.run_id] for r in launch]
     picked = [names[i] for i in chosen]
     on = "border-accent bg-accent-soft"
     box = "items-center gap-2 px-2 py-1 rounded border cursor-pointer text-sm no-wrap"
@@ -995,7 +993,7 @@ def _render_site_filter(
             ui.label("All")
         every.on("click", lambda: on_choose(_ALL_SITES))
         for r in launch:
-            name = names[r.test_run_id]
+            name = names[r.run_id]
             status = display_status(
                 started_at=r.started_at, ended_at=r.ended_at, outcome=r.outcome or None
             )
@@ -1361,7 +1359,7 @@ def _load_unit_history(shown: list[RunSummary], limit: int = _HISTORY_LIMIT) -> 
     """The newest *limit* other runs of each unit on the page: the same serial number and the
     same part number, or none as the run has none. A run with no serial is not known to be any
     unit."""
-    on_page = {r.test_run_id for r in shown}
+    on_page = {r.run_id for r in shown}
     found = _UnitHistory([], [])
     for serial, part in dict.fromkeys(
         (r.uut_serial_number, r.uut_part_number) for r in shown if r.uut_serial_number
@@ -1370,7 +1368,7 @@ def _load_unit_history(shown: list[RunSummary], limit: int = _HISTORY_LIMIT) -> 
         rows = list_all_runs(
             limit + len(on_page) + 1, serial=serial, part=part or None, without_part=not part
         )
-        others = [r for r in rows if r.test_run_id not in on_page]
+        others = [r for r in rows if r.run_id not in on_page]
         found.runs.extend(others[:limit])
         if len(others) > limit:
             found.more.append(serial)
@@ -1416,7 +1414,7 @@ def _render_history_tab(container: Any, shown: list[RunSummary], history: _UnitH
             )
         rows = [
             {
-                "full_run_id": r.test_run_id or "",
+                "full_run_id": r.run_id or "",
                 "serial": r.uut_serial_number or "",
                 "project": r.project_name or "",
                 "started": format_datetime(r.started_at),

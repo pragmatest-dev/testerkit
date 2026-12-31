@@ -139,7 +139,7 @@ class TestRoundTripExplicitSchema:
         v = TestVector(index=0, measurements=[m])
         s = TestStep(name="test_v", vectors=[v])
         run = TestRun(
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             steps=[s],
             station_definition="bench_1",
             outcome=Outcome.PASSED,
@@ -174,7 +174,7 @@ class TestRoundTripExplicitSchema:
         )
         s = TestStep(name="test_v", vectors=[v])
         run = TestRun(
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             steps=[s],
             station_definition="bench_1",
             outcome=Outcome.PASSED,

@@ -402,7 +402,9 @@ class _Query:
     def __exit__(self, *_args: object) -> None:
         return None
 
-    def measurement_identities(self, *, part: str) -> list[MeasurementCombinationsCatalogRow]:
+    def measurement_identities(
+        self, *, uut_part_number: str
+    ) -> list[MeasurementCombinationsCatalogRow]:
         return [
             MeasurementCombinationsCatalogRow(
                 step_path=step, measurement_name=name, characteristic=spec
@@ -445,7 +447,9 @@ class _TwoFiles(_Query):
         ("tests/test_b.py::test_v", "leak", "uA", 2, 5.0),
     ]
 
-    def measurement_identities(self, *, part: str) -> list[MeasurementCombinationsCatalogRow]:
+    def measurement_identities(
+        self, *, uut_part_number: str
+    ) -> list[MeasurementCombinationsCatalogRow]:
         return [
             MeasurementCombinationsCatalogRow(
                 step_path="test_v", step_target=target, measurement_name="v", characteristic=spec

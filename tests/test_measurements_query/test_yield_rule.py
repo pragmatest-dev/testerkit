@@ -62,7 +62,7 @@ def _ingest(runs: list[_Run], *, station: str = "bench-yr", part: str | None = N
 
 def _overall(part: str, **filters) -> YieldRow:
     with MeasurementsQuery() as q:
-        row = q.yield_overall(part=part, **{"phase": "all", **filters})
+        row = q.yield_overall(uut_part_number=part, **{"test_phase": "all", **filters})
     assert row is not None
     return row
 
@@ -82,10 +82,10 @@ def two_sequences() -> str:
 
 def test_a_unit_that_fails_one_sequence_is_not_good(two_sequences: str) -> None:
     assert _units(_overall(two_sequences)) == (1, 0, 0)
-    assert _units(_overall(two_sequences, sequence="ict")) == (1, 1, 1)
-    assert _units(_overall(two_sequences, sequence=["fct"])) == (1, 0, 0)
+    assert _units(_overall(two_sequences, sequence_id="ict")) == (1, 1, 1)
+    assert _units(_overall(two_sequences, sequence_id=["fct"])) == (1, 0, 0)
     with MeasurementsQuery() as q:
-        rows = q.yield_summary(part=two_sequences)
+        rows = q.yield_summary(uut_part_number=two_sequences)
     assert {r.sequence: r.total_yield for r in rows} == {"ict": 1.0, "fct": 0.0}
 
 
@@ -93,7 +93,7 @@ def test_phases_as_tests_and_no_sequence_give_the_same_answer() -> None:
     part = _ingest([("S1", 0, "passed", None, "ict"), ("S1", 0, "failed", None, "fct")])
     assert _units(_overall(part)) == (1, 0, 0)
     with MeasurementsQuery() as q:
-        rows = q.yield_summary(part=part)
+        rows = q.yield_summary(uut_part_number=part)
     assert {r.phase: r.total_yield for r in rows} == {"ict": 1.0, "fct": 0.0}
     assert {r.sequence for r in rows} == {"(no sequence)"}
 
@@ -133,8 +133,8 @@ def test_dates_pick_units_by_their_first_attempt() -> None:
     assert _units(row) == (1, 0, 1)
     assert (row.total_runs, row.attempts, row.passed, row.unique_serials) == (2, 2, 1, 2)
     with MeasurementsQuery() as q:
-        days = q.yield_summary(part=part, since="2026-03-06", until="2026-03-08")
-        trend = q.trend(part=part, since="2026-03-06", until="2026-03-08")
+        days = q.yield_summary(uut_part_number=part, since="2026-03-06", until="2026-03-08")
+        trend = q.trend(uut_part_number=part, since="2026-03-06", until="2026-03-08")
     assert [_units(r) for r in days] == [(1, 0, 1)]
     assert [(r.total, r.passed) for r in trend] == [(2, 1)]
 
@@ -142,12 +142,12 @@ def test_dates_pick_units_by_their_first_attempt() -> None:
 def test_a_filter_chooses_first_attempts_and_never_makes_one() -> None:
     part = _ingest([("S1", 0, "failed", "fct", "production")], station="bench-1")
     _ingest([("S1", 1, "passed", "fct", "production")], station="bench-2", part=part)
-    bench_2 = _overall(part, station="bench-2")
+    bench_2 = _overall(part, station_hostname="bench-2")
     assert _units(bench_2) == (0, 0, 0)
     assert (bench_2.total_runs, bench_2.total_yield) == (1, 1.0)
-    assert _units(_overall(part, station="bench-1")) == (1, 0, 1)
+    assert _units(_overall(part, station_hostname="bench-1")) == (1, 0, 1)
     with MeasurementsQuery() as q:
-        rows = q.yield_summary(part=part)
+        rows = q.yield_summary(uut_part_number=part)
     assert sum(r.first_pass_total for r in rows) == _overall(part).first_pass_total == 1
 
 
@@ -199,9 +199,11 @@ def test_every_metrics_surface_filters_by_sequence(client: TestClient) -> None:
             )
             assert bool(tool["data"]) is found
     with RunsQuery() as runs, StepsQuery() as steps:
-        assert [r["total"] for r in runs.pareto(part=part, sequence="ict")] == [1]
-        assert [r["total"] for r in steps.pareto(part=part, sequence="(no sequence)")] == [1]
-        assert runs.count(part=part, sequence=["ict", "(no sequence)"]) == 2
+        assert [r["total"] for r in runs.pareto(uut_part_number=part, sequence_id="ict")] == [1]
+        assert [
+            r["total"] for r in steps.pareto(uut_part_number=part, sequence_id="(no sequence)")
+        ] == [1]
+        assert runs.count(uut_part_number=part, sequence_id=["ict", "(no sequence)"]) == 2
         assert {"ict", "(no sequence)"} <= set(runs.distinct_filter_values()["sequence_id"])
 
 
@@ -212,15 +214,15 @@ def test_runs_without_a_reading_hide_development() -> None:
     runs += [(f"D{i}", 0, "passed", "ict", "development") for i in range(7)]
     part = _ingest([*runs, ("F", 0, "passed", "fct", "production")])
     with MeasurementsQuery() as q:
-        ict = q.yield_overall(part=part, sequence="ict")
-        overall = q.yield_overall(part=part)
-        table = q.yield_by_sequence(part=part)
-        trend = q.trend(part=part, sequence="ict")
-        retest = q.retest(part=part, sequence="ict")
-        time_loss = q.time_loss(part=part, sequence="ict")
-        assert q.development_hidden(part=part, sequence="ict")
-        assert not q.only_development_in_view(part=part, sequence="ict")
-        assert not q.development_hidden(part=part, sequence="ict", readings_only=True)
+        ict = q.yield_overall(uut_part_number=part, sequence_id="ict")
+        overall = q.yield_overall(uut_part_number=part)
+        table = q.yield_by_sequence(uut_part_number=part)
+        trend = q.trend(uut_part_number=part, sequence_id="ict")
+        retest = q.retest(uut_part_number=part, sequence_id="ict")
+        time_loss = q.time_loss(uut_part_number=part, sequence_id="ict")
+        assert q.development_hidden(uut_part_number=part, sequence_id="ict")
+        assert not q.only_development_in_view(uut_part_number=part, sequence_id="ict")
+        assert not q.development_hidden(uut_part_number=part, sequence_id="ict", readings_only=True)
     assert ict is not None and overall is not None
     assert (ict.total_runs, _units(ict)) == (3, (3, 0, 0))
     assert (overall.total_runs, _units(overall)) == (4, (4, 1, 1))

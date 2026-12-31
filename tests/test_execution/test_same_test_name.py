@@ -84,7 +84,7 @@ def test_two_files_give_two_steps_and_two_histories(pytester: pytest.Pytester) -
 
     with StepsQuery() as query:
         vectors = query.list_vectors_for_run(run_id)
-        failing = query.pareto(part=part)
+        failing = query.pareto(uut_part_number=part)
     assert {(v.step_target, v.outputs.get("seen")) for v in vectors if v.outputs} == {
         (a.step_target, 9.0),
         (b.step_target, 3.3),
@@ -104,7 +104,7 @@ def test_two_files_give_two_steps_and_two_histories(pytester: pytest.Pytester) -
     _the_input_set_reads_take_a_row_of_one_test(part, a.step_target, b.step_target)
 
     with MeasurementsQuery() as query:
-        rows = query.ppk("v_out", part=part, min_samples=1)
+        rows = query.ppk("v_out", uut_part_number=part, min_samples=1)
     assert {(r.step_target, r.mean) for r in rows} == {(a.step_target, 9.0), (b.step_target, 3.3)}
     ppk = CliRunner().invoke(
         main, ["metrics", "ppk", "--uut-part-number", part, "--min-samples", "1"]
@@ -122,7 +122,7 @@ def test_two_files_give_two_steps_and_two_histories(pytester: pytest.Pytester) -
 def _the_input_set_reads_take_a_row_of_one_test(part: str, *targets: str | None) -> None:
     """A catalog row, copied whole into a request, reads that file's test alone."""
     with MeasurementsQuery() as query:
-        rows = query.measurement_identities(part=part)
+        rows = query.measurement_identities(uut_part_number=part)
         assert {r.step_target for r in rows} == set(targets)
         for row, value in zip(sorted(rows, key=lambda r: r.step_target or ""), (9.0, 3.3)):
             identity = row.model_dump(exclude={"uut_part_number", "station_hostname"})

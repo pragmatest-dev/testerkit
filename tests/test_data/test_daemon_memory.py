@@ -29,10 +29,10 @@ def test_reingest_does_not_retain_the_files_it_read(tmp_path: Path) -> None:
         start = base + timedelta(minutes=i)
         backend.save_test_run(
             TestRun(
-                id=uuid4(),
+                run_id=uuid4(),
                 started_at=start,
                 ended_at=start + timedelta(seconds=30),
-                uut=UUT(serial=f"SN{i}"),
+                uut=UUT(uut_serial_number=f"SN{i}"),
                 station_definition="bench",
                 part_definition="widget",
                 outcome=Outcome.PASSED,

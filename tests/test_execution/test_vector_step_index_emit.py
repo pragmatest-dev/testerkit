@@ -35,7 +35,7 @@ class FakeEventLog:
 
 class FakeTestRun:
     def __init__(self, run_id: UUID) -> None:
-        self.id = run_id
+        self.run_id = run_id
 
 
 class FakeRunScope:

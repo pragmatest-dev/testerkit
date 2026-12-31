@@ -110,7 +110,7 @@ def test_run_start_emission_is_declared_and_pool_connect_is_real():
     )
 
     declared_log = _Log()
-    scope = SimpleNamespace(_session_id=uuid4(), test_run=SimpleNamespace(id=uuid4()))
+    scope = SimpleNamespace(_session_id=uuid4(), test_run=SimpleNamespace(run_id=uuid4()))
     emit_instrument_events(scope, declared_log, {"dmm": record})  # type: ignore[arg-type]
     (declared,) = declared_log.events
     assert declared.connected is False

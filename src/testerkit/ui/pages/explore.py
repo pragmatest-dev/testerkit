@@ -308,8 +308,8 @@ def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -
         catalog = _of_shown(q.input_sets(identity), target)
         sets = {s.code: s for s in map(parse_input_set, catalog)}
         day_label = q.station_day_label(
-            part=state.part or None,
-            station=state.station or None,
+            uut_part_number=state.part or None,
+            station_hostname=state.station or None,
             since=window[0],
             until=window[1],
         ).label

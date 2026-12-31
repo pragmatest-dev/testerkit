@@ -128,7 +128,9 @@ class _Query:
     def __exit__(self, *_args: object) -> None:
         return None
 
-    def measurement_identities(self, *, part: str) -> list[MeasurementCombinationsCatalogRow]:
+    def measurement_identities(
+        self, *, uut_part_number: str
+    ) -> list[MeasurementCombinationsCatalogRow]:
         return [
             MeasurementCombinationsCatalogRow(
                 step_path="a", measurement_name="v", characteristic="rail"

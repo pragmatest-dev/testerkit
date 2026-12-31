@@ -56,11 +56,11 @@ def lot_part() -> str:
 
 def test_yield_overall_filters_by_lot(lot_part: str) -> None:
     with MeasurementsQuery() as q:
-        lot_a = q.yield_overall(part=lot_part, lot="LOT-A")
-        lot_b = q.yield_overall(part=lot_part, lot="LOT-B")
-        both = q.yield_overall(part=lot_part, lot=["LOT-A", "LOT-B"])
-        none = q.yield_overall(part=lot_part, lot="LOT-NONE")
-        every = q.yield_overall(part=lot_part)
+        lot_a = q.yield_overall(uut_part_number=lot_part, uut_lot_number="LOT-A")
+        lot_b = q.yield_overall(uut_part_number=lot_part, uut_lot_number="LOT-B")
+        both = q.yield_overall(uut_part_number=lot_part, uut_lot_number=["LOT-A", "LOT-B"])
+        none = q.yield_overall(uut_part_number=lot_part, uut_lot_number="LOT-NONE")
+        every = q.yield_overall(uut_part_number=lot_part)
     assert lot_a is not None and lot_a.total_runs == 2
     assert lot_b is not None and lot_b.total_runs == 1  # its development run is hidden
     assert both is not None and both.total_runs == 3
@@ -71,31 +71,42 @@ def test_yield_overall_filters_by_lot(lot_part: str) -> None:
 def test_development_rule_runs_under_the_lot(lot_part: str) -> None:
     """LOT-C holds only development: shown under its lot, hidden without one."""
     with MeasurementsQuery() as q:
-        overall = q.yield_overall(part=lot_part, lot="LOT-C")
+        overall = q.yield_overall(uut_part_number=lot_part, uut_lot_number="LOT-C")
         assert overall is not None and overall.total_runs == 1
-        assert q.only_development_in_view(part=lot_part, lot="LOT-C")
-        assert not q.development_hidden(part=lot_part, lot="LOT-C")
-        assert q.development_hidden(part=lot_part)
-        assert q.development_hidden(part=lot_part, lot="LOT-B")
+        assert q.only_development_in_view(uut_part_number=lot_part, uut_lot_number="LOT-C")
+        assert not q.development_hidden(uut_part_number=lot_part, uut_lot_number="LOT-C")
+        assert q.development_hidden(uut_part_number=lot_part)
+        assert q.development_hidden(uut_part_number=lot_part, uut_lot_number="LOT-B")
 
 
 def test_every_analytics_method_honours_lot(lot_part: str) -> None:
     with MeasurementsQuery() as q:
-        assert sum(r.total_runs for r in q.yield_summary(part=lot_part, lot="LOT-A")) == 2
-        assert sum(r.total for r in q.trend(part=lot_part, lot="LOT-A")) == 2
+        assert (
+            sum(
+                r.total_runs
+                for r in q.yield_summary(uut_part_number=lot_part, uut_lot_number="LOT-A")
+            )
+            == 2
+        )
+        assert sum(r.total for r in q.trend(uut_part_number=lot_part, uut_lot_number="LOT-A")) == 2
         # Every run of the fixture is one unit, so ask for all of its readings.
-        rows = q.ppk(part=lot_part, lot="LOT-A", min_samples=1, readings="all")
+        rows = q.ppk(
+            uut_part_number=lot_part, uut_lot_number="LOT-A", min_samples=1, readings="all"
+        )
         assert sum(r.n for r in rows) == 2
-        assert sum(r.total_count for r in q.pareto(part=lot_part, lot="LOT-A")) == 2
-        assert q.retest(part=lot_part, lot="LOT-A") != []
-        assert q.time_loss(part=lot_part, lot="LOT-A") != []
+        assert (
+            sum(r.total_count for r in q.pareto(uut_part_number=lot_part, uut_lot_number="LOT-A"))
+            == 2
+        )
+        assert q.retest(uut_part_number=lot_part, uut_lot_number="LOT-A") != []
+        assert q.time_loss(uut_part_number=lot_part, uut_lot_number="LOT-A") != []
         for rows in (
-            q.yield_summary(part=lot_part, lot="LOT-NONE"),
-            q.trend(part=lot_part, lot="LOT-NONE"),
-            q.ppk(part=lot_part, lot="LOT-NONE", min_samples=1),
-            q.pareto(part=lot_part, lot="LOT-NONE"),
-            q.retest(part=lot_part, lot="LOT-NONE"),
-            q.time_loss(part=lot_part, lot="LOT-NONE"),
+            q.yield_summary(uut_part_number=lot_part, uut_lot_number="LOT-NONE"),
+            q.trend(uut_part_number=lot_part, uut_lot_number="LOT-NONE"),
+            q.ppk(uut_part_number=lot_part, uut_lot_number="LOT-NONE", min_samples=1),
+            q.pareto(uut_part_number=lot_part, uut_lot_number="LOT-NONE"),
+            q.retest(uut_part_number=lot_part, uut_lot_number="LOT-NONE"),
+            q.time_loss(uut_part_number=lot_part, uut_lot_number="LOT-NONE"),
         ):
             assert rows == []
 
@@ -104,10 +115,10 @@ def test_every_analytics_method_honours_lot(lot_part: str) -> None:
 def test_pareto_by_part_and_by_step_filter_by_lot(query_cls, lot_part: str) -> None:
     def totals(**kw) -> list[int]:
         with query_cls() as q:
-            return [r["total"] for r in q.pareto(part=lot_part, **kw)]
+            return [r["total"] for r in q.pareto(uut_part_number=lot_part, **kw)]
 
-    assert totals(lot="LOT-A") == [2]
-    assert totals(lot=["LOT-A", "LOT-B"]) == [3]
-    assert totals(lot="LOT-C") == [1]  # only development under the lot: shown
-    assert totals(lot="LOT-NONE") == []
+    assert totals(uut_lot_number="LOT-A") == [2]
+    assert totals(uut_lot_number=["LOT-A", "LOT-B"]) == [3]
+    assert totals(uut_lot_number="LOT-C") == [1]  # only development under the lot: shown
+    assert totals(uut_lot_number="LOT-NONE") == []
     assert totals() == [3]

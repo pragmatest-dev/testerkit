@@ -48,7 +48,7 @@ def past_readings(
         # By name, then (step path, step_target); the target is "" for a step of a sequence.
         specs: dict[str, dict[tuple[str, str], set[str | None]]]
         specs = defaultdict(lambda: defaultdict(set))
-        for seen in query.measurement_identities(part=part_number):
+        for seen in query.measurement_identities(uut_part_number=part_number):
             if seen.measurement_name and seen.step_path:
                 test = (seen.step_path, seen.step_target or "")
                 specs[seen.measurement_name][test].add(seen.characteristic)

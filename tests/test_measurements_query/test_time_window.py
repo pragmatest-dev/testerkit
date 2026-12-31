@@ -165,14 +165,18 @@ def test_a_bare_date_stays_a_station_day_and_a_time_an_instant(window_part: str)
     """The HTTP API, the MCP tool and Python: a date is the station's day, itself included."""
     part = window_part
     with MeasurementsQuery() as q:
-        day = q.yield_overall(part=part, phase="all", since="2026-03-12", until="2026-03-12")
-        instant = q.yield_overall(part=part, phase="all", since="2026-03-13T00:00:00+00:00")
+        day = q.yield_overall(
+            uut_part_number=part, test_phase="all", since="2026-03-12", until="2026-03-12"
+        )
+        instant = q.yield_overall(
+            uut_part_number=part, test_phase="all", since="2026-03-13T00:00:00+00:00"
+        )
     assert day is not None and day.total_runs == 4
     assert instant is not None and instant.total_runs == 2
     with RunsQuery() as runs, StepsQuery() as steps:
         for rows in (
-            runs.pareto(part=part, phase="all", since="2026-03-13T00:00:00"),
-            steps.pareto(part=part, phase="all", since="2026-03-13T00:00:00"),
+            runs.pareto(uut_part_number=part, test_phase="all", since="2026-03-13T00:00:00"),
+            steps.pareto(uut_part_number=part, test_phase="all", since="2026-03-13T00:00:00"),
         ):
             assert [r["total"] for r in rows] == [2]
 
@@ -193,8 +197,8 @@ def test_python_lists_and_counts_the_runs_of_a_date(
     window_part: str, since: str | None, until: str | None, n: int
 ) -> None:
     with RunsQuery() as q:
-        assert len(q.list_recent(part=window_part, since=since, until=until)) == n
-        assert q.count(part=window_part, since=since, until=until) == n
+        assert len(q.list_recent(uut_part_number=window_part, since=since, until=until)) == n
+        assert q.count(uut_part_number=window_part, since=since, until=until) == n
 
 
 def test_the_metrics_screen_counts_the_runs_of_the_until_date(window_part: str) -> None:

@@ -124,7 +124,7 @@ def test_the_declared_event_carries_the_words(project):
     from testerkit.execution.instrument_events import emit_instrument_events
 
     log = _Log()
-    scope = SimpleNamespace(_session_id=uuid4(), test_run=SimpleNamespace(id=uuid4()))
+    scope = SimpleNamespace(_session_id=uuid4(), test_run=SimpleNamespace(run_id=uuid4()))
     record = InstrumentRecord(
         role="dmm", resource_name="X", definition="acme_m1", serial_number="S"
     )

@@ -199,7 +199,7 @@ async def test_each_run_keeps_its_own_site_and_a_live_one_is_awaited(
     monkeypatch.setattr(configuration, "render_configuration", lambda c, **_: drawn.extend(c))
     container = nullcontext()
     container.clear = lambda: None  # type: ignore[attr-defined]
-    runs = [SimpleNamespace(test_run_id=i) for i in ("r0", "r1")]
+    runs = [SimpleNamespace(run_id=i) for i in ("r0", "r1")]
     one = runs[1:] if settled else runs
     done = await configuration.load_configuration(
         container,  # type: ignore[arg-type]

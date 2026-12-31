@@ -7,7 +7,7 @@
 from testerkit import TesterKitClient
 
 client = TesterKitClient()
-run = client.start_run(uut_serial="SN001", station_definition="bench_01")
+run = client.start_run(uut_serial_number="SN001", station_definition="bench_01")
 
 with run.step("rail") as step:
     step.measure("v_rail", 3.31, unit="V", low=3.2, high=3.4)
@@ -42,16 +42,16 @@ line_regulation failed
 
 ### `client.start_run`
 
-`client.start_run(uut_serial: str, station_definition: str, *, uut_part_number: str | None = None, uut_revision: str | None = None, uut_lot_number: str | None = None, operator: str | None = None, test_phase: str | None = None) → RunBuilder`
+`client.start_run(uut_serial_number: str, station_definition: str, *, uut_part_number: str | None = None, uut_revision: str | None = None, uut_lot_number: str | None = None, operator_id: str | None = None, test_phase: str | None = None) → RunBuilder`
 
 Starts a [run](../runs/runs.md) and returns a run builder. Nothing is saved until `finish` or `abort`.
 
 | Parameter | Meaning |
 |---|---|
-| `uut_serial` | the unit's serial number |
+| `uut_serial_number` | the unit's serial number |
 | `station_definition` | the station's name; no station file is needed |
 | `uut_part_number`, `uut_revision`, `uut_lot_number` | more about the unit |
-| `operator` | who ran it |
+| `operator_id` | who ran it |
 | `test_phase` | the [phase](../profiles/phases.md); `development` if left out |
 
 A phase that `testerkit.yaml` doesn't list is saved as given, with a warning:
@@ -64,7 +64,7 @@ UserWarning: phase 'production' is not in testerkit.yaml: default policies apply
 
 `client.list_runs(limit: int = 50) → list[RunSummary]`
 
-The newest runs. Each has `test_run_id`, `uut_serial_number`, `station_definition`, `outcome`, `started_at` and `total_measurements`, among others. `total_steps` is always 0 today.
+The newest runs. Each has `run_id`, `uut_serial_number`, `station_definition`, `outcome`, `started_at` and `total_measurements`, among others. `total_steps` is always 0 today.
 
 ### `client.get_run`
 

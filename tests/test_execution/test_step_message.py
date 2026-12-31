@@ -157,7 +157,7 @@ def test_a_setup_error_marks_its_step_not_the_run(pytester: pytest.Pytester) -> 
 
 def test_results_client_keeps_an_explicit_fail_text(tmp_path: Path) -> None:
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial=f"SN-{uuid4()}", station_definition="bench")
+    run = client.start_run(uut_serial_number=f"SN-{uuid4()}", station_definition="bench")
     with run.step("rail_check") as step:
         step.fail("rail sagged")
     with run.step("sweep") as sweep, sweep.vector(v=1) as vec:
