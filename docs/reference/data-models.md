@@ -37,6 +37,7 @@ One row from the `runs` table — denormalized run-level summary.
 | <a id="profile_id"></a>`profile_id` | str or None |  | Profile that the run used; empty without one. |
 | <a id="project_name"></a>`project_name` | str or None |  | Name of the project. |
 | <a id="python_version"></a>`python_version` | str or None |  | Version of Python. |
+| <a id="run_config_uri"></a>`run_config_uri` | str or None |  | Address of the `run_config.yaml` that the run saved. |
 | <a id="run_id"></a>`run_id` | str or None |  | Id of the run. |
 | <a id="run_rehearsal"></a>`run_rehearsal` | bool or None |  | True for a rehearsal; empty for every other run. |
 | <a id="sequence_id"></a>`sequence_id` | str or None |  | Sequence that the run used; empty without one. |

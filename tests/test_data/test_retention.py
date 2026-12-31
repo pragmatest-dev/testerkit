@@ -261,6 +261,22 @@ class TestFilesRefAware:
         assert not (fdir / "orphan.bin.meta.json").exists()  # sidecar went with it
         assert orphan in result["files"]
 
+    @pytest.mark.parametrize("field", ["run_config_uri"])
+    def test_a_file_a_run_field_links_is_kept(self, project_dir: Path, field: str) -> None:
+        old = (date.today() - timedelta(days=60)).isoformat()
+        sid = "abcdef1234567890"
+        write_run(project_dir / "runs", {}, run_fields={field: f"file://{old}/{sid}/saved"})
+        fdir = project_dir / "files" / old / sid
+        fdir.mkdir(parents=True)
+        (fdir / "saved").write_bytes(b"keep")
+        (fdir / "saved.meta.json").write_text("{}")
+
+        result = prune_all(project_dir, "30d", data_types=("files",))
+
+        assert result["files"] == []
+        assert (fdir / "saved").exists()
+        assert (fdir / "saved.meta.json").exists()
+
     def test_recent_files_untouched(self, project_dir: Path) -> None:
         recent = (date.today() - timedelta(days=5)).isoformat()
         fdir = project_dir / "files" / recent / "sess"

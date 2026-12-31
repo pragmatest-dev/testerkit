@@ -330,6 +330,7 @@ def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ())
             station_timezone=run_scope.test_run.station_timezone,
             machine_id=run_scope.test_run.machine_id,
             config_hash=run_scope.test_run.config_hash,
+            run_config_uri=run_scope.test_run.run_config_uri,
             uut_serial_number=run_scope.test_run.uut.uut_serial_number,
             uut_part_number=run_scope.test_run.uut.uut_part_number,
             uut_revision=run_scope.test_run.uut.uut_revision,
@@ -460,8 +461,9 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
     if scope is not None:
         run_scope.event_log = scope.event_log
         run_id = run_scope.test_run.run_id
-        # Returns the file's address; the run does not keep it yet (#195, #358).
-        write_run_config(run_config, run_id=run_id, session_id=session_id, data_dir=Path(data_dir))
+        run_scope.test_run.run_config_uri = write_run_config(
+            run_config, run_id=run_id, session_id=session_id, data_dir=Path(data_dir)
+        )
         write_package_list(run_id=run_id, session_id=session_id, data_dir=Path(data_dir))
         run_pool = session.config.stash.get(RUN_POOL_KEY, None)
         _emit_run_start_events(run_scope, run_pool.active.keys() if run_pool else ())

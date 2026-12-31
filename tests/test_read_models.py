@@ -788,7 +788,7 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 # BigQuery tables by the slim models', so none of these may move when at-rest
 # models are added (a change forks the collection / orphans the tables).
 _PINNED_FINGERPRINTS: dict[str, str] = {
-    "runs": "0ed70cd84b680547145eacff3fdcffbed9d2563e4e4ada66030216b36d50c43f",
+    "runs": "920ee06bbf0a2f66da322f262541e86488cfff727b75fa0c491fec3a49462aac",
     "steps": "64bd7d05e783b23300f24bb39675139b3944fd954b9d278972a7370815989fa2",
     "vectors": "2adc388616f7350ded9aba2b7b27f9f48c72d80781d9a98d855b42800de0f528",
     "measurements": "e99407c58563f088bb26c4b57b316620311d41dd11f2110254d30734f6bf7201",
@@ -817,6 +817,9 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # 053cf0a4...). `runs_slim` and `station_days_catalog` build on `runs_select(config_hash=False)`
 # and did not move. It forks the `runs` server store (`X__{fp8}`); `runs_at_rest` (not pinned)
 # moves with it.
+
+# Y407: the run's `run_config_uri` joined beside `config_hash`, so again only `runs` moved on
+# purpose (before: runs 0ed70cd8...). It forks the `runs` server store.
 
 # L3c-1 (Y176): a record's `message` joined the runs, steps and vectors projections, so
 # `runs`, `runs_slim`, `steps`, `steps_slim`, `steps_catalog`, `vectors` and

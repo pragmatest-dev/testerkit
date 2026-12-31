@@ -616,6 +616,7 @@ REFUSED_INPUT_KEYS: dict[str, tuple[str | None, str | None]] = {
             "station_timezone",
             "machine_id",
             "config_hash",
+            "run_config_uri",
             "fixture_manufacturer",
             "fixture_model",
             "outcome",

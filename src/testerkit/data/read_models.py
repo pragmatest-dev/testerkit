@@ -117,6 +117,7 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("station_timezone", "STRING"),
     ("machine_id", "STRING"),
     ("config_hash", "STRING"),
+    ("run_config_uri", "STRING"),
     ("fixture_definition", "STRING"),
     ("fixture_serial_number", "STRING"),
     ("fixture_manufacturer", "STRING"),
@@ -1944,6 +1945,7 @@ class RunRow(BaseModel):
     station_timezone: str | None = None
     machine_id: str | None = None
     config_hash: str | None = None
+    run_config_uri: str | None = None
     fixture_definition: str | None = None
     fixture_serial_number: str | None = None
     fixture_manufacturer: str | None = None
@@ -2508,6 +2510,7 @@ class RunAtRestRow(BaseModel):
     station_timezone: str | None = None
     machine_id: str | None = None
     config_hash: str | None = None
+    run_config_uri: str | None = None
     fixture_definition: str | None = None
     fixture_serial_number: str | None = None
     fixture_manufacturer: str | None = None

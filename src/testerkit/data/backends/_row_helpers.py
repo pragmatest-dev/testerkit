@@ -378,6 +378,7 @@ class RunParquetRow(BaseModel):
 
     # SHA-256 of the run's run_config.yaml.
     config_hash: str | None = None
+    run_config_uri: str | None = None
 
     # Fixture
     fixture_definition: str | None = None
@@ -565,6 +566,7 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         # Machine
         "machine_id": test_run.machine_id,
         "config_hash": test_run.config_hash,
+        "run_config_uri": test_run.run_config_uri,
         # Fixture
         "fixture_definition": test_run.fixture_definition,
         # Test context
@@ -643,6 +645,7 @@ def run_context_from_run_started(
             "station_timezone": None,
             "machine_id": None,
             "config_hash": None,
+            "run_config_uri": None,
             "fixture_definition": None,
             "fixture_serial_number": None,
             "fixture_manufacturer": None,
@@ -685,6 +688,7 @@ def run_context_from_run_started(
             "station_timezone": run_started.station_timezone,
             "machine_id": run_started.machine_id,
             "config_hash": run_started.config_hash,
+            "run_config_uri": run_started.run_config_uri,
             "fixture_definition": run_started.fixture_definition,
             "fixture_serial_number": run_started.fixture_serial_number,
             "fixture_manufacturer": run_started.fixture_manufacturer,

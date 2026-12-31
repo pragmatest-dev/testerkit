@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 from testerkit.cli.data_cmd import _plan_data_copy, _run_refs
 from testerkit.data.backends.parquet import extract_refs
@@ -143,3 +144,18 @@ def test_starter_sentinels_match_the_scaffold_not_ordinary_runs(tmp_path: Path) 
     assert _is_starter_parquet(run_file("part", part_definition="example_part"))
     assert not _is_starter_parquet(run_file("plain"))
     assert not _is_starter_parquet(run_file("uut", uut_serial_number="UUT001"))
+
+
+@pytest.mark.parametrize("field", ["run_config_uri"])
+def test_promote_counts_a_file_a_run_field_links_as_the_runs(tmp_path: Path, field: str) -> None:
+    src = tmp_path / "src"
+    parquet = write_run(src / "runs", {}, run_fields={field: f"file://{_DATE}/{_SID}/saved"})
+    fdir = src / "files" / _DATE / _SID
+    fdir.mkdir(parents=True)
+    (fdir / "saved").write_bytes(b"blob")
+
+    kept = _plan_data_copy(src, tmp_path / "dst", skipped=[], kept=[_run_refs(parquet)])
+    skipped = _plan_data_copy(src, tmp_path / "dst", skipped=[_run_refs(parquet)], kept=[])
+
+    assert "saved" in _copied(kept)
+    assert "saved" not in _copied(skipped)

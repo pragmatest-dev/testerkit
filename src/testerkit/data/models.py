@@ -649,6 +649,7 @@ class TestRun(RefusesOldNames):
     # SHA-256 of the run's run_config.yaml (the configuration files it used). ``None`` when no
     # manifest was written; additive on the run row, like ``machine_id``.
     config_hash: str | None = None
+    run_config_uri: str | None = None
 
     # Fixture traceability: the definition, the copy's serial and the fixture's make and model.
     fixture_definition: str | None = None

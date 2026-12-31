@@ -163,6 +163,9 @@ class RunRow(BaseModel):
             "had the same configuration."
         ),
     )
+    run_config_uri: str | None = Field(
+        default=None, description="Address of the `run_config.yaml` that the run saved."
+    )
     fixture_definition: str | None = Field(
         default=None,
         description=(

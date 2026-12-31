@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 from pathlib import Path
 
+import pyarrow.parquet as pq
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
@@ -53,7 +54,7 @@ class TestKeys:
 
 class TestConfigHashColumn:
     def test_additive_nullable_run_column(self) -> None:
-        assert "config_hash" in ADDITIVE_RUN_COLUMNS
+        assert {"config_hash", "run_config_uri"} <= set(ADDITIVE_RUN_COLUMNS)
         field = RUN_ROW_SCHEMA.field("config_hash")
         assert field.nullable
 
@@ -65,9 +66,11 @@ class TestConfigHashColumn:
         assert RunStarted.model_fields["config_hash"].default is None
 
 
-def saved_run(pytester: pytest.Pytester, *args: str) -> tuple[str, dict[str, str], str]:
+def saved_run(
+    pytester: pytest.Pytester, *args: str, run_id: str | None = None
+) -> tuple[str, dict[str, str], str]:
     """One inner run: its ``run_config.yaml`` text, its files, and the run row's hash."""
-    run_id = str(uuid.uuid4())
+    run_id = run_id or str(uuid.uuid4())
     with pytest.MonkeyPatch.context() as env:
         env.setenv("_TESTERKIT_RUN_ID", run_id)
         env.setenv("_TESTERKIT_SESSION_ID", run_id)
@@ -81,6 +84,22 @@ def saved_run(pytester: pytest.Pytester, *args: str) -> tuple[str, dict[str, str
     row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")
     assert row.config_hash is not None
     return text, parse_file_map(text), row.config_hash
+
+
+def _assert_every_row_links(run_id: str, field: str, text: str) -> None:
+    """Each row of the run file holds the address of the file with *text*."""
+    wait_until(
+        lambda: getattr(RunsQuery().get(run_id), "file_path", None),
+        timeout=60,
+        what="the run file",
+    )
+    row = RunsQuery().get(run_id)
+    assert row is not None and row.file_path
+    uri = getattr(row, field)
+    rows = pq.read_table(row.file_path, columns=["record_type", field]).to_pylist()
+    assert {r[field] for r in rows} == {uri}
+    assert {"run", "step"} <= {r["record_type"] for r in rows}
+    assert (resolve_data_dir() / "files" / uri.removeprefix("file://")).read_text() == text
 
 
 def _project(pytester: pytest.Pytester) -> Path:
@@ -98,7 +117,9 @@ def test_a_run_saves_the_files_it_used_as_written(pytester: pytest.Pytester) -> 
     (project / "stations" / "unused.yaml").write_text("name: Unused\n")
     sections = resolve_data_dir() / "files" / "_sections"
     before = set(sections.rglob("*.json"))
-    text, files, config_hash = saved_run(pytester, "--station-definition=bench_a")
+    run_id = str(uuid.uuid4())
+    text, files, config_hash = saved_run(pytester, "--station-definition=bench_a", run_id=run_id)
+    _assert_every_row_links(run_id, "run_config_uri", text)
     assert files == {
         "testerkit.yaml": "name: demo\n",
         "stations/bench_a.yaml": "# by the door\nname: Bench A\n",

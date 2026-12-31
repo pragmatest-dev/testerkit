@@ -465,6 +465,7 @@ class EventAccumulator:
             "station_model": s.station_model,
             "machine_id": s.machine_id,
             "config_hash": s.config_hash,
+            "run_config_uri": s.run_config_uri,
             "station_utc_offset_minutes": s.station_utc_offset_minutes,
             "station_timezone": s.station_timezone,
             "station_location": s.station_location,

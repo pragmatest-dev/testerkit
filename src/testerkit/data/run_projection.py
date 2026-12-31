@@ -69,18 +69,17 @@ def runs_projection_select(source_sql: str) -> str:
 
 
 def runs_projection_with_config_select(source_sql: str) -> str:
-    """:func:`runs_projection_select` plus the run's ``config_hash`` (the SHA-256 of its config
-    manifest) after ``machine_id``. Only the full ``runs`` model and the runs table the daemon
-    fills select it: every other model nested on the plain projection keeps its SQL, so its
-    fingerprint does not move."""
+    """:func:`runs_projection_select` plus the run's ``config_hash`` (the SHA-256 of its
+    ``run_config.yaml``) and ``run_config_uri`` (that file's address) after ``machine_id``.
+    Only the full ``runs`` model and the runs table the daemon fills select them: every other
+    model nested on the plain projection keeps its SQL, so its fingerprint does not move."""
     return _projection(source_sql, config_hash=True)
 
 
 def _projection(source_sql: str, *, config_hash: bool) -> str:
-    group_by = ",\n            ".join(
-        (*_GROUP_COLUMNS, "config_hash") if config_hash else _GROUP_COLUMNS
-    )
-    hash_column = "\n            config_hash," if config_hash else ""
+    added = ("config_hash", "run_config_uri") if config_hash else ()
+    group_by = ",\n            ".join((*_GROUP_COLUMNS, *added))
+    hash_column = "".join(f"\n            {column}," for column in added)
     return f"""
         SELECT
             run_id,

@@ -456,6 +456,7 @@ INFLIGHT_RUNS_SCHEMA = pa.schema(
         ("station_timezone", pa.string()),
         ("machine_id", pa.string()),
         ("config_hash", pa.string()),
+        ("run_config_uri", pa.string()),
         ("station_location", pa.string()),
         ("fixture_definition", pa.string()),
         ("fixture_serial_number", pa.string()),

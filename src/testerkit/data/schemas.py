@@ -201,6 +201,7 @@ RUN_ROW_SCHEMA = pa.schema(
         ("machine_id", pa.string()),
         # SHA-256 of the run's run_config.yaml. Additive, nullable, like ``machine_id``.
         ("config_hash", pa.string()),
+        ("run_config_uri", pa.string()),
         # Station local time at the run's start: minutes east of UTC (decides the summary
         # day) and the IANA zone name (label only). Additive, nullable, like ``machine_id``.
         ("station_utc_offset_minutes", pa.int32()),
@@ -262,6 +263,7 @@ _SCHEMA_DICT = {f.name: f.type for f in RUN_ROW_SCHEMA}
 ADDITIVE_RUN_COLUMNS: tuple[str, ...] = (
     "machine_id",
     "config_hash",
+    "run_config_uri",
     "station_utc_offset_minutes",
     "station_timezone",
     "step_message",
