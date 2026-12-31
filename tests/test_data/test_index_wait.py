@@ -297,7 +297,7 @@ def test_a_command_that_waited_keeps_its_json_clean(
             threading.Timer(0.6, build.go.set).start()
             result = CliRunner().invoke(main, ["runs", "--json"])
     assert result.exit_code == 0, result.stderr
-    assert len(json.loads(result.stdout)) == 1
+    assert len(json.loads(result.stdout)["runs"]) == 1
     assert "Building the runs index" in result.stderr
     conn.close()
 

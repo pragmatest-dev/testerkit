@@ -1557,8 +1557,8 @@ class InputSetValuesRequest(InputSetCellsRequest):
     over the whole window or, with `day`, one station day of it. `include` names input and output
     fields (role and name) whose value on each row's vector comes back beside the measurement.
 
-    A cell's other key fields narrow the rows to exactly that cell's: `outcome` (the
-    measurement outcome) and its limit set. Naming any of `limit_low`, `limit_high` or
+    A cell's other key fields narrow the rows to exactly that cell's: `measurement_outcome`
+    and its limit set. Naming any of `limit_low`, `limit_high` or
     `limit_comparator` (a null counts as named) matches all three exactly, NULL-safe: a
     cell with no upper limit is `limit_high: null`, a cell with no limits names all three as
     null. Naming none leaves the limit set unfiltered. The cell's attempt is
@@ -1578,7 +1578,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
     include: list[FieldRef] | None = Field(
         default=None, description="Inputs and outputs that are added to each reading."
     )
-    outcome: str | None = Field(
+    measurement_outcome: str | None = Field(
         default=None, description="Only readings with this result, such as `failed`."
     )
     limit_low: float | None = Field(
@@ -1606,6 +1606,13 @@ class InputSetValuesRequest(InputSetCellsRequest):
         """Whether the request names a limit set (any of its three fields, null included)."""
         return bool(self.model_fields_set & {"limit_low", "limit_high", "limit_comparator"})
 
+    @model_validator(mode="before")
+    @classmethod
+    def _outcome_is_renamed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "outcome" in data:
+            raise ValueError("`outcome` is now `measurement_outcome`")
+        return data
+
     @model_validator(mode="after")
     def _one_input_set_only(self) -> InputSetValuesRequest:
         if self.input_set_codes is not None:
@@ -1625,7 +1632,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
                 ("test_phase", self.test_phase is not None),
                 ("sequence_id", self.sequence_id is not None),
                 ("include_retried", self.include_retried),
-                ("outcome", self.outcome is not None),
+                ("measurement_outcome", self.measurement_outcome is not None),
                 ("limit_low / limit_high / limit_comparator", self.filters_limit_set),
             )
             if given
@@ -1780,8 +1787,9 @@ def _input_set_picked_ctes(request: InputSetValuesRequest, with_run_id: str | No
             where.append(_phase_in("r.test_phase", request.test_phase, "duckdb"))
         if request.sequence_id is not None:
             where.append(f"r.sequence_id = {_string_literal(request.sequence_id, 'duckdb')}")
-        if request.outcome is not None:
-            where.append(f"mm.measurement_outcome = {_string_literal(request.outcome, 'duckdb')}")
+        if request.measurement_outcome is not None:
+            outcome = _string_literal(request.measurement_outcome, "duckdb")
+            where.append(f"mm.measurement_outcome = {outcome}")
         if request.filters_limit_set:
             where.append(
                 f"mm.limit_low IS NOT DISTINCT FROM {_nullable_double(request.limit_low)} "

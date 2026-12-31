@@ -12,6 +12,20 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** the queries of runs, events, sessions, files and metrics are closer over the HTTP API, the AI tools and the commands ([#382](https://github.com/pragmatest-dev/testerkit/issues/382), Y144, Y218). Runs, events, sessions and files have `total`, and a `next_cursor` that reads the older entries as `cursor` with the same filters; sessions take `limit`. Events take `until`, in UTC. Runs take `since`, `until`, `profile_id` and `sequence_id` over the HTTP API and the AI tools too, and `testerkit runs` takes `--profile-id` and `--sequence-id`. Events are listed in the order they were saved. They still differ in how a command reads a date or a time without an offset (local time), in what `testerkit metrics pareto` shows, and in how many runs a command lists. What scripts and programs have to change:
+
+  | Where | Old | New |
+  |---|---|---|
+  | `testerkit runs --json` | a list | `{"runs": [...], "total": ...}` |
+  | `testerkit runs --refused --json` | a list | `{"summary": ..., "runs": [...]}` |
+  | answers of events and sessions | `count` | `total` |
+  | `GET /api/active` | had `count` | only `active_runs` |
+  | times in `testerkit runs --json` | `2026-12-25 20:41:19-07:00` | `2026-12-25T20:41:19-07:00` |
+  | `testerkit metrics pareto` | `--top` | `--top-n` |
+  | the raw readings of a cell (`input-set-values`), and `InputSetValuesRequest` | `outcome` | `measurement_outcome` |
+  | `testerkit_runs` action `get` | `{"run": {...}}`, the run's facts and its file's path | what `GET /api/runs/{run_id}` returns: the run with its steps and readings, without `run` around it and without the path |
+  | `testerkit_runs` action `get` for a run that doesn't exist | `{"run": null}` | an error, as over the HTTP API |
+
 - **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword or an old field name, passed or read, is an error that gives the new one. The rows of the metrics have the new names also in the answers of the HTTP API and the AI tools and in `--json`, where a program that reads them has to change. Saved data, requests, the column headings and the commands' options stay as they are.
 
   | Where | Old | New |

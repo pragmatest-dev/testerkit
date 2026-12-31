@@ -7,11 +7,22 @@ import json
 import click
 
 from testerkit.analysis.measurement_facets import pareto_buckets
-from testerkit.cli._common import _get_data_dir, add_renamed
+from testerkit.api.params import (
+    HostnameFilter,
+    LotFilter,
+    MetricsPeriod,
+    MetricsPhase,
+    MinSamples,
+    PartFilter,
+    ProfileFilter,
+    ReadingsOfUnit,
+    SequenceFilter,
+    TopN,
+)
+from testerkit.cli._common import _get_data_dir, add_renamed, help_of
 from testerkit.cli._time import resolve_since_until, resolve_until, utc_or_variable
 from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
-from testerkit.data._sql_helpers import NO_SEQUENCE
 from testerkit.data.measurement_text import statistic_text
 from testerkit.data.step_names import with_files
 
@@ -31,7 +42,7 @@ def _renamed(old: str, new: str, note: str = ""):
 def _base_filters(func):
     """Shared filter options for yield and gold commands."""
     func = click.option("--data-dir", default=None, help="Results directory")(func)
-    func = click.option("--test-phase", "phase", default=None, help="Test phase (or 'all')")(func)
+    func = click.option("--test-phase", "phase", default=None, help=help_of(MetricsPhase))(func)
     column = " (the run column name)"
     func = _renamed("--phase", "--test-phase", column)(func)
     func = _renamed("--part", "--uut-part-number", column)(func)
@@ -56,23 +67,15 @@ def _base_filters(func):
             "Same format as --since."
         ),
     )(func)
-    func = click.option("--uut-part-number", "part", default=None, help="Part number")(func)
+    func = click.option("--uut-part-number", "part", default=None, help=help_of(PartFilter))(func)
     func = click.option(
-        "--station-hostname",
-        "station",
-        default=None,
-        help="Station hostname (the station_hostname column)",
+        "--station-hostname", "station", default=None, help=help_of(HostnameFilter)
     )(func)
-    func = click.option("--uut-lot-number", "lot", default=None, help="UUT lot number")(func)
-    func = click.option("--profile-id", "profile", default=None, help="Test profile the run used")(
+    func = click.option("--uut-lot-number", "lot", default=None, help=help_of(LotFilter))(func)
+    func = click.option("--profile-id", "profile", default=None, help=help_of(ProfileFilter))(func)
+    func = click.option("--sequence-id", "sequence", default=None, help=help_of(SequenceFilter))(
         func
     )
-    func = click.option(
-        "--sequence-id",
-        "sequence",
-        default=None,
-        help=f"Sequence the run ran ('{NO_SEQUENCE}' for runs that have none)",
-    )(func)
     func = click.option(
         "--utc",
         "utc_mode",
@@ -128,7 +131,7 @@ add_renamed(metrics_group, "summary", "metrics yield")
     "--period",
     type=click.Choice(["day", "week", "month"]),
     default="day",
-    help="Length of time that one row covers.",
+    help=help_of(MetricsPeriod),
 )
 def metrics_yield(
     data_dir,
@@ -199,7 +202,8 @@ def metrics_yield(
 
 @metrics_group.command("pareto")
 @_base_filters
-@click.option("--top", "top_n", default=10, help="Number of top failures")
+@_renamed("--top", "--top-n")
+@click.option("--top-n", "top_n", default=10, show_default=True, help=help_of(TopN))
 @click.option(
     "--group-by",
     type=click.Choice(["part", "step", "measurement"]),
@@ -339,13 +343,13 @@ def metrics_pareto(
 
 @metrics_group.command("ppk")
 @_base_filters
-@click.option("--min-samples", default=10, help="Minimum sample count")
+@click.option("--min-samples", default=10, show_default=True, help=help_of(MinSamples))
 @click.option(
     "--readings",
     type=click.Choice(["first", "last", "all"]),
     default="first",
     show_default=True,
-    help="Which readings count when a unit was measured more than once.",
+    help=help_of(ReadingsOfUnit),
 )
 def metrics_ppk(
     data_dir,
@@ -423,7 +427,7 @@ def metrics_ppk(
     "--period",
     type=click.Choice(["day", "week", "month"]),
     default="day",
-    help="Length of time that one row covers.",
+    help=help_of(MetricsPeriod),
 )
 def metrics_trend(
     data_dir,
@@ -479,7 +483,7 @@ def metrics_trend(
     "--period",
     type=click.Choice(["day", "week", "month"]),
     default="day",
-    help="Length of time that one row covers.",
+    help=help_of(MetricsPeriod),
 )
 def metrics_retest(
     data_dir,
@@ -536,7 +540,7 @@ def metrics_retest(
     "--period",
     type=click.Choice(["day", "week", "month"]),
     default="day",
-    help="Length of time that one row covers.",
+    help=help_of(MetricsPeriod),
 )
 def metrics_time_loss(
     data_dir,
