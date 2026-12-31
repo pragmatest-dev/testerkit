@@ -11,7 +11,7 @@ Then start the operator UI and click through to the seeded run:
 In the browser:
     Runs → most recent run ("Artifact Viewing Demo") → Measurements tab
     → Artifacts section. Each row has a "View ..." button that opens
-    the captured artifact in a NiceGUI dialog.
+    the captured artifact in a NiceGUI window.
 
 What the script writes:
 

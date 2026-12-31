@@ -101,7 +101,7 @@ Show the user:
 
 <gate id="1">
 Present choices to the user via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
+Do NOT proceed until the user answers.
 Emit: <gate-result phase="1" action="approved|revised" />
 </gate>
 
@@ -151,7 +151,7 @@ Draft `tests/test_<part>.py` as the `content` of a save. Show it and the step 2.
 
 <gate id="2">
 Present choices via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
+Do NOT proceed until the user answers.
 Emit: <gate-result phase="2" action="approved|revised" />
 </gate>
 
@@ -224,7 +224,7 @@ testerkit_schema(yaml_type="sequence"). Draft the sequence (`content={...}`) fro
 
 <gate id="3">
 Present the sequence via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
+Do NOT proceed until the user answers.
 Emit: <gate-result phase="3" action="approved|revised" />
 </gate>
 
@@ -258,7 +258,7 @@ If a sequence exists (rung 2), offer to bind its limits to the characteristics: 
 
 <gate id="4">
 Present choices via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
+Do NOT proceed until the user answers.
 Emit: <gate-result phase="4" action="approved|revised" />
 </gate>
 
@@ -303,7 +303,7 @@ testerkit_schema(yaml_type="station"). Build the station with each role's `defin
 
 <gate id="5">
 Present choices via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
+Do NOT proceed until the user answers.
 Emit: <gate-result phase="5" action="approved|revised" />
 </gate>
 

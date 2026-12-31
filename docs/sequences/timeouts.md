@@ -91,7 +91,7 @@ No limit counts these:
 
 ## Timeout result
 
-Here a stand-in for the multimeter never replied to `rail`:
+Here a mock of the multimeter never replied to `rail`:
 
 ```text
 Step Results:

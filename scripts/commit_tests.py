@@ -15,7 +15,8 @@ commit, a merge on another branch included, runs:
   every test file that names the module;
 * every test file that names a changed test helper or another changed Python file, such as a
   script;
-* the docs tests, when it changes a docs page, a skill or an agent brief.
+* the docs tests, when it changes a docs page, a skill or an agent brief;
+* the naming tests, when it changes what they read: the code, the docs, an example or an editor.
 
 It never runs everything, also when it changes a ``conftest.py``, ``pyproject.toml`` or
 ``uv.lock``. A test that reaches a changed module only through another module is not chosen
@@ -43,6 +44,10 @@ DOCS_READ = (
     "tests/docs_known_drift.toml",
     "tests/dead_names.py",
 )
+
+# What NAMES_TESTS read: a word that is no longer used can come back in any of these.
+NAMES_TESTS = {"tests/test_naming.py"}
+NAMES_READ = ("src/", "docs/", "examples/", "editors/", "README.md", "CONTRIBUTING.md")
 
 # Where code decides whether a run counts (Y292): any change there runs the scan for readers that
 # decide it without the one helper.
@@ -200,6 +205,8 @@ def chosen_tests(
             chosen |= DOCS_TESTS
         if path.startswith(COUNTS_READ):
             chosen |= COUNTS_TESTS
+        if path.startswith(NAMES_READ):
+            chosen |= NAMES_TESTS
         module = _module_of(path)
         if module is not None:
             package = name.name == "__init__.py"

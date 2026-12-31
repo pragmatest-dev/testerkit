@@ -58,7 +58,7 @@ def test_rail_within_spec(dmm, verify) -> None:
 ```
 
 `dmm` comes from the mock fixtures in the `tests/conftest.py` that
-`testerkit init <name> --tier bringup` writes (`MagicMock` stand-ins for `dmm`
+`testerkit init <name> --tier bringup` writes (`MagicMock` mocks of `dmm`
 and `psu`, with `mock_instruments: true` in `testerkit.yaml`). `pytest` passes
 on that scaffold with no hardware.
 
