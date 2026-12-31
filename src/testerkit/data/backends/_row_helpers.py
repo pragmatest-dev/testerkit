@@ -127,27 +127,21 @@ _MEASUREMENT_SCALAR_FIELDS: frozenset[str] = frozenset(
 
 
 def _decode_io_map(map_value: dict | list | None) -> dict[str, Any]:
-    """Decode one query-time ``inputs_map``/``outputs_map`` VARCHAR map into a dict.
+    """Decode one query-time ``inputs_map``/``outputs_map`` into a ``{name: value}`` dict.
 
-    Shared by :meth:`RunStore.get_measurements` and
-    :meth:`StepsQuery._rows_from` / ``list_for_session``. Each call site
-    receives the map as either a plain ``dict`` (DuckDB Arrow conversion) or
-    a list of ``(key, value)`` tuples. ``None`` keys or values are skipped.
-    VARCHAR values are coerced: ``"true"``/``"false"`` → ``bool``; numeric
-    strings → ``float``.
-
-    Replaces the old merged, ``in_``/``out_``-prefixed ``dynamic_attrs`` MAP
-    decode (projection-normalization, 0.3.1) — callers now get one map per
-    role (no prefix, no split) and call this once per map.
+    Each entry holds the saved ``value_type`` and ``value_*`` fields, so a value comes back
+    with the type it was recorded with. The map is a ``dict`` or a list of ``(name, entry)``
+    pairs.
     """
     out: dict[str, Any] = {}
     if not map_value:
         return out
     pairs = map_value.items() if isinstance(map_value, dict) else map_value
-    for k, v in pairs:
-        if k is None or v is None:
+    for name, entry in pairs:
+        if name is None or entry is None:
             continue
-        out[k] = _coerce_io_map_value(v)
+        value = _io_value(entry)
+        out[name] = _as_utc(value) if isinstance(value, datetime) else value
     return out
 
 
@@ -157,27 +151,6 @@ def _decode_io_maps(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Decode a ``(inputs_map, outputs_map)`` pair into ``(inputs, outputs)`` dicts."""
     return _decode_io_map(inputs_map), _decode_io_map(outputs_map)
-
-
-def _coerce_io_map_value(v: Any) -> Any:
-    """Coerce an inputs_map/outputs_map VARCHAR value to its native Python type."""
-    if not isinstance(v, str):
-        return v
-    if v == "true":
-        return True
-    if v == "false":
-        return False
-    try:
-        number = float(v)
-        # A float rounds a whole number beyond 2**53, so that one stays an exact int.
-        # Only a text that the int gives back: "0012..." is a serial number, not that number.
-        if abs(number) >= 2**53 and v.removeprefix("-").isdigit():
-            whole = int(v)
-            if abs(whole) > 2**53 and str(whole) == v:
-                return whole
-    except ValueError:
-        return v
-    return number
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -201,33 +174,38 @@ def _io_entry(
     ``uut_pin`` carries the pin this observation belongs to (or None = all pins);
     ``source_method`` is how the value was captured (``code`` unless stated).
     """
-    value_type = observation_kind(value)
+    value_type, field, stored = typed_value(value)
     entry: dict[str, Any] = dict.fromkeys(IO_FIELDS)
     entry["name"] = name
     entry["value_type"] = value_type
     entry["unit"] = unit
     entry["uut_pin"] = uut_pin
     entry["source_method"] = source_method or DEFAULT_SOURCE_METHOD
+    entry[field] = stored
+    return entry
+
+
+def typed_value(value: Any) -> tuple[str, str, Any]:
+    """The ``value_type`` of ``value``, the ``value_*`` field that holds it, and what the field
+    holds."""
+    value_type = observation_kind(value)
     if value_type == "bool":
-        entry["value_bool"] = bool(value)
-    elif value_type == "int":
+        return value_type, "value_bool", bool(value)
+    if value_type == "int":
         number = int(value)
         # One that the 64-bit column can't hold is written as its digits (Y342).
         if fits_int64(number):
-            entry["value_int"] = number
-        else:
-            entry["value_str"] = str(number)
-    elif value_type == "float":
-        entry["value_float"] = float(value)
-    elif value_type == "datetime":
-        entry["value_datetime"] = _as_utc(value)
-    elif value_type in ("str", "uri"):
-        entry["value_str"] = str(value)
-    elif is_json_kind(value_type):
-        entry["value_json"] = dumps_numbers(value, default=str)
-    else:  # other:*
-        entry["value_str"] = repr(value)
-    return entry
+            return value_type, "value_int", number
+        return value_type, "value_str", str(number)
+    if value_type == "float":
+        return value_type, "value_float", float(value)
+    if value_type == "datetime":
+        return value_type, "value_datetime", _as_utc(value)
+    if value_type in ("str", "uri"):
+        return value_type, "value_str", str(value)
+    if is_json_kind(value_type):
+        return value_type, "value_json", dumps_numbers(value, default=str)
+    return value_type, "value_str", repr(value)  # other:*
 
 
 def encode_io_structs(

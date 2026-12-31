@@ -133,7 +133,8 @@ def test_a_person_reads_a_stored_list_as_words_never_the_wrapping() -> None:
     )
     with duckdb.connect() as db:
         db.execute(table, [stored])
-        assert db.execute(rows).fetchall() == [(1, {"x": plain_json(stored)})]
+        [(_, entries)] = db.execute(rows).fetchall()
+        assert entries["x"]["value_json"] == stored
     catalog = json.dumps([{"name": "x", "value_type": "list", "value_json": stored}])
     row = InputSetsCatalogRow.model_construct(input_set_code="c", input_set=catalog)
     assert parse_input_set(row).values == {"x": plain_json(stored)}
