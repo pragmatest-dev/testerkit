@@ -237,13 +237,10 @@ def _event_file(
 def _sweep(monkeypatch, root: Path, events: _Events, *opened: EventBase) -> list[str | None]:
     """One sweep by a runs daemon that was sent *opened* and no end; every process is dead."""
 
-    def no_such_process(pid: int, sig: int) -> None:
-        raise ProcessLookupError
-
     pool = AccumulatorPool()
     for event in opened:
         _dispatch(pool, event)
-    monkeypatch.setattr("os.kill", no_such_process)
+    monkeypatch.setattr("psutil.pid_exists", lambda pid: False)
     _sweep_once(events, pool, root, orphan_timeout=3600)
     return [e.outcome for e in events.emitted if isinstance(e, RunEnded)]
 

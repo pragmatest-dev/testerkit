@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -27,6 +28,7 @@ from testerkit.data._daemon_lifecycle import (
     DaemonManager,
     MaintenanceTimeout,
     _installed_version,
+    _pid_alive,
     _still_running,
     maintenance_marker,
     write_state_atomic,
@@ -292,14 +294,27 @@ def test_acquire_gives_up_after_the_bound_naming_the_cause(
     thread.join()
 
 
+def test_pid_alive_checks_the_current_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    def unexpected_signal(pid: int, sig: int) -> None:
+        pytest.fail(f"liveness check sent signal {sig} to {pid}")
+
+    # On POSIX psutil can safely use kill(pid, 0). On Windows that sends CTRL_C_EVENT.
+    if sys.platform == "win32":
+        monkeypatch.setattr(os, "kill", unexpected_signal)
+    assert _pid_alive(os.getpid())
+    assert not _pid_alive(0)
+    assert not _pid_alive(1 << 100)
+
+
 def test_a_marker_from_a_dead_process_is_ignored_and_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(_daemon_lifecycle, "_LOCK_TIMEOUT", 0.2)
     monkeypatch.setattr(_daemon_lifecycle, "_STARTING_WAIT", 0.2)
     mgr = _AcquirableManager(tmp_path)
-    dead = subprocess.Popen(["true"])
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
     dead.wait()
+    assert not _pid_alive(dead.pid)
     marker = tmp_path / _daemon_lifecycle._MAINTENANCE_NAME
     write_state_atomic(marker, {"pid": dead.pid, "started": time.time(), "what": "old"})
     thread = _hold_lock(mgr, 1.0, marker=False)

@@ -72,7 +72,7 @@ from testerkit.data._accumulator_pool import (
     OverlayDelta,
     typed_from_dict,
 )
-from testerkit.data._daemon_lifecycle import _installed_version
+from testerkit.data._daemon_lifecycle import _check_pid_liveness, _installed_version
 from testerkit.data._duckdb_flight_server import (
     DuckDBFlightServer,
     shutdown_flight_server_in_daemon,
@@ -4171,19 +4171,6 @@ def _events_daemon_alive(events_dir: Path) -> bool:
     (post-spawn), so it has no need to bring the events daemon up itself.
     """
     return DuckDBDaemonManager(events_dir).running() is not None
-
-
-def _check_pid_liveness(pid: int) -> bool | None:
-    """``True`` if pid exists, ``False`` if not, ``None`` if we can't tell."""
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return None
 
 
 # How often the runs daemon looks for runs whose process is gone. One look reads the open
