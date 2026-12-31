@@ -1312,7 +1312,8 @@ def _read_session_files(
     server: DuckDBFlightServer, cur: duckdb.DuckDBPyConnection, events_dir: Path, session_id: str
 ) -> bool:
     """:func:`_read_event_files` for every event file of one session."""
-    return _read_event_files(server, cur, sorted(events_dir.glob(f"*/{session_id}-*.arrow")))
+    paths = sorted(events_dir.glob(f"*/{session_id}-*.arrow"), key=event_file_order)
+    return _read_event_files(server, cur, paths)
 
 
 _INDEX_ID_KEY = "index_id"

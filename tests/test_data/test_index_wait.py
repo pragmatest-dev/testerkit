@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import io
 import json
-import os
 import socket
 import sys
 import threading
@@ -396,8 +395,6 @@ def test_a_run_is_not_recovered_from_a_half_built_events_index(
         log.emit(StepStarted(**ids, **step))
         log.emit(StepEnded(**ids, **step, outcome=outcome))
     log.close()  # no run.ended: the process was killed
-    for path in events_dir.rglob("*.arrow"):
-        path.rename(path.with_name(path.name.replace(f"-{os.getpid()}", f"-{dead}")))
 
     index = duckdb.connect()
     events_daemon._ensure_schema(index)

@@ -544,7 +544,7 @@ Emitted when an operator prompt is shown, pausing test execution.
 
 See [Events](../data/events.md).
 
-An event file is an Arrow IPC stream named `{session_id}-{pid}.arrow`, with `_0001` and up on later parts; `json` holds the whole event.
+An event file is an Arrow IPC stream named `{session_id}-{writer8}_{n}.arrow`: `writer8` stands for the writer, and `n` counts its files from 0. `json` holds the whole event.
 
 | Column | Type |
 |---|---|

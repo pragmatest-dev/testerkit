@@ -219,13 +219,9 @@ class _Events:
 DEAD_PID = 4242
 
 
-def _event_file(
-    monkeypatch, root: Path, session_id: UUID, *batches: list[EventBase], pid: int = DEAD_PID
-) -> Path:
-    """The event file the process *pid* wrote: one batch per list, one writer per call."""
-    with monkeypatch.context() as patch:
-        patch.setattr("os.getpid", lambda: pid)
-        log = EventLog(root, session_id)
+def _event_file(root: Path, session_id: UUID, *batches: list[EventBase]) -> Path:
+    """The event file one writer wrote: one batch per list."""
+    log = EventLog(root, session_id)
     for batch in batches:
         for event in batch:
             log.emit(event)
@@ -258,7 +254,7 @@ def _opened(session_id: UUID, run_id: UUID) -> list[EventBase]:
 
 @pytest.mark.parametrize(
     "case",
-    ["no end", "not read yet", "no file", "end on disk", "end in an earlier segment",
+    ["no end", "not read yet", "no file", "end on disk", "end in an earlier file",
      "end before a torn tail", "another session's end", "second writer's end", "still reading"],
 )  # fmt: skip
 def test_the_sweep_ends_only_a_run_whose_files_are_read_and_hold_no_end(
@@ -270,17 +266,19 @@ def test_the_sweep_ends_only_a_run_whose_files_are_read_and_hold_no_end(
     events = _Events(reads=case != "not read yet")
 
     def write(*batches: list[EventBase], sid: UUID = session_id) -> Path:
-        return _event_file(monkeypatch, tmp_path, sid, *batches)
+        return _event_file(tmp_path, sid, *batches)
 
     events.read_all = case != "still reading"
     if case in ("no end", "not read yet", "still reading"):
         write(opened)
     elif case == "end on disk":
         write([*opened, end])
-    elif case == "end in an earlier segment":
-        first = write([end])
-        first.rename(first.with_name(f"{first.stem}_0001.arrow"))
-        write(opened)
+    elif case == "end in an earlier file":
+        log = EventLog(tmp_path, session_id)
+        log.emit_and_release(end)
+        for event in opened:
+            log.emit(event)
+        log.close()
     elif case == "end before a torn tail":
         path = write([*opened, end], _opened(session_id, uuid4()))
         path.write_bytes(path.read_bytes()[:-400])  # cut inside the second batch's body
@@ -289,11 +287,9 @@ def test_the_sweep_ends_only_a_run_whose_files_are_read_and_hold_no_end(
     elif case == "another session's end":
         write(opened)
         write([end], sid=uuid4())
-    elif case == "second writer's end":  # two writers of one process share its file name
-        first = write(opened)
-        first.rename(first.with_name(f"{first.stem}_0001.arrow"))
+    elif case == "second writer's end":
+        write(opened)
         write([end])
-
     aborts = case in ("no end", "no file", "another session's end")
     assert _sweep(monkeypatch, tmp_path, events, *opened) == (["aborted"] if aborts else [])
     assert all(str(session_id) in path.name for path in events.asked)
@@ -318,7 +314,7 @@ def test_a_replayed_run_is_not_judged_by_a_pid_that_may_be_reused(tmp_path: Path
     session_id, run_id = uuid4(), uuid4()
     [_, started] = _opened(session_id, run_id)
     end = RunEnded(session_id=session_id, run_id=run_id, outcome="passed")
-    path = _event_file(monkeypatch, tmp_path, session_id, [started, end])
+    path = _event_file(tmp_path, session_id, [started, end])
     pool = AccumulatorPool()
     _dispatch(pool, started)
 
@@ -335,7 +331,7 @@ def test_the_events_daemon_reads_named_files_and_reports_the_rows_it_added(
     tmp_path: Path, monkeypatch, sealed: bool
 ):
     session_id, run_id = uuid4(), uuid4()
-    path = _event_file(monkeypatch, tmp_path, session_id, _opened(session_id, run_id))
+    path = _event_file(tmp_path, session_id, _opened(session_id, run_id))
     conn = duckdb.connect()
     _ensure_schema(conn)
     if sealed:  # these rows are late and left out; the file still counts as read
@@ -375,7 +371,7 @@ def test_a_killed_run_ends_at_the_next_sweep(tmp_path: Path, monkeypatch, case: 
     # restarted runs daemon is replayed the run's rows and no session.started (#121).
     session_id, run_id = uuid4(), uuid4()
     opened = _opened(session_id, run_id)
-    _event_file(monkeypatch, tmp_path, session_id, opened)
+    _event_file(tmp_path, session_id, opened)
     seen = opened[1:]
     if case == "session ended first":
         seen = [*opened, SessionEnded(session_id=session_id, derived=True)]
