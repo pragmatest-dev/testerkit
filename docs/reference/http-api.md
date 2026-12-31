@@ -42,7 +42,7 @@ Scan for connected instruments across all protocols.
 |---|---|---|---|---|---|
 | <a id="protocols"></a>`protocols` | query | list of string |  |  | Kind of connection to search, such as `visa`; repeat it for several, left out all are searched. |
 
-Returns: an object with `success`, `count`, `protocols_scanned`, `available_protocols`, `resources`.
+Returns: an object with `success`, `count`, `protocols_scanned`, `available_protocols`, `resources`, `problems`.
 
 ### `GET /api/enum-reference`
 

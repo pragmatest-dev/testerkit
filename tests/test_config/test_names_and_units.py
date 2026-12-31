@@ -11,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError, ConfigWarning
+from testerkit.execution.limits import limit_in_unit
 from testerkit.models import capability
 from testerkit.models.capability import Capability, SpecBand, band_matches
 from testerkit.models.names_and_units import (
@@ -24,6 +25,7 @@ from testerkit.models.names_and_units import (
     project_names_and_units,
     resolve_unit,
 )
+from testerkit.models.test_config import Limit
 from testerkit.store import load_catalog_entry, load_names_and_units, load_part
 from testerkit.ui.pages.designer.matching import _unit_scale_factor
 
@@ -302,3 +304,43 @@ def test_shipped_definitions_and_examples_load_without_a_warning() -> None:
                 load_catalog_entry(path)
             else:
                 load_part(path)
+
+
+@pytest.mark.parametrize(
+    ("written", "symbol", "quantity"),
+    [
+        ("%/V", "%/V", "ratio_per_voltage"),
+        ("%/A", "%/A", "ratio_per_current"),
+        ("%/°C", "%/degC", "ratio_per_temperature"),
+        ("%/degC", "%/degC", "ratio_per_temperature"),
+        ("ppm/°C", "ppm/degC", "ratio_per_temperature"),
+        ("ppm/degC", "ppm/degC", "ratio_per_temperature"),
+    ],
+)
+def test_the_regulation_and_coefficient_units(written: str, symbol: str, quantity: str) -> None:
+    unit = resolve_unit(written, get_names_and_units())
+    assert (unit.symbol, unit.quantity) == (symbol, quantity)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("%/V", "%/A"), ("%/V", "%"), ("%/A", "%"), ("%/degC", "%"), ("%/degC", "ppm/degC")],
+)
+def test_a_regulation_unit_converts_into_no_other(first: str, second: str) -> None:
+    with pytest.raises(ConfigError):
+        convert(Decimal(1), first, second, get_names_and_units())
+
+
+def test_a_part_in_percent_per_volt_loads_and_its_limit_judges(tmp_path: Path) -> None:
+    path = tmp_path / "ldo.yaml"
+    path.write_text(
+        "name: LDO\npins:\n  VOUT: {designator: '1'}\ncharacteristics:\n  line_regulation:\n"
+        "    direction: output\n    function: dc_voltage\n    unit: '%/V'\n    pin: VOUT\n"
+        "    bands:\n      - high: 0.01\n"
+    )
+    assert load_part(path).characteristics["line_regulation"].unit == "%/V"
+
+    drift = Limit(high=50, unit="ppm/degC")
+    assert limit_in_unit(drift, "ppm/°C").high == 50
+    with pytest.raises(ConfigError):
+        limit_in_unit(drift, "%/degC")

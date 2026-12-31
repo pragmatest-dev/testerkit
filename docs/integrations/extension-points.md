@@ -56,7 +56,7 @@ For a [test fixture](../fixtures/fixtures.md) that can identify itself, for exam
 testerkit discover --protocol loadbox
 ```
 
-If the plugin's `discover` or `get_info` raises an error, the scan says `No instruments found`.
+If the plugin's `discover` raises an `ImportError`, the scan says `Not searched.` and the error's text, so name the missing package and the command that installs it there. If `get_info` raises one, the scan lists what was found as `could not identify`, then says `Not identified.` and the text. After another error in either, it says `No instruments found`.
 
 ## Driver libraries
 

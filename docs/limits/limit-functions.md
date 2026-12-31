@@ -43,7 +43,7 @@ Measurements:
 
 `callable` works on a step, at the top of a sequence, in a [profile](../profiles/profiles.md), in the marker on a test, and in a band. A limit in the `verify` call can't have it; there, call your function yourself.
 
-pytest finds `limits.py` because it adds the folder of `conftest.py` to [Python's search path](https://docs.pytest.org/en/stable/explanation/pythonpath.html#import-modes).
+`limits.py` is found because the [project folder is importable](../stations/drivers.md#driver-path).
 
 ## Signature
 

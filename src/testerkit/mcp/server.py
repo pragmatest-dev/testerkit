@@ -569,7 +569,9 @@ def create_mcp_server() -> FastMCP:
         (VISA, NI, serial, and any registered custom protocols).
 
         Returns:
-            List of discovered resources with addresses, identity, and protocol.
+            List of discovered resources with addresses, identity, and protocol. ``problems``
+            names each protocol that could not search (a missing package) and how to install it:
+            no result from such a protocol does not mean no instrument.
         """
         return _marked(discover_tool(protocols))
 

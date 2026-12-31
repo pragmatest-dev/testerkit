@@ -667,73 +667,7 @@ class TestDesignerAutoSuggest:
             char_by_pin={},
             part=None,
             instruments=instruments,
-            uut_pins={"TP_VOUT": {"designator": "TP2", "net": "VOUT", "type": "signal"}},
         )
         # Without characteristics, all channels are returned
         assert "psu:1" in compatible
         assert "dmm:1" in compatible
-
-    def test_ground_pin_gets_lo_channels(self):
-        """Ground pins should get all channels as compatible (for LO terminal wiring)."""
-        from testerkit.ui.pages.designer.matching import get_compatible_channels_for_pin
-
-        instruments = self._make_instruments()
-
-        compatible = get_compatible_channels_for_pin(
-            pin_key="J1_GND",
-            char_by_pin={},
-            part=None,
-            instruments=instruments,
-            uut_pins={"J1_GND": {"designator": "J1.2", "net": "GND", "type": "ground"}},
-        )
-        assert "psu:1" in compatible
-        assert "dmm:1" in compatible
-
-    def test_auto_match_wires_a_ground_pin_to_an_instrument_lo_terminal(self):
-        """A pin of type ground is wired to the LO terminal of the instrument that
-        serves the signal pin on the same connector."""
-        from testerkit.ui.pages.designer.matching import auto_suggest_connections
-
-        suggestions = auto_suggest_connections(
-            uut_pins={
-                "J1_VOUT": {"designator": "J1.1", "net": "VOUT", "type": "signal"},
-                "J1_GND": {"designator": "J1.2", "net": "GND", "type": "ground"},
-            },
-            char_by_pin={},
-            part=None,
-            instruments=self._make_instruments(),
-            existing={
-                "j1_vout_dmm_1": {
-                    "uut_pin": "J1_VOUT",
-                    "instrument": "dmm",
-                    "channel": "1",
-                    "terminal": "hi",
-                }
-            },
-        )
-
-        wired = [(s["uut_pin"], s["instrument"], s["channel"], s["terminal"]) for s in suggestions]
-        assert wired == [("J1_GND", "dmm", "1", "lo")]
-
-    def test_auto_match_does_not_treat_a_signal_pin_as_ground(self):
-        from testerkit.ui.pages.designer.matching import auto_suggest_connections
-
-        suggestions = auto_suggest_connections(
-            uut_pins={
-                "J1_VOUT": {"designator": "J1.1", "net": "VOUT", "type": "signal"},
-                "J1_AUX": {"designator": "J1.3", "net": "AUX", "type": "signal"},
-            },
-            char_by_pin={},
-            part=None,
-            instruments=self._make_instruments(),
-            existing={
-                "j1_vout_dmm_1": {
-                    "uut_pin": "J1_VOUT",
-                    "instrument": "dmm",
-                    "channel": "1",
-                    "terminal": "hi",
-                }
-            },
-        )
-
-        assert suggestions == []

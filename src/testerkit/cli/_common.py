@@ -13,7 +13,9 @@ from typing import Any, Protocol, TypeVar
 import click
 
 from testerkit.config_errors import ConfigError
+from testerkit.models.names_and_units import find_project_root, project_folder
 from testerkit.store import definition_snapshot
+from testerkit.utils.paths import make_importable
 
 _T = TypeVar("_T")
 _Command = TypeVar("_Command", bound=Callable[..., Any] | click.Command)
@@ -201,13 +203,21 @@ def _get_data_dir(data_dir):
     return str(resolve_data_dir(data_dir))
 
 
-def add_pytest_pythonpath(start: Path | None = None) -> None:
-    """Import what ``pytest`` imports: add its ``pythonpath`` setting to ``sys.path``.
+def add_import_folders(start: Path | None = None) -> None:
+    """Import what a test run imports: pytest's ``pythonpath`` setting, and behind everything
+    else the project folder.
 
     A project's drivers and helper modules are then importable by every command, not only
-    in a test run. The configuration file is found as pytest finds it, from the current
-    folder upwards.
+    in a test run.
     """
+    _add_pytest_pythonpath(start)
+    if folder := find_project_root(start) if start else project_folder():
+        make_importable(folder)
+
+
+def _add_pytest_pythonpath(start: Path | None) -> None:
+    """Add pytest's ``pythonpath`` setting to ``sys.path``. The configuration file is found
+    as pytest finds it, from the current folder upwards."""
     here = (start or Path.cwd()).resolve()
     for folder in (here, *here.parents):
         options = _pytest_options(folder)

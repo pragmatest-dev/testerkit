@@ -14,7 +14,7 @@ Claims:
 - a loop uses pin and pins only: src/testerkit/execution/connections.py, _resolve_chars_to_connections
 - a connection serves pins with the same net: src/testerkit/models/test_config.py, FixtureDefinition.connection_for_pin
 - a wrong pin in a fixture: src/testerkit/store.py, check_fixture_fit
-- types: src/testerkit/ui/pages/designer/matching.py, get_compatible_channels_for_pin; no reader in a run
+- types: no reader in a run, and none in src/testerkit/ui/pages/designer
 - the designator is saved for a reading named after a characteristic: src/testerkit/parts/context.py, PartContext.get_pin_info (no issue yet)
 Runs (a copy of examples/06-station-instruments, instruments simulated):
 - a misspelled pin: validate OK, errored with a loop, passed without one

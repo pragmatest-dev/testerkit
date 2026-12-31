@@ -42,6 +42,7 @@ from testerkit.models.asset import AssetKind, AssetRole, FixtureAssetSite
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.config_problem import ConfigProblem, FileWarning
 from testerkit.models.definition_files import DefinitionFiles
+from testerkit.models.instrument import SearchProblem
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry
 from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
@@ -610,6 +611,10 @@ class DiscoverResponse(BaseModel):
     protocols_scanned: list[str]
     available_protocols: list[str]
     resources: list[DiscoveredResource]
+    problems: dict[str, SearchProblem] = Field(
+        default_factory=dict,
+        description="Each protocol that could not search, or not search everything, and why.",
+    )
 
 
 class OpenEntityResponse(BaseModel):

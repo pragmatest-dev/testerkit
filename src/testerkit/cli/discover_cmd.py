@@ -9,6 +9,21 @@ import click
 from testerkit.cli._common import _format_instrument
 from testerkit.cli._setup import known_protocols
 from testerkit.cli.root import main
+from testerkit.models.instrument import SearchProblem
+
+
+def _echo_problem(proto: str, problem: SearchProblem | None) -> None:
+    if problem:
+        click.echo(f"{proto.upper()}: {problem.message}")
+
+
+def _echo_nothing_found(proto: str, problem: SearchProblem | None) -> None:
+    """The lines of a source that lists nothing: "No instruments found" only after a search."""
+    if problem and not problem.searched:
+        click.echo(f"\n{proto.upper()}: {problem.message}")
+        return
+    click.echo(f"\n{proto.upper()}: No instruments found")
+    _echo_problem(proto, problem)
 
 
 @main.command()
@@ -46,7 +61,6 @@ def discover(
     """
     from testerkit.instruments.discovery import discover as do_discover
     from testerkit.instruments.discovery import discover_and_identify
-    from testerkit.instruments.visa_library import visa_library_problem
 
     # Determine which protocols to scan
     chosen = list(protocols) or None
@@ -62,13 +76,15 @@ def discover(
     if not as_json:
         click.echo("Scanning for instruments...")
 
-    results = discover_and_identify(chosen) if identify else do_discover(chosen)
-    no_library = None
-    if "visa" in results and not results["visa"]:
-        no_library = visa_library_problem()
-    empty = {"visa": no_library} if no_library else {}
-    if as_json and no_library:
-        click.echo(f"VISA: {no_library}", err=True)
+    problems: dict[str, SearchProblem] = {}
+    if identify:
+        results = discover_and_identify(chosen, problems=problems)
+    else:
+        results = do_discover(chosen, problems=problems)
+    # stdout holds the protocols' results alone.
+    if as_json:
+        for proto, problem in problems.items():
+            click.echo(f"{proto.upper()}: {problem.message}", err=True)
 
     if identify:
         if as_json:
@@ -81,7 +97,7 @@ def discover(
 
         for proto, items in results.items():
             if not items:
-                click.echo(f"\n{proto.upper()}: {empty.get(proto, 'No instruments found')}")
+                _echo_nothing_found(proto, problems.get(proto))
                 continue
 
             click.echo(f"\n{proto.upper()}: Found {len(items)} instrument(s)")
@@ -89,6 +105,7 @@ def discover(
 
             for resource, info in items:
                 click.echo(f"  {_format_instrument(resource, info)}")
+            _echo_problem(proto, problems.get(proto))
     else:
         if as_json:
             click.echo(json.dumps(results, indent=2, default=str))
@@ -96,7 +113,7 @@ def discover(
 
         for proto, resources in results.items():
             if not resources:
-                click.echo(f"\n{proto.upper()}: {empty.get(proto, 'No instruments found')}")
+                _echo_nothing_found(proto, problems.get(proto))
                 continue
 
             click.echo(f"\n{proto.upper()}: Found {len(resources)} instrument(s)")
@@ -104,5 +121,6 @@ def discover(
 
             for resource in resources:
                 click.echo(f"  {resource}")
+            _echo_problem(proto, problems.get(proto))
 
     click.echo("\nNext: testerkit station setup")

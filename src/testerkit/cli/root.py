@@ -7,7 +7,7 @@ from typing import Any
 import click
 
 from testerkit import __version__
-from testerkit.cli._common import add_pytest_pythonpath
+from testerkit.cli._common import add_import_folders
 from testerkit.config_errors import ConfigError
 from testerkit.data.index_wait import COMMAND, IndexNotReadyError, using
 
@@ -30,4 +30,4 @@ class _ConfigAwareGroup(click.Group):
 @click.version_option(version=__version__, prog_name="testerkit")
 def main():
     """TesterKit hardware test platform."""
-    add_pytest_pythonpath()
+    add_import_folders()
