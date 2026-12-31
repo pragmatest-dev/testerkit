@@ -604,6 +604,18 @@ def _prototype(values: list[Any]) -> Any:
 
 # Arrow schemas — minimal columns, no per-row metadata duplication.
 
+#: TesterKit's own columns in a channel file. A record's fields are inside ``value``.
+OWN_COLUMNS = frozenset(
+    {
+        "received_at",
+        "sampled_at",
+        "driver_method",
+        "session_id",
+        "sample_interval_seconds",
+        "sample_offset",
+    }
+)
+
 
 def _infer_field_type(value: object) -> pa.DataType:
     """Infer an Arrow data type from a Python value.
@@ -722,7 +734,9 @@ def _infer_schema(value: object) -> pa.Schema:
     - list/tuple → ``received_at`` + ``sampled_at`` + ``value``
       (typed ``list<leaf>``) + ``sample_interval_seconds`` (inner spacing)
     - numpy array → same as list (typed via numpy dtype)
-    - dict → ``received_at`` + ``sampled_at`` + per-key columns
+    - dict → ``received_at`` + ``sampled_at`` + per-key columns. This is
+      how a list and its spacing get their columns; a record a user writes
+      is saved whole in ``value`` (:func:`_with_record_fields`)
     - tuple ``([items], dt)`` is a legacy waveform, converted before
       calling this
 
@@ -763,21 +777,44 @@ def _infer_schema(value: object) -> pa.Schema:
     return pa.schema(fields)
 
 
-def _with_record_fields(schema: pa.Schema, value: dict) -> pa.Schema:
-    """The schema of a record channel with the fields of ``value`` too: a new field is added, and
-    one that has only been empty takes its type. The other fields keep theirs."""
-    for field in _infer_schema(value):
-        index = schema.get_field_index(field.name)
-        if index < 0:
-            schema = schema.insert(schema.get_field_index("driver_method"), field)
-        elif pa.types.is_null(schema.field(index).type):
-            schema = schema.set(index, field)
-    return schema
+def _with_record_fields(schema: pa.Schema | None, record: dict) -> pa.Schema:
+    """The schema of a record channel, whose ``value`` is a struct, with the fields of ``record``
+    too: a new field is added, and one that has only been empty takes its type. The other fields
+    keep theirs. ``None`` gives the schema of a new channel."""
+    current: pa.Schema = _infer_schema(0.0) if schema is None else schema
+    old = None if schema is None else current.field("value").type
+    fields = {f.name: f for f in old or []}
+    for name, value in record.items():
+        have = fields.get(name)
+        if have is None or pa.types.is_null(have.type):
+            # An empty value says nothing about the field's type: a later one gives it.
+            field_type = pa.null() if value is None else _infer_field_type(value)
+            fields[name] = pa.field(name, field_type)
+    struct = pa.struct(list(fields.values()))
+    if struct == old:
+        return current
+    return current.set(current.get_field_index("value"), pa.field("value", struct))
+
+
+def is_struct_segment(schema: pa.Schema) -> bool:
+    """Whether a segment holds each record whole, as a struct in ``value``. Record files saved
+    before that have a column for each field."""
+    return "value" in schema.names and pa.types.is_struct(schema.field("value").type)
+
+
+def struct_rows(column: pa.ChunkedArray) -> list[dict[str, Any]]:
+    """The records of a struct column. Built from the columns of its fields, which is much
+    faster than ``to_pylist`` on the struct when records have many fields."""
+    names = [f.name for f in column.type]
+    if not names:
+        return [{} for _ in range(len(column))]
+    columns = [c.to_pylist() for c in column.flatten()]
+    return [dict(zip(names, row, strict=True)) for row in zip(*columns, strict=True)]
 
 
 def is_record_segment(schema: pa.Schema) -> bool:
-    """Whether a segment holds records, whose columns are their fields. One of them can be
-    called ``value``."""
+    """Whether a segment holds records. In a file with a column for each field, one of them can
+    be called ``value``."""
     descriptor = (schema.metadata or {}).get(b"testerkit.channel_descriptor")
     if descriptor:
         return json.loads(descriptor).get("value_type") == "dict"

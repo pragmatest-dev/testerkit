@@ -56,6 +56,8 @@ for row in table.to_pylist():
 
 `instrument_role="dmm"` selects the readings that TesterKit recorded from the multimeter. The example's script also writes each reading to `dmm.voltage` itself, as a [second stream](channels.md#stream-identity). Without the filter you get both, and each reading twice. The times are in the computer's local time.
 
+In a channel of [records](channels.md#record-fields), `value` is the whole dict, so one field is `row["value"]["volts"]`.
+
 | Argument | What you get |
 |---|---|
 | `last_n` | the latest samples |

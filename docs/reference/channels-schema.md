@@ -66,8 +66,57 @@ The [kind](../data/channels.md#sample-kinds) of the signal decides the type of `
 | bool | `value`: bool |
 | text | `value`: string |
 | list | `value`: a list of one of these types, and `sample_interval_seconds` |
-| dict | no `value`; one column for each named value |
+| dict | `value`: a struct with one field for each named value of the record |
 
-A record with a new field starts a new file with one more column, and the files before it don't change. A field that a record left out is null. A field that has only been empty so far has the Arrow type `null`.
+A dict sample is a record. It is one [struct](https://arrow.apache.org/docs/python/data.html#struct-arrays) in `value`, so a field can have any name, also the name of another column, such as `session_id`. A record with a new field starts a new file whose struct has one more field, and the files before it don't change. A field that a record left out is null. A field that has only been empty so far has the Arrow type `null`.
+
+This script reads a channel of records, here `psu.status`, whose samples are such as `{"volts": 5.0, "amps": 0.2, "session_id": "A7"}`. Here `session_id` is a field of the record, apart from the column of that name:
+
+```python
+# scripts/read_record_file.py
+from pathlib import Path
+
+import pyarrow as pa
+
+path = sorted(Path("data/channels").glob("*/psu.status*.arrow"))[0]
+
+with pa.ipc.open_stream(path) as reader:
+    table = reader.read_all()
+
+value = table["value"].combine_chunks()
+print(value.field("volts").to_pylist())
+print(value.field("session_id").to_pylist())
+```
+
+```text
+[5.0, 5.1]
+['A7', 'A7']
+```
+
+With [Polars](https://docs.pola.rs/), installed separately, take a field out of the struct with `struct.field`:
+
+```python
+# scripts/read_record_file_polars.py
+from pathlib import Path
+
+import polars as pl
+
+path = sorted(Path("data/channels").glob("*/psu.status*.arrow"))[0]
+
+df = pl.read_ipc_stream(path)
+print(df.select(pl.col("value").struct.field("volts")))
+```
+
+```text
+shape: (2, 1)
+┌───────┐
+│ volts │
+│ ---   │
+│ f64   │
+╞═══════╡
+│ 5.0   │
+│ 5.1   │
+└───────┘
+```
 
 The first sample fixes the type for the session, with one exception: when the first float arrives in a signal of integers, the files that follow hold `double`. One session can then have `int64` files followed by `double` files.

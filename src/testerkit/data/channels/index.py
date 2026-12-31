@@ -37,6 +37,7 @@ from testerkit.data._catalog_keys import (
 )
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data.channels.models import (
+    OWN_COLUMNS,
     SEGMENT_STEM_RE,
     ChannelDescriptor,
     ChannelKind,
@@ -47,7 +48,9 @@ from testerkit.data.channels.models import (
     channel_kind,
     encode_value,
     is_record_segment,
+    is_struct_segment,
     parse_channel_kind,
+    struct_rows,
     wiring_tag,
 )
 from testerkit.data.channels.window import decode_value_column, dedup_on_sample_offset, m4_table
@@ -196,17 +199,6 @@ class ChannelIndex:
     parameter. Owns the index connection, the incremental scan ledger, the
     per-(channel, session) registry, and the live-row pending buffer.
     """
-
-    _INDEX_ENVELOPE = frozenset(
-        {
-            "received_at",
-            "sampled_at",
-            "driver_method",
-            "session_id",
-            "sample_interval_seconds",
-            "sample_offset",
-        }
-    )
 
     _INDEX_ARROW_SCHEMA = pa.schema(
         [
@@ -731,16 +723,23 @@ class ChannelIndex:
 
         ``channel_id`` comes from the filename (segments don't store it);
         ``session_id`` from the row column. Scalar/array rows carry a
-        ``value`` column; records fold their non-envelope columns
-        back into one JSON object.
+        ``value`` column, and so does a record, as a struct. A record saved
+        with a column for each field is folded back into one JSON object.
         """
         out: list[dict[str, Any]] = []
         record = is_record_segment(table.schema)
-        columns = record_columns(table.schema, cls._INDEX_ENVELOPE)
+        columns = record_columns(table.schema, OWN_COLUMNS)
         method = columns.method if record else "driver_method"
         interval = columns.interval if record else "sample_interval_seconds"
-        for r in table.to_pylist():
-            payload = {name: r[name] for name in columns.fields} if record else r["value"]
+        records = None
+        if is_struct_segment(table.schema):
+            records = struct_rows(table.column("value"))
+            table = table.drop_columns(["value"])
+        for at, r in enumerate(table.to_pylist()):
+            if records is not None:
+                payload = records[at]
+            else:
+                payload = {name: r[name] for name in columns.fields} if record else r["value"]
             out.append(
                 {
                     "channel_id": channel_id,

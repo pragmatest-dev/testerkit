@@ -399,7 +399,7 @@ observe("eye_diagram", XYData(x=time_offsets, y=voltage_samples))
 | Real-time correlated streams from two instruments | A — two channels |
 | Pre-computed lookup tables / calibration curves | B — model / numpy → FileStore (or station YAML if static) |
 
-**Why not add struct/composite types to ChannelStore?** Two parallel channels preserve independent live subscribability AND keep ChannelStore's schema simple ("typed scalars and arrays of primitives" — see build item 14). Forcing per-row structs would mean every consumer needs per-channel schema awareness for the composite case. Two channels are simpler to subscribe to, aggregate, and reason about. Composite-as-one-artifact belongs in FileStore.
+**Why not use composite types for paired streams in ChannelStore?** Two parallel channels preserve independent live subscribability AND keep each channel's schema simple ("typed scalars and arrays of primitives" — see build item 14). A record a user writes (a dict) is saved as one struct column, `value`, so its field names never meet TesterKit's own columns; its fields are those primitives and lists. A consumer of a composite needs per-channel schema awareness. Two channels are simpler to subscribe to, aggregate, and reason about. Composite-as-one-artifact belongs in FileStore.
 
 **Industry precedent** — same shape choices:
 
@@ -462,7 +462,7 @@ Use cases for non-float channels:
 - **Boolean indicators** — `scalar:bool` (fault active, lid open, ready signal)
 - **Counter values** — `scalar:int` (preserves int semantics; no float-truncation hazard)
 
-ChannelStore explicitly **does not** support composite/struct values per row (no `pa.struct<...>`, no native complex). For paired streams (XY, complex), use two related channels (Pattern A in §4). For composite captures, use `XYData` / numpy → FileStore (Pattern B in §4). This keeps ChannelStore simple and uniformly typed.
+ChannelStore **does not** support nested composites or native complex values: the one struct it writes is a record, whose fields can't be dicts. For paired streams (XY, complex), use two related channels (Pattern A in §4). For composite captures, use `XYData` / numpy → FileStore (Pattern B in §4). This keeps ChannelStore simple and uniformly typed.
 
 ### Channel descriptor (kind registry)
 
@@ -1523,10 +1523,10 @@ What v0.2.0 **explicitly does not include**, consolidated here so future contrib
 ### Architectural non-goals (won't do for design reasons)
 
 - **Search by raw time-series values** — never a goal. Not an industry pattern. Search by derived attributes/stats (per L1) is the goal, deferred to post-v0.2.0.
-- **Struct / composite types in ChannelStore** — explicitly no `pa.struct<…>` rows. For paired streams (XY, complex), use two related channels (Pattern A in §4). For composite captures, use a model → FileStore (Pattern B). Keeps ChannelStore uniformly typed.
+- **Composite types in ChannelStore** — no `pa.struct<…>` beyond the one struct that holds a record. For paired streams (XY, complex), use two related channels (Pattern A in §4). For composite captures, use a model → FileStore (Pattern B). Keeps ChannelStore uniformly typed.
 - **Native complex dtype in ChannelStore** — use two parallel channels (real, imag) for streaming complex; use numpy complex via FileStore (`.npz`) for discrete captures. Arrow's complex extension types aren't worth the maturity cost for the marginal ergonomic gain.
 - **Sample-rate / dt promotion to descriptor** — Waveform-specific fields stay on the Waveform model; ChannelStore descriptor remains uniform across all channel shapes. Revisit only if a real typed-field-query use case lands.
-- **Per-row struct values** as anything richer than typed leaf primitives — `bool`/`int`/`float`/`str` for scalars; lists of same for arrays. No nested structures. Discipline keeps the schema interpretable.
+- **Per-row struct values** as anything richer than typed leaf primitives — `bool`/`int`/`float`/`str` for scalars; lists of same for arrays. No nested structures: a record is a struct of these, one level deep. Discipline keeps the schema interpretable.
 
 ### Scope non-goals (won't do for "this isn't the release for it" reasons)
 

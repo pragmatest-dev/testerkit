@@ -63,7 +63,7 @@ Another session can use the same name for another kind. The Channels screen then
 
 ## Record fields
 
-A dict sample is a record, and every field of it is saved. A later record can have a new field, or leave one out: when you read the channel, a field that a sample didn't have is empty. A field that is empty at first takes its type from its first value. A field that changes its type is still an error.
+A dict sample is a record, and every field of it is saved, whatever its name. A read gives the record whole in `value`, as a dict. A later record can have a new field, or leave one out: when you read the channel, a field that a sample didn't have is empty. A field that is empty at first takes its type from its first value. A field that changes its type is still an error.
 
 The fields of all records with one channel name are joined, so give each kind of record a name of its own, such as `psu.status` and `chamber.status`. A misspelled field becomes a field of its own.
 
