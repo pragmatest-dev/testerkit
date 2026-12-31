@@ -157,3 +157,14 @@ def test_a_stream_that_cannot_start_leaves_the_name_free(tmp_path: Path) -> None
         open_exclusive(path, "not a schema")  # pyright: ignore[reportArgumentType]
     assert not path.exists()
     open_exclusive(path, _SCHEMA).close()
+
+
+def test_a_failed_delete_does_not_hide_why_a_stream_could_not_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def held(self: Path, missing_ok: bool = False) -> None:
+        raise PermissionError(f"held: {self}")
+
+    monkeypatch.setattr(Path, "unlink", held)
+    with pytest.raises(TypeError):
+        open_exclusive(tmp_path / "a.arrow", "not a schema")  # pyright: ignore[reportArgumentType]

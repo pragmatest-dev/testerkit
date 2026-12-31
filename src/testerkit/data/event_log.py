@@ -206,9 +206,10 @@ def _is_event_column(column: pa.Field) -> bool:
 def event_file_may_be_written(path: Path) -> bool:
     """Whether the writer of the event file ``path`` may still add to it.
 
-    Not when the file ended with its end marker. Otherwise while the process its header
-    names is running and is not a later one given the same id. For a 0.7 file the name
-    carries the process id, and a writer that has started a later segment has moved on.
+    Not when the file ended with its end marker, or when its writer has a later file.
+    Otherwise while the process its header names is running and is not a later one given
+    the same id. For a 0.7 file the name carries the process id, and a writer that has
+    started a later segment has moved on.
     With a process entry that cannot be read, a file without its end marker may be written:
     that costs another look, where the other answer could lose events. No id is guessed from
     the name.
@@ -218,14 +219,25 @@ def event_file_may_be_written(path: Path) -> bool:
         try:
             process = _header_process(found.schema, path)
         except ValueError:
-            return not found.closed
+            return not found.closed and not _has_later_file(path)
         if process is not None:
-            return not found.closed and _may_be_writer(process.pid, path)
+            return (
+                not found.closed and not _has_later_file(path) and _may_be_writer(process.pid, path)
+            )
     match = _EVENT_FILE_STEM.fullmatch(path.stem)
     if match is None or not _may_be_writer(int(match["pid"]), path):
         return False
     later = int(match["segment"] or 0) + 1
     return not path.with_name(f"{match['stem']}_{later:04d}.arrow").exists()
+
+
+def _has_later_file(path: Path) -> bool:
+    """Whether the writer of ``path``, a ``{stem}_{n}.arrow`` file, has started the next one,
+    in this date folder or a later one."""
+    stem, _, number = path.stem.rpartition("_")
+    if not stem or not number.isdigit():
+        return False
+    return any(path.parent.parent.glob(f"*/{stem}_{int(number) + 1}.arrow"))
 
 
 def _may_be_writer(pid: int, path: Path) -> bool:
@@ -290,7 +302,14 @@ class _EventIPCWriter(BufferedIPCWriter):
             self._date = today
         if self._writer is None:
             metadata = {**(self._schema.metadata or {}), **_process_header()}
-            self._writer = open_exclusive(self.path, self._schema.with_metadata(metadata))
+            schema = self._schema.with_metadata(metadata)
+            while self._writer is None:
+                try:
+                    self._writer = open_exclusive(self.path, schema)
+                except FileExistsError:
+                    if not self.path.exists():
+                        raise  # not the file's name: a file where the folder should be
+                    self._segment += 1  # taken: asking again for it would never end
         return self._writer
 
     @held_step_timeout()

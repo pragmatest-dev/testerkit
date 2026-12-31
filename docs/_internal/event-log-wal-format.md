@@ -38,13 +38,13 @@ flush writes a RecordBatch into that stream.
 - `{n}` — counts that writer's files from 0, not padded. A new file starts after a write
   releases the current one, at the UTC date change, and at 10,000 rows.
 
-The stream's schema metadata names the writing process in one entry, `testerkit.process`,
-whose value is JSON: `{"pid": 41872, "started_at": "2026-12-30T14:03:07.250000+00:00"}`
-(`started_at` is UTC). A file that ends with the Arrow EOS marker is
-finished. An open one may still grow only while that process runs and is no younger than the
-file. An entry that cannot be read hides nothing: the rows are read, indexed and forwarded
-as usual, the entry is logged once, no process id is guessed, and an open file counts as one
-that may still grow. A file without the entry was written by 0.7, as
+The stream's schema metadata names the writing process in one entry, `testerkit.process`, whose
+value is JSON: `{"pid": 41872, "started_at": "2026-12-30T14:03:07.250000+00:00"}` (`started_at`
+is UTC). A file that ends with the Arrow EOS marker is finished, and so is one whose writer has
+a later file. Any other may still grow only while that process runs and is no younger than the
+file. An entry that cannot be read hides nothing: the rows are read, indexed and forwarded as
+usual, the entry is logged once, no process id is guessed, and an open file counts as one that
+may still grow. A file without the entry was written by 0.7, as
 `{session_id}-{pid}[_{segment:04d}].arrow`, and is judged by the `{pid}` in its name.
 
 Removing the 10,000-row cap is decided and not built yet: it comes with reading files by

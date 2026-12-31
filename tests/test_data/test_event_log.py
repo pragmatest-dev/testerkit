@@ -367,6 +367,37 @@ class TestEventFiles:
         log.close()
         assert not event_file_may_be_written(log.path)  # ended, whoever wrote it
 
+    def test_a_taken_name_is_passed_over(self, tmp_path):
+        session = uuid4()
+        log = EventLog(tmp_path, session)
+        taken = log.path
+        taken.parent.mkdir(parents=True, exist_ok=True)
+        taken.write_bytes(b"someone else's")
+
+        log.emit(RunStarted())
+        log.emit(RunStarted())
+        log.close()
+
+        assert taken.read_bytes() == b"someone else's"
+        assert log.path.name == taken.name.replace("_0.arrow", "_1.arrow")
+        assert len(_on_disk(log)) == 2
+
+    def test_a_file_whose_writer_has_a_later_one_is_finished(self, tmp_path, monkeypatch):
+        day = ["2026-01-01"]
+        monkeypatch.setattr("testerkit.data.event_log.utc_today", lambda: day[0])
+        log = EventLog(tmp_path, uuid4())
+        log.emit(RunStarted())
+        first = log.path
+        kept = first.read_bytes()  # open, no end marker
+        day[0] = "2026-01-02"  # the next file is in another date folder
+        log.emit(RunStarted())
+        log.close()
+
+        first.write_bytes(kept[:-8])  # as if it was never ended: a torn tail
+        assert not event_file_may_be_written(first)
+        log.path.unlink()
+        assert event_file_may_be_written(first)  # its process runs and nothing came after
+
     def test_a_0_7_file_is_told_by_its_header_not_its_name(self, tmp_path):
         """A 0.7 file has no process in its header, so the id in its name counts."""
         log = EventLog(tmp_path, uuid4())

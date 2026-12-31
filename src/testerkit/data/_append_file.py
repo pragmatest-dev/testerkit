@@ -15,6 +15,7 @@ Limits:
 
 from __future__ import annotations
 
+import contextlib
 import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -69,7 +70,9 @@ def open_exclusive(path: Path, schema: pa.Schema) -> AppendWriter:
     except BaseException:
         if sink is not None:
             sink.close()
-        path.unlink(missing_ok=True)
+        # A reader that holds the file (Windows) stops the delete; the cause is still raised.
+        with contextlib.suppress(OSError):
+            path.unlink(missing_ok=True)
         raise
 
 
