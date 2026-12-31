@@ -141,9 +141,6 @@ See [Storage settings](../data/storage-settings.md).
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="backend"></a>`backend` | text |  |  | Where saved files such as pictures and waveforms are kept: a folder or an address such as `s3://bucket/folder`; left out, they are in the data folder. |
-| <a id="frame_push_max_rows"></a>`frame_push_max_rows` | whole number | `256` |  | Accepted, but has no effect in this version. |
-| <a id="frame_push_max_wait"></a>`frame_push_max_wait` | number | `0.05` |  | Accepted, but has no effect in this version. |
-| <a id="frame_push_queue_max"></a>`frame_push_queue_max` | whole number | `1024` |  | Accepted, but has no effect in this version. |
 
 ### Session keys
 

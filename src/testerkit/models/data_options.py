@@ -22,7 +22,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
 
-from testerkit.config_errors import refuse_old_durations
+from testerkit.config_errors import ConfigError, refuse_old_durations
 
 # A run with no events for this long is force-closed by the runs daemon's orphan
 # sweep. A session outlives its runs, so a session's idle lease must never be
@@ -248,20 +248,21 @@ class FileOptions(BaseModel):
 
     model_config = {"extra": "forbid", "frozen": True}
 
+    @model_validator(mode="before")
+    @classmethod
+    def _removed_keys(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            for key in ("frame_push_max_rows", "frame_push_max_wait", "frame_push_queue_max"):
+                if key in data:
+                    raise ConfigError(
+                        field=key, problem=f"`{key}:` was removed", fix="delete the line"
+                    )
+        return data
+
     backend: str | None = Field(
         default=None,
         description=(
             "Where saved files such as pictures and waveforms are kept: a folder or an "
             "address such as `s3://bucket/folder`; left out, they are in the data folder."
         ),
-    )
-
-    frame_push_max_rows: int = Field(
-        default=256, gt=0, description="Accepted, but has no effect in this version."
-    )
-    frame_push_max_wait: float = Field(
-        default=0.05, gt=0, description="Accepted, but has no effect in this version."
-    )
-    frame_push_queue_max: int = Field(
-        default=1024, gt=0, description="Accepted, but has no effect in this version."
     )

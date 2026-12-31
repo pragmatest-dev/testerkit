@@ -311,6 +311,12 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
     help="Generate report in format",
 )
 @click.option("-o", "--output", default=None, help="Output file or directory")
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print the JSON report to standard output; writes no file. Not with -f or -o.",
+)
 @click.option("-t", "--template", default="default", help="Report template name")
 @click.option("--env", is_flag=True, default=False, help="Show environment snapshot")
 @click.option(
@@ -335,6 +341,7 @@ def show(
     data_dir: str | None,
     fmt: str | None,
     output: str | None,
+    as_json: bool,
     template: str,
     env: bool,
     verbose: bool,
@@ -344,13 +351,19 @@ def show(
 
     Without -f, prints a summary to the terminal.
     With -f, generates a report file (html, pdf, json, csv).
+    With --json, prints what -f json writes and makes no file.
 
     Examples:
         testerkit show abc123
         testerkit show abc123 -f html
         testerkit show abc123 -f pdf -o reports/
         testerkit show abc123 -f json -o result.json
+        testerkit show abc123 --json
     """
+    if as_json and (fmt is not None or output is not None):
+        other = "-f" if fmt is not None else "-o"
+        raise click.UsageError(f"--json prints the run and writes no file; {other} does not apply.")
+
     data_dir = _get_data_dir(data_dir)
 
     from testerkit.data.backends.parquet import ParquetBackend
@@ -358,9 +371,9 @@ def show(
 
     run_id = _whole_run_id(run_id, data_dir)
 
-    if fmt:
+    if fmt or as_json:
         # Report generation mode
-        from testerkit.reports.core import generate_report
+        from testerkit.reports.core import generate_report, report_json
 
         try:
             data = load_run_data(run_id, data_dir)
@@ -368,6 +381,9 @@ def show(
             click.echo(str(e), err=True)
             raise SystemExit(1)
 
+        if fmt is None:  # --json
+            click.echo(report_json(data, utc=utc_mode), nl=False)
+            return
         out_path = output or "."
         result = generate_report(data, out_path, fmt=fmt, template=template, utc=utc_mode)
         click.echo(f"Report generated: {result}")

@@ -175,8 +175,8 @@ concepts:
   - id: file_options
     category: primitive
     summary: >
-      File-store data options — the blob-backend root URI plus streaming
-      frame-relay tuning (testerkit.yaml under files:).
+      File-store data options — the blob-backend root URI (testerkit.yaml
+      under files:).
     model: testerkit.models.data_options.FileOptions
     authored_at: testerkit.yaml (under files:)
 

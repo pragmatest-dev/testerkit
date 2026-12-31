@@ -16,7 +16,6 @@ Code:
 Decisions: none; no recorded reason. The reason for the display limit is the comment on ChannelOptions.display_max_points
 Claims:
 - "Tests started with `pytest` use the defaults": src/testerkit/pytest_plugin/hooks.py, _open_session_for_pytest (ChannelStore without options); src/testerkit/connect.py passes options
-- "have no effect today": src/testerkit/data/files/streaming.py (open_frame_relay without options, its only caller)
 - "also applies to the table", "waveform charts of a run": src/testerkit/ui/pages/channels/detail.py, _load; src/testerkit/ui/components/artifact_viewer.py, _render_plot
 - "wins over it", "looks for files only in the current place": src/testerkit/data/files/_backend.py, resolve_files_backend
 - "on the same computer", "used when TesterKit can't check the processes": src/testerkit/data/_session_reaper.py, module docstring, find_to_reap

@@ -422,7 +422,12 @@ def generate_report(
 
 
 def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
-    """Write JSON report. Timestamps render in the report's timezone (stated once
+    """Write JSON report."""
+    output.write_text(report_json(data, utc=utc))
+
+
+def report_json(data: ReportData, *, utc: bool = False) -> str:
+    """The text of the JSON report. Timestamps render in the report's timezone (stated once
     via the top-level ``timezone`` field) as ``YYYY-MM-DD HH:MM:SS``."""
     # vector_index and retry are the CSV report's columns; vector_retry is in retry.
     kept = [
@@ -483,7 +488,7 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
         "warnings": [w.model_dump(mode="json") for w in data.warnings],
     }
     # NaN and infinity are not JSON: written as their words, as HTTP and MCP send them.
-    output.write_text(json.dumps(spell_non_finite(obj), indent=2, default=str) + "\n")
+    return json.dumps(spell_non_finite(obj), indent=2, default=str) + "\n"
 
 
 def _write_csv(data: ReportData, output: Path) -> None:

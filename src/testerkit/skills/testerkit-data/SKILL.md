@@ -55,7 +55,8 @@ shape: `reference/data-models` and `reference/run-file`.
 ```bash
 testerkit runs --station-definition bench_01 --since 7d --json   # list / filter runs
 testerkit show <run_id>                               # one run: outcome, steps, measurements
-testerkit show <run_id> -f json                       # machine-readable (also html|pdf|csv)
+testerkit show <run_id> --json                        # machine-readable, on standard output
+testerkit show <run_id> -f html                       # report file (also pdf|json|csv)
 testerkit show <run_id> --env                          # captured environment snapshot
 testerkit export <run_id> -f stdf -o exports/          # STDF and other event-shaped formats
 testerkit sbom <run_id> -o sbom.json                   # CycloneDX 1.6
@@ -64,7 +65,7 @@ testerkit sbom <run_id> -o sbom.json                   # CycloneDX 1.6
 `show` takes a run ID, or the start of one. `export` also takes a session ID.
 
 **Use the `testerkit_*` tools (section 7) when you have them. Without them, use these commands
-with `--json`** (`show` takes `-f json`), which stays stable across schema changes.
+with `--json`**, which stays stable across schema changes.
 
 `testerkit show` prints measurements only; it doesn't list outputs or artifact URIs.
 

@@ -314,6 +314,35 @@ class TestCLI:
         assert "Report generated" in result.output
         assert Path(out_file).exists()
 
+    def test_show_json_prints_what_the_json_file_holds(self, data_dir, run_id, tmp_path):
+        from click.testing import CliRunner
+
+        from testerkit.cli import main
+
+        runner = CliRunner()
+        show = ["show", run_id, "--data-dir", str(data_dir)]
+        out_file = tmp_path / "report.json"
+        written = runner.invoke(main, [*show, "-f", "json", "-o", str(out_file)])
+        assert written.exit_code == 0, written.output
+
+        with runner.isolated_filesystem(temp_dir=tmp_path) as folder:
+            printed = runner.invoke(main, [*show, "--json"])
+            assert list(Path(folder).iterdir()) == []
+        assert printed.exit_code == 0, printed.output
+        assert printed.stdout == out_file.read_text()
+        assert json.loads(printed.stdout)["run_id"] == run_id
+
+    @pytest.mark.parametrize("extra", [["-f", "json"], ["-o", "out.json"]])
+    def test_show_json_takes_no_report_option(self, extra):
+        from click.testing import CliRunner
+
+        from testerkit.cli import main
+
+        result = CliRunner().invoke(main, ["show", "abc", "--json", *extra])
+        assert result.exit_code == 2
+        assert f"{extra[0]} does not apply" in result.stderr
+        assert result.stdout == ""
+
     def test_show_terminal(self, data_dir, run_id):
         from click.testing import CliRunner
 

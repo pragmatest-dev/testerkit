@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** the settings `files.frame_push_max_rows`, `files.frame_push_max_wait` and `files.frame_push_queue_max` are removed ([#306](https://github.com/pragmatest-dev/testerkit/issues/306)). They did nothing, and nothing works differently. A `testerkit.yaml` that has one of them is an error: delete the line.
 - **Breaking:** Python uses the names of the saved data ([#229](https://github.com/pragmatest-dev/testerkit/issues/229), [#230](https://github.com/pragmatest-dev/testerkit/issues/230), [#236](https://github.com/pragmatest-dev/testerkit/issues/236), Y278). Change your scripts. An old keyword or an old field name, passed or read, is an error that gives the new one. The rows of the metrics have the new names also in the answers of the HTTP API and the AI tools and in `--json`, where a program that reads them has to change. Saved data, requests, the column headings and the commands' options stay as they are.
 
   | Where | Old | New |
@@ -452,6 +453,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- `testerkit show <run_id> --json` prints the run's results as JSON to standard output and writes no file ([#183](https://github.com/pragmatest-dev/testerkit/issues/183)). It is what `-f json` writes into its file. `-f` still writes a file.
 - A **Configuration** tab on a run's page: each settings file the run used, compared with the run's git commit, with the settings that differ when a file wasn't committed, then the test code and the command line. It needs `testerkit serve` to be started in the project's folder.
 - A **Versions** tab for stations, fixtures, parts, instrument definitions, profiles, sequences and `testerkit.yaml`: each commit of the file and each version that runs used and git does not have, with what changed, the units that ran with it, and **Use this version**, which fills the editor and saves nothing. Observed stations and fixtures now have a page. It needs `testerkit serve` to be started in the project's folder.
 - `Waveform` takes `unit=`, saved with the curve ([#124](https://github.com/pragmatest-dev/testerkit/issues/124), Y337). Before, it was dropped without a message. `attributes={"unit": ...}` still works.
