@@ -11,6 +11,7 @@ Code:
 - src/testerkit/execution/redaction.py
 Decisions: phases-design rules 8 and 12, Y50 (why the file exists: no recorded reason, asked of the owner)
 Claims:
+- the Configuration tab compares it with git: src/testerkit/config_versions.py, load_run_configuration
 - "names the files and settings": src/testerkit/pytest_plugin/run_config.py, build_run_config
 - the `source` words: src/testerkit/execution/_git.py, _file_source_kind; src/testerkit/execution/run_config.py, inline_section
 - "once for all runs that used it": src/testerkit/execution/run_config.py, store_section

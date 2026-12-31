@@ -71,7 +71,7 @@ def test_http_mcp_cli_and_service_agree(client: TestClient, project: Path) -> No
 def test_bound_profile_resolves_steps_and_unmatched_keys(client: TestClient) -> None:
     body = client.get("/api/profiles/prod").json()
     assert body["steps"][0]["limits"] == [
-        {"name": "v_rail", "origin": "removed by profile", "value": None}
+        {"name": "v_rail", "origin": "removed_by_profile", "value": None}
     ]
     assert {k["key"]: k["matched"] for k in body["keys"]} == {"rail": ["rail"]}
 
@@ -252,7 +252,7 @@ def test_resolved_limit_values_carry_their_origin(client: TestClient, project: P
         {"name": "v_rail", "origin": "profile", "value": "3.25 to 3.35 V"}
     ]
     assert steps["other"]["limits"] == [
-        {"name": "v_rail", "origin": "sequence default", "value": "3.2 to 3.4 V"}
+        {"name": "v_rail", "origin": "sequence_default", "value": "3.2 to 3.4 V"}
     ]
 
 
@@ -310,7 +310,7 @@ def test_a_profile_removing_a_limit_only_the_code_defines_shows(
 
     assert response.status_code == 200, response.text
     step = response.json()["steps"][0]
-    assert step["limits"] == [{"name": "v_code", "origin": "removed by profile", "value": None}]
+    assert step["limits"] == [{"name": "v_code", "origin": "removed_by_profile", "value": None}]
     cli = CliRunner().invoke(main, ["profile", "show", "coded", "--json"])
     assert cli.exit_code == 0, cli.output
     assert not (project / "tests" / "imported").exists()  # looking never runs the test's code
@@ -345,7 +345,7 @@ def test_on_error_shows_with_the_layer_it_comes_from(project: Path) -> None:
 
     assert detail is not None
     shown = {s.path: {x.name: (x.value, x.origin) for x in s.settings} for s in detail.steps}
-    assert shown["rail"]["on_error"] == ("stop", "profile default")
+    assert shown["rail"]["on_error"] == ("stop", "profile_default")
     assert shown["other"]["on_error"] == ("stop", "step")
     assert shown["third"]["on_error"] == ("continue", "profile")
     bare = profile_detail("plain_seq")
@@ -353,7 +353,7 @@ def test_on_error_shows_with_the_layer_it_comes_from(project: Path) -> None:
     assert {
         s.path: dict((x.name, x.origin) for x in s.settings)["on_error"] for s in bare.steps
     } == {
-        "rail": "sequence default",
+        "rail": "sequence_default",
         "other": "step",
         "third": "step",
     }
@@ -396,7 +396,7 @@ def test_a_null_setting_clears_what_it_inherits_and_shows_as_removed(project: Pa
 
     assert detail is not None
     shown = {s.path: {x.name: (x.value, x.origin) for x in s.settings} for s in detail.steps}
-    removed = (None, "removed by profile")
+    removed = (None, "removed_by_profile")
     assert shown["rail"]["on_fail"] == removed
     assert shown["rail"]["timeout_seconds"] == removed
     assert "timeout_seconds" not in shown["other"]  # it had none to remove

@@ -3,7 +3,7 @@
 A run (``pytest``), ``testerkit.connect()``, ``station check`` and ``fixture check`` all choose
 the same way, so what a check proves is what a run will do. No function reads a pytest config.
 
-Station order (Y64, ruling 3, decisions 19a/19b): ``--station-serial``, then a station asset
+Station order (Y64, ruling 3, decisions 19a/19b): ``--station-serial-number``, then a station asset
 naming this machine's hostname, then a station file's ``hostname:``, then
 ``default_station``, then the only selectable definition. An ambiguous match is an error.
 """
@@ -63,8 +63,8 @@ StationChoiceRule = Literal[
 
 
 _REASON_BY_RULE: dict[StationChoiceRule, str] = {
-    "station": "--station",
-    "station_serial": "--station-serial",
+    "station": "--station-definition",
+    "station_serial": "--station-serial-number",
     "default_station": "default_station",
     "only_station": "the only station definition",
 }
@@ -139,38 +139,38 @@ def _by_serial(
     name: str | None,
     serial: str,
 ) -> StationChoice:
-    """``--station-serial``: the copy with that serial, and the definition it belongs to."""
+    """``--station-serial-number``: the copy with that serial, and the definition it belongs to."""
     same = [a for a in _stations(assets) if same_serial(a.serial_number, serial)]
     if name:
         path = resolve(name)
         if path is None:
-            raise no_such_station("--station", name, files)
-        _refuse_template(path, "--station", name, files, assets)
+            raise no_such_station("--station-definition", name, files)
+        _refuse_template(path, "--station-definition", name, files, assets)
         found = find_asset_in(same, "station", station_base_chain(path), serial)
         if isinstance(found, StationAsset):
             return StationChoice(path, StationCopy(found, found.serial_number), rule="station")
         if same:
             elsewhere = ", ".join(f"{a.id} (station {a.station})" for a in same)
             raise ConfigError(
-                field="--station-serial",
+                field="--station-serial-number",
                 problem=f"serial {serial!r} belongs to {elsewhere}, not to station {path.stem!r}",
                 fix="name the station the copy belongs to",
             )
         raise ConfigError(
-            field="--station-serial",
+            field="--station-serial-number",
             problem=f"no station asset has serial {serial!r}",
             fix="add assets/<name>.yaml with `station:` and that `serial_number:`",
         )
     if len(same) > 1:
         raise ConfigError(
-            field="--station-serial",
+            field="--station-serial-number",
             problem=f"serial {serial!r} is on more than one station asset: "
             + ", ".join(f"{a.id} (station {a.station})" for a in same),
-            fix="also pass --station <id>",
+            fix="also pass --station-definition <id>",
         )
     if not same:
         raise ConfigError(
-            field="--station-serial",
+            field="--station-serial-number",
             problem=f"no station asset has serial {serial!r}",
             fix="add assets/<name>.yaml with `station:` and that `serial_number:`",
         )
@@ -228,7 +228,7 @@ def _by_hostname(
             problem=f"hostname {host!r} is named by more than one station file: "
             + ", ".join(path.stem for path in by_file),
             fix="one machine is one station; remove the hostname from all but one, "
-            "or pass --station <id>",
+            "or pass --station-definition <id>",
         )
     if named:
         asset = named[0]
@@ -270,8 +270,8 @@ def choose_station(
     """The station definition file, why, and the copy; ``None`` when there are no stations.
 
     *files* are every station definition file; *resolve* turns an id or path into a file (or
-    ``None``). *name* is ``--station`` (or ``station check NAME``), *serial* is
-    ``--station-serial``. A *name* naming no file, a template, an unknown serial or any
+    ``None``). *name* is ``--station-definition`` (or ``station check NAME``), *serial* is
+    ``--station-serial-number``. A *name* naming no file, a template, an unknown serial or any
     ambiguity is a :class:`ConfigError`: an explicit choice never falls back.
 
     Order: *serial*; *name* (an asset naming this machine and the station still lays its
@@ -286,8 +286,8 @@ def choose_station(
     if name:
         path = resolve(name)
         if path is None:
-            raise no_such_station("--station", name, files)
-        _refuse_template(path, "--station", name, files, assets)
+            raise no_such_station("--station-definition", name, files)
+        _refuse_template(path, "--station-definition", name, files, assets)
         chain = station_base_chain(path)
         here = [a for a in _hostname_assets(assets, host) if a.station in chain]
         copy = StationCopy(here[0], here[0].serial_number) if here else StationCopy()
@@ -320,7 +320,7 @@ def choose_station(
                 f"{len(selectable)} station definitions found ({listed}) and nothing "
                 f"selects one{listing}"
             ),
-            fix="pass --station <id>, or set default_station in testerkit.yaml",
+            fix="pass --station-definition <id>, or set default_station in testerkit.yaml",
         )
     return None
 
@@ -390,7 +390,7 @@ def choose_fixture_copy(
     if elsewhere:
         listed = ", ".join(f"{a.id} (fixture {asset_definition(a)})" for a in elsewhere)
         raise ConfigError(
-            field="--fixture-serial",
+            field="--fixture-serial-number",
             problem=f"serial {serial!r} belongs to {listed}, not to fixture {fixture_file.stem!r}",
             fix="pass the fixture the copy belongs to, or give a serial of a new copy",
         )

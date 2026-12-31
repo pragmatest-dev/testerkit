@@ -53,7 +53,7 @@ shape: `reference/data-models` and `reference/run-file`.
 ## 3. CLI (tabular data)
 
 ```bash
-testerkit runs --station bench_01 --since 7d --json   # list / filter runs
+testerkit runs --station-definition bench_01 --since 7d --json   # list / filter runs
 testerkit show <run_id>                               # one run: outcome, steps, measurements
 testerkit show <run_id> -f json                       # machine-readable (also html|pdf|csv)
 testerkit show <run_id> --env                          # captured environment snapshot
@@ -99,7 +99,7 @@ over these rows is `testerkit-analysis`.
 |---|---|
 | Channel, one-shot pull | `testerkit.channels.query(name, last_n=..., max_points=..., kind=...)` |
 | Channel, live gauge/chart | `testerkit.channels.latest(name, cb)` / `.live(name, cb, max_hz=...)` |
-| Channel, agent/remote | MCP `testerkit_channels(channel_id, session_id=, last_n=, max_points=, kind=)`; `kind` is `number`, `bool`, `text`, `array` or `record` |
+| Channel, agent/remote | MCP `testerkit_channels(channel_id, session_id=, last_n=, max_points=, kind=)`; `kind` is `number`, `bool`, `text`, `list` or `dict` |
 | Channel, human | `testerkit serve` → `/channels/<channel_id>` |
 | Artifact catalog (metadata, not bytes) | MCP `testerkit_files(uri=, session_id=, run_id=)` |
 | Artifact, human | `testerkit serve` → `/files` |

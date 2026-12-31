@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.test_config import Limit
 
 
@@ -48,14 +49,15 @@ class Outcome(StrEnum):
       pytest ``passed`` propagates when no measurement-level outcome
       contradicts.
     * ``FAILED`` — measurement violated its limit OR the test failed an
-      assertion. Producer: ``_compute_outcome`` when ``value not in
+      assertion or called ``pytest.fail``. Producer: ``_compute_outcome`` when ``value not in
       limit``; ``pytest_runtest_makereport`` escalates ``step.outcome``
       to ``FAILED`` when pytest reports ``failed`` and no measurement
       already failed.
-    * ``ERRORED`` — exception during execution (not an assertion).
-      Producer: pytest ``error`` (setup/teardown failures); uncaught
-      non-AssertionError during call; ``_compute_outcome`` when value
-      is ``None`` (couldn't measure → can't judge).
+    * ``ERRORED`` — exception during execution (no failed check).
+      Producer: pytest ``error`` (setup/teardown failures); during the call,
+      an exception that is neither an ``AssertionError`` nor the test's own
+      ``pytest.fail``; ``_compute_outcome`` when value is ``None``
+      (couldn't measure → can't judge).
     * ``SKIPPED`` — explicit skip by operator/marker/condition.
       Producer: pytest ``skipped`` (``pytest.skip()`` /
       ``@pytest.mark.skip`` / skipif); ``VectorBuilder.skip()`` on the
@@ -84,10 +86,10 @@ class Outcome(StrEnum):
       Producer: ``the materializer`` fallback;
       ``RunBuilder.abort()`` on the catch-all client.
 
-    Note on the "never ran" case: there is no ``Planned`` value.
+    Note on the "not started" case: there is no ``Planned`` value.
     A step that pytest collected but never executed is signaled by
     ``outcome is None`` at finalize time — the field-missingness IS
-    the receipt. The display layer derives "Never Ran" from
+    the receipt. The display layer derives "Not Started" from
     ``outcome is None`` plus the run's finalized state.
     """
 
@@ -247,8 +249,52 @@ def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
     return result
 
 
-class Measurement(BaseModel):
+class RefusesOldNames(BaseModel):
+    """For a class that code of your own can construct: a field's old name is an error that
+    gives the new one, where it would otherwise be ignored without a word."""
+
+    renamed_fields: ClassVar[Mapping[str, str]] = {}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_old_names(cls, data: Any) -> Any:
+        if isinstance(data, Mapping):
+            for old, new in cls.renamed_fields.items():
+                if old in data:
+                    raise ConfigError(
+                        field=old,
+                        problem=f"{cls.__name__} has no {old!r}; it is now {new!r}",
+                        fix=f"pass {new!r}",
+                    )
+        return data
+
+
+def refuse_old_value_type(owner: str, value_type: str | None) -> None:
+    """Refuse a `value_type` word of 0.7, naming the current one, for data that was not saved by
+    0.7: what a reader of its files upgraded has the current words."""
+    if value_type is None:
+        return
+    shape, colon, leaf = value_type.partition(":")
+    if value_type == "struct":
+        new = "dict"
+    elif value_type == "scalar:any":
+        new = None  # no one word: it is the type of the value
+    elif colon and shape in ("scalar", "array"):
+        new = "list" if leaf == "any" else leaf if shape == "scalar" else f"list[{leaf}]"
+    else:
+        return
+    problem = f"{owner} has no value_type {value_type!r}"
+    raise ConfigError(
+        field="value_type",
+        problem=f"{problem}; it is now {new!r}" if new else problem,
+        fix=f"pass {new!r}" if new else "pass the type of the value, such as 'float' or 'datetime'",
+    )
+
+
+class Measurement(RefusesOldNames):
     """A single measurement with optional limit checking."""
+
+    renamed_fields: ClassVar[Mapping[str, str]] = {"timestamp": "measured_at"}
 
     name: str
     step_path: str = ""
@@ -261,7 +307,7 @@ class Measurement(BaseModel):
     characteristic: str | None = None  # Characteristic ID for structured traceability
     spec_ref: str | None = None  # Human-readable spec reference with conditions
     limit_comparator: str | None = None  # ATML comparator: EQ, NE, GE, LE, GELE, etc.
-    timestamp: datetime = Field(default_factory=_utcnow)
+    measured_at: datetime = Field(default_factory=_utcnow)
 
     # Traceability (ATML: signal routing)
     uut_pin: str | None = None  # Which UUT pin was measured

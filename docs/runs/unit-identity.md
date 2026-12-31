@@ -14,7 +14,7 @@ d6c7f004-5327  2026-12-25T18:45:34-0700   SN002           02-verify-example    l
 aff08ba1-9273  2026-12-25T18:45:29-0700   SN001           02-verify-example    lab-pc               passed     development
 ```
 
-TesterKit takes the serial number from the unit itself, from your command (`pytest --uut-serial=SN001`) or from a question before the first test. It never suggests an earlier number, because picking the last one would save one unit's data under another.
+TesterKit takes the serial number from the unit itself, from your command (`pytest --uut-serial-number=SN001`) or from a question before the first test. It never suggests an earlier number, because picking the last one would save one unit's data under another.
 
 Without the number, you can't find a board's earlier results, and a retest counts as another unit. You can leave it out in `development`, the [phase](../profiles/phases.md), or stage of testing, that is used unless you choose another.
 
@@ -28,7 +28,7 @@ TesterKit uses the first source that applies, from the left. Names in capitals a
 
 | Value | Sources |
 |---|---|
-| Serial number | the unit, `--uut-serial`, `TESTERKIT_UUT_SERIAL`, a question |
+| Serial number | the unit, `--uut-serial-number`, `TESTERKIT_UUT_SERIAL_NUMBER`, a question |
 | Part number | `--uut-part-number`, `TESTERKIT_UUT_PART_NUMBER`, the only part file, a question if there are several |
 | Revision | `--uut-revision`, `TESTERKIT_UUT_REVISION`, a question if several part files have the part number, the part file |
 | Lot number | `--uut-lot-number`, `TESTERKIT_UUT_LOT_NUMBER`, a [required input](required-inputs.md), a value the phase asks for |
@@ -60,7 +60,7 @@ An empty answer refuses the start. So does a missing number on a build server, w
 
 Questions about part number, revision and required inputs do offer earlier answers.
 
-The [policy](../profiles/policies.md) `unit_serial_recorded`, a setting of the phase, makes the number required. Turn it off for units without serial numbers. Turned on for `development`, which never asks, it refuses a start without a number.
+The [policy](../profiles/policies.md) `require_uut_serial_number`, a setting of the phase, makes the number required. Turn it off for units without serial numbers. `development` has it off; turned on there, it asks or refuses in the same way.
 
 ## Missing serial
 
@@ -71,14 +71,14 @@ If a run has no serial number, the value stays empty. TesterKit never makes one 
 A fixture can hold several units, each in its own [site](../fixtures/sites.md), or position. Every site has its own run and serial number. `left` and `right` are site names from the fixture's file:
 
 ```text
---uut-serials left=SN001,right=SN002
+--uut-serial-numbers left=SN001,right=SN002
 ```
 
-- **One `--uut-serial` for several sites** is refused.
-- **`--uut-serials` must name every site,** or the start is refused.
+- **One `--uut-serial-number` for several sites** is refused.
+- **`--uut-serial-numbers` must name every site,** or the start is refused.
 - **If you give none and the phase requires them, you are asked site by site,** before any unit is connected. If a unit then reports a different number, only its site has no run.
 - **The same number for two sites** is refused, since each site tests its own unit.
-- **Keep `--uut-serials` out of `addopts`,** pytest's setting for default options. Otherwise a run started without typed numbers is saved with those, in `production` too. Typed numbers replace them.
+- **Keep `--uut-serial-numbers` out of `addopts`,** pytest's setting for default options. Otherwise a run started without typed numbers is saved with those, in `production` too. Typed numbers replace them.
 
 ## Identity in results
 

@@ -40,7 +40,7 @@ site and connection.
 `site_name` is the optional label. Both are frozen on `TestRun` at run
 start and denormalized onto every run row — queries never join back to
 the fixture YAML. Test bodies never mention a site: the same test runs
-unmodified on every site because each worker's `context.connections`
+unmodified on every site because each worker's `connections`
 dict is flattened from `sites[site_index]` before the test sees it. Read each
 connection's instrument at its channel, so the site's channel is used:
 
@@ -55,14 +55,14 @@ def test_output(connections, verify):
 
 ```bash
 pytest --site 0                    # or --site left
-pytest --site left --uut-serial SN1
+pytest --site left --uut-serial-number SN1
 ```
 
 Single-process, single-site. Records that one site's `site_index`/
 `site_name`, no orchestrator spawned. Use it to check one UUT position
-without waiting on its neighbor. `--uut-serial` (singular) pairs with
+without waiting on its neighbor. `--uut-serial-number` (singular) pairs with
 `--site` for that one UUT's identity — it's distinct from the
-multi-site `--uut-serials` below.
+multi-site `--uut-serial-numbers` below.
 
 ## 3. Run all sites in parallel (production)
 
@@ -89,12 +89,12 @@ Multi-UUT Results
 Each worker session lands as its own independent run — two `run_id`s
 sharing one `session_id`, not one run split into parts.
 
-Per-site UUT serials via `--uut-serials`, three interchangeable forms:
+Per-site UUT serials via `--uut-serial-numbers`, three interchangeable forms:
 
 ```bash
-pytest --uut-serials SN1,SN2              # positional: fixture list order
-pytest --uut-serials 0=SN1,1=SN2          # indexed: site_index=serial
-pytest --uut-serials left=SN1,right=SN2   # named: site_name=serial
+pytest --uut-serial-numbers SN1,SN2              # positional: fixture list order
+pytest --uut-serial-numbers 0=SN1,1=SN2          # indexed: site_index=serial
+pytest --uut-serial-numbers left=SN1,right=SN2   # named: site_name=serial
 ```
 
 A shared instrument (one `psu`, one `dmm` on the station) is one
@@ -124,7 +124,7 @@ testerkit validate                  # fixtures/*.yaml against FixtureDefinition
 - Reach for `--site <n>` only to debug one position; production runs use
   the bare orchestrator, not N manual invocations.
 - Never hardcode a site index or name inside a test body — it comes from
-  the fixture's flattened `context.connections`, not from test code.
+  the fixture's flattened `connections`, not from test code.
 - 0-based `site_index` everywhere, including STDF export; the frozen
   `site_name` is the human label.
 

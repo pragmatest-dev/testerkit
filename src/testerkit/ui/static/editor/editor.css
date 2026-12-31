@@ -1,49 +1,27 @@
 /* The config editors' look. Every rule is under body.tk-editor, so no other page changes. */
 
-@font-face{font-family:TkGeist;font-weight:100 900;font-display:swap;src:url(fonts/Geist-Variable.woff2) format("woff2")}
-@font-face{font-family:TkGeistMono;font-weight:100 900;font-display:swap;src:url(fonts/GeistMono-Variable.woff2) format("woff2")}
-@font-face{font-family:TkSelawik;font-weight:700;font-display:swap;src:url(fonts/selawkb.ttf) format("truetype")}
-
-body.tk-editor{
-  --page:#faf7f2;--raise:#fff;--sunk:#f2ede5;--line:#e4ddd2;--line2:#cfc6b8;--ink:#2b3038;--mute:#5c636d;
-  /* grey text uses --mute: a fainter grey does not reach 4.5 to 1 on these grounds */
-  --faint:#5c636d;
-  --band:#e9eef3;--rail:#2b3038;--act:#0067c8;--actbg:#e3effb;--actfg:#fff;--pass:#137a3a;--passbg:#d9f0e0;
-  --fail:#be123c;--failbg:#fbe1e7;--warn:#a04a04;--warnbg:#fbeacb;--dot:#5c6774;
-  --shadow:0 1px 2px #2b303814,0 8px 24px #2b30381a;
-  --ui:TkGeist,ui-sans-serif,"Segoe UI",system-ui,sans-serif;
-  --mono:TkGeistMono,ui-monospace,Menlo,monospace;
-  --disp:TkSelawik,TkGeist,"Segoe UI",sans-serif;
-  color-scheme:light;
-  background:var(--page)!important;overflow:hidden;
-}
+body.tk-editor{background:var(--tk-surface)!important;overflow:hidden}
 /* the editor's type, on its own parts only: the app's header and sidebar keep theirs */
 body.tk-editor .tk-frame,body.tk-editor .tk-card,body.tk-editor .tk-menu{
-  color:var(--ink);font:13px/1.45 var(--ui);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
-}
-/* dark only when the app is: NiceGUI marks the body */
-body.body--dark.tk-editor{
-  --page:#1a1e23;--raise:#22272e;--sunk:#15181c;--line:#343b44;--line2:#4b545f;--ink:#faf7f2;--mute:#b7bdc5;
-  --faint:#969ea8;--band:#2f3a46;--rail:#faf7f2;--act:#56a6ff;--actbg:#1c344f;--actfg:#0c1826;--pass:#5fd08a;
-  --passbg:#1b3d29;--fail:#ff7d95;--failbg:#4a1d29;--warn:#fbbf55;--warnbg:#46330f;--dot:#a7b1bd;
-  --shadow:0 1px 2px #0006,0 8px 28px #0007;color-scheme:dark;
+  color:var(--tk-text);font:13px/1.45 var(--tk-font-text);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
 }
 /* The page is exactly the window: the frame fills what the app's header and sidebar leave. */
 body.tk-editor .q-page-container{box-sizing:border-box;height:100dvh}
-body.tk-editor .q-page{height:100%;min-height:0!important;background:var(--page)}
+body.tk-editor .q-page{height:100%;min-height:0!important;background:var(--tk-surface)}
 body.tk-editor .nicegui-content{height:100%;padding:0;gap:0}
 body.tk-editor :is(.tk-frame,.tk-card) svg{display:block;overflow:visible}
 body.tk-editor svg.tk-ic{flex:none}
-body.tk-editor :is(.tk-frame,.tk-card) :focus-visible{outline:2px solid var(--act);outline-offset:1px;border-radius:5px}
+body.tk-editor :is(.tk-frame,.tk-card) :focus-visible{outline-offset:1px;border-radius:5px}
+body.tk-editor :is(.tk-frame,.tk-card) :is(.tk-tab,.tk-ptab):focus-visible{outline-offset:-3px}
 
 /* text */
-body.tk-editor .tk-mute{color:var(--mute)}
-body.tk-editor .tk-faint{color:var(--faint)}
-body.tk-editor .tk-fail{color:var(--fail)}
-body.tk-editor .tk-warn{color:var(--warn)}
+body.tk-editor .tk-mute{color:var(--tk-text-muted)}
+body.tk-editor .tk-faint{color:var(--tk-text-muted)}
+body.tk-editor .tk-fail{color:var(--tk-fail)}
+body.tk-editor .tk-warn{color:var(--tk-warn)}
 body.tk-editor .tk-one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-body.tk-editor .tk-mono{font-family:var(--mono);font-size:12px}
-body.tk-editor .tk-inp.tk-mono input{font:12px var(--mono)}
+body.tk-editor .tk-mono{font-family:var(--tk-font-code);font-size:12px}
+body.tk-editor .tk-inp.tk-mono input{font:12px var(--tk-font-code)}
 
 /* page frame */
 body.tk-editor .tk-frame{
@@ -51,51 +29,51 @@ body.tk-editor .tk-frame{
   grid-template:52px auto minmax(0,1fr) auto/minmax(0,1fr) 384px;
   grid-template-areas:"top top" "tabs tabs" "list panel" "note panel";
 }
-body.tk-editor .tk-top{grid-area:top;display:flex;flex-wrap:nowrap;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--line);min-width:0}
+body.tk-editor .tk-top{grid-area:top;display:flex;flex-wrap:nowrap;align-items:center;gap:12px;padding:0 16px;border-bottom:1px solid var(--tk-line);background:var(--tk-surface-raised);min-width:0}
 body.tk-editor .tk-sp{flex:1}
 body.tk-editor .tk-top .tk-desc{flex:1 1 0}
-body.tk-editor .tk-title{font:700 16px var(--disp);margin:0;white-space:nowrap}
+body.tk-editor .tk-title{font:600 16px var(--tk-font-title);letter-spacing:-.01em;margin:0;white-space:nowrap}
 body.tk-editor .tk-filebox{display:flex;flex-wrap:nowrap;align-items:center;gap:10px;min-width:0}
 body.tk-editor .q-field.tk-inp.tk-file{flex:0 1 auto;width:230px}
-body.tk-editor .tk-file .q-field__control{background:var(--raise);border-radius:8px}
-body.tk-editor .tk-file .q-field__native{font:600 15px var(--ui)}
-body.tk-editor .tk-tabs{grid-area:tabs;height:36px;display:flex;flex-wrap:nowrap;align-items:stretch;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--sunk);overflow-x:auto;scrollbar-width:none;min-width:0}
+body.tk-editor .tk-file .q-field__native{font:600 15px var(--tk-font-text)}
+body.tk-editor .tk-tabs{grid-area:tabs;height:36px;display:flex;flex-wrap:nowrap;align-items:stretch;gap:2px;padding:0 12px;border-bottom:1px solid var(--tk-line);background:var(--tk-surface);overflow-x:auto;scrollbar-width:none;min-width:0}
 body.tk-editor .tk-tabs::-webkit-scrollbar{display:none}
 body.tk-editor .tk-tabs:empty{display:none}
-body.tk-editor .tk-tab{flex:none;padding:0 11px;border:1px solid transparent;border-bottom:0;border-radius:7px 7px 0 0;margin-top:4px;background:none;color:var(--mute);font:500 13px var(--ui);white-space:nowrap;cursor:pointer}
-body.tk-editor .tk-tab:hover{color:var(--ink)}
+body.tk-editor .tk-tab{flex:none;padding:0 11px;border:1px solid transparent;border-bottom:0;border-radius:var(--tk-radius) var(--tk-radius) 0 0;margin:4px 0 -1px;background:none;color:var(--tk-text-muted);font:500 13px var(--tk-font-text);white-space:nowrap;cursor:pointer}
+body.tk-editor .tk-tab:hover{color:var(--tk-text);background:color-mix(in srgb,var(--tk-surface-raised) 55%,transparent)}
 body.tk-editor .tk-tab>div,body.tk-editor .tk-tab i>div{display:inline}
-body.tk-editor .tk-tab[aria-selected=true]{background:var(--page);border-color:var(--line2);color:var(--ink);box-shadow:inset 0 2px 0 var(--act)}
-body.tk-editor .tk-tab i{font-style:normal;font-size:11.5px;background:var(--actbg);color:var(--act);border-radius:8px;padding:0 6px;margin-left:5px}
-body.tk-editor .tk-tabs-note{align-self:center;font-size:12px;padding:0 4px 0 12px}
-body.tk-editor .tk-tab-mark{display:inline;margin-left:5px;font-size:11.5px;color:var(--faint)}
-body.tk-editor .tk-list{grid-area:list;display:block;overflow:auto;min-width:0;min-height:0;position:relative;overscroll-behavior:contain}
+body.tk-editor .tk-tab[aria-selected=true]{background:var(--tk-surface-raised);border-color:var(--tk-line);color:var(--tk-text);box-shadow:inset 0 2px 0 var(--tk-accent)}
+body.tk-editor .tk-tab i{font-style:normal;font-size:11.5px;background:var(--tk-accent-soft);color:var(--tk-accent);border-radius:8px;padding:0 6px;margin-left:5px}
+body.tk-editor .tk-tabs-note{align-self:center;font-size:12px;line-height:20px;padding:6px 4px 0 12px}
+body.tk-editor .tk-tab-mark{display:inline;margin-left:5px;font-size:11.5px;color:var(--tk-text-muted)}
+body.tk-editor .tk-list{grid-area:list;display:block;overflow:auto;min-width:0;min-height:0;position:relative;overscroll-behavior:contain;background:var(--tk-surface-raised)}
 body.tk-editor .tk-foot{grid-area:note;display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;min-width:0;position:relative;z-index:16}
 body.tk-editor .tk-moved{display:flex;flex-direction:column;width:100%}
 body.tk-editor .tk-moved:empty{display:none}
-body.tk-editor .tk-moved>div{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:36px;padding:4px 16px;border-top:1px solid var(--warn);background:var(--warnbg);overflow-wrap:anywhere}
-body.tk-editor .tk-note{width:100%;display:flex;flex-wrap:nowrap;gap:12px;align-items:center;min-height:40px;padding:5px 16px;border-top:1px solid var(--line);background:var(--raise);min-width:0;position:relative;z-index:16}
-body.tk-editor .tk-note.tk-no{background:var(--warnbg);border-top-color:var(--warn)}
+body.tk-editor .tk-moved>div{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;min-height:36px;padding:4px 16px;border-top:1px solid var(--tk-warn);background:var(--tk-warn-soft);overflow-wrap:anywhere}
+body.tk-editor .tk-note{width:100%;display:flex;flex-wrap:nowrap;gap:12px;align-items:center;min-height:40px;padding:5px 16px;border-top:1px solid var(--tk-line);background:var(--tk-surface-raised);min-width:0;position:relative;z-index:16}
+body.tk-editor .tk-note.tk-no{background:var(--tk-warn-soft);border-top-color:var(--tk-warn)}
 body.tk-editor .tk-note-text{min-width:0;flex:1}
 body.tk-editor .tk-note-text b{font-weight:600}
-body.tk-editor .tk-link{background:none;border:0;padding:0;color:var(--act);font:inherit;cursor:pointer}
+body.tk-editor .tk-link{background:none;border:0;padding:0;color:var(--tk-accent);font:inherit;cursor:pointer}
 body.tk-editor .tk-phone-hint{display:none}
 
 /* side panel */
-body.tk-editor .tk-panel{grid-area:panel;display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;border-left:1px solid var(--line);background:var(--raise);min-width:0;min-height:0;overflow:hidden}
-body.tk-editor .tk-panel-hd{flex:none;padding:13px 16px 0;border-bottom:1px solid var(--line);gap:0;width:100%}
+body.tk-editor .tk-panel{grid-area:panel;display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;border-left:1px solid var(--tk-line-strong);background:var(--tk-surface-raised);min-width:0;min-height:0;overflow:hidden}
+body.tk-editor .tk-panel-hd{flex:none;padding:13px 16px 0;border-bottom:1px solid var(--tk-line);background:var(--tk-surface);gap:0;width:100%}
 body.tk-editor .tk-panel-ttl{display:flex;flex-wrap:nowrap;gap:5px;align-items:center;width:100%}
-body.tk-editor .tk-panel-ttl>.tk-ic{color:var(--mute);margin-right:4px}
+body.tk-editor .tk-panel-ttl>.tk-ic{color:var(--tk-text-muted);margin-right:4px}
 body.tk-editor .tk-inp.tk-tn{flex:1;min-width:0}
 body.tk-editor .tk-inp.tk-tn .q-field__control{height:32px;border-color:transparent;background:none;padding:0 7px}
-body.tk-editor .tk-inp.tk-tn .q-field__control:hover{border-color:var(--line2)}
-body.tk-editor .tk-inp.tk-tn .q-field__native,body.tk-editor .tk-tn-text{font:700 16px var(--disp)}
+body.tk-editor .tk-inp.tk-tn .q-field__control:hover{border-color:var(--tk-line-strong)}
+body.tk-editor .tk-inp.tk-tn .q-field__native,body.tk-editor .tk-tn-text{font:600 16px var(--tk-font-title);letter-spacing:-.01em}
 body.tk-editor .tk-tn-text{flex:1;min-width:0;padding:4px 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 body.tk-editor .tk-panel-actions{display:flex;flex-wrap:nowrap;gap:5px;align-items:center}
 body.tk-editor .tk-panel-sub{padding-left:30px;margin:0;width:100%}
-body.tk-editor .tk-ptabs{display:flex;flex-wrap:nowrap;gap:14px;margin-top:10px;overflow-x:auto;scrollbar-width:none}
-body.tk-editor .tk-ptab{background:none;border:0;border-bottom:2px solid transparent;padding:6px 0 8px;color:var(--mute);font:500 13px var(--ui);white-space:nowrap;cursor:pointer}
-body.tk-editor .tk-ptab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--act)}
+body.tk-editor .tk-ptabs{display:flex;flex-wrap:nowrap;gap:0;margin:8px -8px -1px;overflow-x:auto;scrollbar-width:none}
+body.tk-editor .tk-ptab{background:none;border:1px solid transparent;border-bottom:0;border-radius:var(--tk-radius) var(--tk-radius) 0 0;padding:7px 9px 9px;color:var(--tk-text-muted);font:500 13px var(--tk-font-text);white-space:nowrap;cursor:pointer}
+body.tk-editor .tk-ptab:hover{color:var(--tk-text);background:color-mix(in srgb,var(--tk-surface-raised) 55%,transparent)}
+body.tk-editor .tk-ptab[aria-selected=true]{color:var(--tk-text);background:var(--tk-surface-raised);border-color:var(--tk-line);box-shadow:inset 0 2px 0 var(--tk-accent)}
 /* every tab sits in the same cell, so the panel is as tall as its tallest tab and switching moves nothing */
 body.tk-editor .tk-bodies{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);width:100%;flex:1 1 auto;min-height:0;overflow:hidden}
 body.tk-editor .tk-body{grid-area:1/1;display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:16px;padding:14px 16px 28px;overflow:auto;min-height:0;overscroll-behavior:contain;visibility:hidden}
@@ -106,43 +84,46 @@ body.tk-editor .tk-backdrop{display:none}
 
 /* fields */
 body.tk-editor .tk-f{display:flex;flex-direction:column;flex-wrap:nowrap;gap:4px;min-width:0;width:100%}
-body.tk-editor .tk-lb{font-size:12px;color:var(--mute);line-height:1.45}
-body.tk-editor .q-field.tk-inp{font:13px var(--ui);min-width:0;width:100%}
-body.tk-editor .tk-inp .q-field__control{height:32px;min-height:32px;border:1px solid var(--line2);border-radius:7px;background:var(--page);padding:0 9px;color:var(--ink)}
+body.tk-editor .tk-lb{font-size:12px;color:var(--tk-text-muted);line-height:1.45}
+body.tk-editor .q-field.tk-inp{font:13px var(--tk-font-text);min-width:0;width:100%}
+body.tk-editor .tk-inp .q-field__control{height:32px;min-height:32px;border:1px solid var(--tk-line-control);border-radius:var(--tk-radius-small);background:var(--tk-surface-raised);padding:0 9px;color:var(--tk-text)}
+body.tk-editor .tk-inp:not(.tk-cell,.tk-tn,.tk-need) .q-field__control:hover{border-color:var(--tk-text-muted)}
 body.tk-editor .tk-inp .q-field__control:before,body.tk-editor .tk-inp .q-field__control:after{display:none}
-body.tk-editor .tk-inp .q-field__native,body.tk-editor .tk-inp .q-field__input{color:var(--ink);padding:0;min-height:0;height:30px;line-height:30px}
+body.tk-editor .tk-inp .q-field__native,body.tk-editor .tk-inp .q-field__input{color:var(--tk-text);padding:0;min-height:0;height:30px;line-height:30px}
 body.tk-editor .tk-inp .q-field__native>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-body.tk-editor .tk-inp .q-field__marginal{height:30px;color:var(--mute);font-size:18px}
-body.tk-editor .tk-inp .q-field__input::placeholder,body.tk-editor .tk-inp .q-field__native::placeholder{color:var(--mute);opacity:1}
-body.tk-editor .tk-inp.q-field--focused .q-field__control{outline:2px solid var(--act);outline-offset:-1px}
-body.tk-editor .tk-inp input:focus-visible,body.tk-editor .tk-inp .q-field__focus-helper{outline:none}
-body.tk-editor .tk-inp.tk-need .q-field__control{background:var(--warnbg);border-color:var(--warn)}
-body.tk-editor .tk-inp.tk-need .q-field__native::placeholder{color:var(--warn)}
+body.tk-editor .tk-inp .q-field__marginal{height:30px;color:var(--tk-text-muted);font-size:18px}
+body.tk-editor .tk-inp .q-field__input::placeholder,body.tk-editor .tk-inp .q-field__native::placeholder{color:var(--tk-text-muted);opacity:1}
+body.tk-editor .tk-inp.q-field--focused .q-field__control{outline:2px solid var(--tk-accent);outline-offset:-1px}
+body.tk-editor .tk-inp .q-field__focus-helper{outline:none}
+body.tk-editor .tk-inp.tk-need .q-field__control{background:var(--tk-warn-soft);border-color:var(--tk-warn)}
+body.tk-editor .tk-inp.tk-need .q-field__native::placeholder{color:var(--tk-warn)}
 body.tk-editor .tk-inp.tk-cell .q-field__control{height:28px;min-height:28px;border-color:transparent;background:transparent;padding:0 7px;border-radius:4px}
-body.tk-editor .tk-inp.tk-cell .q-field__control:hover{border-color:var(--line2)}
+body.tk-editor .tk-inp.tk-cell .q-field__control:hover{border-color:var(--tk-line-strong)}
 body.tk-editor .tk-inp.tk-cell .q-field__native{height:26px;line-height:26px}
 body.tk-editor .tk-inp.tk-cell .q-field__marginal{height:26px}
-body.tk-editor .tk-inp.tk-cell.q-field--focused .q-field__control{background:var(--raise)}
-body.tk-editor .tk-inp.tk-cell.tk-need .q-field__control{background:var(--warnbg);border-color:var(--warn)}
+body.tk-editor .tk-inp.tk-cell.q-field--focused .q-field__control{background:var(--tk-surface-raised)}
+body.tk-editor .tk-inp.tk-cell.tk-need .q-field__control{background:var(--tk-warn-soft);border-color:var(--tk-warn)}
 body.tk-editor .tk-inp.tk-right input{text-align:right}
-body.tk-editor .tk-menu{background:var(--raise);color:var(--ink);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow);font:13px var(--ui)}
+body.tk-editor .tk-menu{background:var(--tk-surface-raised);color:var(--tk-text);border:1px solid var(--tk-line-strong);border-radius:var(--tk-radius);box-shadow:var(--tk-shadow);font:13px var(--tk-font-text)}
 body.tk-editor .tk-menu .q-item{min-height:32px}
-body.tk-editor .tk-menu .q-item--active{color:var(--act);background:var(--actbg)}
+body.tk-editor .tk-menu .q-item--active{color:var(--tk-accent);background:var(--tk-accent-soft)}
 
 /* segmented choice */
-body.tk-editor .tk-seg{display:flex;flex-wrap:nowrap;align-self:flex-start;border:1px solid var(--line2);border-radius:7px;padding:2px;gap:2px;background:var(--sunk);max-width:100%;overflow:auto}
-body.tk-editor .tk-seg button{flex:1 0 auto;border:0;background:none;padding:3px 10px;border-radius:5px;color:var(--mute);font:500 13px var(--ui);white-space:nowrap;min-height:25px;cursor:pointer}
-body.tk-editor .tk-seg button[aria-pressed=true]{background:var(--raise);color:var(--ink);box-shadow:0 0 0 1px var(--line2)}
+body.tk-editor .tk-seg{display:flex;flex-wrap:nowrap;align-self:flex-start;border:1px solid var(--tk-line-control);border-radius:var(--tk-radius-small);padding:2px;gap:2px;background:var(--tk-surface);max-width:100%;overflow:auto}
+body.tk-editor .tk-seg button{flex:1 0 auto;border:0;background:none;padding:3px 10px;border-radius:3px;color:var(--tk-text-muted);font:500 13px var(--tk-font-text);white-space:nowrap;min-height:25px;cursor:pointer}
+body.tk-editor .tk-seg button[aria-pressed=true]{background:var(--tk-surface-raised);color:var(--tk-text);box-shadow:0 0 0 1px var(--tk-line-control),var(--tk-shadow-raised)}
 body.tk-editor .tk-f>.tk-seg{align-self:stretch}
 body.tk-editor .tk-f>.tk-seg button{flex:0 0 auto}
 
 /* buttons */
-body.tk-editor .q-btn.tk-btn{flex:none;height:32px;min-height:32px;padding:0 12px;border-radius:7px;border:1px solid var(--line2);background:var(--raise);color:var(--ink);font:500 13px var(--ui);white-space:nowrap}
+body.tk-editor .q-btn.tk-btn{flex:none;height:32px;min-height:32px;padding:0 12px;border-radius:var(--tk-radius-small);border:1px solid var(--tk-line-control);background:var(--tk-surface-raised);color:var(--tk-text);font:500 13px var(--tk-font-text);white-space:nowrap}
 body.tk-editor .q-btn.tk-btn:before{box-shadow:none}
-body.tk-editor .q-btn.tk-btn:hover{border-color:var(--mute)}
+body.tk-editor .q-btn.tk-btn:hover{border-color:var(--tk-text-muted)}
 body.tk-editor .q-btn.tk-btn .q-btn__content{gap:7px;flex-wrap:nowrap}
-body.tk-editor .q-btn.tk-pri{background:var(--act);border-color:var(--act);color:var(--actfg)}
-body.tk-editor .q-btn.tk-warnbtn{background:var(--warnbg);border-color:var(--warn);color:var(--warn)}
+body.tk-editor .q-btn.tk-btn:not(.tk-ghost){box-shadow:var(--tk-shadow-raised)}
+body.tk-editor .q-btn.tk-pri{background:var(--tk-action);border-color:var(--tk-action);color:var(--tk-on-accent)}
+body.tk-editor .q-btn.tk-pri:hover{background:var(--tk-action-hover);border-color:var(--tk-action-hover)}
+body.tk-editor .q-btn.tk-warnbtn{background:var(--tk-warn-soft);border-color:var(--tk-warn);color:var(--tk-warn)}
 body.tk-editor .q-btn.tk-ghost{border-color:transparent;background:none}
 body.tk-editor .q-btn.tk-sm{height:27px;min-height:27px;padding:0 9px;font-size:12px}
 body.tk-editor .q-btn.tk-ico{width:32px;min-width:32px;padding:0}
@@ -150,87 +131,86 @@ body.tk-editor .q-btn.tk-ico.tk-sm{width:27px;min-width:27px}
 /* Quasar marks its own rules !important inside a cascade layer: only an earlier layer outranks them. */
 @layer theme{
   body.tk-editor .q-btn.tk-btn.disabled{opacity:.4!important}
-  body.tk-editor .q-btn.tk-btn:focus-visible{outline:2px solid var(--act)!important;outline-offset:1px}
 }
 body.tk-editor .q-btn.tk-off{opacity:.4;cursor:default}
 body.tk-editor .q-btn.tk-phone{display:none}
 body.tk-editor .q-btn.tk-left .q-btn__content{gap:4px}
 
 /* chips */
-body.tk-editor .tk-chip{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 6px;border-radius:5px;background:var(--sunk);color:var(--mute);font-size:12px;white-space:nowrap}
-body.tk-editor .tk-chip.tk-act{background:var(--actbg);color:var(--act)}
-body.tk-editor .tk-chip.tk-fail{background:var(--failbg);color:var(--fail)}
-body.tk-editor .tk-chip.tk-warn{background:var(--warnbg);color:var(--warn)}
-body.tk-editor .tk-chip.tk-pass{background:var(--passbg);color:var(--pass)}
+body.tk-editor .tk-chip{display:inline-flex;align-items:center;gap:4px;height:19px;padding:0 6px;border-radius:5px;background:var(--tk-surface-sunken);color:var(--tk-text-muted);font-size:12px;white-space:nowrap}
+body.tk-editor .tk-chip.tk-act{background:var(--tk-accent-soft);color:var(--tk-accent)}
+body.tk-editor .tk-chip.tk-fail{background:var(--tk-fail-soft);color:var(--tk-fail)}
+body.tk-editor .tk-chip.tk-warn{background:var(--tk-warn-soft);color:var(--tk-warn)}
+body.tk-editor .tk-chip.tk-pass{background:var(--tk-pass-soft);color:var(--tk-pass)}
 
 /* limit strip */
 body.tk-editor .tk-strip{display:block;width:100%;min-width:0}
 
 /* range ruler */
-body.tk-editor .tk-ruler{display:block;position:relative;width:100%;height:18px;border-radius:4px;background:var(--sunk);box-shadow:inset 0 0 0 1px var(--line)}
-body.tk-editor .tk-ruler i{position:absolute;top:4px;bottom:4px;background:var(--band);border-left:2px solid var(--rail);border-right:2px solid var(--rail)}
-body.tk-editor .tk-ruler u{position:absolute;top:1px;bottom:1px;width:0;border-left:2px solid var(--act)}
-body.tk-editor .tk-ruler u.tk-bad{border-color:var(--fail)}
+body.tk-editor .tk-ruler{display:block;position:relative;width:100%;height:18px;border-radius:4px;background:var(--tk-surface-sunken);box-shadow:inset 0 0 0 1px var(--tk-line)}
+body.tk-editor .tk-ruler i{position:absolute;top:4px;bottom:4px;background:var(--tk-band);border-left:2px solid var(--tk-band-edge);border-right:2px solid var(--tk-band-edge)}
+body.tk-editor .tk-ruler u{position:absolute;top:1px;bottom:1px;width:0;border-left:2px solid var(--tk-accent)}
+body.tk-editor .tk-ruler u.tk-bad{border-color:var(--tk-fail)}
 
 /* calibration timeline */
 body.tk-editor .tk-axis,body.tk-editor .tk-line{display:block;position:relative;width:100%;height:100%;min-height:20px}
 body.tk-editor .tk-axis{container-type:inline-size}
 @container (max-width:400px){body.tk-editor .tk-axis i:nth-child(odd){display:none}}
-body.tk-editor .tk-axis i{position:absolute;bottom:2px;font-style:normal;font-size:12px;color:var(--faint);transform:translateX(-50%);white-space:nowrap}
-body.tk-editor .tk-line u{position:absolute;top:-1px;bottom:-1px;width:0;border-left:1.5px dashed var(--act)}
-body.tk-editor .tk-line i{position:absolute;top:4px;height:13px;border-radius:3px;background:var(--passbg);border-right:3px solid var(--pass)}
-body.tk-editor .tk-line i.tk-warn{background:var(--warnbg);border-color:var(--warn)}
-body.tk-editor .tk-line i.tk-fail{background:var(--failbg);border-color:var(--fail)}
+body.tk-editor .tk-axis i{position:absolute;bottom:2px;font-style:normal;font-size:12px;color:var(--tk-text-muted);transform:translateX(-50%);white-space:nowrap}
+body.tk-editor .tk-line u{position:absolute;top:-1px;bottom:-1px;width:0;border-left:1.5px dashed var(--tk-accent)}
+body.tk-editor .tk-line i{position:absolute;top:4px;height:13px;border-radius:3px;background:var(--tk-pass-soft);border-right:3px solid var(--tk-pass)}
+body.tk-editor .tk-line i.tk-warn{background:var(--tk-warn-soft);border-color:var(--tk-warn)}
+body.tk-editor .tk-line i.tk-fail{background:var(--tk-fail-soft);border-color:var(--tk-fail)}
 
 /* dialogs */
-body.tk-editor .tk-dialog .q-dialog__backdrop{background:#0006}
-body.tk-editor .tk-dialog .q-card.tk-card{display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;background:var(--raise);color:var(--ink);border:0;border-radius:12px;box-shadow:var(--shadow);width:720px;max-width:720px;max-height:88vh;overflow:auto;padding:20px 22px;font:13px/1.45 var(--ui)}
+body.tk-editor .tk-dialog .q-dialog__backdrop{background:color-mix(in srgb,var(--tk-menu) 50%,transparent)}
+body.tk-editor .tk-dialog .q-card.tk-card{display:flex;flex-direction:column;flex-wrap:nowrap;gap:0;background:var(--tk-surface-raised);color:var(--tk-text);border:0;border-radius:12px;box-shadow:var(--tk-shadow);width:720px;max-width:720px;max-height:88vh;overflow:auto;padding:20px 22px;font:13px/1.45 var(--tk-font-text)}
 body.tk-editor .tk-card>*{flex:none}
-body.tk-editor .tk-card h2{margin:0;font:700 15px/1.25 var(--disp);letter-spacing:0}
-body.tk-editor .tk-path{margin:12px 0 4px;font:600 12px var(--mono);overflow-wrap:anywhere;color:var(--mute)}
-body.tk-editor .tk-diff{display:block;width:100%;border:1px solid var(--line);border-radius:8px;background:var(--page);overflow:auto}
-body.tk-editor .tk-diff pre{margin:0;padding:6px 0;font:12px/1.6 var(--mono);white-space:pre}
+body.tk-editor .tk-card h2{margin:0;font:700 15px/1.25 var(--tk-font-title);letter-spacing:0}
+body.tk-editor .tk-path{margin:12px 0 4px;font:600 12px var(--tk-font-code);overflow-wrap:anywhere;color:var(--tk-text-muted)}
+body.tk-editor .tk-diff{display:block;width:100%;border:1px solid var(--tk-line);border-radius:8px;background:var(--tk-surface);overflow:auto}
+body.tk-editor .tk-diff pre{margin:0;padding:6px 0;font:12px/1.6 var(--tk-font-code);white-space:pre}
 body.tk-editor .tk-diff pre span.tk-l{display:block;padding:0 14px 0 0;min-width:max-content}
-body.tk-editor .tk-diff pre i{display:inline-block;width:38px;margin-right:12px;text-align:right;font-style:normal;color:var(--mute);user-select:none}
-body.tk-editor .tk-diff .tk-add{background:var(--passbg)}
-body.tk-editor .tk-diff .tk-del{background:var(--failbg)}
-body.tk-editor .tk-diff .tk-gap{color:var(--mute)}
-body.tk-editor .tk-diff .tk-k{color:var(--act)}
+body.tk-editor .tk-diff pre i{display:inline-block;width:38px;margin-right:12px;text-align:right;font-style:normal;color:var(--tk-text-muted);user-select:none}
+body.tk-editor .tk-diff .tk-add{background:var(--tk-pass-soft)}
+body.tk-editor .tk-diff .tk-del{background:var(--tk-fail-soft)}
+body.tk-editor .tk-diff .tk-gap{color:var(--tk-text-muted)}
+body.tk-editor .tk-diff .tk-k{color:var(--tk-accent)}
 /* a changed line has a colored ground: its key stays in the plain ink, which is readable there */
-body.tk-editor .tk-diff .tk-add .tk-k,body.tk-editor .tk-diff .tk-del .tk-k{color:var(--ink);font-weight:600}
-body.tk-editor .tk-diff .tk-add i,body.tk-editor .tk-diff .tk-del i{color:var(--ink)}
-body.tk-editor .tk-diff .tk-c{color:var(--mute)}
+body.tk-editor .tk-diff .tk-add .tk-k,body.tk-editor .tk-diff .tk-del .tk-k{color:var(--tk-text);font-weight:600}
+body.tk-editor .tk-diff .tk-add i,body.tk-editor .tk-diff .tk-del i{color:var(--tk-text)}
+body.tk-editor .tk-diff .tk-c{color:var(--tk-text-muted)}
 body.tk-editor .tk-actions{display:flex;flex-wrap:nowrap;gap:8px;justify-content:flex-end;margin-top:14px;width:100%}
-body.tk-editor .tk-problem{display:flex;flex-wrap:nowrap;gap:10px;align-items:center;width:100%;padding:9px 4px;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+body.tk-editor .tk-problem{display:flex;flex-wrap:nowrap;gap:10px;align-items:center;width:100%;padding:9px 4px;border:0;border-top:1px solid var(--tk-line);background:none;color:var(--tk-text);font:inherit;text-align:left;cursor:pointer}
 body.tk-editor .tk-problem:first-of-type{margin-top:8px}
-body.tk-editor .tk-problem:hover{color:var(--act)}
-body.tk-editor .tk-problem.tk-before{color:var(--mute)}
-body.tk-editor .tk-card h2~h2{margin-top:18px;color:var(--mute)}
+body.tk-editor .tk-problem:hover{color:var(--tk-accent)}
+body.tk-editor .tk-problem.tk-before{color:var(--tk-text-muted)}
+body.tk-editor .tk-card h2~h2{margin-top:18px;color:var(--tk-text-muted)}
 body.tk-editor .tk-problem-text{flex:1;min-width:0;overflow-wrap:anywhere}
 
 /* a list as a table: specs and pins, one line each */
 body.tk-editor .tk-kh,body.tk-editor .tk-kr{display:grid;column-gap:10px;align-items:center;padding:0 14px;width:100%}
-body.tk-editor .tk-kh{position:sticky;top:0;background:var(--page);z-index:4;border-bottom:1px solid var(--line2);color:var(--mute);font-size:12px;height:29px}
+body.tk-editor .tk-kh{position:sticky;top:0;background:var(--tk-surface-raised);z-index:4;border-bottom:1px solid var(--tk-line-strong);color:var(--tk-text-muted);font-size:12px;height:29px}
 body.tk-editor .tk-kh>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-body.tk-editor .tk-kr{min-height:34px;border-bottom:1px solid var(--line);position:relative;cursor:pointer}
-body.tk-editor .tk-kr:hover{background:var(--sunk)}
-body.tk-editor .tk-kr.tk-on{background:var(--actbg)}
-body.tk-editor .tk-kr.tk-inh .tk-nm,body.tk-editor .tk-kr.tk-inh input{color:var(--mute);font-style:italic}
+body.tk-editor .tk-kr{min-height:34px;border-bottom:1px solid var(--tk-line);position:relative;cursor:pointer}
+body.tk-editor .tk-kr:hover{background:var(--tk-surface-sunken)}
+body.tk-editor .tk-kr.tk-on{background:var(--tk-accent-soft)}
+body.tk-editor .tk-kr.tk-inh .tk-nm,body.tk-editor .tk-kr.tk-inh input{color:var(--tk-text-muted);font-style:italic}
 body.tk-editor .tk-specs :is(.tk-kh,.tk-kr){grid-template-columns:minmax(170px,1.25fr) minmax(110px,1fr) 66px 66px 66px 76px 40px}
 body.tk-editor .tk-pins :is(.tk-kh,.tk-kr){grid-template-columns:minmax(110px,1fr) 84px 100px 108px minmax(110px,1.3fr) minmax(90px,1fr)}
 body.tk-editor .tk-r{text-align:right}
 body.tk-editor .tk-nm{display:flex;flex-wrap:nowrap;align-items:center;gap:7px;min-width:0;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;align-self:stretch}
 body.tk-editor .tk-nm b{font-weight:500;flex:0 0 auto;max-width:100%}
 body.tk-editor .tk-nm .tk-wh{flex:0 1 auto}
-body.tk-editor .tk-pinc{color:var(--mute);font-size:11.5px;white-space:nowrap}
-body.tk-editor .tk-wh{color:var(--mute);font-size:12.5px}
+body.tk-editor .tk-pinc{color:var(--tk-text-muted);font-size:11.5px;white-space:nowrap}
+body.tk-editor .tk-wh{color:var(--tk-text-muted);font-size:12.5px}
 body.tk-editor .tk-kr.tk-sub{min-height:29px}
-body.tk-editor .tk-kr.tk-sub .tk-nm{padding-left:16px;border-left:2px solid var(--line2);margin-left:4px}
+body.tk-editor .tk-kr.tk-sub .tk-nm{padding-left:16px;border-left:2px solid var(--tk-line-strong);margin-left:4px}
 body.tk-editor .tk-cel{min-width:0}
 body.tk-editor .tk-specs .tk-cel{margin:0 -5px}
 body.tk-editor .tk-barc{min-width:0;display:flex;align-items:center}
-body.tk-editor .tk-un{color:var(--mute);white-space:nowrap}
-body.tk-editor .tk-nou{display:inline;color:var(--mute);margin-left:5px}
+body.tk-editor .tk-un{color:var(--tk-text-muted);white-space:nowrap}
+body.tk-editor .tk-nou{display:inline;color:var(--tk-text-muted);margin-left:5px}
 body.tk-editor .tk-ph{display:none}
 body.tk-editor .tk-assets :is(.tk-kh,.tk-kr){grid-template-columns:150px minmax(90px,.8fr) 74px minmax(240px,2fr) 116px}
 body.tk-editor .tk-assets .tk-kr>*{min-width:0;overflow-wrap:anywhere}
@@ -245,38 +225,38 @@ body.tk-editor .tk-ranges .tk-nm{flex-wrap:wrap;gap:0 7px;align-content:center}
 body.tk-editor .tk-channels :is(.tk-kh,.tk-kr){grid-template-columns:minmax(90px,.7fr) minmax(150px,1.6fr) 140px 110px}
 body.tk-editor .tk-channels .tk-nm{min-width:0;flex-wrap:wrap;gap:0 7px;align-content:center;overflow-wrap:anywhere}
 body.tk-editor .tk-terms,body.tk-editor .tk-toggles{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
-body.tk-editor .q-btn.tk-btn.tk-on{background:var(--actbg);color:var(--act);border-color:var(--act)}
-body.tk-editor .tk-legend{display:flex;flex-wrap:wrap;gap:4px 16px;padding:6px 16px;font-size:12px;color:var(--mute)}
-body.tk-editor .tk-mkn{display:inline-block;width:0;height:11px;border-left:2px solid var(--act);margin-right:6px;vertical-align:-1px}
-body.tk-editor .tk-mkn.tk-bad{border-color:var(--fail)}
+body.tk-editor .q-btn.tk-btn.tk-on{background:var(--tk-accent-soft);color:var(--tk-accent);border-color:var(--tk-accent)}
+body.tk-editor .tk-legend{display:flex;flex-wrap:wrap;gap:4px 16px;padding:6px 16px;font-size:12px;color:var(--tk-text-muted)}
+body.tk-editor .tk-mkn{display:inline-block;width:0;height:11px;border-left:2px solid var(--tk-accent);margin-right:6px;vertical-align:-1px}
+body.tk-editor .tk-mkn.tk-bad{border-color:var(--tk-fail)}
 body.tk-editor .tk-accuracy{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;width:100%}
 body.tk-editor .tk-roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(270px,100%),1fr));gap:10px;padding:12px 14px;width:100%}
-body.tk-editor .tk-roles .tk-kr,body.tk-editor .tk-role.tk-add{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;border:1px solid var(--line2);border-radius:11px;background:var(--raise);padding:9px 12px 10px}
+body.tk-editor .tk-roles .tk-kr,body.tk-editor .tk-role.tk-add{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;border:1px solid var(--tk-line-strong);border-radius:11px;background:var(--tk-surface-raised);padding:9px 12px 10px}
 body.tk-editor .tk-roles .tk-kr.tk-inh{border-style:dashed}
-body.tk-editor .tk-roles .tk-kr.tk-inh .tk-nm{color:var(--mute);font-style:italic}
-body.tk-editor .tk-roles .tk-kr.tk-on{border-color:var(--act);box-shadow:0 0 0 1px var(--act);background:var(--raise)}
-body.tk-editor .tk-role.tk-add{border-style:dashed;background:none;color:var(--mute);align-items:center;justify-content:center;min-height:70px;font:inherit;cursor:pointer}
+body.tk-editor .tk-roles .tk-kr.tk-inh .tk-nm{color:var(--tk-text-muted);font-style:italic}
+body.tk-editor .tk-roles .tk-kr.tk-on{border-color:var(--tk-accent);box-shadow:0 0 0 1px var(--tk-accent);background:var(--tk-surface-raised)}
+body.tk-editor .tk-role.tk-add{border-color:var(--tk-line-control);border-style:dashed;background:none;color:var(--tk-text-muted);align-items:center;justify-content:center;min-height:70px;font:inherit;cursor:pointer}
 body.tk-editor .tk-rh{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;min-width:0}
 body.tk-editor .tk-rh .tk-nm{align-self:auto}
-body.tk-editor .tk-rh .tk-nm b{font:700 15px var(--disp)}
+body.tk-editor .tk-rh .tk-nm b{font:700 15px var(--tk-font-title)}
 body.tk-editor .tk-rh .tk-what{flex:1 1 0;min-width:120px;overflow-wrap:anywhere}
 body.tk-editor .tk-address{font-size:11.5px;overflow-wrap:anywhere}
 body.tk-editor .tk-cbar{display:flex;gap:9px;align-items:center;font-size:12px;overflow-wrap:anywhere}
-body.tk-editor .tk-kbar{display:block;width:84px;height:7px;border-radius:9px;background:var(--sunk);box-shadow:inset 0 0 0 1px var(--line2);overflow:hidden;flex:none}
-body.tk-editor .tk-kbar u{display:block;height:100%;background:var(--pass)}
-body.tk-editor .tk-kbar.warn u{background:var(--warn)}
-body.tk-editor .tk-kbar.fail u{background:var(--fail)}
+body.tk-editor .tk-kbar{display:block;width:84px;height:7px;border-radius:9px;background:var(--tk-surface-sunken);box-shadow:inset 0 0 0 1px var(--tk-line-strong);overflow:hidden;flex:none}
+body.tk-editor .tk-kbar u{display:block;height:100%;background:var(--tk-pass)}
+body.tk-editor .tk-kbar.warn u{background:var(--tk-warn)}
+body.tk-editor .tk-kbar.fail u{background:var(--tk-fail)}
 body.tk-editor .tk-chs{display:flex;flex-wrap:wrap;gap:4px}
-body.tk-editor .tk-chs>span{display:inline-flex;gap:4px;border:1px solid var(--line);border-radius:5px;padding:0 6px;font-size:12px;line-height:20px;color:var(--faint);min-width:0;overflow-wrap:anywhere}
-body.tk-editor .tk-chs>span.tk-used{color:var(--ink);background:var(--sunk)}
+body.tk-editor .tk-chs>span{display:inline-flex;gap:4px;border:1px solid var(--tk-line);border-radius:5px;padding:0 6px;font-size:12px;line-height:20px;color:var(--tk-text-muted);min-width:0;overflow-wrap:anywhere}
+body.tk-editor .tk-chs>span.tk-used{color:var(--tk-text);background:var(--tk-surface-sunken)}
 body.tk-editor .tk-compare{overflow:auto;padding:6px 14px 14px;width:100%}
 body.tk-editor .tk-compare table{border-collapse:collapse;min-width:100%}
-body.tk-editor .tk-compare :is(th,td){border-bottom:1px solid var(--line);text-align:left;padding:5px 12px 5px 6px;font-weight:500;vertical-align:middle}
-body.tk-editor .tk-compare tr:first-child th{border-color:var(--line2);vertical-align:bottom;color:var(--mute)}
+body.tk-editor .tk-compare :is(th,td){border-bottom:1px solid var(--tk-line);text-align:left;padding:5px 12px 5px 6px;font-weight:500;vertical-align:middle}
+body.tk-editor .tk-compare tr:first-child th{border-color:var(--tk-line-strong);vertical-align:bottom;color:var(--tk-text-muted)}
 body.tk-editor .tk-compare :is(th,td) .tk-mute{display:block;font-size:11.5px}
 body.tk-editor .tk-compare th:first-child{width:1%;white-space:nowrap}
-body.tk-editor .tk-compare .tk-here{background:var(--actbg)}
-body.tk-editor .tk-compare td.tk-on{box-shadow:inset 0 0 0 2px var(--act)}
+body.tk-editor .tk-compare .tk-here{background:var(--tk-accent-soft)}
+body.tk-editor .tk-compare td.tk-on{box-shadow:inset 0 0 0 2px var(--tk-accent)}
 body.tk-editor .tk-cellpick{display:block;background:none;border:0;padding:0;color:inherit;font:inherit;text-align:left;cursor:pointer;min-height:32px}
 body.tk-editor .tk-cellpick b{display:block;font-weight:500}
 body.tk-editor .tk-mock{display:grid;grid-template-columns:minmax(0,1.6fr) 74px 74px 32px;gap:6px;align-items:center;width:100%}
@@ -286,13 +266,13 @@ body.tk-editor .tk-steps :is(.tk-kh,.tk-kr){grid-template-columns:36px minmax(11
 body.tk-editor .tk-steps :is(.tk-kh,.tk-kr){column-gap:0}
 body.tk-editor .tk-steps .tk-kh>span{padding:0 8px}
 body.tk-editor .tk-steps .tk-kh>span:nth-child(-n+2){padding-left:0}
-body.tk-editor .tk-steps .tk-col{align-self:stretch;min-width:0;border-left:1px solid var(--line);padding:0 8px;line-height:33px}
+body.tk-editor .tk-steps .tk-col{align-self:stretch;min-width:0;border-left:1px solid var(--tk-line);padding:0 8px;line-height:33px}
 body.tk-editor .tk-steps .tk-span{grid-column:4/7}
 body.tk-editor .tk-steps .tk-whole .tk-span{grid-column:3/7}
 body.tk-editor .tk-steps .tk-kr>span{min-width:0}
 body.tk-editor .tk-steps .tk-nm b{flex:0 1 auto;min-width:0}
-body.tk-editor .tk-steps .tk-skipped .tk-nm b{text-decoration:line-through;color:var(--faint)}
-body.tk-editor .tk-kr.tk-todo::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--warn)}
+body.tk-editor .tk-steps .tk-skipped .tk-nm b{text-decoration:line-through;color:var(--tk-text-muted)}
+body.tk-editor .tk-kr.tk-todo::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tk-warn)}
 body.tk-editor .tk-with{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;overflow:hidden}
 body.tk-editor .tk-with .tk-chip{flex:none;min-width:0;display:block;line-height:19px;overflow:hidden;text-overflow:ellipsis}
 body.tk-editor .tk-with .tk-chip.tk-cut{flex:0 1 auto}
@@ -307,10 +287,10 @@ body.tk-editor .tk-steps .tk-cel .q-field{width:100%}
 /* a limit keeps its digits: little padding, and a sign where a number still goes on */
 body.tk-editor .tk-steps .tk-cel .tk-inp.tk-cell.tk-right .q-field__control{padding:0 2px}
 body.tk-editor .tk-steps .tk-cel .tk-inp.tk-right input{font-size:12.5px;text-overflow:ellipsis}
-body.tk-editor .tk-steps .tk-cel input[readonly]{color:var(--mute);text-overflow:ellipsis}
-body.tk-editor .tk-from-part,body.tk-editor .tk-from-part input,body.tk-editor .tk-from-part .tk-inp input:is(.q-field__native,[readonly]){color:var(--act)}
-body.tk-editor :is(.tk-from-test,.tk-from-sequence),body.tk-editor :is(.tk-from-test,.tk-from-sequence) input:not([readonly]){color:var(--mute);font-style:italic}
-body.tk-editor .tk-limit{display:flex;flex-direction:column;gap:6px;width:100%;border-top:1px solid var(--line);padding-top:8px}
+body.tk-editor .tk-steps .tk-cel input[readonly]{color:var(--tk-text-muted);text-overflow:ellipsis}
+body.tk-editor .tk-from-part,body.tk-editor .tk-from-part input,body.tk-editor .tk-from-part .tk-inp input:is(.q-field__native,[readonly]){color:var(--tk-accent)}
+body.tk-editor :is(.tk-from-test,.tk-from-sequence),body.tk-editor :is(.tk-from-test,.tk-from-sequence) input:not([readonly]){color:var(--tk-text-muted);font-style:italic}
+body.tk-editor .tk-limit{display:flex;flex-direction:column;gap:6px;width:100%;border-top:1px solid var(--tk-line);padding-top:8px}
 body.tk-editor .tk-limit:first-child{border-top:0;padding-top:0}
 body.tk-editor .tk-waiting{font-size:12px;margin-right:auto}
 body.tk-editor .tk-ln1{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -320,35 +300,35 @@ body.tk-editor .tk-past{display:flex;flex-direction:column;gap:4px;width:100%}
 body.tk-editor .tk-pstrip{height:18px}
 body.tk-editor .tk-pstrip.tk-tall{height:24px}
 body.tk-editor .tk-pline{display:flex;align-items:center;min-height:18px}
-body.tk-editor .tk-would{text-align:left;color:var(--ink);white-space:normal}
-body.tk-editor .tk-failing{color:var(--fail)}
+body.tk-editor .tk-would{text-align:left;color:var(--tk-text);white-space:normal}
+body.tk-editor .tk-failing{color:var(--tk-fail)}
 body.tk-editor .tk-would::after{content:" ›";margin-left:4px}
 body.tk-editor .tk-hsaid{display:flex;align-items:center;gap:8px;font-size:12px}
 body.tk-editor .tk-verdict{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}
 body.tk-editor .tk-ut{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 12px;width:100%;font-size:12.5px}
-body.tk-editor .tk-ut>*{border-top:1px solid var(--line);padding:4px 0}
+body.tk-editor .tk-ut>*{border-top:1px solid var(--tk-line);padding:4px 0}
 body.tk-editor .tk-ut>b{text-align:right;font-weight:500}
-body.tk-editor .tk-ut a{color:var(--act)}
+body.tk-editor .tk-ut a{color:var(--tk-accent)}
 body.tk-editor .tk-layers{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px;align-items:center;width:100%;font-size:12.5px}
 body.tk-editor .tk-layers .tk-under{grid-column:2/-1}
-body.tk-editor .tk-steps .tk-nothing{grid-column:3/7;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:repeating-linear-gradient(135deg,transparent 0 5px,var(--line) 5px 6px)}
+body.tk-editor .tk-steps .tk-nothing{grid-column:3/7;font-size:12px;color:var(--tk-text-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:repeating-linear-gradient(135deg,transparent 0 5px,var(--tk-line) 5px 6px)}
 @media (min-width:821px){
   body.tk-editor .tk-steps .tk-many .tk-col{line-height:29px}
   body.tk-editor .tk-steps .tk-many>:is(.tk-nm,.tk-pickc){align-self:start;height:29px}
   body.tk-editor .tk-steps .tk-many>.tk-with{height:auto}
 }
-body.tk-editor .tk-fold{display:flex;gap:8px;align-items:baseline;width:100%;padding:8px 14px 4px;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;text-align:left;cursor:pointer;min-width:0}
-body.tk-editor .tk-fold b{font:700 14px var(--disp);white-space:nowrap}
+body.tk-editor .tk-fold{display:flex;gap:8px;align-items:baseline;width:100%;padding:8px 14px 4px;border:0;border-bottom:1px solid var(--tk-line);background:none;color:var(--tk-text);font:inherit;text-align:left;cursor:pointer;min-width:0}
+body.tk-editor .tk-fold b{font:600 14px var(--tk-font-title);white-space:nowrap}
 body.tk-editor .tk-fold .tk-mute{font-size:12px;min-width:0}
 body.tk-editor .tk-picker{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-height:32px;width:100%}
 body.tk-editor button.tk-pick{border:0;cursor:pointer;height:27px;font:inherit;font-size:12px}
 body.tk-editor .tk-picker .q-field.tk-inp.tk-add-to{width:auto;min-width:96px;max-width:100%}
 body.tk-editor .tk-notes{display:flex;flex-direction:column;gap:6px;width:100%}
 body.tk-editor .tk-notes:empty{display:none}
-body.tk-editor .tk-why.tk-warn{color:var(--warn);overflow-wrap:anywhere}
+body.tk-editor .tk-why.tk-warn{color:var(--tk-warn);overflow-wrap:anywhere}
 body.tk-editor .tk-why.tk-indent{padding-left:12px}
-body.tk-editor .tk-why.tk-mono{font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
-body.tk-editor :is(.tk-why,s).tk-from-part,body.tk-editor .tk-from-part .q-field__native>span{color:var(--act)}
+body.tk-editor .tk-why.tk-mono{font-family:var(--tk-font-code);font-size:12px;overflow-wrap:anywhere}
+body.tk-editor :is(.tk-why,s).tk-from-part,body.tk-editor .tk-from-part .q-field__native>span{color:var(--tk-accent)}
 
 /* a narrow phone: the method's name has its own line */
 @media (max-width:400px){
@@ -356,51 +336,51 @@ body.tk-editor :is(.tk-why,s).tk-from-part,body.tk-editor .tk-from-part .q-field
   body.tk-editor .tk-mock>:first-child{grid-column:1/-1}
   body.tk-editor .tk-mock .tk-ro{grid-column:1/3}
 }
-body.tk-editor .tk-addrow{display:flex;align-items:center;gap:8px;width:calc(100% - 24px);margin:7px 12px;padding:8px 12px;border:1px dashed var(--line2);border-radius:8px;background:none;color:var(--mute);font:inherit;text-align:left;cursor:pointer}
-body.tk-editor .tk-addrow:hover{border-color:var(--act);color:var(--act)}
-body.tk-editor .tk-pt{width:9px;height:9px;border-radius:9px;border:2px solid var(--mute);flex:none}
-body.tk-editor .tk-pt.tk-power{background:var(--ink);border-color:var(--ink)}
+body.tk-editor .tk-addrow{display:flex;align-items:center;gap:8px;width:calc(100% - 24px);margin:7px 12px;padding:8px 12px;border:1px dashed var(--tk-line-control);border-radius:8px;background:none;color:var(--tk-text-muted);font:inherit;text-align:left;cursor:pointer}
+body.tk-editor .tk-addrow:hover{border-color:var(--tk-accent);color:var(--tk-accent)}
+body.tk-editor .tk-pt{width:9px;height:9px;border-radius:9px;border:2px solid var(--tk-text-muted);flex:none}
+body.tk-editor .tk-pt.tk-power{background:var(--tk-text);border-color:var(--tk-text)}
 body.tk-editor .tk-pt.tk-ground{border-radius:0;height:0;border-width:1.5px 0;width:11px}
 body.tk-editor .tk-pt.tk-reference{border-radius:2px;transform:rotate(45deg);width:7px;height:7px}
 body.tk-editor .tk-ksec{display:flex;gap:10px;align-items:baseline;padding:14px 14px 6px}
-body.tk-editor .tk-ksec h3{margin:0;font:700 15px/1.25 var(--disp);letter-spacing:0}
+body.tk-editor .tk-ksec h3{margin:0;font:700 15px/1.25 var(--tk-font-title);letter-spacing:0}
 body.tk-editor .tk-buses{display:flex;flex-wrap:wrap;gap:8px;padding:0 14px 16px}
-body.tk-editor .tk-bus{border:1px solid var(--line2);border-radius:9px;padding:8px 11px;text-align:left;background:var(--raise);color:var(--ink);font:inherit;cursor:pointer}
-body.tk-editor .tk-bus.tk-on{border-color:var(--act);box-shadow:0 0 0 1px var(--act)}
-body.tk-editor .tk-bus.tk-add{border-style:dashed;color:var(--mute);background:none}
+body.tk-editor .tk-bus{border:1px solid var(--tk-line-control);border-radius:9px;padding:8px 11px;text-align:left;background:var(--tk-surface-raised);color:var(--tk-text);font:inherit;cursor:pointer}
+body.tk-editor .tk-bus.tk-on{border-color:var(--tk-accent);box-shadow:0 0 0 1px var(--tk-accent)}
+body.tk-editor .tk-bus.tk-add{border-style:dashed;color:var(--tk-text-muted);background:none}
 body.tk-editor .tk-bus b{display:inline-block}
 body.tk-editor .tk-bl{display:flex;flex-wrap:wrap;gap:12px;margin-top:4px}
-body.tk-editor .tk-bl i{font-style:normal;color:var(--mute);font-size:12px;display:inline-block}
+body.tk-editor .tk-bl i{font-style:normal;color:var(--tk-text-muted);font-size:12px;display:inline-block}
 
 /* what the spec and pin panels hold */
-body.tk-editor .tk-why{font-size:12px;color:var(--mute);line-height:1.45}
-body.tk-editor .tk-nd{color:var(--warn);font-size:12px;font-weight:500}
-body.tk-editor .tk-h3{font:700 13px var(--disp)}
+body.tk-editor .tk-why{font-size:12px;color:var(--tk-text-muted);line-height:1.45}
+body.tk-editor .tk-nd{color:var(--tk-warn);font-size:12px;font-weight:500}
+body.tk-editor .tk-h3{font:700 13px var(--tk-font-title)}
 
 /* one param: its name, its value and, where there are questions, their answers */
 body.tk-editor .tk-arg{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;align-items:center;width:100%;min-height:32px}
 body.tk-editor .tk-inp.tk-lines .q-field__control{height:auto}
 body.tk-editor .tk-inp.tk-lines textarea{min-height:52px;line-height:1.45}
 body.tk-editor .tk-offering{position:relative;width:100%;min-width:0}
-body.tk-editor .tk-offers{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;max-height:220px;overflow-y:auto;padding:3px;background:var(--raise);border:1px solid var(--line2);border-radius:8px;box-shadow:var(--shadow)}
+body.tk-editor .tk-offers{display:none;position:absolute;left:0;right:0;top:100%;z-index:30;max-height:220px;overflow-y:auto;padding:3px;background:var(--tk-surface-raised);border:1px solid var(--tk-line-strong);border-radius:8px;box-shadow:var(--tk-shadow)}
 body.tk-editor .tk-open>.tk-offers{display:block}
-body.tk-editor .tk-offer{display:flex;gap:8px;justify-content:space-between;align-items:baseline;width:100%;min-height:28px;padding:4px 7px;border:0;border-radius:5px;background:none;color:var(--ink);font:13px var(--ui);text-align:left;cursor:pointer;overflow-wrap:anywhere}
+body.tk-editor .tk-offer{display:flex;gap:8px;justify-content:space-between;align-items:baseline;width:100%;min-height:28px;padding:4px 7px;border:0;border-radius:5px;background:none;color:var(--tk-text);font:13px var(--tk-font-text);text-align:left;cursor:pointer;overflow-wrap:anywhere}
 body.tk-editor .tk-offer[hidden]{display:none}
-body.tk-editor .tk-offer:hover,body.tk-editor .tk-offer.tk-at{background:var(--actbg)}
+body.tk-editor .tk-offer:hover,body.tk-editor .tk-offer.tk-at{background:var(--tk-accent-soft)}
 body.tk-editor .tk-argname{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:6px;min-width:0;overflow-wrap:anywhere}
 body.tk-editor .tk-arg.tk-swable{grid-template-columns:minmax(0,2fr) minmax(0,3fr) 60px}
-body.tk-editor .tk-arg>.tk-swl{justify-self:end;white-space:nowrap;border:0;background:none;padding:4px 0;font:500 13px var(--ui);color:var(--act);cursor:pointer}
-body.tk-editor .tk-lk{background:none;border:0;padding:0;color:var(--act);font:12px var(--ui);cursor:pointer;white-space:nowrap}
-body.tk-editor .tk-inp.tk-ref input{color:var(--act)}
-body.tk-editor .tk-runs{width:100%;padding-bottom:9px;border-bottom:1px solid var(--line)}
+body.tk-editor .tk-arg>.tk-swl{justify-self:end;white-space:nowrap;border:0;background:none;padding:4px 0;font:500 13px var(--tk-font-text);color:var(--tk-accent);cursor:pointer}
+body.tk-editor .tk-lk{background:none;border:0;padding:0;color:var(--tk-accent);font:12px var(--tk-font-text);cursor:pointer;white-space:nowrap}
+body.tk-editor .tk-inp.tk-ref input{color:var(--tk-accent)}
+body.tk-editor .tk-runs{width:100%;padding-bottom:9px;border-bottom:1px solid var(--tk-line)}
 body.tk-editor .tk-ub{display:flex;align-items:center;gap:8px;width:100%;font-size:12px}
 body.tk-editor .tk-ub>span{flex:1;min-width:0;overflow-wrap:anywhere}
 body.tk-editor .tk-arg-add{width:100%}
 body.tk-editor .tk-ul{margin:0;padding:0;list-style:none;width:100%}
-body.tk-editor .tk-ul li{padding:5px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+body.tk-editor .tk-ul li{padding:5px 0;border-bottom:1px solid var(--tk-line);overflow-wrap:anywhere}
 body.tk-editor .tk-chart{display:block;width:100%}
-body.tk-editor .tk-crow{display:flex;flex-direction:column;flex-wrap:nowrap;gap:5px;width:100%;border:1px solid var(--line2);border-radius:9px;padding:7px 9px;background:var(--page)}
-body.tk-editor .tk-crow.tk-on{border-color:var(--act)}
+body.tk-editor .tk-crow{display:flex;flex-direction:column;flex-wrap:nowrap;gap:5px;width:100%;border:1px solid var(--tk-line-strong);border-radius:9px;padding:7px 9px;background:var(--tk-surface)}
+body.tk-editor .tk-crow.tk-on{border-color:var(--tk-accent)}
 body.tk-editor .tk-ln1{display:flex;justify-content:space-between;align-items:center;gap:8px}
 body.tk-editor .tk-wq{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) 18px;gap:6px;align-items:center;width:100%}
 body.tk-editor .tk-wq .tk-f{gap:0}
@@ -408,21 +388,20 @@ body.tk-editor .tk-wq .tk-lb{display:none}
 body.tk-editor .tk-wq .q-field.tk-inp .q-field__control{height:28px;min-height:28px;padding:0 6px}
 body.tk-editor .tk-wq .q-field.tk-inp .q-field__native{height:26px;line-height:26px}
 body.tk-editor .tk-wq .q-field.tk-inp .q-field__marginal{height:26px}
-body.tk-editor .tk-wq .tk-ro{grid-column:2/-1;color:var(--mute);font-size:12px}
+body.tk-editor .tk-wq .tk-ro{grid-column:2/-1;color:var(--tk-text-muted);font-size:12px}
 body.tk-editor .tk-wq.tk-signal{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 32px}
 body.tk-editor .tk-add2{align-self:flex-start;min-width:150px}
 body.tk-editor .tk-add2 .tk-lb{display:none}
-body.tk-editor .tk-yaml pre span.tk-hi{background:var(--actbg)}
+body.tk-editor .tk-yaml pre span.tk-hi{background:var(--tk-accent-soft)}
 body.tk-editor .tk-diff.tk-yaml{flex:none}
 
 body.tk-editor .tk-empty{display:flex;flex-direction:column;align-items:flex-start;gap:10px;padding:18px 16px}
-body.tk-editor .tk-empty a{color:var(--act)}
-body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
+body.tk-editor .tk-empty a{color:var(--tk-accent)}
+body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--tk-font-title);letter-spacing:0}
 
 /* 1180 px and narrower: a narrower panel */
 @media (min-width:821px) and (max-width:1180px){
   body.tk-editor .tk-frame{grid-template-columns:minmax(0,1fr) 340px}
-  body.tk-editor .tk-ptabs{gap:8px}
   body.tk-editor .tk-specs :is(.tk-kh,.tk-kr){grid-template-columns:minmax(120px,1fr) 58px 58px 58px 64px 34px}
   body.tk-editor .tk-specs .tk-barc{display:none}
   body.tk-editor .tk-pins :is(.tk-kh,.tk-kr){grid-template-columns:minmax(90px,1fr) 70px 86px 96px minmax(80px,1fr)}
@@ -445,7 +424,7 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .tk-top .tk-sp{display:none}
   body.tk-editor .tk-filebox{flex:1 1 auto;position:relative}
   body.tk-editor .q-field.tk-inp.tk-file{flex:1 1 auto;width:auto}
-  body.tk-editor .tk-filebox .tk-kind{position:absolute;left:7px;top:3px;z-index:2;font:500 10.5px/12px var(--ui);color:var(--mute);pointer-events:none}
+  body.tk-editor .tk-filebox .tk-kind{position:absolute;left:7px;top:3px;z-index:2;font:500 10.5px/12px var(--tk-font-text);color:var(--tk-text-muted);pointer-events:none}
   body.tk-editor .tk-title{flex:1;overflow:hidden;text-overflow:ellipsis;min-width:0}
   body.tk-editor .tk-top .tk-undo{margin-left:auto}
   body.tk-editor .tk-tabs{height:38px;padding:0 8px}
@@ -472,13 +451,13 @@ body.tk-editor .tk-empty h3{margin:0;font:700 16px var(--disp);letter-spacing:0}
   body.tk-editor .tk-note{flex-wrap:wrap;padding:6px 14px;gap:4px 12px}
   body.tk-editor .tk-menu .q-item{min-height:44px;font-size:16px}
   /* the panel lies over the list, just under the picked row */
-  body.tk-editor .tk-panel{display:none;grid-area:list;align-self:start;margin-top:var(--tk-peek,36px);height:calc(100% - var(--tk-peek,36px));z-index:15;border:0;border-radius:16px 16px 0 0;box-shadow:0 -8px 30px #0004}
+  body.tk-editor .tk-panel{display:none;grid-area:list;align-self:start;margin-top:var(--tk-peek,36px);height:calc(100% - var(--tk-peek,36px));z-index:15;border:0;border-radius:14px 14px 0 0;box-shadow:0 -8px 30px color-mix(in srgb,var(--tk-menu) 25%,transparent)}
   body.tk-editor .tk-frame.tk-open .tk-panel{display:flex}
   body.tk-editor .tk-frame.tk-open .tk-backdrop{display:block;grid-area:list;margin-top:var(--tk-peek,36px);z-index:14;border:0;background:transparent;padding:0}
   body.tk-editor .tk-frame.tk-open .tk-list{padding-bottom:62vh}
   body.tk-editor .tk-offer{min-height:44px;font-size:16px}
   body.tk-editor .tk-panel-hd{position:relative;padding-top:22px}
-  body.tk-editor .tk-panel-hd::before{content:"";position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:3px;background:var(--line2)}
+  body.tk-editor .tk-panel-hd::before{content:"";position:absolute;left:50%;top:8px;width:38px;height:4px;margin-left:-19px;border-radius:3px;background:var(--tk-line-strong)}
   body.tk-editor .tk-bodies{grid-template-rows:auto}
   body.tk-editor .tk-hp,body.tk-editor .tk-kh{display:none!important}
   body.tk-editor .tk-kr{min-height:46px;padding:5px 14px}
@@ -531,42 +510,42 @@ body.tk-editor :is(.tk-pinr,.tk-tr){height:var(--rh);display:flex;flex-wrap:nowr
 body.tk-editor .tk-pinr{justify-content:flex-end;border-radius:7px 0 0 7px;padding-left:8px}
 body.tk-editor .tk-pinr b{font-weight:500}
 body.tk-editor .tk-pinr .tk-loc{margin-right:auto;font-size:12px;white-space:nowrap}
-body.tk-editor :is(.tk-pinr,.tk-tr):hover{background:var(--sunk)}
-body.tk-editor :is(.tk-pinr,.tk-tr).tk-on{background:var(--actbg);color:var(--act)}
+body.tk-editor :is(.tk-pinr,.tk-tr):hover{background:var(--tk-surface-sunken)}
+body.tk-editor :is(.tk-pinr,.tk-tr).tk-on{background:var(--tk-accent-soft);color:var(--tk-accent)}
 body.tk-editor .tk-tr{border-radius:0 7px 7px 0;white-space:nowrap}
 body.tk-editor .tk-tr .tk-one *{display:inline}
 body.tk-editor .tk-tr .tk-one{flex:1;min-width:0}
-body.tk-editor .tk-tr em{margin-left:auto;margin-right:8px;font-style:normal;color:var(--act);font-weight:600}
+body.tk-editor .tk-tr em{margin-left:auto;margin-right:8px;font-style:normal;color:var(--tk-accent);font-weight:600}
 body.tk-editor .tk-tr.tk-dimt{opacity:.45}
-body.tk-editor .tk-unknown{color:var(--warn)}
-body.tk-editor .tk-jk{width:12px;height:12px;border-radius:9px;border:2px solid var(--line2);background:var(--page);flex:none;position:relative;z-index:2}
+body.tk-editor .tk-unknown{color:var(--tk-warn)}
+body.tk-editor .tk-jk{width:12px;height:12px;border-radius:9px;border:2px solid var(--tk-line-strong);background:var(--tk-surface);flex:none;position:relative;z-index:2}
 body.tk-editor .tk-pinr .tk-jk{margin-right:-6px}
 body.tk-editor .tk-tr .tk-jk{margin-left:-6px}
-body.tk-editor .tk-jk.tk-fill{background:var(--rail);border-color:var(--rail)}
-body.tk-editor .tk-jk.tk-want{border-color:var(--warn)}
-body.tk-editor .tk-on>.tk-jk{border-color:var(--act)}
-body.tk-editor .tk-on>.tk-jk.tk-fill{background:var(--act)}
-body.tk-editor .tk-can>.tk-jk{border-color:var(--act)}
+body.tk-editor .tk-jk.tk-fill{background:var(--tk-band-edge);border-color:var(--tk-band-edge)}
+body.tk-editor .tk-jk.tk-want{border-color:var(--tk-warn)}
+body.tk-editor .tk-on>.tk-jk{border-color:var(--tk-accent)}
+body.tk-editor .tk-on>.tk-jk.tk-fill{background:var(--tk-accent)}
+body.tk-editor .tk-can>.tk-jk{border-color:var(--tk-accent)}
 body.tk-editor .tk-trh{height:var(--rh);display:flex;flex-wrap:nowrap;align-items:flex-end;gap:8px;padding:0 0 3px 14px;font-size:13px;min-width:0;white-space:nowrap}
-body.tk-editor .tk-trh b{font:700 13.5px var(--disp)}
+body.tk-editor .tk-trh b{font:700 13.5px var(--tk-font-title)}
 body.tk-editor .tk-trh .tk-one{max-width:130px}
 body.tk-editor .tk-mid{position:relative;min-width:0}
 body.tk-editor .tk-mid svg.tk-wires{display:block;width:100%}
-body.tk-editor .tk-wire{fill:none;stroke:var(--dot);stroke-width:1.8;vector-effect:non-scaling-stroke;pointer-events:none}
-body.tk-editor .tk-wire.tk-near{stroke:var(--act)}
+body.tk-editor .tk-wire{fill:none;stroke:var(--tk-dot);stroke-width:1.8;vector-effect:non-scaling-stroke;pointer-events:none}
+body.tk-editor .tk-wire.tk-near{stroke:var(--tk-accent)}
 body.tk-editor .tk-wire.tk-shared{stroke-dasharray:5 4}
-body.tk-editor .tk-wire.tk-mine{stroke:var(--act)}
-body.tk-editor .tk-wire.tk-on{stroke:var(--act);stroke-width:3.2}
-body.tk-editor .tk-wire.tk-bad{stroke:var(--warn);stroke-width:2.6}
+body.tk-editor .tk-wire.tk-mine{stroke:var(--tk-accent)}
+body.tk-editor .tk-wire.tk-on{stroke:var(--tk-accent);stroke-width:3.2}
+body.tk-editor .tk-wire.tk-bad{stroke:var(--tk-warn);stroke-width:2.6}
 body.tk-editor .tk-hit{fill:none;stroke:transparent;stroke-width:14;vector-effect:non-scaling-stroke;cursor:pointer;pointer-events:stroke}
-body.tk-editor .tk-swbx{position:absolute;left:38%;width:24%;box-sizing:border-box;border:1.5px solid var(--rail);border-radius:8px;background:var(--raise);text-align:center;font-size:12px;overflow:hidden;pointer-events:none}
-body.tk-editor .tk-swbx b{display:block;height:calc(var(--rh) * .7);line-height:calc(var(--rh) * .7);font:700 12.5px/calc(var(--rh) * .7) var(--disp);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-body.tk-editor .tk-swbx button{display:block;width:100%;border:0;border-top:1px solid var(--line);background:none;color:var(--mute);font:12px var(--ui);padding:0 3px;pointer-events:auto;cursor:pointer;white-space:nowrap;overflow:hidden}
-body.tk-editor .tk-swbx button.tk-on{background:var(--actbg);color:var(--act);font-weight:600}
-body.tk-editor .tk-say{padding:6px 14px;margin:0;color:var(--mute)}
-body.tk-editor .tk-say.tk-warn{color:var(--warn);font-weight:500}
+body.tk-editor .tk-swbx{position:absolute;left:38%;width:24%;box-sizing:border-box;border:1.5px solid var(--tk-band-edge);border-radius:8px;background:var(--tk-surface-raised);text-align:center;font-size:12px;overflow:hidden;pointer-events:none}
+body.tk-editor .tk-swbx b{display:block;height:calc(var(--rh) * .7);line-height:calc(var(--rh) * .7);font:700 12.5px/calc(var(--rh) * .7) var(--tk-font-title);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+body.tk-editor .tk-swbx button{display:block;width:100%;border:0;border-top:1px solid var(--tk-line);background:none;color:var(--tk-text-muted);font:12px var(--tk-font-text);padding:0 3px;pointer-events:auto;cursor:pointer;white-space:nowrap;overflow:hidden}
+body.tk-editor .tk-swbx button.tk-on{background:var(--tk-accent-soft);color:var(--tk-accent);font-weight:600}
+body.tk-editor .tk-say{padding:6px 14px;margin:0;color:var(--tk-text-muted)}
+body.tk-editor .tk-say.tk-warn{color:var(--tk-warn);font-weight:500}
 body.tk-editor .tk-chain{font-weight:600;margin:0;overflow-wrap:anywhere}
-body.tk-editor .q-btn.tk-btn[aria-pressed=true]{background:var(--actbg);border-color:var(--act);color:var(--act)}
+body.tk-editor .q-btn.tk-btn[aria-pressed=true]{background:var(--tk-accent-soft);border-color:var(--tk-accent);color:var(--tk-accent)}
 body.tk-editor .tk-toggles .q-btn.tk-btn{text-transform:none}
 body.tk-editor .tk-row3{gap:6px;align-items:flex-start}
 body.tk-editor .tk-row2.tk-pinrow{grid-auto-flow:row;grid-template-columns:minmax(0,3fr) minmax(0,2fr)} /* a pin name is the longer */
@@ -594,15 +573,15 @@ body.tk-editor .q-btn.tk-btn.tk-allt{margin:8px 14px}
 }
 
 /* the column of what can be added, and the sheet with the same list */
-body.tk-editor .tk-column{grid-area:column;display:none;flex-direction:column;flex-wrap:nowrap;padding:12px;background:var(--sunk);border-right:1px solid var(--line);overflow:auto;min-height:0;min-width:0;overscroll-behavior:contain}
-body.tk-editor .tk-column h2{margin:0 0 8px;font:700 15px var(--disp);letter-spacing:0}
+body.tk-editor .tk-column{grid-area:column;display:none;flex-direction:column;flex-wrap:nowrap;padding:12px;background:var(--tk-surface-sunken);border-right:1px solid var(--tk-line);overflow:auto;min-height:0;min-width:0;overscroll-behavior:contain}
+body.tk-editor .tk-column h2{margin:0 0 8px;font:700 15px var(--tk-font-title);letter-spacing:0}
 body.tk-editor .q-field.tk-inp.tk-search{flex:none}
 body.tk-editor .tk-addlist{display:flex;flex-direction:column;flex-wrap:nowrap;width:100%;min-width:0}
-body.tk-editor .tk-addlist h3{margin:10px 2px 2px;font:600 12px var(--ui);color:var(--mute);letter-spacing:0;line-height:1.45}
-body.tk-editor .tk-li{display:flex;flex:none;flex-wrap:nowrap;gap:7px;align-items:center;width:100%;height:27px;padding:4px 6px;border:0;border-radius:8px;background:none;color:var(--ink);font:13px var(--ui);text-align:left;cursor:pointer;min-width:0}
-body.tk-editor .tk-li:hover{background:var(--raise);box-shadow:0 0 0 1px var(--line2)}
+body.tk-editor .tk-addlist h3{margin:10px 2px 2px;font:600 12px var(--tk-font-text);color:var(--tk-text-muted);letter-spacing:0;line-height:1.45}
+body.tk-editor .tk-li{display:flex;flex:none;flex-wrap:nowrap;gap:7px;align-items:center;width:100%;height:27px;padding:4px 6px;border:0;border-radius:8px;background:none;color:var(--tk-text);font:13px var(--tk-font-text);text-align:left;cursor:pointer;min-width:0}
+body.tk-editor .tk-li:hover{background:var(--tk-surface-raised);box-shadow:0 0 0 1px var(--tk-line-strong)}
 body.tk-editor .tk-li[data-drag]{cursor:grab}
-body.tk-editor .tk-li>span:first-child{flex:none;color:var(--mute)}
+body.tk-editor .tk-li>span:first-child{flex:none;color:var(--tk-text-muted)}
 body.tk-editor .tk-li b{font-weight:500;white-space:nowrap}
 body.tk-editor .tk-li .tk-grow{flex:1;font-size:12px}
 body.tk-editor .tk-li .tk-used{font-size:11px;white-space:nowrap}
@@ -622,21 +601,21 @@ body.tk-editor .tk-with-column{display:none}
 
 /* a step's handle and tick box, the headings' Add, the bar of the ticked, and dragging */
 body.tk-editor .tk-pickc{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;min-width:0}
-body.tk-editor .tk-grip{display:flex;justify-content:center;width:14px;color:var(--mute);cursor:grab;touch-action:none;user-select:none}
-body.tk-editor .tk-tick{width:15px;height:15px;margin:0;flex:none;accent-color:var(--act);cursor:pointer}
-body.tk-editor .tk-sec{display:flex;flex-wrap:nowrap;align-items:stretch;width:100%;border-bottom:1px solid var(--line)}
+body.tk-editor .tk-grip{display:flex;justify-content:center;width:14px;color:var(--tk-text-muted);cursor:grab;touch-action:none;user-select:none}
+body.tk-editor .tk-tick{width:15px;height:15px;margin:0;flex:none;accent-color:var(--tk-accent);cursor:pointer}
+body.tk-editor .tk-sec{display:flex;flex-wrap:nowrap;align-items:stretch;width:100%;border-bottom:1px solid var(--tk-line)}
 body.tk-editor .tk-sec .tk-fold{flex:1;border-bottom:0}
-body.tk-editor .tk-secadd{flex:none;border:0;background:none;color:var(--mute);font:500 12px var(--ui);padding:6px 14px 2px;cursor:pointer}
-body.tk-editor .tk-secadd:hover{color:var(--act)}
+body.tk-editor .tk-secadd{flex:none;border:0;background:none;color:var(--tk-text-muted);font:500 12px var(--tk-font-text);padding:6px 14px 2px;cursor:pointer}
+body.tk-editor .tk-secadd:hover{color:var(--tk-accent)}
 body.tk-editor .tk-zone{display:block;width:100%}
-body.tk-editor .tk-selbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;padding:8px 14px;background:var(--actbg)}
-body.tk-editor .tk-first{display:block;margin:8px 12px;padding:26px 20px;border:1px dashed var(--line2);border-radius:12px;text-align:center}
-body.tk-editor .tk-first h3{margin:0;font:700 15px var(--disp);letter-spacing:0}
+body.tk-editor .tk-selbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;padding:8px 14px;background:var(--tk-accent-soft)}
+body.tk-editor .tk-first{display:block;margin:8px 12px;padding:26px 20px;border:1px dashed var(--tk-line-strong);border-radius:12px;text-align:center}
+body.tk-editor .tk-first h3{margin:0;font:700 15px var(--tk-font-title);letter-spacing:0}
 body.tk-editor .tk-first p{margin:6px 0 12px}
-body.tk-editor .tk-drop{position:absolute;left:0;right:0;height:0;border-top:3px solid var(--act);z-index:6;pointer-events:none}
-body.tk-editor .tk-drop.tk-bad{border-top:3px dashed var(--fail)}
-body.tk-editor .tk-drop span{position:absolute;left:44px;top:4px;max-width:calc(100% - 56px);background:var(--fail);color:var(--raise);border-radius:5px;padding:2px 8px;font-size:12px}
-body.tk-editor .tk-ghost-drag{position:fixed;z-index:50;pointer-events:none;background:var(--raise);border:1px solid var(--act);border-radius:8px;padding:6px 10px;box-shadow:var(--shadow);font-weight:500}
+body.tk-editor .tk-drop{position:absolute;left:0;right:0;height:0;border-top:3px solid var(--tk-accent);z-index:6;pointer-events:none}
+body.tk-editor .tk-drop.tk-bad{border-top:3px dashed var(--tk-fail)}
+body.tk-editor .tk-drop span{position:absolute;left:44px;top:4px;max-width:calc(100% - 56px);background:var(--tk-fail);color:var(--tk-surface-raised);border-radius:5px;padding:2px 8px;font-size:12px}
+body.tk-editor .tk-ghost-drag{position:fixed;z-index:50;pointer-events:none;background:var(--tk-surface-raised);border:1px solid var(--tk-accent);border-radius:8px;padding:6px 10px;box-shadow:var(--tk-shadow);font-weight:500}
 @media (max-width:820px){
   body.tk-editor .tk-grip{display:none}
   body.tk-editor .tk-tick{width:20px;height:20px}
@@ -647,29 +626,29 @@ body.tk-editor .tk-ghost-drag{position:fixed;z-index:50;pointer-events:none;back
 
 /* the Sweep tab */
 body.tk-editor .tk-swt{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px;min-height:22px;margin-bottom:-8px}
-body.tk-editor .tk-big{font:700 19px/1.1 var(--disp)}
+body.tk-editor .tk-big{font:700 19px/1.1 var(--tk-font-title)}
 body.tk-editor .tk-runorder{margin-left:auto;font-size:12px}
-body.tk-editor .tk-needed{color:var(--warn);font-size:12px;font-weight:500;overflow-wrap:anywhere}
-body.tk-editor .tk-loops{flex:none;width:100%;border:1px solid var(--line2);border-radius:9px;overflow:hidden}
+body.tk-editor .tk-needed{color:var(--tk-warn);font-size:12px;font-weight:500;overflow-wrap:anywhere}
+body.tk-editor .tk-loops{flex:none;width:100%;border:1px solid var(--tk-line-strong);border-radius:9px;overflow:hidden}
 body.tk-editor .tk-loop{display:grid;grid-template-columns:30px minmax(0,1fr)}
-body.tk-editor .tk-loop+.tk-loop{border-top:1px solid var(--line2)}
-body.tk-editor .tk-lno{display:flex;align-items:center;justify-content:center;background:var(--sunk);border-right:1px solid var(--line);font:700 14px var(--disp)}
-body.tk-editor .tk-together .tk-lno{box-shadow:inset 3px 0 0 var(--act)}
+body.tk-editor .tk-loop+.tk-loop{border-top:1px solid var(--tk-line-strong)}
+body.tk-editor .tk-lno{display:flex;align-items:center;justify-content:center;background:var(--tk-surface-sunken);border-right:1px solid var(--tk-line);font:700 14px var(--tk-font-title)}
+body.tk-editor .tk-together .tk-lno{box-shadow:inset 3px 0 0 var(--tk-accent)}
 body.tk-editor .tk-lrs{display:flex;flex-direction:column;min-width:0}
-body.tk-editor .tk-lr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 34px;gap:8px;align-items:center;width:100%;height:30px;padding:0 8px 0 9px;text-align:left;border:0;background:none;color:var(--ink);font:13px var(--ui);cursor:pointer}
-body.tk-editor .tk-lr:hover{background:var(--sunk)}
-body.tk-editor .tk-lr.tk-on{background:var(--actbg)}
-body.tk-editor .tk-lrn i{font-style:normal;color:var(--mute);font-size:12.5px;margin-right:4px}
-body.tk-editor .tk-together .tk-lr+.tk-lr i{color:var(--act);font-weight:500}
-body.tk-editor svg.tk-wave{width:100%;height:20px;display:block;color:var(--mute)}
-body.tk-editor .tk-lr.tk-on svg.tk-wave{color:var(--act)}
+body.tk-editor .tk-lr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 34px;gap:8px;align-items:center;width:100%;height:30px;padding:0 8px 0 9px;text-align:left;border:0;background:none;color:var(--tk-text);font:13px var(--tk-font-text);cursor:pointer}
+body.tk-editor .tk-lr:hover{background:var(--tk-surface-sunken)}
+body.tk-editor .tk-lr.tk-on{background:var(--tk-accent-soft)}
+body.tk-editor .tk-lrn i{font-style:normal;color:var(--tk-text-muted);font-size:12.5px;margin-right:4px}
+body.tk-editor .tk-together .tk-lr+.tk-lr i{color:var(--tk-accent);font-weight:500}
+body.tk-editor svg.tk-wave{width:100%;height:20px;display:block;color:var(--tk-text-muted)}
+body.tk-editor .tk-lr.tk-on svg.tk-wave{color:var(--tk-accent)}
 body.tk-editor .tk-ct{text-align:right;font-weight:600}
 body.tk-editor .tk-axisbox{flex:none;height:18px}
 body.tk-editor svg.tk-axis{display:block}
 body.tk-editor .tk-addloop,body.tk-editor .tk-changes,body.tk-editor .tk-fix{display:flex;flex-wrap:wrap;align-items:center;gap:5px;width:100%}
-body.tk-editor .tk-tg{border:1px solid var(--line2);border-radius:6px;padding:0 8px;min-height:27px;background:var(--page);color:var(--ink);font:13px var(--ui);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-body.tk-editor .tk-tg.tk-on{background:var(--actbg);border-color:var(--act);color:var(--act);font-weight:500}
-body.tk-editor .tk-det{display:flex;flex-direction:column;gap:8px;width:100%;border-top:1px solid var(--line);padding-top:8px;flex:none}
+body.tk-editor .tk-tg{border:1px solid var(--tk-line-strong);border-radius:6px;padding:0 8px;min-height:27px;background:var(--tk-surface);color:var(--tk-text);font:13px var(--tk-font-text);cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.tk-editor .tk-tg.tk-on{background:var(--tk-accent-soft);border-color:var(--tk-accent);color:var(--tk-accent);font-weight:500}
+body.tk-editor .tk-det{display:flex;flex-direction:column;gap:8px;width:100%;border-top:1px solid var(--tk-line);padding-top:8px;flex:none}
 body.tk-editor .tk-det .tk-why{margin:0}
 body.tk-editor .tk-det .tk-seg{align-self:stretch}
 body.tk-editor .tk-det .tk-seg button{flex:1 0 auto}
@@ -678,8 +657,8 @@ body.tk-editor .tk-pg{display:flex;gap:8px;min-height:54px;width:100%}
 body.tk-editor .tk-gf{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 body.tk-editor .tk-gf .tk-lb{height:18px;white-space:nowrap}
 body.tk-editor .tk-by{display:flex;gap:8px}
-body.tk-editor .tk-by button{font:12px/14px var(--ui);color:var(--mute);border:0;border-bottom:2px solid transparent;background:none;padding:0;cursor:pointer}
-body.tk-editor .tk-by button[aria-pressed=true]{color:var(--act);border-color:var(--act);font-weight:600}
+body.tk-editor .tk-by button{font:12px/14px var(--tk-font-text);color:var(--tk-text-muted);border:0;border-bottom:2px solid transparent;background:none;padding:0;cursor:pointer}
+body.tk-editor .tk-by button[aria-pressed=true]{color:var(--tk-accent);border-color:var(--tk-accent);font-weight:600}
 @media (max-width:820px){
   body.tk-editor .tk-lr{height:36px}
   body.tk-editor .tk-tg{min-height:32px}
@@ -688,16 +667,16 @@ body.tk-editor .tk-by button[aria-pressed=true]{color:var(--act);border-color:va
 
 /* a profile's tab: values that are shown, and what differs from the sequence */
 body.tk-editor .tk-colbox{display:contents}
-body.tk-editor .tk-steps .tk-kr.tk-changed::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--act)}
-body.tk-editor .tk-steps .tk-kr.tk-layered .tk-nm b{font-weight:400;color:var(--mute)}
-body.tk-editor .tk-steps .tk-kr.tk-changed .tk-nm b{font-weight:650;color:var(--ink)}
+body.tk-editor .tk-steps .tk-kr.tk-changed::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--tk-accent)}
+body.tk-editor .tk-steps .tk-kr.tk-layered .tk-nm b{font-weight:400;color:var(--tk-text-muted)}
+body.tk-editor .tk-steps .tk-kr.tk-changed .tk-nm b{font-weight:650;color:var(--tk-text)}
 /* a changed cell says what was there above what is there, in the height of the row */
 body.tk-editor .tk-steps .tk-was{order:-1;font-size:10.5px;line-height:11px;margin:0;padding:0 7px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.tk-editor .tk-steps .tk-was:has(>div:empty){display:none}
-body.tk-editor .tk-steps .tk-cel.tk-col.tk-new{flex-direction:column;justify-content:center;align-items:stretch;align-self:stretch;background:var(--actbg)}
+body.tk-editor .tk-steps .tk-cel.tk-col.tk-new{flex-direction:column;justify-content:center;align-items:stretch;align-self:stretch;background:var(--tk-accent-soft)}
 body.tk-editor .tk-steps .tk-cel.tk-new .tk-inp.tk-cell .q-field__control,body.tk-editor .tk-steps .tk-cel.tk-new .tk-inp.tk-cell .q-field__marginal{height:21px;min-height:21px}
 body.tk-editor .tk-steps .tk-cel.tk-new .tk-inp.tk-cell .q-field__native{height:19px;line-height:19px;min-height:19px;font-weight:650}
-body.tk-editor .tk-steps .tk-span.tk-new,body.tk-editor .tk-steps .tk-r.tk-new,body.tk-editor .tk-steps .tk-un.tk-new{display:flex;flex-direction:column;justify-content:center;align-self:stretch;line-height:1.2;background:var(--actbg)}
+body.tk-editor .tk-steps .tk-span.tk-new,body.tk-editor .tk-steps .tk-r.tk-new,body.tk-editor .tk-steps .tk-un.tk-new{display:flex;flex-direction:column;justify-content:center;align-self:stretch;line-height:1.2;background:var(--tk-accent-soft)}
 body.tk-editor .tk-steps .tk-span.tk-new>div,body.tk-editor .tk-steps .tk-r.tk-new>div,body.tk-editor .tk-steps .tk-un.tk-new>div{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.tk-editor .tk-steps .tk-cel.tk-new[data-col="low"] .tk-was,body.tk-editor .tk-steps .tk-cel.tk-new[data-col="high"] .tk-was{text-align:right}
 /* the Limits tab and the Sweep tab of a profile */
@@ -712,7 +691,7 @@ body.tk-editor .tk-swwas{display:inline-flex;align-items:baseline;gap:6px;margin
 body.tk-editor s{text-decoration-thickness:1px;margin-right:5px;font-size:.88em}
 body.tk-editor .tk-arg.tk-ro{min-height:26px}
 body.tk-editor .tk-ro-value{min-width:0;overflow-wrap:anywhere}
-body.tk-editor .tk-own{flex:0 1 auto;min-width:0;font:500 11px/1.15 var(--ui);color:var(--act);white-space:normal;text-align:left}
+body.tk-editor .tk-own{flex:0 1 auto;min-width:0;font:500 11px/1.15 var(--tk-font-text);color:var(--tk-accent);white-space:normal;text-align:left}
 /* the line about the default profile has its row; the chips follow below it while the row has room */
 body.tk-editor .tk-steps .tk-with.tk-has-own{flex-wrap:wrap;align-content:center;row-gap:0;max-height:33px}
 body.tk-editor .tk-steps .tk-with.tk-has-own .tk-own{flex:0 0 100%}
@@ -720,10 +699,10 @@ body.tk-editor .tk-ph .tk-own{max-width:112px}
 body.tk-editor .tk-long-own .tk-chip{display:none}
 body.tk-editor .tk-own>div{display:inline}
 body.tk-editor .tk-changelist{display:flex;flex-direction:column;gap:2px;width:100%;overflow-y:auto;min-height:0}
-body.tk-editor .tk-tab.tk-tabadd{color:var(--act)}
+body.tk-editor .tk-tab.tk-tabadd{color:var(--tk-accent)}
 body.tk-editor .tk-chg-line{display:grid;grid-template-columns:minmax(0,1fr) 28px;gap:4px;align-items:center;width:100%}
 body.tk-editor .tk-back{font-size:14px;justify-self:end;min-width:24px}
-body.tk-editor .tk-wasline{display:flex;gap:6px;align-items:center;justify-content:flex-end;width:100%;font:12px var(--ui)}
+body.tk-editor .tk-wasline{display:flex;gap:6px;align-items:center;justify-content:flex-end;width:100%;font:12px var(--tk-font-text)}
 body.tk-editor .tk-wasline:empty{display:none}
 body.tk-editor .tk-alsoline{display:flex;gap:8px;align-items:center;justify-content:space-between;width:100%}
 body.tk-editor .tk-row2>div{min-width:0}
@@ -737,9 +716,9 @@ body.tk-editor .tk-wasat>.tk-wasline .tk-wasword{display:none}
 body.tk-editor .tk-argname>.tk-wasline{width:auto;justify-content:flex-start;min-width:0;max-width:100%}
 body.tk-editor .tk-argname>.tk-wasline .tk-wasword{display:none}
 body.tk-editor .tk-chg-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
-body.tk-editor .tk-chg-h{font:600 12.5px var(--ui);margin:6px 0 0}
-body.tk-editor .tk-chg{display:grid;grid-template-columns:minmax(80px,2fr) minmax(0,3fr);gap:2px 8px;width:100%;text-align:left;border:0;background:none;padding:3px 0;font:400 12.5px var(--ui);color:var(--ink);cursor:pointer}
-body.tk-editor .tk-chg:hover{background:var(--sunk)}
+body.tk-editor .tk-chg-h{font:600 12.5px var(--tk-font-text);margin:6px 0 0}
+body.tk-editor .tk-chg{display:grid;grid-template-columns:minmax(80px,2fr) minmax(0,3fr);gap:2px 8px;width:100%;text-align:left;border:0;background:none;padding:3px 0;font:400 12.5px var(--tk-font-text);color:var(--tk-text);cursor:pointer}
+body.tk-editor .tk-chg:hover{background:var(--tk-surface-sunken)}
 body.tk-editor .tk-chg-note{grid-column:2}
 body.tk-editor .tk-chg>span{white-space:normal;overflow-wrap:anywhere}
 body.tk-editor .tk-chg s{display:block}
@@ -750,39 +729,39 @@ body.tk-editor .tk-tab.tk-tabend{margin-left:auto}
 @media (min-width:821px){
   body.tk-editor .tk-tabs{padding-left:0;scroll-padding:0 100px}
   body.tk-editor .tk-tabs>:first-child{margin-left:12px}
-  body.tk-editor .tk-tabs>.tk-tab:first-child{position:sticky;left:0;z-index:1;background:var(--sunk)}
-  body.tk-editor .tk-tabs>.tk-tab.tk-tabend{position:sticky;right:-12px;z-index:1;background:var(--sunk);border-left-color:var(--line2)}
-  body.tk-editor .tk-tabs>.tk-tab[aria-selected=true]:is(:first-child,.tk-tabend){background:var(--page)}
+  body.tk-editor .tk-tabs>.tk-tab:first-child{position:sticky;left:0;z-index:1;background:var(--tk-surface)}
+  body.tk-editor .tk-tabs>.tk-tab.tk-tabend{position:sticky;right:-12px;z-index:1;background:var(--tk-surface);border-left-color:var(--tk-line-strong)}
+  body.tk-editor .tk-tabs>.tk-tab[aria-selected=true]:is(:first-child,.tk-tabend){background:var(--tk-surface-raised)}
 }
 body.tk-editor .tk-frame:not(.tk-has-column) .tk-column{display:none}
 body.tk-editor .tk-cmp{width:100%}
-body.tk-editor .tk-cmp .tk-cr{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(110px,1fr) repeat(var(--n),minmax(0,1fr));align-items:stretch;column-gap:0;min-height:30px;height:auto;padding:0;border-bottom:1px solid var(--line)}
+body.tk-editor .tk-cmp .tk-cr{display:grid;grid-template-columns:minmax(150px,1.2fr) minmax(110px,1fr) repeat(var(--n),minmax(0,1fr));align-items:stretch;column-gap:0;min-height:30px;height:auto;padding:0;border-bottom:1px solid var(--tk-line)}
 body.tk-editor .tk-cmp .tk-kh{height:29px;align-items:center}
 body.tk-editor .tk-cmp .tk-kh>span{padding:0 12px}
 body.tk-editor .tk-cmp .tk-kh>span:first-child{padding-left:14px}
-body.tk-editor .tk-cmp .tk-cmp-head{display:block;min-width:0;padding:0 8px;text-align:left;color:var(--act);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.tk-editor .tk-cmp .tk-cmp-head{display:block;min-width:0;padding:0 8px;text-align:left;color:var(--tk-accent);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 body.tk-editor .tk-cmp .tk-cmp-head>div{overflow:hidden;text-overflow:ellipsis}
 body.tk-editor .tk-cmp .tk-nm{padding:0 10px 0 14px;min-width:0}
 body.tk-editor .tk-cmp .tk-cr>.tk-cmp-seq:not(.tk-kh *){align-self:center;padding:0 12px;min-width:0;font-size:13px}
 body.tk-editor .tk-cmp .tk-cr:not(.tk-kh)>.tk-cmp-seq{align-self:center}
-body.tk-editor .tk-cmp .tk-oc{display:flex;align-items:center;min-width:0;padding:0 8px;border-left:1px solid var(--line);font-size:13px}
+body.tk-editor .tk-cmp .tk-oc{display:flex;align-items:center;min-width:0;padding:0 8px;border-left:1px solid var(--tk-line);font-size:13px}
 body.tk-editor .tk-cmp .tk-oc>*{min-width:0}
-body.tk-editor .tk-cmp .tk-own-cell{background:var(--actbg);color:var(--act);font-weight:600}
-body.tk-editor .tk-cmp .tk-warn{color:var(--warn)}
+body.tk-editor .tk-cmp .tk-own-cell{background:var(--tk-accent-soft);color:var(--tk-accent);font-weight:600}
+body.tk-editor .tk-cmp .tk-warn{color:var(--tk-warn)}
 body.tk-editor .tk-cmp .tk-cmp-dot{display:none}
-body.tk-editor .tk-cmp .tk-cr.tk-same :is(.tk-nm b,.tk-cmp-seq){color:var(--faint);font-weight:400}
-body.tk-editor .tk-cmp-sec{padding:8px 14px 3px;font:700 15px var(--disp);border-bottom:1px solid var(--line)}
+body.tk-editor .tk-cmp .tk-cr.tk-same :is(.tk-nm b,.tk-cmp-seq){color:var(--tk-text-muted);font-weight:400}
+body.tk-editor .tk-cmp-sec{padding:8px 14px 3px;font:700 15px var(--tk-font-title);border-bottom:1px solid var(--tk-line)}
 body.tk-editor .tk-cmp.tk-gt6 .tk-cmp-words{display:none}
 body.tk-editor .tk-cmp.tk-gt6 .tk-cmp-dot{display:block;margin:0 auto}
 body.tk-editor .tk-lgp{width:100%;margin-bottom:8px}
 body.tk-editor .tk-lgp .tk-h3{margin:0 0 2px}
-body.tk-editor .tk-lyr{display:grid;grid-template-columns:96px minmax(0,1fr) minmax(70px,auto) 70px;column-gap:8px;align-items:center;width:100%;min-height:26px;padding:0 4px;border:0;border-radius:5px;background:none;text-align:left;font:13px var(--ui);color:var(--ink);cursor:pointer}
-body.tk-editor .tk-lyr:hover{background:var(--sunk)}
+body.tk-editor .tk-lyr{display:grid;grid-template-columns:96px minmax(0,1fr) minmax(70px,auto) 70px;column-gap:8px;align-items:center;width:100%;min-height:26px;padding:0 4px;border:0;border-radius:5px;background:none;text-align:left;font:13px var(--tk-font-text);color:var(--tk-text);cursor:pointer}
+body.tk-editor .tk-lyr:hover{background:var(--tk-surface-sunken)}
 body.tk-editor .tk-lyr-words{text-align:right}
 body.tk-editor .tk-lyr-words>*{margin:0}
 body.tk-editor .tk-lyr-said{font-size:12px;white-space:nowrap;text-align:right}
 body.tk-editor .tk-lyr-note{grid-column:2/-1;font-size:11.5px}
-body.tk-editor .tk-own-line .tk-lyr-who{color:var(--act)}
+body.tk-editor .tk-own-line .tk-lyr-who{color:var(--tk-accent)}
 @media (max-width:820px){
   body.tk-editor .tk-cmp .tk-cr{grid-template-columns:minmax(0,1fr) repeat(var(--n),minmax(0,70px));min-height:40px}
   body.tk-editor .tk-cmp .tk-kh{display:grid!important}
@@ -797,7 +776,7 @@ body.tk-editor .tk-own-line .tk-lyr-who{color:var(--act)}
   body.tk-editor .tk-cmp.tk-gt3 .tk-kh{height:96px}
   /* many profiles: the step names stay, their columns scroll sideways */
   body.tk-editor .tk-cmp.tk-gt3 .tk-cr{min-width:calc(150px + var(--n) * 24px)}
-  body.tk-editor .tk-cmp.tk-gt3 .tk-cr>:first-child{position:sticky;left:0;z-index:1;background:var(--page);align-self:stretch}
+  body.tk-editor .tk-cmp.tk-gt3 .tk-cr>:first-child{position:sticky;left:0;z-index:1;background:var(--tk-surface-raised);align-self:stretch}
   body.tk-editor .tk-cmp.tk-gt3 .tk-cmp-sec{position:sticky;left:0;width:max-content}
   body.tk-editor .tk-lyr{min-height:32px;grid-template-columns:90px minmax(0,1fr) minmax(70px,auto) 66px;column-gap:6px}
 }
@@ -806,24 +785,24 @@ body.tk-editor .tk-own-line .tk-lyr-who{color:var(--act)}
 body.tk-editor .tk-gen{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:10px 24px;align-items:start;padding:12px 16px 16px;width:100%}
 body.tk-editor .tk-gen section:nth-child(2){grid-row:span 2}
 body.tk-editor .tk-gen section{display:flex;flex-direction:column;gap:2px;min-width:0}
-body.tk-editor .tk-gen h3{margin:0 0 4px;font:700 14px var(--disp);letter-spacing:0;line-height:1.4}
+body.tk-editor .tk-gen h3{margin:0 0 4px;font:700 14px var(--tk-font-title);letter-spacing:0;line-height:1.4}
 body.tk-editor .tk-gr{display:grid;grid-template-columns:minmax(0,110px) minmax(0,1fr);column-gap:8px;align-items:center;min-height:36px;width:100%}
 body.tk-editor .tk-gr>:not(.tk-grl){grid-column:2;min-width:0}
-body.tk-editor .tk-gr{border-top:1px solid var(--line);padding:2px 0}
+body.tk-editor .tk-gr{border-top:1px solid var(--tk-line);padding:2px 0}
 body.tk-editor .tk-grl{grid-column:1;grid-row:1;line-height:1.25}
 body.tk-editor .q-btn.tk-btn.tk-showyaml{margin:0 16px 16px}
 /* what each phase must meet */
 body.tk-editor .tk-phases{overflow-x:auto;width:100%;padding:8px 14px 8px 0}
 body.tk-editor .tk-phases table{border-collapse:separate;border-spacing:0}
-body.tk-editor .tk-phases :is(th,td){border-bottom:1px solid var(--line);padding:3px 5px;text-align:center;font-weight:500;height:34px}
-body.tk-editor .tk-phases tr>:first-child{position:sticky;left:0;z-index:2;background:var(--page);text-align:left;padding-left:14px;font-weight:400;min-width:200px;line-height:1.3}
-body.tk-editor .tk-phases th.tk-on{background:var(--actbg)}
-body.tk-editor .tk-phn{border:0;background:none;padding:4px 0;color:var(--act);font:600 13px var(--ui);cursor:pointer;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-body.tk-editor .tk-req{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:1px solid var(--line2);border-radius:6px;background:var(--page);color:var(--mute);font:600 14px var(--ui);font-style:normal;padding:0;vertical-align:middle}
+body.tk-editor .tk-phases :is(th,td){border-bottom:1px solid var(--tk-line);padding:3px 5px;text-align:center;font-weight:500;height:34px}
+body.tk-editor .tk-phases tr>:first-child{position:sticky;left:0;z-index:2;background:var(--tk-surface-raised);text-align:left;padding-left:14px;font-weight:400;min-width:200px;line-height:1.3}
+body.tk-editor .tk-phases th.tk-on{background:var(--tk-accent-soft)}
+body.tk-editor .tk-phn{border:0;background:none;padding:4px 0;color:var(--tk-accent);font:600 13px var(--tk-font-text);cursor:pointer;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.tk-editor .tk-req{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border:1px solid var(--tk-line-control);border-radius:var(--tk-radius-small);background:var(--tk-surface);color:var(--tk-text-muted);font:600 14px var(--tk-font-text);font-style:normal;padding:0;vertical-align:middle}
 body.tk-editor button.tk-req{cursor:pointer}
-body.tk-editor button.tk-req:hover{border-color:var(--act)}
-body.tk-editor .tk-req.tk-y{background:var(--sunk);color:var(--ink)}
-body.tk-editor .tk-req.tk-set{border:2px solid var(--act);color:var(--act)}
+body.tk-editor button.tk-req:hover{border-color:var(--tk-accent)}
+body.tk-editor .tk-req.tk-y{background:var(--tk-surface-sunken);color:var(--tk-text)}
+body.tk-editor .tk-req.tk-set{border:2px solid var(--tk-accent);color:var(--tk-accent)}
 body.tk-editor .tk-reqkey{display:flex;flex-wrap:wrap;gap:6px 20px;padding:2px 14px 14px;font-size:12px}
 body.tk-editor .tk-reqkey>span{display:inline-flex;align-items:center;gap:6px}
 body.tk-editor .tk-reqkey .tk-req{width:18px;height:18px;font-size:11px}

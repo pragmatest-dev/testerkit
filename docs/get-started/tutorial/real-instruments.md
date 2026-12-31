@@ -101,7 +101,7 @@ In `testerkit.yaml`, change `mock_instruments: true` to `mock_instruments: false
 `dmm` now connects before the test and disconnects after it. Run `pytest -v` with the meter's leads touching each other:
 
 ```text
-E       testerkit.execution.verify.LimitFailure: v_rail = 0.0002 V fails limit 3.2 ≤ v_rail ≤ 3.4 V
+E       testerkit.execution.verify.LimitFailure: rail_3v3 = 0.0002 V fails limit 3.2 ≤ rail_3v3 ≤ 3.4 V
 ```
 
 This failure is what you want to see: the meter answered, with a reading near 0 V. If the meter doesn't answer, the test stops with an error instead, and no reading is saved. Now power your board from its own supply, connect the meter to its 3.3 V rail, and run again. For another voltage, change the limit in `tests/test_example.py`.
@@ -165,9 +165,9 @@ pytest -v
 ```text
 Measurements:
   i_in: 0 A [passed]  limit <= 0.1
-  v_rail: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=4.5
-  v_rail: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=5
-  v_rail: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=5.5
+  rail_3v3: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=4.5
+  rail_3v3: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=5
+  rail_3v3: 0.0002 V [failed]  limit 3.135 to 3.465  at vin=5.5
 ```
 
 Watch the supply. Its output comes on for each test, and must be off at the end. To stop a run, press Ctrl-C once: `supply` still switches the output off. [Other ways to stop](../../runs/stop-a-run.md) can leave it on. `rail` fails because there is no rail. `input_current` passes at 0 A, because its limit has only a high end. If an instrument stops answering, the steps after the error are skipped; a failed reading stops nothing.
@@ -175,7 +175,7 @@ Watch the supply. Its output comes on for each test, and must be off at the end.
 Then connect the supply to the board's input and the meter to its 3.3 V rail, and run again with the board's serial number:
 
 ```bash
-pytest -v --uut-serial PB-0001
+pytest -v --uut-serial-number PB-0001
 ```
 
 The readings are now the board's:
@@ -183,9 +183,9 @@ The readings are now the board's:
 ```text
 Measurements:
   i_in: 0.0521 A [passed]  limit <= 0.1
-  v_rail: 3.311 V [passed]  limit 3.135 to 3.465  at vin=4.5
-  v_rail: 3.312 V [passed]  limit 3.135 to 3.465  at vin=5
-  v_rail: 3.313 V [passed]  limit 3.135 to 3.465  at vin=5.5
+  rail_3v3: 3.311 V [passed]  limit 3.135 to 3.465  at vin=4.5
+  rail_3v3: 3.312 V [passed]  limit 3.135 to 3.465  at vin=5
+  rail_3v3: 3.313 V [passed]  limit 3.135 to 3.465  at vin=5.5
 ```
 
 ## Production run
@@ -200,11 +200,11 @@ git commit -m "Power board test"
 If git asks who you are, set your name and email as it says, and repeat the commit. Rehearse, then run:
 
 ```bash
-pytest -v --test-profile production --uut-serial PB-0001 --rehearse
-pytest -v --test-profile production --uut-serial PB-0001
+pytest -v --test-profile production --uut-serial-number PB-0001 --rehearse
+pytest -v --test-profile production --uut-serial-number PB-0001
 ```
 
-Both list the policies at the start, such as `requires unit_serial_recorded`. Both are saved as `production`. The first is marked as a rehearsal, so only the second counts. If you leave out the [serial number](../../runs/unit-identity.md), the run asks for it.
+Both list the policies at the start, such as `requires require_uut_serial_number`. Both are saved as `production`. The first is marked as a rehearsal, so only the second counts. If you leave out the [serial number](../../runs/unit-identity.md), the run asks for it.
 
 The [next lesson](results.md) reads the results.
 

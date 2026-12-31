@@ -88,7 +88,7 @@ Asks the operator and returns the answer, which isn't saved. `prompt_type` is `c
 
 `harness.retry_config → RetryConfig`
 
-The retry settings, with `max_retries`, `delay` and `when` as in [`testerkit_retry`](pytest-markers.md#testerkit_retry).
+The retry settings, with `max_retries`, `delay_seconds` and `when` as in [`testerkit_retry`](pytest-markers.md#testerkit_retry).
 
 ## Vector loop
 

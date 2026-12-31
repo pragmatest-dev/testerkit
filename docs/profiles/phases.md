@@ -13,7 +13,7 @@ You might have EVT, DVT and PVT instead, or a phase for repairs. You name the ph
 
 The same test can run in every phase, but its results are used differently. A reading of 3.12 V in production means a board failed. In characterization it is data about the design. In development it may come from an unfinished test.
 
-TesterKit saves the phase with each [run](../runs/runs.md), the results of testing one unit once, so that results from different phases can be kept apart. You can filter yield and most other [metrics](../analysis/metrics.md) by phase. If you don't, they leave `development` out as soon as the data you're looking at includes measurements from another phase.
+TesterKit saves the phase with each [run](../runs/runs.md), the results of testing one unit once, so that results from different phases can be kept apart. You can filter yield and most other [metrics](../analysis/metrics.md) by phase. If you don't, they leave `development` out as soon as the data you're looking at includes a run of another phase.
 
 ## Phase policies
 
@@ -31,8 +31,8 @@ So `development` differs from the phases you add:
 
 - **It is built in, and the default.** If nothing names a phase, the run is saved as `development`. The first `pytest` run needs no setup.
 - **It starts with no policies.** You can turn some on, one by one.
-- **It is the only phase with mocks.** [Mocks and auto answers](policies.md#mocks-and-auto-answers) work only here.
-- **Its results are kept apart.** Metrics [leave it out](#results-by-phase) once there are measurements from another phase, so an unfinished test doesn't lower the yield.
+- **It allows mocks and auto answers,** because it starts with no policies. A phase you add [refuses both](policies.md#mocks-and-auto-answers) until you say otherwise.
+- **Its results are kept apart.** Metrics [leave it out](#results-by-phase) once there are runs of another phase, so an unfinished test doesn't lower the yield.
 
 A run is never moved to `development` because something is missing. It is saved in another phase only when you or the profile asked for that phase, and then it meets the policies or doesn't start.
 
@@ -44,11 +44,11 @@ If you name one phase and the profile another, the run doesn't start. The except
 
 A [rehearsal](rehearsals.md) is a run that meets all of a phase's policies and doesn't count, by your choice. Use one to try a station after maintenance, a new test release before it goes live, or an operator on a live line. A `development` run doesn't count either, but it doesn't have to meet the policies. [When to rehearse](rehearsals.md#when-to-rehearse) has more cases.
 
-Every phase except `development` has to be [set up in the project](set-up-a-phase.md) first. If you name one that isn't, the run doesn't start.
+A phase needs no entry to run. A name that [`testerkit.yaml`](../reference/project-file.md) doesn't list has the default policies, and the start of the run says that it isn't listed, with the nearest listed name. [List the phase](set-up-a-phase.md) to change its policies.
 
 ## Related pages
 
 - [Policies](policies.md): what each one checks, and why.
-- [Set up a phase](set-up-a-phase.md): declare a phase and choose its policies.
+- [Set up a phase](set-up-a-phase.md): list a phase and choose its policies.
 - [Profiles](profiles.md): keep a phase, limits and other settings together under one name.
 - [Rehearsals](rehearsals.md): when to try a phase's policies with a run that doesn't count.

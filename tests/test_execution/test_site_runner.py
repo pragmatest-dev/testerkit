@@ -91,7 +91,7 @@ class TestSiteRunnerExecution:
         script = (
             "import os, json; print(json.dumps({"
             "'site': os.environ.get('_TESTERKIT_SITE_INDEX'),"
-            "'serial': os.environ.get('TESTERKIT_UUT_SERIAL'),"
+            "'serial': os.environ.get('TESTERKIT_UUT_SERIAL_NUMBER'),"
             "'count': os.environ.get('_TESTERKIT_SITE_COUNT'),"
             "'session': os.environ.get('_TESTERKIT_SESSION_ID')"
             "}))"

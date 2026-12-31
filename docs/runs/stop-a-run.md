@@ -32,7 +32,7 @@ In a `unittest.TestCase`, with a sequence or without, a stop also runs `tearDown
 Press Ctrl-C once. Here it comes during `soak`, and again during `power_off` (lines left out):
 
 ```text
-$ pytest -v --uut-serial=SN001
+$ pytest -v --uut-serial-number=SN001
 sequences/board_check.yaml::power_on PASSED                                                  [ 25%]
 sequences/board_check.yaml::soak ^CStop noted: the cleanup steps run once this step ends. Stopping again does not skip it. Ctrl-\ ends the run now and skips the rest of cleanup.
 FAILED                                                      [ 50%]
@@ -83,7 +83,7 @@ testerkit: waiting for cleanup to finish: 52df3ce2-5f46-43e6-9a48-83f4c9ad6df3 (
 To stop only one, on Linux, find its process by the unit's serial number.
 
 ```bash
-pgrep -af uut-serial=SN003
+pgrep -af uut-serial-number=SN003
 ```
 
 Then `kill` the process number of the line that runs pytest, without `-9`. Cleanup runs. Stop the whole server on other systems, or if the serial number was typed in after the start: it isn't in the process list then.
@@ -118,8 +118,8 @@ $ testerkit show ef75dc24-38d5
    0. power_on [setup]: done
    1. soak [main]: terminated
       KeyboardInterrupt
-   2. final_check [main]: never_ran
-      not started: stopped with Ctrl-C
+   2. final_check [main]: not_started
+      stopped with Ctrl-C
    3. power_off [cleanup]: done
 ```
 

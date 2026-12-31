@@ -55,11 +55,11 @@ from testerkit.models.project import ProfileConfig, ProfileEntry, ProfileStep
 from testerkit.models.sequence import (
     CODE_STEPS,
     ActionStep,
-    CallStep,
     CodeStep,
     SequenceConfig,
-    SequenceStep,
+    SequenceStepConfig,
     Step,
+    TestStepConfig,
 )
 from testerkit.models.test_config import MeasurementLimitConfig, PromptConfig
 from testerkit.store import (
@@ -228,7 +228,7 @@ def _layer(field: str, entry: ProfileStep | None, step: Step) -> SettingLayer:
         return "profile"
     if field in step.model_fields_set:
         return "step"
-    return "sequence default"
+    return "sequence_default"
 
 
 def _policy_view(
@@ -249,12 +249,12 @@ def _policy_view(
     if setting in step.model_fields_set:
         in_entry = entry is not None and setting in entry.model_fields_set
         origin: SettingLayer = _layer(setting, entry, original)
-        removed: SettingLayer = "removed by profile" if in_entry else "removed by step"
+        removed: SettingLayer = "removed_by_profile" if in_entry else "removed_by_step"
         below = (original if in_entry else None, *(() if own else (profile, owner)))
     elif setting in profile.model_fields_set:
-        origin, removed, below = "profile default", "removed by profile", (owner,)
+        origin, removed, below = "profile_default", "removed_by_profile", (owner,)
     else:
-        origin, removed, below = "sequence default", "removed by step", ()
+        origin, removed, below = "sequence_default", "removed_by_step", ()
     if value is not None:
         text = f"{value:g}" if setting == "timeout_seconds" else value
         return SettingView(name=setting, value=text, origin=origin)
@@ -323,13 +323,13 @@ def _step_view(
             limit_origin: LimitLayer
             in_entry = entry is not None and name in entry.limits
             if limit is None:
-                limit_origin = "removed by profile" if in_entry else "removed by step"
+                limit_origin = "removed_by_profile" if in_entry else "removed_by_step"
             elif in_entry:
                 limit_origin = "profile"
             elif original.limits.get(name) is not None:
                 limit_origin = "step"
             else:
-                limit_origin = "sequence default"
+                limit_origin = "sequence_default"
             limits.append(
                 LimitOrigin(
                     name=name,
@@ -369,7 +369,7 @@ def _step_view(
             )
     in_cleanup = original.name in {cleanup.name for cleanup in owner.cleanup}
     for setting in ("on_fail", "on_error", "timeout_seconds"):
-        if setting == "timeout_seconds" and not isinstance(step, (*CODE_STEPS, CallStep)):
+        if setting == "timeout_seconds" and not isinstance(step, (*CODE_STEPS, SequenceStepConfig)):
             continue  # a prompt step has no clock
         if in_cleanup and setting != "timeout_seconds":
             continue  # a cleanup step never stops anything, whatever is inherited
@@ -394,16 +394,16 @@ def _step_view(
         "action"
         if isinstance(step, ActionStep)
         else "test"
-        if isinstance(step, SequenceStep)
-        else "call"
-        if isinstance(step, CallStep)
+        if isinstance(step, TestStepConfig)
+        else "sequence"
+        if isinstance(step, SequenceStepConfig)
         else "prompt"
     )
     target = (
         step.test
         if isinstance(step, CODE_STEPS)
         else f"sequence {step.sequence}"
-        if isinstance(step, CallStep)
+        if isinstance(step, SequenceStepConfig)
         else "prompt"
     )
     return ProfileStepView(
@@ -445,7 +445,7 @@ def _views(
                 effects,
             )
         )
-        if isinstance(step, CallStep):
+        if isinstance(step, SequenceStepConfig):
             callee, callee_file = load_called(step, file)
             views.extend(_views(callee, callee_file, f"{path}/", name, profile, skips, effects))
     return views

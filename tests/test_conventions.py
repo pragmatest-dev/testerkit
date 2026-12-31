@@ -588,6 +588,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "execution/role_clashes.py": "finds the project's conftest.py files; skips the data folder",
     "execution/test_source.py": "lists the installed source files that define fixtures, not data",
     "execution/dead_output.py": "lists this process's open file descriptors, not data",
+    "pytest_plugin/helper_asserts.py": "walks the tests folders for helper files, not data",
     # Forwarder: reads the window of recent date folders (looked up by name from a
     # per-store watermark); the first pass, with no watermark, reconciles once.
     "replication.py": "forwarder readers over the date-folder window",
@@ -865,8 +866,9 @@ def test_private_pytest_allow_list_has_no_stale_entries():
 # Raised from 85 to 137 (owner, docs/48 2026-12-21, "B"): the stop tests of
 # test_stop_waits_for_cleanup.py (Ctrl-C, SIGTERM, Ctrl-\\ and multi-site stops) need a real
 # process each, because a stop ends its process; they start 52. 138: one launched xdist run that
-# finishes, which no run already started covers. 136: the stop tests joined runs. It only goes down.
-_PROCESS_STARTS = 134
+# finishes, which no run already started covers. 136: the stop tests joined runs. 133: two pairs
+# of server-compat hook runs became one each. It only goes down.
+_PROCESS_STARTS = 133
 _STARTERS = {"runpytest_subprocess", "Popen", "popen", "get_context"}
 
 

@@ -150,9 +150,9 @@ For a `with` block: reserves at the start and releases at the end, also after an
 
 ### `station.observe`
 
-`station.observe(key: str, value: object, *, unit: str | None = None, sample_interval: float | None = None) → str`
+`station.observe(key: str, value: object, *, unit: str | None = None, sample_interval_seconds: float | None = None) → str`
 
-Saves a number, text, list of numbers or [`Waveform`](../tests/waveforms.md) in a [channel](../data/channels.md) and returns its address. `sample_interval` is the seconds between the values of a list. These raise `ValueError`: `sample_interval` with a waveform, which carries its own `dt`, a `unit` that differs from the waveform's own, and bytes, images and other files, which [`files.write`](python-channels-files.md) saves.
+Saves a number, text, list of numbers or [`Waveform`](../tests/waveforms.md) in a [channel](../data/channels.md) and returns its address. `sample_interval_seconds` is the seconds between the values of a list. These raise `ValueError`: `sample_interval_seconds` with a waveform, which carries its own `dt`, a `unit` that differs from the waveform's own, and bytes, images and other files, which [`files.write`](python-channels-files.md) saves.
 
 Readings of your driver are saved without it: see [Recorded driver calls](../stations/recorded-calls.md). `verify` and `measure` don't work here, because there is no run.
 

@@ -75,8 +75,8 @@ def editor_parts(tick: bool = False) -> None:
 
     def pick_row(name: str) -> None:
         for other, row in rows.items():
-            row.classes(add="tk-on bg-[var(--actbg)]") if other == name else row.classes(
-                remove="tk-on bg-[var(--actbg)]"
+            row.classes(add="tk-on bg-[var(--tk-accent-soft)]") if other == name else row.classes(
+                remove="tk-on bg-[var(--tk-accent-soft)]"
             )
         fill_panel(name)
         frame.panel.open()
@@ -202,7 +202,7 @@ def editor_parts(tick: bool = False) -> None:
             row = ui.element("div").classes(
                 "grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_72px] items-center gap-x-2 px-3 "
                 "max-[820px]:grid-cols-[minmax(0,1fr)_72px] max-[820px]:py-1 "
-                "min-h-[54px] border-b border-[var(--line)] cursor-pointer"
+                "min-h-[54px] border-b border-[var(--tk-line)] cursor-pointer"
             )
             rows[name] = row
             row.on("click", lambda _, name=name: pick_row(name))
@@ -246,7 +246,7 @@ def editor_parts(tick: bool = False) -> None:
         ui.timer(0.2, update)
     state.parts["rows"] = rows
     fill_panel(ROWS[0][0])
-    rows[ROWS[0][0]].classes("tk-on bg-[var(--actbg)]")
+    rows[ROWS[0][0]].classes("tk-on bg-[var(--tk-accent-soft)]")
 
 
 @pytest.fixture

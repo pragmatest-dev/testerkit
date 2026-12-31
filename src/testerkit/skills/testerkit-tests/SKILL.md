@@ -69,7 +69,7 @@ def test_rail_readout(observe):
     observe("rail_voltage", 3.31)
 ```
 
-Scaffold a starting file with `testerkit new-test <name>` (writes
+Scaffold a starting file with `testerkit test new <name>` (writes
 `tests/test_<name>.py` with a `context, <roles>, verify` signature), or just write
 it directly. `verify` with no limit judges nothing: the reading is saved as `done`, with a
 warning, and in a phase that requires limits the step is an error. Always supply one
@@ -83,7 +83,7 @@ Climb only as far as the request needs — stop at the lowest rung that works:
 |---|---|---|
 | 0 | `verify("v", x, limit={...})` or `@pytest.mark.testerkit_limits(v={...})` | nothing |
 | 1 | `test(psu, dmm)` + `--mock-instruments` | mock fixtures (`testerkit init --tier bringup`) or a station → `testerkit-stations`, `testerkit-mocks` |
-| 2 | `verify("v", x)` (limit from spec) | a part spec + `@pytest.mark.testerkit_limits(v={"characteristic": "v"})` → `testerkit-parts` |
+| 2 | `verify("rail_3v3", x)` (limit from spec) | a part spec with a characteristic of that name; `testerkit_limits(rail_3v3={"tolerance_pct": 2})` for a tolerance → `testerkit-parts` |
 | 3 | `--test-profile` / `--test-phase` | profiles → `testerkit-profiles` |
 | 4 | `pytest --sequence <id>` | a sequence `sequences/<id>.yaml`: when an operator or a second product needs to change limits/sweeps without code |
 
@@ -108,7 +108,7 @@ cleanup, however often they come. For one test or class, a `yield` fixture is th
 A supply that a setup step or class fixture leaves on must be wired directly: a `route:` opens after each step or test.
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or
 DONE counts as passed); `on_fail: stop` (step or top of file) ends the run after that
-step fails (a missed limit or a failed `assert`), `on_error: stop` (the default) ends it when
+step fails (a check that does not hold: a missed limit, a failed `assert`, `pytest.fail()`, or `pytest.raises` with nothing raised; a protection check that must stop needs it), `on_error: stop` (the default) ends it when
 the step errors (any other exception, an empty reading, a timeout), so a crashing step stops a
 sequence unless it says `on_error: continue`; `{output: prompt_step}` in `params:` hands an operator's answer to a test.
 A prompt waits until answered; `timeout_seconds` inside `prompt:` caps the wait only when you set it.

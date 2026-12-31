@@ -101,14 +101,14 @@ class Project:
         """Start one pytest process (an orchestrator when the fixture has sites); *args* are
         more pytest arguments, and no *test_file* runs what they select (a sequence)."""
         out = open(self.path / f"out_{uuid4().hex[:6]}.txt", "w+")  # noqa: SIM115
-        flag = "--uut-serials" if len(serials) > 1 else "--uut-serial"
+        flag = "--uut-serial-numbers" if len(serials) > 1 else "--uut-serial-number"
         python_path = os.pathsep.join([str(self.path), os.environ.get("PYTHONPATH", "")])
         proc = subprocess.Popen(
             [
                 sys.executable, "-m", "pytest",
                 *([str(self.path / test_file)] if test_file else []), *args,
-                f"--fixture={self.path / fixture}",
-                f"--station={self.path / 'station.yaml'}",
+                f"--fixture-definition={self.path / fixture}",
+                f"--station-definition={self.path / 'station.yaml'}",
                 f"{flag}={','.join(serials)}",
                 f"--data-dir={resolve_data_dir()}",
                 "-p", "no:cacheprovider", "-p", "no:randomly",

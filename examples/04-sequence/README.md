@@ -43,7 +43,7 @@ steps:
 
   - name: intermittent_glitch
     test: tests/test_rail.py::test_intermittent_glitch
-    retry: {max_retries: 2, delay: 0.05}
+    retry: {max_retries: 2, delay_seconds: 0.05}
 
   - name: idle_current
     test: tests/test_rail.py::TestIdle::test_idle_current

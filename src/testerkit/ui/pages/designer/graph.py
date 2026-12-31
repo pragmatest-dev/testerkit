@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from testerkit.models.enums import COAXIAL_CONNECTORS, ConnectorType
+from testerkit.ui.shared.theme import colour
 
 if TYPE_CHECKING:
     from testerkit.ui.pages.designer.state import DesignerState
@@ -27,18 +28,7 @@ NODE_SIZE = 16
 WIRE_SPACING = 4  # Pixels between parallel subway-style wires
 
 # Connection color palette — distinct hues for subway-style routing
-WIRE_COLORS = [
-    "#2563eb",  # blue
-    "#dc2626",  # red
-    "#059669",  # emerald
-    "#d97706",  # amber
-    "#7c3aed",  # violet
-    "#db2777",  # pink
-    "#0891b2",  # cyan
-    "#65a30d",  # lime
-    "#ea580c",  # orange
-    "#4f46e5",  # indigo
-]
+WIRE_COLORS = [colour(f"chart-{n}") for n in range(1, 9)]
 
 # Category indices — visual roles, not pin types.
 # Pin behaviour is described by capabilities, not categories.
@@ -86,7 +76,7 @@ def build_graph_option(state: DesignerState) -> dict:
                 "data": nodes,
                 "links": links,
                 "lineStyle": {
-                    "color": "#94a3b8",
+                    "color": colour("dot"),
                     "width": 2,
                     "curveness": 0,
                 },
@@ -97,7 +87,7 @@ def build_graph_option(state: DesignerState) -> dict:
                 "label": {
                     "show": True,
                     "fontSize": 12,
-                    "color": "#334155",
+                    "color": colour("text"),
                 },
             }
         ],
@@ -127,7 +117,7 @@ def build_nodes(state: DesignerState) -> list[dict]:
                     "formatter": group_type.upper(),
                     "fontSize": 11,
                     "fontWeight": "bold",
-                    "color": "#64748b",
+                    "color": colour("text-muted"),
                 },
                 "itemStyle": {"color": "transparent", "borderWidth": 0},
                 "side": "part",
@@ -170,7 +160,7 @@ def build_nodes(state: DesignerState) -> list[dict]:
                     "position": "left",
                     "formatter": label_text,
                     "fontSize": 12,
-                    "color": "#1e293b" if is_selected else "#334155",
+                    "color": colour("text"),
                     "fontWeight": "bold" if is_selected else "normal",
                 },
                 "side": "part",
@@ -181,16 +171,16 @@ def build_nodes(state: DesignerState) -> list[dict]:
 
             if is_selected:
                 node["itemStyle"] = {
-                    "borderColor": "#3b82f6",
+                    "borderColor": colour("accent"),
                     "borderWidth": 3,
-                    "shadowColor": "rgba(59,130,246,0.4)",
+                    "shadowColor": colour("accent") + "66",
                     "shadowBlur": 10,
                 }
 
             if is_connected and not is_selected:
                 node["itemStyle"] = {
-                    "color": "#22c55e",
-                    "borderColor": "#16a34a",
+                    "color": colour("pass"),
+                    "borderColor": colour("pass"),
                     "borderWidth": 2,
                 }
 
@@ -226,7 +216,7 @@ def build_nodes(state: DesignerState) -> list[dict]:
                     "formatter": header_text,
                     "fontSize": 11,
                     "fontWeight": "bold",
-                    "color": "#7c3aed",
+                    "color": colour("text"),
                     "position": "right",
                 },
                 "itemStyle": {"color": "transparent", "borderWidth": 0},
@@ -297,7 +287,7 @@ def build_nodes(state: DesignerState) -> list[dict]:
                             "position": "right",
                             "formatter": subheader_text,
                             "fontSize": 11,
-                            "color": "#64748b",
+                            "color": colour("text-muted"),
                         },
                         "itemStyle": {"color": "transparent", "borderWidth": 0},
                         "side": "instrument",
@@ -351,17 +341,17 @@ def build_nodes(state: DesignerState) -> list[dict]:
 
                     if is_compatible and has_selection and not is_used:
                         node["itemStyle"] = {
-                            "borderColor": "#22c55e",
+                            "borderColor": colour("pass"),
                             "borderWidth": 3,
-                            "shadowColor": "rgba(34,197,94,0.4)",
+                            "shadowColor": colour("pass") + "66",
                             "shadowBlur": 8,
                         }
                     elif has_selection and not is_compatible and not is_used:
                         node["itemStyle"] = {"opacity": 0.3}
                     elif is_used:
                         node["itemStyle"] = {
-                            "color": "#22c55e",
-                            "borderColor": "#16a34a",
+                            "color": colour("pass"),
+                            "borderColor": colour("pass"),
                             "borderWidth": 2,
                         }
 
@@ -408,17 +398,17 @@ def build_nodes(state: DesignerState) -> list[dict]:
 
                 if is_compatible and has_selection and not is_used:
                     node["itemStyle"] = {
-                        "borderColor": "#22c55e",
+                        "borderColor": colour("pass"),
                         "borderWidth": 3,
-                        "shadowColor": "rgba(34,197,94,0.4)",
+                        "shadowColor": colour("pass") + "66",
                         "shadowBlur": 8,
                     }
                 elif has_selection and not is_compatible and not is_used:
                     node["itemStyle"] = {"opacity": 0.3}
                 elif is_used:
                     node["itemStyle"] = {
-                        "color": "#22c55e",
-                        "borderColor": "#16a34a",
+                        "color": colour("pass"),
+                        "borderColor": colour("pass"),
                         "borderWidth": 2,
                     }
 
@@ -587,27 +577,32 @@ def build_links(state: DesignerState, nodes: list[dict]) -> tuple[list[dict], li
     return links, waypoints
 
 
+def _solid(name: str) -> dict[str, str]:
+    """A node filled and edged with one colour of the theme."""
+    return {"color": colour(name), "borderColor": colour(name)}
+
+
 def build_categories() -> list[dict]:
     """Build color categories for graph nodes."""
     return [
         # CAT_PIN (0) — UUT pin with characteristics
-        {"name": "Pin", "itemStyle": {"color": "#3b82f6", "borderColor": "#2563eb"}},
+        {"name": "Pin", "itemStyle": _solid("accent")},
         # CAT_PIN_REF (1) — reference pin (no characteristics)
-        {"name": "Reference", "itemStyle": {"color": "#94a3b8", "borderColor": "#64748b"}},
+        {"name": "Reference", "itemStyle": _solid("dot")},
         # CAT_UNUSED (2)
-        {"name": "Unused", "itemStyle": {"color": "#6b7280", "borderColor": "#4b5563"}},
+        {"name": "Unused", "itemStyle": _solid("text-muted")},
         # CAT_INSTRUMENT (3) — shared ground channel
-        {"name": "Instrument", "itemStyle": {"color": "#8b5cf6", "borderColor": "#7c3aed"}},
+        {"name": "Instrument", "itemStyle": _solid("chart-5")},
         # CAT_HEADER (4)
         {"name": "Header", "itemStyle": {"color": "transparent", "borderColor": "transparent"}},
         # CAT_SELECTED (5)
-        {"name": "Selected", "itemStyle": {"color": "#3b82f6", "borderColor": "#1d4ed8"}},
+        {"name": "Selected", "itemStyle": _solid("accent")},
         # CAT_COMPATIBLE (6)
-        {"name": "Compatible", "itemStyle": {"color": "#22c55e", "borderColor": "#16a34a"}},
+        {"name": "Compatible", "itemStyle": _solid("pass")},
         # CAT_CONNECTED (7)
-        {"name": "Connected", "itemStyle": {"color": "#22c55e", "borderColor": "#16a34a"}},
+        {"name": "Connected", "itemStyle": _solid("pass")},
         # CAT_FLOATING (8) — floating/isolated channel
-        {"name": "Floating", "itemStyle": {"color": "#f59e0b", "borderColor": "#d97706"}},
+        {"name": "Floating", "itemStyle": _solid("warn")},
     ]
 
 

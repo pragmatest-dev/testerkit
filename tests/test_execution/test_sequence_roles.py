@@ -1,6 +1,7 @@
 """Step ``roles:`` re-point a test's role name to another station role; ``marks:`` rules (L3a-8).
 
-Pytester subprocess runs write to the project data dir; runs are found by a unique ``--uut-serial``.
+Pytester subprocess runs write to the project data dir;
+runs are found by a unique ``--uut-serial-number``.
 """
 
 from __future__ import annotations
@@ -74,7 +75,7 @@ def _project(pytester: pytest.Pytester, sequence: str) -> None:
     pytester.makeconftest(CONFTEST)
 
 
-ARGS = ("--sequence", "buck", "--station=bench", "--mock-instruments")
+ARGS = ("--sequence", "buck", "--station-definition=bench", "--mock-instruments")
 
 
 def test_one_test_runs_against_two_station_roles_as_two_steps(pytester: pytest.Pytester) -> None:
@@ -226,7 +227,9 @@ steps:
     (pytester.path / "testerkit.yaml").write_text("name: demo\n")
     (pytester.path / "profiles").mkdir(exist_ok=True)
     (pytester.path / "profiles" / "bench_p.yaml").write_text("sequence: buck\nroles: {dmm: dmm2}\n")
-    result = run_pytest(pytester, "--test-profile=bench_p", "--station=bench", "--mock-instruments")
+    result = run_pytest(
+        pytester, "--test-profile=bench_p", "--station-definition=bench", "--mock-instruments"
+    )
     assert result.ret != 0
     out = "\n".join(result.outlines + result.errlines)
     assert "`dmm` -> `dmm2` (profile `bench_p` `roles:`) is not a role of station 'bench'" in out

@@ -66,7 +66,7 @@ def _build(run_id: UUID, timestamp: datetime | None) -> EventAccumulator:
                 session_id=_SESSION_ID,
                 run_id=run_id,
                 measurement_name="vout",
-                measurement_timestamp=timestamp,
+                measured_at=timestamp,
                 value=2.0,
                 unit="V",
                 outcome="passed",

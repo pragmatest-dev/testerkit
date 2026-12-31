@@ -17,7 +17,7 @@ Dataset shape
 - 2 stations: bench_01 (hostname testerkit-station-01), bench_02 (testerkit-station-02)
 - 15 serials (SN-B3-001..010 for 3V3, SN-B5-001..005 for 5V0)
 - ~50 runs across a 2-week window, ~87% pass rate
-- Failures concentrated on ``v_rail`` (out-of-spec) and ``i_idle`` (overcurrent)
+- Failures concentrated on ``rail_3v3`` (out-of-spec) and ``idle_current`` (overcurrent)
   so the Pareto top-2 are clear and DPMO/RTY are non-zero
 - Several serials retested (fail then pass) for non-zero retest rate
 - Realistic Gaussian measurement distributions for Ppk analysis
@@ -91,48 +91,48 @@ _SERIALS_5V0 = [f"SN-B5-{i:03d}" for i in range(1, 6)]  # 5 serials
 # ---------------------------------------------------------------------------
 
 # 3V3 part measurements:
-#   v_rail   ~ N(3.30, 0.030) within [3.234, 3.366] (±2% of 3.3 V)
-#   i_idle   ~ N(0.050, 0.004) within [0.040, 0.060] (±20% of 50 mA)
+#   rail_3v3   ~ N(3.30, 0.030) within [3.234, 3.366] (±2% of 3.3 V)
+#   idle_current   ~ N(0.050, 0.004) within [0.040, 0.060] (±20% of 50 mA)
 #   vin      ~ N(5.00, 0.015) within [4.75, 5.25]   (±5% of 5 V, rarely fails)
 #
 # 5V0 part measurements:
-#   v_rail   ~ N(5.00, 0.040) within [4.900, 5.100] (±2% of 5 V)
-#   i_idle   ~ N(0.070, 0.005) within [0.060, 0.080]
+#   rail_3v3   ~ N(5.00, 0.040) within [4.900, 5.100] (±2% of 5 V)
+#   idle_current   ~ N(0.070, 0.005) within [0.060, 0.080]
 #   vin      ~ N(5.00, 0.015) within [4.75, 5.25]
 
 
 def _measure_3v3(rng: random.Random, force_fail: str | None = None) -> dict:
     """Return sampled measurement values for the 3V3 part.
 
-    ``force_fail`` can be ``"v_rail"`` or ``"i_idle"`` to inject a failure
+    ``force_fail`` can be ``"rail_3v3"`` or ``"idle_current"`` to inject a failure
     on that measurement (drives the failure pareto).
     """
-    v_rail = rng.gauss(3.30, 0.030)
-    i_idle = rng.gauss(0.050, 0.004)
+    rail_3v3 = rng.gauss(3.30, 0.030)
+    idle_current = rng.gauss(0.050, 0.004)
     vin = rng.gauss(5.00, 0.015)
 
-    if force_fail == "v_rail":
+    if force_fail == "rail_3v3":
         # Push rail voltage below low limit (3.234)
-        v_rail = rng.uniform(3.10, 3.22)
-    elif force_fail == "i_idle":
+        rail_3v3 = rng.uniform(3.10, 3.22)
+    elif force_fail == "idle_current":
         # Push idle current above high limit (0.060)
-        i_idle = rng.uniform(0.062, 0.075)
+        idle_current = rng.uniform(0.062, 0.075)
 
-    return {"v_rail": v_rail, "i_idle": i_idle, "vin": vin}
+    return {"rail_3v3": rail_3v3, "idle_current": idle_current, "vin": vin}
 
 
 def _measure_5v0(rng: random.Random, force_fail: str | None = None) -> dict:
     """Return sampled measurement values for the 5V0 part."""
-    v_rail = rng.gauss(5.00, 0.040)
-    i_idle = rng.gauss(0.070, 0.005)
+    rail_3v3 = rng.gauss(5.00, 0.040)
+    idle_current = rng.gauss(0.070, 0.005)
     vin = rng.gauss(5.00, 0.015)
 
-    if force_fail == "v_rail":
-        v_rail = rng.uniform(4.75, 4.88)
-    elif force_fail == "i_idle":
-        i_idle = rng.uniform(0.082, 0.095)
+    if force_fail == "rail_3v3":
+        rail_3v3 = rng.uniform(4.75, 4.88)
+    elif force_fail == "idle_current":
+        idle_current = rng.uniform(0.082, 0.095)
 
-    return {"v_rail": v_rail, "i_idle": i_idle, "vin": vin}
+    return {"rail_3v3": rail_3v3, "idle_current": idle_current, "vin": vin}
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +142,7 @@ def _measure_5v0(rng: random.Random, force_fail: str | None = None) -> dict:
 # Representation: list of dicts with keys:
 #   serial, part_idx, station_idx, fail_on, test_phase, offset_hours
 #
-# "fail_on" is None (pass) or "v_rail"/"i_idle" (fail that measurement).
+# "fail_on" is None (pass) or "rail_3v3"/"idle_current" (fail that measurement).
 # Retests are adjacent entries with the same serial where the first fails
 # and the second passes.
 
@@ -179,12 +179,12 @@ def _build_run_plan(rng: random.Random, window_days: int) -> list[dict]:
             if run_num == n_runs - 1:
                 fail_on = None
             else:
-                # ~20% chance of failure on v_rail, ~15% on i_idle
+                # ~20% chance of failure on rail_3v3, ~15% on idle_current
                 roll = rng.random()
                 if roll < 0.20:
-                    fail_on = "v_rail"
+                    fail_on = "rail_3v3"
                 elif roll < 0.35:
-                    fail_on = "i_idle"
+                    fail_on = "idle_current"
                 else:
                     fail_on = None
 
@@ -209,9 +209,9 @@ def _build_run_plan(rng: random.Random, window_days: int) -> list[dict]:
             else:
                 roll = rng.random()
                 if roll < 0.25:
-                    fail_on = "v_rail"
+                    fail_on = "rail_3v3"
                 elif roll < 0.40:
-                    fail_on = "i_idle"
+                    fail_on = "idle_current"
                 else:
                     fail_on = None
 
@@ -284,11 +284,11 @@ def _emit_run(
 
     # Step 2: output rail measurement (primary, most failures here)
     with run.step("test_rail_within_spec", "Output rail within spec") as step:
-        step.measure("v_rail", vals["v_rail"], unit="V", low=v_low, high=v_high)
+        step.measure("rail_3v3", vals["rail_3v3"], unit="V", low=v_low, high=v_high)
 
     # Step 3: idle current check (secondary failure source)
     with run.step("test_idle_current", "Idle current within spec") as step:
-        step.measure("i_idle", vals["i_idle"], unit="A", low=i_low, high=i_high)
+        step.measure("idle_current", vals["idle_current"], unit="A", low=i_low, high=i_high)
 
     # Roll the run outcome up from each step's OUTCOME. step.outcome already
     # folds in the step's own step-scope measurements (and any vectors);

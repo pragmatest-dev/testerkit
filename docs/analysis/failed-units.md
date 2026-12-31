@@ -67,7 +67,7 @@ The columns are narrowed. `power-board` is the name of the project; the retest b
 The newer run above is the retest. To make one, start the test again with the same part number, serial number and [phase](../profiles/phases.md):
 
 ```bash
-pytest --sequence power_board --test-phase production --uut-part-number PB-100 --uut-serial SN004
+pytest --sequence power_board --test-phase production --uut-part-number PB-100 --uut-serial-number SN004
 ```
 
 With real instruments, this powers the board. Clear the fault first.
@@ -81,10 +81,10 @@ In the retest, `v_rail` read 3.301 V, within the range of the other boards. A re
 **The retest is a new run, and the failed one stays saved.** [Metrics](metrics.md) use both:
 
 - [First-pass yield](yield.md) counts SN004 as not passed.
-- Final yield uses the last run, so SN004 counts as passed.
+- Final yield counts SN004 as passed, because one of its runs passed.
 - The [retest rate](retest-rate.md) counts it as retested.
 
-Run the test to its end, because [the last run decides final yield](yield.md#interpretation).
+Run the test to its end: a run that you stop is [not an attempt](yield.md#definition).
 
 ## Related pages
 

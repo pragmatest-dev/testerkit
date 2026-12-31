@@ -190,7 +190,7 @@ def test_a_tests_own_limit_is_refused_before_anything_runs(
         '    verify("v_out", 3.6)\n',
     )
 
-    result = run_pytest(pytester, f"--uut-serial={uuid.uuid4().hex}")
+    result = run_pytest(pytester, f"--uut-serial-number={uuid.uuid4().hex}")
 
     assert result.ret == pytest.ExitCode.USAGE_ERROR
     result.stderr.fnmatch_lines(["*test_high*`temprature`*no value source*"])
@@ -220,7 +220,7 @@ def test_a_skipped_tests_limit_does_not_stop_the_run(pytester: pytest.Pytester, 
     )
     _plain_project(pytester, test)
 
-    result = run_pytest(pytester, f"--uut-serial={uuid.uuid4().hex}")
+    result = run_pytest(pytester, f"--uut-serial-number={uuid.uuid4().hex}")
 
     result.assert_outcomes(passed=1, skipped=1)
 

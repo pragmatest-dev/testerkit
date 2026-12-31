@@ -31,14 +31,11 @@ import json
 import logging
 import os
 import pickle
-from collections import defaultdict
 from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from functools import reduce
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
-from uuid import UUID
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
@@ -62,20 +59,16 @@ from testerkit.data.backends._row_helpers import (
     step_entry_dict,
     vector_entry_dict,
 )
+from testerkit.data.channels.models import site_label_of
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import (
-    UUT,
-    Measurement,
-    Outcome,
     RunSummary,
     TestRun,
-    TestStep,
-    TestVector,
     Waveform,
     _utcnow,
-    escalate_outcome,
-    saved_run_outcome,
 )
+from testerkit.data.old_names import upgrade_run_table
 from testerkit.data.ref import (
     LinkNotice,
     is_ref,
@@ -476,7 +469,8 @@ class ParquetBackend:
         if run_file is None:
             return {}, {}
         run_row = [("record_type", "=", "run")]
-        rows = pq.read_table(run_file, columns=["inputs", "outputs"], filters=run_row).to_pylist()
+        table = pq.read_table(run_file, columns=["inputs", "outputs"], filters=run_row)
+        rows = upgrade_run_table(table).to_pylist()
         if not rows:
             return {}, {}
         return decode_io_structs(rows[0]["inputs"]), decode_io_structs(rows[0]["outputs"])
@@ -489,7 +483,14 @@ class ParquetBackend:
         run_file = self.find_run_file(run_id)
         if run_file is None:
             return []
-        columns = ["step_index", "step_path", "step_retry", "vector_outer_index", "instruments"]
+        columns = [
+            "step_index",
+            "step_path",
+            "step_target",
+            "step_retry",
+            "vector_outer_index",
+            "instruments",
+        ]
         steps = [("record_type", "=", "step")]
         return pq.read_table(run_file, columns=columns, filters=steps).to_pylist()
 
@@ -556,30 +557,6 @@ class ParquetBackend:
             return {k.decode("utf-8"): v.decode("utf-8") for k, v in raw_metadata.items()}
         except (OSError, pa.ArrowInvalid):
             return None
-
-    # =========================================================================
-    # TestRun Reconstruction (for post-hoc export)
-    # =========================================================================
-
-    def reconstruct_test_run(self, run_id: str) -> TestRun:
-        """Reconstruct a TestRun model from a stored Parquet file.
-
-        Groups denormalized rows back into the TestRun → TestStep → TestVector
-        → Measurement hierarchy. Used by exporters for post-hoc conversion.
-
-        Args:
-            run_id: Full or partial run ID.
-
-        Returns:
-            Reconstructed TestRun model.
-
-        Raises:
-            FileNotFoundError: If no Parquet file found for the run ID.
-        """
-        pq_file = self.find_run_file(run_id)
-        if pq_file is None:
-            raise FileNotFoundError(f"No Parquet file found for run '{run_id}' in {self.data_dir}/")
-        return reconstruct_test_run_from_file(pq_file)
 
     def save_from_rows(
         self,
@@ -987,9 +964,11 @@ def _streams_of_name(channel_store: Any, channel_id: str, session_id: str) -> in
     if not rows:  # an unindexed store has no registry: its own streams are what it lists
         rows = [desc.model_dump() for desc, _schema in channel_store.list_channel_info()]
     streams = {
-        tuple(
-            row.get(name) or ""
-            for name in ("instrument_role", "instrument_channel", "uut_pin", "site")
+        (
+            row.get("instrument_role") or "",
+            row.get("instrument_channel") or "",
+            row.get("uut_pin") or "",
+            site_label_of(row.get("site_index"), row.get("site") or ""),
         )
         for row in rows
         if row["channel_id"] == channel_id and str(row["session_id"]).startswith(session_id)
@@ -1066,6 +1045,8 @@ def load_ref(
                 wiring=ticket.wiring,
             )
             return table
+        except IndexNotReadyError:
+            raise
         except Exception:  # noqa: BLE001
             # A dangling or unreachable channel degrades to "unavailable" (return
             # the URI) — never crash the caller/UI. Mirrors load_file's missing-
@@ -1113,7 +1094,7 @@ def extract_refs(parquet_path: Path) -> tuple[set[tuple[str, str]], set[str]]:
     """Channel ``(channel_id, session_id)`` pairs + ``file://`` keys a run references.
 
     Scans the run's string columns and every string nested in list/struct columns
-    (``outputs[].value_text`` and others) for ``channel://`` / ``file://`` URIs — the run's
+    (``outputs[].value_str`` and others) for ``channel://`` / ``file://`` URIs — the run's
     full reachable set, both schemes. Used by promote (carry a run's data) and
     retention (reference-aware file pruning).
 
@@ -1149,188 +1130,13 @@ def extract_refs(parquet_path: Path) -> tuple[set[tuple[str, str]], set[str]]:
     return channels, files
 
 
-def reconstruct_test_run_from_file(pq_file: Path) -> TestRun:
-    """Reconstruct a TestRun model from a Parquet file.
-
-    Groups denormalized rows back into the TestRun → TestStep → TestVector
-    → Measurement hierarchy. Used by exporters for post-hoc conversion
-    and by the ``testerkit convert`` CLI.
-
-    Args:
-        pq_file: Path to the Parquet file.
-
-    Returns:
-        Reconstructed TestRun model.
-
-    Raises:
-        FileNotFoundError: If the file doesn't exist or is empty.
-    """
-    if not pq_file.exists():
-        raise FileNotFoundError(f"Parquet file not found: {pq_file}")
-
-    pf = pq.ParquetFile(pq_file)
-    table = pf.read()
-    rows = table.to_pylist()
-    if not rows:
-        raise FileNotFoundError(f"Parquet file is empty: {pq_file}")
-
-    first = rows[0]
-
-    # Required identity columns — fail fast with a clear error rather
-    # than letting bracket-access raise KeyError mid-reconstruction.
-    run_id_str = first.get("run_id")
-    if not run_id_str:
-        raise ValueError(f"Parquet file missing required 'run_id' column: {pq_file}")
-    run_started_at = first.get("run_started_at")
-    if run_started_at is None:
-        raise ValueError(f"Parquet file missing required 'run_started_at' column: {pq_file}")
-
-    # Read file-level metadata for config snapshots
-    raw_meta = pf.schema_arrow.metadata or {}
-    file_meta = {k.decode(): v.decode() for k, v in raw_meta.items()}
-
-    # Group rows for reconstruction. Vector rows are the carriers: each
-    # holds its conditions (inputs), context (outputs), and nested
-    # ``measurements``. Step rows supply step-level timing, outcome, and the
-    # instrument arrays. Keyed by ``(step_name, step_index)``.
-    step_vector_rows: dict[tuple[str | None, int | None], list[dict]] = defaultdict(list)
-    step_meta_rows: dict[tuple[str | None, int | None], dict] = {}
-    step_timing: dict[tuple[str | None, int | None], dict[str, Any]] = {}
-
-    for row in rows:
-        rt = row.get("record_type")
-        if rt == "run":
-            # Run row carries run-level identity only; doesn't participate
-            # in step/vector grouping. Run-level fields are denormalized
-            # onto every other row, so reconstruction picks them up there.
-            continue
-        sk = (row.get("step_name"), row.get("step_index"))
-        if sk not in step_timing:
-            step_timing[sk] = {
-                "started_at": row.get("step_started_at"),
-                "ended_at": row.get("step_ended_at"),
-            }
-        if rt == "vector":
-            step_vector_rows[sk].append(row)
-        elif rt == "step":
-            step_meta_rows[sk] = row
-
-    # Build steps
-    steps: list[TestStep] = []
-    all_sks = sorted(
-        set(step_vector_rows) | set(step_meta_rows),
-        key=lambda x: (x[1] or 0, x[0] or ""),
-    )
-    for sk in all_sks:
-        vector_rows = step_vector_rows.get(sk, [])
-        step_row = step_meta_rows.get(sk)
-
-        # Instrument records from the step row (fall back to a vector row).
-        instr_source = step_row or (vector_rows[0] if vector_rows else {})
-        step_instr: list[dict[str, Any]] = instr_source.get("instruments") or []
-
-        vectors: list[TestVector] = []
-        for vr in sorted(
-            vector_rows,
-            key=lambda r: (r.get("vector_index") or 0, r.get("vector_retry") or 0),
-        ):
-            params: dict[str, Any] = _params_from_inputs(decode_io_structs(vr.get("inputs")))
-            observations = decode_io_structs(vr.get("outputs"))
-            measurements: list[Measurement] = []
-            for ms in vr.get("measurements") or []:
-                outcome_str = ms.get("outcome")
-                m = Measurement(
-                    name=ms.get("name") or "",
-                    value=ms.get("value"),
-                    unit=ms.get("unit"),
-                    limit_low=ms.get("limit_low"),
-                    limit_high=ms.get("limit_high"),
-                    limit_nominal=ms.get("limit_nominal"),
-                    limit_comparator=ms.get("limit_comparator"),
-                    outcome=Outcome(outcome_str) if outcome_str else None,
-                    characteristic=ms.get("characteristic"),
-                    spec_ref=ms.get("spec_ref"),
-                    uut_pin=ms.get("uut_pin"),
-                    instrument_role=ms.get("instrument_role"),
-                    instrument_channel=ms.get("instrument_channel"),
-                    fixture_connection=ms.get("fixture_connection"),
-                )
-                ts = ms.get("timestamp")
-                if ts is not None:
-                    m.timestamp = ts
-                measurements.append(m)
-
-            vec_outcome_str = vr.get("vector_outcome")
-            vectors.append(
-                TestVector(
-                    index=vr.get("vector_index") or 0,
-                    retry=vr.get("vector_retry") or 0,
-                    params=params,
-                    observations=observations,
-                    outcome=saved_run_outcome(
-                        Outcome(vec_outcome_str) if vec_outcome_str else None,
-                        ended=vr.get("vector_ended_at") is not None,
-                    ),
-                    measurements=measurements,
-                    started_at=vr.get("vector_started_at") or run_started_at,
-                    ended_at=vr.get("vector_ended_at"),
-                )
-            )
-
-        timing = step_timing.get(sk, {})
-        # Prefer the stored step_outcome column (cascade rollup written at
-        # row-build time); an ended step without one takes the worst of its vectors.
-        step_outcome_str = step_row.get("step_outcome") if step_row else None
-        step_outcome = Outcome(step_outcome_str) if step_outcome_str else None
-        if step_outcome is None and timing.get("ended_at") is not None:
-            worst = reduce(escalate_outcome, (v.outcome for v in vectors), None)
-            step_outcome = saved_run_outcome(worst, ended=True)
-
-        steps.append(
-            TestStep(
-                name=sk[0] or "",
-                started_at=timing.get("started_at") or run_started_at,
-                ended_at=timing.get("ended_at"),
-                outcome=step_outcome,
-                vectors=vectors,
-                instrument_records=step_instr if step_instr else None,
-            )
-        )
-
-    run_outcome_str = first.get("run_outcome")
-    run_outcome = saved_run_outcome(
-        Outcome(run_outcome_str) if run_outcome_str else None,
-        ended=first.get("run_ended_at") is not None,
-    )
-
-    return TestRun(
-        id=UUID(run_id_str),
-        started_at=run_started_at,
-        ended_at=first.get("run_ended_at"),
-        uut=UUT(
-            serial=first.get("uut_serial_number") or "",
-            part_number=first.get("uut_part_number"),
-            revision=first.get("uut_revision"),
-            lot_number=first.get("uut_lot_number"),
-        ),
-        part_definition=first.get("part_definition"),
-        part_name=first.get("part_name"),
-        part_revision=first.get("part_revision"),
-        station_definition=first.get("station_definition"),
-        station_name=first.get("station_name"),
-        station_location=first.get("station_location"),
-        station_hostname=first.get("station_hostname"),
-        station_utc_offset_minutes=first.get("station_utc_offset_minutes"),
-        station_timezone=first.get("station_timezone"),
-        machine_id=first.get("machine_id"),
-        config_hash=first.get("config_hash"),
-        fixture_definition=first.get("fixture_definition"),
-        test_phase=first.get("test_phase"),
-        run_rehearsal=first.get("run_rehearsal"),
-        operator_id=first.get("operator_id"),
-        operator_name=first.get("operator_name"),
-        git_commit=first.get("git_commit"),
-        outcome=run_outcome,
-        steps=steps,
-        environment_json=file_meta.get("environment_json"),
-    )
+def read_run_level_values(pq_file: Path) -> list[dict[str, Any]]:
+    """The input and output entries that the run saved on itself, in one run file, under the
+    current names."""
+    run_row = [("record_type", "=", "run")]
+    table = pq.read_table(pq_file, columns=["inputs", "outputs"], filters=run_row)
+    return [
+        entry
+        for row in upgrade_run_table(table).to_pylist()
+        for entry in [*(row["inputs"] or []), *(row["outputs"] or [])]
+    ]

@@ -81,6 +81,7 @@ from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
 from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION, read_event_file
 from testerkit.data.events import EVENT_CATALOG_VERSION
 from testerkit.data.files.models import FileArtifactMetadata
+from testerkit.data.old_names import upgrade_channel_table
 
 #: The Arrow IPC schema of an event WAL segment (envelope columns + typed payload
 #: columns), carrying the two version stamps in its metadata. A replicated segment
@@ -238,13 +239,13 @@ def read_segments(
 
 
 def select_due_writers(
-    table: pa.Table, *, now: float, min_bytes: int, max_age_s: float, flush_all: bool = False
+    table: pa.Table, *, now: float, min_bytes: int, max_age_seconds: float, flush_all: bool = False
 ) -> pa.Table | None:
     """Keep only the rows of writers whose pending rows are due to send.
 
     ``table`` is ordered by ``(writer_key, event_offset)`` (as :func:`read_segments`
     returns it). A writer is due when ``flush_all`` is set, when its oldest pending row's
-    ``occurred_at`` is at least ``max_age_s`` seconds before ``now`` (epoch seconds), or
+    ``occurred_at`` is at least ``max_age_seconds`` seconds before ``now`` (epoch seconds), or
     when its pending rows serialize to at least ``min_bytes`` of Arrow IPC. A due writer
     keeps ALL its pending rows, so offsets stay ascending and contiguous. Returns ``None``
     when no writer is due; the order of the kept rows is unchanged.
@@ -258,7 +259,7 @@ def select_due_writers(
         oldest.column("occurred_at_min").to_pylist(),
         strict=True,
     ):
-        if first is None or now - first.timestamp() >= max_age_s:
+        if first is None or now - first.timestamp() >= max_age_seconds:
             due.append(wk)
         elif min_bytes > 0:
             rows = table.filter(pc.equal(table.column("writer_key"), wk))  # type: ignore[attr-defined]
@@ -487,7 +488,9 @@ def read_closed_channel_segments(
             continue
         if table.num_rows == 0:
             continue
-        out.append(ChannelSegment(channel_id=m["name"], rel_path=rel, table=table))
+        out.append(
+            ChannelSegment(channel_id=m["name"], rel_path=rel, table=upgrade_channel_table(table))
+        )
     return out
 
 
@@ -593,7 +596,7 @@ def read_channel_file(file: ChannelFile) -> pa.Table | None:
     Arrow IPC stream (still being written, or torn); an empty table when it has no rows."""
     try:
         with pa.OSFile(str(file.path), "rb") as src:
-            return ipc.open_stream(src).read_all()
+            return upgrade_channel_table(ipc.open_stream(src).read_all())
     except (pa.ArrowInvalid, OSError):
         return None
 

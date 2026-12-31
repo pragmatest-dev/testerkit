@@ -25,10 +25,12 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, computed_field, model_validator
 
 from testerkit.data.models import Outcome
+from testerkit.data.step_names import with_file_buckets
 from testerkit.models.enums import Comparator
 
 # ---------------------------------------------------------------------------
@@ -59,7 +61,7 @@ class FieldRef(BaseModel):
         FieldRef(role="output", name="v_rail")  # FieldRole coerces from str
 
     ``value_type`` is an open string (not an enum) — it reflects the
-    stored tag (e.g. ``"scalar:float"``, ``"scalar:int"``) and is only
+    stored tag (e.g. ``"float"``, ``"int"``) and is only
     required when a (role, name) pair has mixed value_types in scope.
     """
 
@@ -215,24 +217,39 @@ class YieldRow(BaseModel):
     part: str
     station: str
     phase: str
+    sequence: str  # "(no sequence)" for runs that have none
     period: object  # date from DuckDB — typed as object to accept date/str
-    total_runs: int
+    total_runs: int  # every run
     passed: int
     failed: int
     errored: int
-    unique_serials: int
-    first_pass_total: int
-    first_pass_passed: int
-    final_passed: int
-    avg_duration_s: float | None = None
-    p95_duration_s: float | None = None
-    min_duration_s: float | None = None
-    max_duration_s: float | None = None
-    # Quality metrics — rty from step records; dpmo from measurement records; dppm from runs.
+    unique_serials: int  # units with a run in the dates
+    attempts: int  # runs that passed, failed or errored
+    attempt_units: int  # units with such a run
+    units_without_attempt: int  # units with a run but never an attempt
+    first_pass_total: int  # units first attempted in the dates: denominator of both yields
+    first_pass_passed: int  # of those, passed on the first attempt
+    final_passed: int  # of those, passed on any attempt
+    avg_duration_seconds: float | None = None
+    p95_duration_seconds: float | None = None
+    min_duration_seconds: float | None = None
+    max_duration_seconds: float | None = None
+    # Quality metrics — rty from step records; dpmo from measurement records.
     # rty is None when no step records exist in the matching scope.
     rty: float | None = None  # Rolled Throughput Yield — product of per-step FPY
     dpmo: float | None = None  # Defects Per Million Opportunities (measurement-level)
-    dppm: float | None = None  # Defective Parts Per Million (run-level)
+
+    @computed_field
+    @property
+    def total_yield(self) -> float | None:
+        """Passed runs per attempt."""
+        return self.passed / self.attempts if self.attempts else None
+
+    @computed_field
+    @property
+    def runs_per_unit(self) -> float | None:
+        """Attempts per unit that has one."""
+        return self.attempts / self.attempt_units if self.attempt_units else None
 
 
 class ParetoRow(BaseModel):
@@ -243,7 +260,9 @@ class ParetoRow(BaseModel):
 
     part: str
     station: str
+    step_path: str | None = None
     step_name: str | None = None
+    step_target: str | None = None
     measurement_name: str | None = None
     total_count: int
     fail_count: int
@@ -252,19 +271,38 @@ class ParetoRow(BaseModel):
     def to_bucket_dict(self) -> dict[str, object]:
         """Normalize to the shared failure-pareto display shape."""
         return {
-            "bucket": f"{self.step_name or ''}: {self.measurement_name or ''}",
+            "bucket": f"{self.step_path or ''}: {self.measurement_name or ''}",
+            "step_target": self.step_target,
             "failed_count": self.fail_count,
             "total": self.total_count,
             "fail_rate_pct": self.fail_rate,
         }
 
 
+def pareto_buckets(rows: list[ParetoRow]) -> list[dict[str, Any]]:
+    """The rows in the shared failure-pareto display shape, the file added to the buckets that
+    two files share."""
+    buckets = with_file_buckets([row.to_bucket_dict() for row in rows])
+    # Two classes of one file can hold one test and reading name: those rows add the target.
+    read = [(r.part, r.station, b["bucket"]) for r, b in zip(rows, buckets, strict=True)]
+    for row, key, bucket in zip(rows, read, buckets, strict=True):
+        if read.count(key) > 1 and row.step_target:
+            bucket["bucket"] = f"{bucket['bucket']} [{row.step_target}]"
+    return buckets
+
+
+ReadingChoice = Literal["first", "last", "all"]
+"""Which readings of a unit Ppk uses when the unit was measured more than once."""
+
+
 class PpkRow(BaseModel):
-    """One row from :meth:`MeasurementsQuery.ppk` — one homogeneous population:
-    one (part, station, measurement_name, characteristic, uut_pin) sharing a
-    single spec limit pair, with readings and limits in ``measurement_unit``.
-    Splitting on characteristic / pin / limits keeps Ppk over a single distribution
-    instead of pooling differing specs under a shared name."""
+    """One row from :meth:`MeasurementsQuery.ppk`: one part, station, step, set of
+    conditions, measurement name, characteristic, pin and pair of limits, with readings and
+    limits in ``measurement_unit``.
+
+    ``conditions`` names the vector's inputs, and ``input_set_code`` is the code of that
+    input set. ``readings`` says which readings of a unit were used (``first``, ``last`` or
+    ``all``) and ``readings_left_out`` how many of the row's readings were not."""
 
     part: str
     station: str
@@ -272,6 +310,12 @@ class PpkRow(BaseModel):
     characteristic: str | None = None
     uut_pin: str | None = None
     measurement_unit: str | None = None
+    step_path: str | None = None
+    step_target: str | None = None
+    conditions: str | None = None
+    input_set_code: str | None = None
+    readings: str = "all"
+    readings_left_out: int = 0
     n: int
     mean: float | None = None
     sigma: float | None = None
@@ -282,19 +326,22 @@ class PpkRow(BaseModel):
 
 
 class TrendRow(BaseModel):
-    """One row from :meth:`MeasurementsQuery.trend` — one (part, station, phase, period)."""
+    """One row from :meth:`MeasurementsQuery.trend` — one (part, station, phase, sequence,
+    period)."""
 
     part: str
     station: str
     phase: str
+    sequence: str
     period: object  # date from DuckDB — typed as object to accept date/str
-    total: int
+    total: int  # attempts
     passed: int
     yield_pct: float | None = None
 
 
 class RetestRow(BaseModel):
-    """One row from :meth:`MeasurementsQuery.retest` — one (part, station, phase, period)."""
+    """One row from :meth:`MeasurementsQuery.retest` — one (part, station, phase, period),
+    holding the units first run there."""
 
     part: str
     station: str
@@ -313,10 +360,10 @@ class TimeLossRow(BaseModel):
     station: str
     phase: str
     period: object  # date from DuckDB — typed as object to accept date/str
-    total_time_s: float | None = None
-    pass_time_s: float | None = None
-    fail_time_s: float | None = None
-    error_time_s: float | None = None
+    total_time_seconds: float | None = None
+    pass_time_seconds: float | None = None
+    fail_time_seconds: float | None = None
+    error_time_seconds: float | None = None
 
 
 class LimitBandRow(BaseModel):

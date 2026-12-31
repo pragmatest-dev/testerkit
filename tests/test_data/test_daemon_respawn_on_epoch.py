@@ -91,7 +91,7 @@ def test_version_ratchet_managers_replace_a_pre_bump_daemon(
 
 
 def test_a_fresh_run_is_stamped_with_the_current_epoch() -> None:
-    assert _build_parquet_metadata()[b"schema_version"] == b"0.2"
+    assert _build_parquet_metadata()[b"schema_version"] == b"0.3"
 
 
 def test_runs_fingerprint_forks_on_the_schema_stamp(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -125,4 +125,4 @@ def test_replacing_an_incompatible_daemon_is_logged_not_warned(
         with caplog.at_level(logging.WARNING, logger="testerkit.data._daemon_lifecycle"):
             manager.acquire()
     assert killed == [os.getpid()]
-    assert "Restarting RunsDuckDBManager daemon" in caplog.text
+    assert "Restarting RunsDuckDBManager service" in caplog.text

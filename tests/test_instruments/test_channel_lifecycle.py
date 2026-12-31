@@ -96,7 +96,7 @@ def test_first_read_emits_channel_started(session) -> None:
     ev = started[0]
     assert ev.channel_id == "dmm.voltage"
     assert ev.instrument_role == "dmm"
-    assert ev.source_method == "measure_voltage"
+    assert ev.driver_method == "measure_voltage"
     assert ev.instrument_resource_name == "GPIB::16"
     assert ev.run_id == run_id
     assert ev.session_id == session_id
@@ -378,7 +378,7 @@ def test_a_row_read_at_two_pins_links_every_wiring(session) -> None:
 def test_a_row_read_at_two_pins_of_one_site_links_that_site_only(tmp_path: Path) -> None:
     log = CollectingLog()
     session_id, run_id = uuid4(), uuid4()
-    store = ChannelStore(tmp_path, session_id, flush_threshold=1000, event_log=log, site="left")
+    store = ChannelStore(tmp_path, session_id, flush_threshold=1000, event_log=log, site_index=1)
     store.open()
     emit = _emitter(store, log, session_id, run_id)
     ctx = Context(harness=TestHarness(session_id=session_id))
@@ -386,7 +386,9 @@ def test_a_row_read_at_two_pins_of_one_site_links_that_site_only(tmp_path: Path)
     try:
         _read_at(emit, "TP1", 3.3)
         _read_at(emit, "TP2", 3.4)
-        assert ctx._observations["dmm.v"] == make_channel_uri("dmm.v", str(session_id), site="left")
+        assert ctx._observations["dmm.v"] == make_channel_uri(
+            "dmm.v", str(session_id), site_index=1
+        )
     finally:
         reset_current_context(token)
     store.close()

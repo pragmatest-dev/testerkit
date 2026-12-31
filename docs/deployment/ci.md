@@ -27,7 +27,7 @@ jobs:
 
 On another CI server, use the last three commands.
 
-No station file names the CI server, so the run uses `default_station` from `testerkit.yaml` or, without one, the only station file. With several station files and no default, the run doesn't start. Add the station to the `pytest` command, for example `--station bench_01`.
+No station file names the CI server, so the run uses `default_station` from `testerkit.yaml` or, without one, the only station file. With several station files and no default, the run doesn't start. Add the station to the `pytest` command, for example `--station-definition bench_01`.
 
 ## Mocks
 
@@ -36,7 +36,7 @@ No station file names the CI server, so the run uses `default_station` from `tes
 **A mocked run doesn't load your drivers.** With a misspelled driver in the station file, it still passes. `testerkit validate` loads them and finds the mistake:
 
 ```text
-stations/bench_01.yaml FAIL
+stations/bench_01.yaml failed
 stations/bench_01.yaml: instruments.dmm.driver: driver 'drivers.DMMM' could not be loaded: module 'drivers' has no attribute 'DMMM'
   Fix: correct the import path, or install the package that provides it
 ```
@@ -53,12 +53,12 @@ prompt: the prompt 'Pick a fixture variant' has no timeout_seconds and CI is set
 
 ## Phase
 
-A [phase](../profiles/phases.md) is the stage of testing the product is in. Mocks and auto answers are allowed only in `development`. If your default profile has another phase, such as `production`, the run doesn't start. The message has a line for each problem, such as:
+A [phase](../profiles/phases.md) is the stage of testing the product is in. By default only `development` allows mocks and auto answers. If your default profile has another phase, such as `production`, the run doesn't start. The message has a line for each problem, such as:
 
 ```text
 ERROR: phase 'production': the run does not start:
-  - mock instruments are on (--mock-instruments, on the command line or in addopts). Fix: turn them off for this run
-  - auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers
+  - policy 'require_real_hardware' (built in): mock instruments are on (--mock-instruments, on the command line or in addopts). Fix: turn them off for this run, or set `require_real_hardware: false` under phases.production in testerkit.yaml
+  - policy 'require_operator_answers' (built in): auto answers are on. Fix: drop --use-auto-answers / TESTERKIT_USE_AUTO_ANSWERS / the profile's use_auto_answers, or set `require_operator_answers: false` under phases.production in testerkit.yaml
 ```
 
 `--test-phase development` keeps the profile's limits and saves the run as `development`.

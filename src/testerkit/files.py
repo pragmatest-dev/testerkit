@@ -37,6 +37,8 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.files import catalog_manager
 from testerkit.execution._state import (
     get_current_run_scope,
     no_active_resource_error,
@@ -171,7 +173,7 @@ def stream(
     ``file://`` URI). Each :meth:`StreamingSink.write` fans out an ephemeral
     frame (carrying ``byte_offset``) to live subscribers — not a durable
     event — so consumers range-read the new window; a cadence-bounded
-    :class:`~testerkit.data.events.FileCheckpoint` keeps the session alive
+    :class:`~testerkit.data.events.FileCheckpointed` keeps the session alive
     during long writes.
 
     Args:
@@ -213,7 +215,7 @@ def stream(
     sid = _resolve_session_id(session_id)
     event_log, run_id = _resolve_event_log_and_run_id()
     # Stream liveness cadence — resolved from the project's stream/session config
-    # (testerkit.yaml). A long file stream emits a FileCheckpoint per cadence so the
+    # (testerkit.yaml). A long file stream emits a FileCheckpointed per cadence so the
     # session lease renews instead of going silent on the spine.
     _proj = load_project_config()
     sink = get_filestore().open_stream(
@@ -224,7 +226,7 @@ def stream(
         attributes=attributes,
         event_log=event_log,
         run_id=run_id,
-        checkpoint_cadence=_proj.stream.resolve_cadence(_proj.session.idle_lease_seconds),
+        checkpoint_interval_seconds=_proj.stream.resolve_cadence(_proj.session.idle_lease_seconds),
     )
     try:
         yield sink
@@ -232,4 +234,14 @@ def stream(
         sink.close()
 
 
-__all__ = ["stream", "write"]
+def index_built() -> bool:
+    """Whether the files index has read every stored file, without waiting for it.
+
+    Until then a read of the list of files waits for it.
+    """
+    files_dir = resolve_data_dir() / "files"
+    files_dir.mkdir(parents=True, exist_ok=True)
+    return catalog_manager.index_built(files_dir)
+
+
+__all__ = ["index_built", "stream", "write"]

@@ -11,8 +11,8 @@ import pytest
 
 @pytest.mark.testerkit_connections(["vout"])
 @pytest.mark.testerkit_limits(v_out={"low": 3.2, "high": 3.4, "unit": "V"})
-def test_output_voltage(context, verify):
-    for connection in context.connections:
+def test_output_voltage(connections, verify):
+    for connection in connections:
         reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
         verify("v_out", reading)
 ```
@@ -45,18 +45,18 @@ The left board uses the connections at the top. The right one states only its ot
 
 ## Serials
 
-Give each board's serial number by the name of its site: `--uut-serials left=SN001,right=SN002`. One missing number stops the start:
+Give each board's serial number by the name of its site: `--uut-serial-numbers left=SN001,right=SN002`. One missing number stops the start:
 
 ```text
 ERROR: phase 'development': the run does not start:
-  - --uut-serials names no serial for site right. Fix: add one for every site
+  - --uut-serial-numbers names no serial for site right. Fix: add one for every site
 ```
 
 Each site tests its own board, so the same serial for two sites stops the start too:
 
 ```text
 ERROR: phase 'development': the run does not start:
-  - sites left and right are both given the serial 'SN001'; each site tests its own unit. Fix: correct --uut-serials
+  - sites left and right are both given the serial 'SN001'; each site tests its own unit. Fix: correct --uut-serial-numbers
 ```
 
 Serials in `addopts`, pytest's setting for default options, are saved like typed ones, and typed ones replace them. The `pytest.ini` of the [`12-parallel-sites` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/12-parallel-sites) has made-up serials there: take them out before you copy the file, or every board is saved with them.
@@ -64,7 +64,7 @@ Serials in `addopts`, pytest's setting for default options, are saved like typed
 ## Run
 
 ```bash
-pytest --fixture two_up --uut-serials left=SN001,right=SN002 --mock-instruments
+pytest --fixture-definition two_up --uut-serial-numbers left=SN001,right=SN002 --mock-instruments
 ```
 
 `--mock-instruments` replaces the instruments with [mocks](../stations/mocks.md), which return the values in your [station file](../stations/run-without-hardware.md#mock-values). Leave it out to measure the real boards. To see that your test passes the channel on, give the mock a different value for each:
@@ -80,7 +80,7 @@ dmm:
 
 A test without the channel then stops with `EmptyReading`.
 
-To test one board alone, name its site: `pytest --fixture two_up --site right --uut-serial SN002`. One site takes `--uut-serial`, without a site name.
+To test one board alone, name its site: `pytest --fixture-definition two_up --site right --uut-serial-number SN002`. One site takes `--uut-serial-number`, without a site name.
 
 ## Terminal output
 

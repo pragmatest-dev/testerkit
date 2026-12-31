@@ -43,7 +43,7 @@ idle_current passed
 power_off done
 ```
 
-`list_recent` returns the newest runs first, 50 unless you set `limit`. Runs that haven't ended are left out unless you pass `include_incomplete=True`. You can filter by serial number, part number, lot, phase, profile, outcome and time. For the time, `since` and `until` take a date, such as `2026-12-26`, which is the station's day, itself included, or a date with a time, which is UTC unless it has an offset. `1d`, which the command line accepts, gives an error here. When nothing matches, the list is empty. `RunsQuery().get(run_id)` returns one run, or `None`.
+`list_recent` returns the newest runs first, 50 unless you set `limit`. Runs that haven't ended are left out unless you pass `include_incomplete=True`. You can filter by serial number, part number, lot, phase, profile, outcome and time. For the time, `since` and `until` take a date, such as `2026-12-26`, which is the station's day, itself included, or a date with a time, which is UTC unless it has an offset. `1d`, which the command line accepts, gives an error here. When nothing matches, the list is empty. While an [index is built](../data/manage-data.md#index-rebuild), a query waits, so that it never answers from a part of the runs. `RunsQuery().get(run_id)` returns one run, or `None`.
 
 ## Measurements
 
@@ -89,7 +89,7 @@ for row in rows:
 2026-12-26: 2 of 3 passed first time
 ```
 
-There is one row for each day, part, station and phase. `station` is the computer's name here, not the ID of the station file. `period="week"` gives one row for each week. Without `phase`, runs in `development` are left out as soon as there are runs in another phase. [Yield](yield.md) explains what counts as a first pass.
+There is one row for each day, part, station, phase and sequence. `station` is the computer's name here, not the ID of the station file. `period="week"` gives one row for each week. Without `phase`, runs in `development` are left out as soon as there are runs in another phase. [Yield](yield.md) explains what counts as a first pass.
 
 The [`11-querying-data` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/11-querying-data) makes its own runs and reads them with these classes.
 

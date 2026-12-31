@@ -112,7 +112,7 @@ class TestEmitAndQuery:
         assert len(results) == 3
         kinds = {r["event_type"] for r in results}
         assert kinds == {
-            "fixture.instrument_connected",
+            "instrument.connected",
             "instrument.set",
             "channel.started",
         }

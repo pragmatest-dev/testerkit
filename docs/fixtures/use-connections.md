@@ -15,7 +15,7 @@ def test_output_voltage(psu, dmm, verify):
         psu.set_current_limit(0.5)
         psu.enable_output()
         time.sleep(0.5)  # until your rail has settled
-        verify("v_rail", dmm.measure_dc_voltage("1"))
+        verify("rail_3v3", dmm.measure_dc_voltage("1"))
     finally:
         psu.disable_output()
 ```
@@ -35,10 +35,10 @@ steps:
     test: tests/test_output.py::test_output_voltage
     characteristics: [rail_3v3]
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+      rail_3v3: {tolerance_pct: 2}
 ```
 
-The limit is the value of `rail_3v3` in the part file, plus or minus 2 %: here 3.234 V to 3.366 V. The part file also says that `rail_3v3` is at pin `TP_VOUT`, and the fixture file connects that pin to `dmm`. Without a sequence, use the [marker](../configuration/settings-on-a-test.md) `@pytest.mark.testerkit_characteristics("rail_3v3")`.
+The limit is the value of `rail_3v3` in the part file, plus or minus 2 %: here 3.234 V to 3.366 V. It only judges the reading. `characteristics` says where the step measures: the part file says that `rail_3v3` is at pin `TP_VOUT`, and the fixture file connects that pin to `dmm`. Without a sequence, use the [marker](../configuration/settings-on-a-test.md) `@pytest.mark.testerkit_characteristics("rail_3v3")`.
 
 ## Connection loop
 
@@ -49,20 +49,20 @@ Measure in a loop over the step's connections:
 import time
 
 
-def test_output_voltage(psu, context, verify):
+def test_output_voltage(psu, connections, verify):
     try:
         psu.set_voltage(5.0)
         psu.set_current_limit(0.5)
         psu.enable_output()
         time.sleep(0.5)  # until your rail has settled
-        for connection in context.connections:
+        for connection in connections:
             reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
-            verify("v_rail", reading)
+            verify("rail_3v3", reading)
     finally:
         psu.disable_output()
 ```
 
-Run it with `pytest --sequence output`. The example's `testerkit.yaml` names the fixture. If yours doesn't, [add `--fixture`](fixtures.md#fixture-need).
+Run it with `pytest --sequence output`. The example's `testerkit.yaml` names the fixture. If yours doesn't, [add `--fixture-definition`](fixtures.md#fixture-need).
 
 The measurement now has `uut_pin` `TP_VOUT`, `fixture_connection` `vout_measure`, `instrument_role` `dmm` and `instrument_channel` `1`. `testerkit show <run id> -f json` writes a file that contains them.
 
@@ -76,23 +76,51 @@ ConfigWarning: sequences/output.yaml::output_voltage: The step lists characteris
 
 ### Several characteristics
 
-If a step has characteristics at different pins, give each its own loop. Here the board already has power:
+To measure at the pins of several characteristics, give each its own loop with `for_characteristic`. The step need not list them: the part and the fixture say where each one is. Here the board already has power:
 
 ```python
 # tests/test_board.py
-def test_board(context, verify):
-    for connection in context.connections.for_characteristic("rail_3v3"):
-        verify("v_rail", connection.instrument.measure_dc_voltage(connection.instrument_channel))
-    for connection in context.connections.for_characteristic("idle_current"):
-        verify("i_idle", connection.instrument.measure_current(connection.instrument_channel))
+def test_board(connections, verify):
+    for connection in connections.for_characteristic("rail_3v3"):
+        verify("rail_3v3", connection.instrument.measure_dc_voltage(connection.instrument_channel))
+    for connection in connections.for_characteristic("idle_current"):
+        verify("idle_current", connection.instrument.measure_current(connection.instrument_channel))
 ```
 
 In one common loop, the current would also be checked at the output pin. TesterKit stops the test there:
 
 ```text
-ConfigError: i_idle: characteristic 'idle_current' is on pin TP_VIN, but connection 'vout_measure', on TP_VOUT, is the active one
-  Fix: loop over `context.connections.for_characteristic('idle_current')`, or keep the limits of other characteristics off this step.
+ConfigError: idle_current: characteristic 'idle_current' is on pin TP_VIN, but connection 'vout_measure', on TP_VOUT, is the active one
+  Fix: loop over `connections.for_characteristic('idle_current')`, or keep the limits of other characteristics off this step.
 ```
+
+### A test that serves several steps
+
+A test that measures whatever its step is about loops plainly, under a name that says what it measures. Each step lists the characteristic and states the limit under the test's name:
+
+```python
+# tests/test_supply.py
+def test_voltage(connections, verify):
+    for connection in connections:
+        verify("voltage", connection.instrument.measure_dc_voltage(connection.instrument_channel))
+```
+
+```yaml
+# sequences/supply.yaml
+steps:
+  - name: output
+    test: tests/test_supply.py::test_voltage
+    characteristics: [rail_3v3]
+    limits:
+      voltage: {tolerance_pct: 2}
+  - name: input
+    test: tests/test_supply.py::test_voltage
+    characteristics: [input_voltage]
+    limits:
+      voltage: {tolerance_pct: 5}
+```
+
+A limit that states only a tolerance takes the step's one characteristic. With none listed, or several, name it in the limit.
 
 ## Lookup by pin or name
 
@@ -106,7 +134,7 @@ LIMIT = {"low": 3.2, "high": 3.4, "unit": "V"}
 def test_output_voltage(pins, verify):
     vout = pins["TP_VOUT"]
     reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
-    verify("v_rail", reading, limit=LIMIT, connection=vout)
+    verify("rail_3v3", reading, limit=LIMIT, connection=vout)
 ```
 
 `connection=vout` saves the reading with the pin, instrument and channel. Without it, the reading is saved without them. A pin with no connection is an error:
@@ -121,30 +149,35 @@ For a pin with two instruments, such as a load and a meter, `pins` lists both co
 def test_output_voltage(connections, verify):
     vout = connections["vout_measure"]
     reading = vout.instrument.measure_dc_voltage(vout.instrument_channel)
-    verify("v_rail", reading, limit=LIMIT, connection=vout)
+    verify("rail_3v3", reading, limit=LIMIT, connection=vout)
 ```
 
-A name works without listing it in the step. A name the fixture doesn't have is an error that lists the ones it has.
+A name works without listing it in the step. A name the fixture doesn't have is an error that lists the ones it has. In a step that lists characteristics or connections, the instrument of an unlisted name is [reserved](../stations/reservation.md) when the test first uses it, and the test doesn't wait for it.
 
 ## Empty loop
 
-A loop that visits nothing would skip its checks, and the test would pass. So it is an error. This one looks for `gnd_v`, a characteristic added at pin `TP_GND`, which the fixture file doesn't wire:
+A loop that visits nothing would skip its checks, and the test would pass. So it is an error. This one is in a step that lists `gnd_v`, a characteristic added at pin `TP_GND`, which the fixture file doesn't wire:
 
 ```text
-ConfigError: connections: this loop has no connection to visit, so its checks would be skipped: none is in this step for gnd_v
-  Fix: check the name; list it in the step's `characteristics:`, or give it a limit; state its `pin:` or `pins:` in the part; and connect that pin in the fixture, with a matching `function:`
+ConfigError: connections: this loop has no connection to visit, so its checks would be skipped: no connection of the fixture is at gnd_v
+  Fix: state its `pin:` or `pins:` in the part, and connect that pin in the fixture, with a matching `function:`
 ```
 
 If no fixture was chosen for the run, the message is:
 
 ```text
-ConfigError: fixture: this test iterates `context.connections` for rail_3v3 but no fixture is selected
-  Fix: pass --fixture <id> or set default_fixture in testerkit.yaml, or have the test take the `pins` or `connections` fixture so the fixture that fits is chosen
+ConfigError: fixture: this test loops over `connections` for rail_3v3 but no fixture is selected
+  Fix: pass --fixture-definition <id> or set default_fixture in testerkit.yaml, or take `pins` or `connections` as an argument of the test, so the fixture that fits is chosen
 ```
 
-"The `pins` or `connections` fixture" is the argument `pins` or `connections`. "The fixture that fits" is the test fixture.
+"The fixture that fits" is the test fixture.
 
-A step without characteristics, connections or a limit from the part has nothing to loop over, so a loop in it is the same kind of error.
+A plain loop in a step that lists no characteristics or connections has nothing to visit, also when a limit of the step names a characteristic. The error says what to add:
+
+```text
+ConfigError: connections: this loop has no connection to visit, so its checks would be skipped: the step lists no `characteristics:` or `connections:` that select one
+  Fix: add `characteristics: [rail_3v3]` to the step (on a test, `@pytest.mark.testerkit_characteristics("rail_3v3")`), or loop over `connections.for_characteristic("rail_3v3")`
+```
 
 ## Related pages
 

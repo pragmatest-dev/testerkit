@@ -52,11 +52,9 @@ def sequences_page(status: str = ""):
 
         if not response.sequences and not response.problems:
             with ui.card().classes("w-full p-6 text-center"):
-                ui.icon("account_tree").classes("text-4xl text-slate-300")
-                ui.label("No sequences configured.").classes("text-slate-500 mt-2")
-                ui.label("Press New, or add sequences/<name>.yaml.").classes(
-                    "text-sm text-slate-400"
-                )
+                ui.icon("account_tree").classes("text-4xl text-line-strong")
+                ui.label("No sequences configured.").classes("text-muted mt-2")
+                ui.label("Press New, or add sequences/<name>.yaml.").classes("text-sm text-muted")
             return
 
         columns = [

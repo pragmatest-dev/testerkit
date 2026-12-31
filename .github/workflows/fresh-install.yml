@@ -1,0 +1,25 @@
+name: Fresh install
+
+# The built wheel, installed without the lock file: every dependency is the newest the package
+# allows, as for a new user. Runs before a release (release.yml), weekly and on request.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  workflow_call:
+
+jobs:
+  fresh-install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest and the newest Python the package supports.
+        python-version: ["3.11", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: scripts/check-fresh-install.sh ${{ matrix.python-version }}
+        env:
+          PLAYWRIGHT_DEPS: "1"

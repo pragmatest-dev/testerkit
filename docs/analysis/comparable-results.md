@@ -35,13 +35,14 @@ The exceptions are searches by serial number alone: `testerkit runs --uut-serial
 These must match:
 
 - the path of the step
+- without a sequence, the file that holds the test
 - the name of the measurement
 - the [characteristic](../parts/characteristics.md) of the part, the property that was measured, if there is one
 - the pin of the unit, if there is one
 
 **The part number isn't in this list.** If two products have the same step and measurement names, a diagnosis compares only the part number of its run, and `testerkit input-set-cells` prints a line for each. The [Measurements screen](explore-measurements.md) draws them together until you choose a part or group by it.
 
-**Renaming a step or a measurement starts a new history.** The earlier readings stay under the old name, and nothing connects the two.
+**Renaming a step or a measurement starts a new history.** The earlier readings stay under the old name, and nothing connects the two. Without a sequence, so does moving a test to another file.
 
 In a [called sequence](../sequences/called-sequences.md), the path also holds the name of the call, such as `rail_checks/rail_within_spec`. The same test run directly is another measurement.
 

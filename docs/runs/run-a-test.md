@@ -7,7 +7,7 @@ You start a [run](runs.md) from the command line and choose what it uses. You ne
 Start in the project folder, the one with `testerkit.yaml`. Some lines are left out here and below:
 
 ```text
-$ pytest --uut-serial=SN001
+$ pytest --uut-serial-number=SN001
 profile:  development   (default_profile)
 station:  bench_01   (default_station)
 part:  buck_3v3   (the only part definition)
@@ -30,7 +30,7 @@ You can also start `pytest` in a folder inside the project, such as `tests/`. Th
 A [sequence](../sequences/sequences.md) lists the tests in order, and a [profile](../profiles/profiles.md) changes its settings for one situation. This uses the limits of the `production` profile:
 
 ```text
-$ pytest --uut-serial=SN001 --test-profile=production --test-phase=development
+$ pytest --uut-serial-number=SN001 --test-profile=production --test-phase=development
 profile:  production   (--test-profile)
 sequence:  rail   (from profile production)
 testerkit: phase 'development'
@@ -58,19 +58,19 @@ Here `fixture` is pytest's word for a value that a test function takes as an arg
 The [station](../stations/stations.md) is the file that lists the bench's instruments, and the [fixture](../fixtures/fixtures.md) is the file that says how the unit is wired to them. To name them:
 
 ```bash
-pytest --uut-serial=SN001 --station=bench_01 --fixture=buck_3v3_bench
+pytest --uut-serial-number=SN001 --station-definition=bench_01 --fixture-definition=buck_3v3_bench
 ```
 
 A name without a file stops the start and lists the files there are:
 
 ```text
-ERROR: --station: --station 'bench_9' matches no station definition (found: bench_01)
+ERROR: --station-definition: --station-definition 'bench_9' matches no station definition (found: bench_01)
   Fix: name an existing station definition, or add stations/bench_9.yaml
 ```
 
 ## Unit
 
-`--uut-serial` records which unit you tested. In `development` you can leave it out; other phases ask for it by default. If the project describes several products, add `--uut-part-number` and, for several revisions, `--uut-revision`. [Unit identity](unit-identity.md) has the details.
+`--uut-serial-number` records which unit you tested. In `development` you can leave it out; other phases ask for it by default. If the project describes several products, add `--uut-part-number` and, for several revisions, `--uut-revision`. [Unit identity](unit-identity.md) has the details.
 
 ## Partial sequence
 
@@ -87,7 +87,7 @@ To run only some steps, use pytest's own [ways to select tests](https://docs.pyt
 The steps keep their limits. Setup and cleanup steps run too, and so do steps that a selected one [requires](../sequences/dependencies.md).
 
 - **An undeclared dependency isn't noticed.** If an ordinary step switches the supply on for the next one, the next one alone measures an unpowered unit.
-- **Phases other than `development` refuse a start with steps left out,** unless you turn off their [policy](../profiles/policies.md) `all_steps_selected`.
+- **Phases other than `development` refuse a start with steps left out,** unless you turn off their [policy](../profiles/policies.md) `require_all_steps`.
 
 ## Session header
 

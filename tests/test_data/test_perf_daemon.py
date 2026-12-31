@@ -425,7 +425,7 @@ def test_parametric_group_by_condition(benchmark, parametric_dataset):
             return q.parametric(
                 y="measurement_value",
                 x=FieldRef.input("temperature"),
-                group_by=FieldRef.input("vin", value_type="scalar:float"),
+                group_by=FieldRef.input("vin", value_type="float"),
                 filters=filters,
             )
 

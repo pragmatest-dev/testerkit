@@ -41,7 +41,7 @@ from testerkit.models.data_options import FileOptions
 
 
 class FilesCatalogManager(DaemonManager):
-    """Manages the files catalog DuckDB daemon."""
+    """Manages the files catalog DuckDB service."""
 
     _state_name = "_files_catalog.json"
     _lock_name = "_files_catalog.lock"
@@ -109,6 +109,18 @@ def query_catalog(files_dir: Path, sql: str) -> list[dict[str, Any]]:
             label="FileCatalog",
         )
         return client.query(sql)
+    finally:
+        release(files_dir)
+
+
+def index_built(files_dir: Path) -> bool:
+    """Whether the catalog has read every stored file. Never waits."""
+    location = acquire(files_dir)
+    try:
+        client = FlightQueryClient(
+            location, "files", reacquire=lambda: acquire(files_dir), label="FileCatalog"
+        )
+        return client.index_built()
     finally:
         release(files_dir)
 

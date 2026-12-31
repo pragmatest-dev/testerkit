@@ -14,6 +14,8 @@ from uuid import UUID
 from pydantic import AfterValidator, Field
 from pydantic_core import PydanticCustomError
 
+from testerkit.analysis.measurement_facets import ReadingChoice
+
 # The forms the store can compare: Python also reads 20260131, 2026-W05 and 2026-01-31T14.
 _DATE_OR_TIME = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?")
 
@@ -65,6 +67,10 @@ HostnameFilter = Annotated[
     str | None, Field(description="Only runs on the station with this computer name.")
 ]
 ProfileFilter = Annotated[str | None, Field(description="Only runs with this test profile.")]
+SequenceFilter = Annotated[
+    str | None,
+    Field(description="Only runs of this sequence. `(no sequence)` selects the runs without one."),
+]
 PhaseFilter = Annotated[str | None, Field(description="Only runs of this phase.")]
 MetricsPhase = Annotated[
     str | None,
@@ -103,6 +109,15 @@ TopN = Annotated[int, Field(description="How many of the most frequent failures 
 MinSamples = Annotated[
     int, Field(description="How many readings a measurement must have to be listed.")
 ]
+ReadingsOfUnit = Annotated[
+    ReadingChoice,
+    Field(
+        description=(
+            "Which readings count when a unit was measured more than once: its `first` ever, its "
+            "`last` or `all`."
+        )
+    ),
+]
 DaySince = Annotated[
     IsoTime | None,
     Field(description="First station day, `YYYY-MM-DD`: the calendar date at the station."),
@@ -131,10 +146,9 @@ IncludeIncomplete = Annotated[
     bool,
     Field(
         description=(
-            "Also gives the steps that are running, waiting or never ran. A step "
-            "with no `started_at` and no outcome is waiting, or never ran once the run "
-            "has ended. One that has started and not ended is running, until the run has "
-            "ended."
+            "Also gives the steps that are running or have not started. A step "
+            "with no `started_at` and no outcome has not started. One that has started "
+            "and not ended is running, until the run has ended."
         )
     ),
 ]
@@ -190,18 +204,19 @@ ChannelPin = Annotated[
         )
     ),
 ]
-ChannelSite = Annotated[
-    str | None,
+SITE_IS_SITE_INDEX = "`site` is now `site_index`, the number of the site (the first is 0)"
+ChannelSiteIndex = Annotated[
+    int | Literal[""] | None,
     Field(
         description=(
-            "Only samples of this site in a run with several sites; an empty text selects "
-            "samples from outside one."
+            "Only samples of the site with this number in a run with several sites (the first "
+            "is 0); an empty text selects samples from outside one."
         )
     ),
 ]
 ChannelKind = Annotated[
     str | None,
-    Field(description="Only samples of one kind: `number`, `bool`, `text`, `array` or `record`."),
+    Field(description="Only samples of one kind: `number`, `bool`, `text`, `list` or `dict`."),
 ]
 FileUriFilter = Annotated[
     str | None, Field(description="Only the file with this `file://` address.")

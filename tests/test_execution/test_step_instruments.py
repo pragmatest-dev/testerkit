@@ -61,7 +61,7 @@ def _step(acc: EventAccumulator, session_id: UUID, run_id: UUID, name: str, role
             run_id=run_id,
             role=role,
             resource_name="x",
-            waited_ms=0.0,
+            waited_seconds=0.0,
             step_index=1,
             step_retry=0,
         )

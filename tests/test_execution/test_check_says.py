@@ -57,7 +57,7 @@ def _results(root: Path, *, read: bool) -> dict[str, FileResult]:
 def test_an_argument_with_no_value_is_a_warning(tmp_path: Path, read: bool) -> None:
     root = _project(tmp_path, {"s": _step(), "ok": _step(test="test_dmm")})
     found = _results(root, read=read)
-    assert found["s"].status == found["ok"].status == "OK"
+    assert found["s"].status == found["ok"].status == "passed"
     assert found["s"].previews == [
         "warning: step 'b': argument `load` of `tests/test_a.py::test_need` gets no value, and "
         "no fixture with that name was found; give it one under the step's `params:` (arguments: "
@@ -95,7 +95,7 @@ def test_a_sweep_the_test_does_not_take_is_a_fault(tmp_path: Path, word: str) ->
     (problem,) = found["s"].problems
     assert problem.field == f"{word}.b.sweeps.zz"
     assert problem.problem == "step 'b': `tests/test_a.py::test_need` has no argument `zz`"
-    assert found["walks"].status == "OK"
+    assert found["walks"].status == "passed"
 
 
 @pytest.mark.parametrize(
@@ -164,7 +164,7 @@ def test_code_read_in_part_gives_no_fault_from_the_part_not_read(tmp_path: Path)
     )
     root = _project(tmp_path, {"s": sequence}, {"tests/test_p.py": source})
     result = _results(root, read=True)["s"]
-    assert (result.status, result.previews) == ("OK", [])
+    assert (result.status, result.previews) == ("passed", [])
     assert [(v.step, v.total) for v in result.vectors] == [("a", None), ("b", None)]
 
 
@@ -184,7 +184,8 @@ def test_the_counts_are_models_and_the_printed_lines_are_the_same(tmp_path: Path
         f"a: load(3) = {ramp} = [0, 1, 2] (top=2)",
         f"a: load(5) = {ramp} = [0, 1, 2, 3, 4] (top=4)",
         "a: 8 vectors = 3 (top=2) + 5 (top=4)",
-        "warning: param `a` is declared but no step uses it",
+        "warning: param `a` is declared but no step uses it; remove it from `params:`, or use "
+        "it in a step",
     ]
     (passes,) = found["passes"].vectors
     assert (passes.step, passes.total) == ("a", 8)

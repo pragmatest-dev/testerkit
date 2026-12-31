@@ -146,7 +146,7 @@ The limit `verify` would use for a name, from a marker, a sequence, a profile or
 
 `context.limits → LimitsView`
 
-The limits set for this test, by name, as written: bands and tolerances are not worked out. `context.limits.for_characteristic("rail_3v3")` returns the limits that name this characteristic. Limits that name none are included only if it is the test's only characteristic, or inside a loop over its connections.
+The limits set for this test, by name, as written: bands and tolerances are not worked out. `context.limits.for_characteristic("rail_3v3")` returns the limits that name this characteristic. A limit that names none belongs to the characteristic its measurement is named after. Another one is included only if it is the step's only characteristic, or inside a loop over its connections.
 
 ### `context.characteristics`
 
@@ -156,7 +156,7 @@ The ids of the [characteristics](../parts/characteristics.md) this test measures
 
 ### `context.connections`
 
-The same as the [`connections`](pytest-fixtures.md#connections) fixture. `context.connections["vout_measure"]` finds any connection of the fixture, also one the step doesn't list.
+The same as the [`connections`](pytest-fixtures.md#connections) fixture. `context.connections["vout_measure"]` finds any connection of the fixture, also one the step doesn't list. It is for a test that takes `context` anyway. Unlike the argument `connections`, it doesn't make TesterKit look for a [fixture that fits](../runs/run-selection.md): name the fixture, or a loop over it is `errored`.
 
 ### `context.child`
 

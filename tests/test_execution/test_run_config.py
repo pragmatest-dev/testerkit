@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import os
 import subprocess
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.events import RunStarted
 from testerkit.data.schemas import ADDITIVE_RUN_COLUMNS, RUN_ROW_SCHEMA
 from testerkit.execution._git import file_source_kinds
@@ -22,6 +24,8 @@ from testerkit.models.run_config import (
     PhaseDecision,
     RunConfigManifest,
 )
+from tests.test_execution.inner_run import run_pytest
+from tests.test_execution.test_sequence_run import INI
 
 pytest_plugins = ["pytester"]
 
@@ -57,7 +61,7 @@ class TestManifest:
         assert RunConfigManifest().derived_from_run_id is None
 
     def test_source_kinds(self) -> None:
-        kinds = {"committed", "modified", "inline", "env-launch", "unknown"}
+        kinds = {"committed", "modified", "inline", "unknown"}
         for kind in kinds:
             ConfigSection.model_validate(
                 {"kind": "station", "name": "x", "source": kind, "content_hash": "a" * 64}
@@ -79,7 +83,7 @@ class TestSourceKinds:
         f = tmp_path / "p.yaml"
         f.write_text("id: p\n")
         with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(tmp_path.parent)}):
-            assert file_source_kinds([f], tmp_path) == {f: "unknown"}
+            assert file_source_kinds([f]) == {f: "unknown"}
 
 
 class TestSectionStore:
@@ -166,7 +170,7 @@ class TestRunWritesItsManifest:
         proc = run_pytest(
             pytester,
             "--test-phase=production",
-            f"--uut-serial=SN-{uuid.uuid4().hex[:10]}",
+            f"--uut-serial-number=SN-{uuid.uuid4().hex[:10]}",
             "-p",
             "no:cacheprovider",
         )
@@ -187,3 +191,50 @@ class TestRunWritesItsManifest:
 
         row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")
         assert row.config_hash == manifest.config_hash()
+
+
+@pytest.mark.parametrize("given_as", ["path", "id"])
+def test_a_definition_given_by_path_has_its_section(
+    pytester: pytest.Pytester, tmp_path_factory: pytest.TempPathFactory, given_as: str
+) -> None:
+    """The station and fixture sections name the files the run used: given by path, also one
+    outside ``stations/`` with its base, or outside the project (#409)."""
+    project = pytester.path
+    outside = tmp_path_factory.mktemp("elsewhere")
+    for folder in ("stations", "config"):
+        (project / folder).mkdir()
+    (project / "pytest.ini").write_text(INI)
+    (project / "testerkit.yaml").write_text("name: demo\n")
+    (project / "stations" / "bench_a.yaml").write_text("name: Bench A\n")
+    (project / "config" / "bench_base.yaml").write_text("name: Base\n")
+    # One id in two places: the section names the file that was given.
+    (project / "config" / "bench_a.yaml").write_text("base: bench_base\nname: Bench A\n")
+    (outside / "rig.yaml").write_text("name: Rig\n")
+    (project / "test_x.py").write_text("def test_ok(context):\n    pass\n")
+    args = (
+        ["--station-definition=config/bench_a.yaml", f"--fixture-definition={outside / 'rig.yaml'}"]
+        if given_as == "path"
+        else ["--station-definition=bench_a"]
+    )
+    run_id = str(uuid.uuid4())
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("_TESTERKIT_RUN_ID", run_id)
+        env.setenv("_TESTERKIT_SESSION_ID", run_id)
+        proc = run_pytest(pytester, *args, "-p", "no:cacheprovider")
+    assert proc.ret == 0, proc.stdout.str()
+
+    (file,) = [
+        f
+        for f in (resolve_data_dir() / "files").glob(f"*/{run_id}/run_config*.json")
+        if not f.name.endswith(".meta.json")
+    ]
+    sections = {
+        s.kind: (s.name, s.path, s.source)
+        for s in RunConfigManifest.model_validate_json(file.read_text()).sections
+    }
+    if given_as == "id":
+        assert sections["station"][:2] == ("bench_a", "stations/bench_a.yaml")
+        return
+    # Relative to the project folder, or the full path of a file outside it.
+    assert sections["station"] == ("bench_a", "config/bench_a.yaml", "unknown")
+    assert sections["fixture"][:2] == ("rig", (outside / "rig.yaml").resolve().as_posix())

@@ -58,7 +58,7 @@ def _started(
 
 
 def _activity(conn, sid, t) -> None:
-    _put(conn, "test.measurement", sid, t)
+    _put(conn, "measurement.recorded", sid, t)
 
 
 def _ended(conn, sid, t) -> None:

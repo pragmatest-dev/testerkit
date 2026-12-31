@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 def create_properties_drawer() -> ui.right_drawer:
     """Create the right-hand properties drawer (initially hidden)."""
-    drawer = ui.right_drawer(value=False).classes("bg-white border-l border-slate-200")
+    drawer = ui.right_drawer(value=False).classes("bg-raised border-l border-line")
     drawer.props("width=320 bordered overlay")
     return drawer
 
@@ -40,10 +40,10 @@ def show_pin_properties(
         with ui.column().classes("w-full p-4 gap-3"):
             # Header
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label("Pin Properties").classes("text-lg font-semibold text-slate-800")
+                ui.label("Pin Properties").classes("text-lg font-semibold text-text")
                 _close_button(state, drawer, rebuild)
 
-            ui.label(pin_key).classes("text-sm font-mono text-slate-500 -mt-2")
+            ui.label(pin_key).classes("text-sm font-mono text-muted -mt-2")
             ui.separator()
 
             # Editable fields
@@ -73,22 +73,22 @@ def show_pin_properties(
             chars = state.char_by_pin.get(pin_key, [])
             if chars:
                 ui.separator()
-                ui.label("Characteristics").classes("text-sm font-semibold text-slate-600")
+                ui.label("Characteristics").classes("text-sm font-semibold text-muted")
                 for char_name in chars:
                     with ui.row().classes("items-center gap-1"):
-                        ui.icon("tune").classes("text-slate-400 text-sm")
-                        ui.label(char_name).classes("text-sm text-slate-600")
+                        ui.icon("tune").classes("text-muted text-sm")
+                        ui.label(char_name).classes("text-sm text-muted")
 
             # Connection info (read-only)
             conns = state.find_connections_for_pin(pin_key)
             if conns:
                 ui.separator()
-                ui.label("Connected to").classes("text-sm font-semibold text-slate-600")
+                ui.label("Connected to").classes("text-sm font-semibold text-muted")
                 for conn in conns:
                     conn_text = f"{conn['instrument']}:{conn['channel']}"
                     if conn.get("terminal"):
                         conn_text += f":{conn['terminal']}"
-                    ui.label(conn_text).classes("text-sm font-mono text-green-600")
+                    ui.label(conn_text).classes("text-sm font-mono text-pass")
 
             # Delete button
             ui.separator()
@@ -96,8 +96,8 @@ def show_pin_properties(
                 "Delete Pin",
                 icon="delete",
                 on_click=lambda: _delete_pin(state, pin_key, drawer, rebuild),
-                color="red",
-            ).props("flat").classes("w-full")
+                color="negative",
+            ).classes("testerkit-button").props("flat").classes("w-full")
 
     drawer.value = True
 
@@ -118,7 +118,7 @@ def show_instrument_properties(
         with ui.column().classes("w-full p-4 gap-3"):
             # Header
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label("Instrument").classes("text-lg font-semibold text-slate-800")
+                ui.label("Instrument").classes("text-lg font-semibold text-text")
                 _close_button(state, drawer, rebuild)
 
             ui.separator()
@@ -142,7 +142,7 @@ def show_instrument_properties(
 
             # Channels section with catalog details
             ui.separator()
-            ui.label("Channels").classes("text-sm font-semibold text-slate-600")
+            ui.label("Channels").classes("text-sm font-semibold text-muted")
 
             channel_details = inst.get("channel_details", {})
             channels_container = ui.column().classes("w-full gap-2")
@@ -165,10 +165,10 @@ def show_instrument_properties(
                                 with ui.row().classes("items-center gap-2"):
                                     ui.label(ch_label).classes(
                                         "text-sm font-mono font-semibold "
-                                        + ("text-green-600" if is_used else "text-slate-700")
+                                        + ("text-pass" if is_used else "text-text")
                                     )
                                     if is_used:
-                                        ui.icon("link").classes("text-green-500 text-sm")
+                                        ui.icon("link").classes("text-pass text-sm")
                                 # Ground indicator - only if there's a wirable ground terminal
                                 gnd_names = {
                                     "lo",
@@ -182,20 +182,24 @@ def show_instrument_properties(
                                 has_gnd = any(t.lower() in gnd_names for t in terminals)
                                 if has_gnd:
                                     if ground == "shared":
-                                        ui.badge("⏚ shared", color="green").props("outline dense")
+                                        ui.badge("⏚ shared", color="positive").props(
+                                            "outline dense"
+                                        )
                                     elif ground == "floating":
-                                        ui.badge("⏊ floating", color="amber").props("outline dense")
+                                        ui.badge("⏊ floating", color="warning").props(
+                                            "outline dense"
+                                        )
 
                             # Catalog details (read-only)
                             if terminals or connector:
                                 with ui.row().classes("gap-3 mt-1"):
                                     if terminals:
                                         ui.label(f"Terminals: {', '.join(terminals)}").classes(
-                                            "text-xs text-slate-500"
+                                            "text-xs text-muted"
                                         )
                                     if connector:
                                         ui.label(f"Connector: {connector}").classes(
-                                            "text-xs text-slate-500"
+                                            "text-xs text-muted"
                                         )
 
             _rebuild_channels()
@@ -205,35 +209,35 @@ def show_instrument_properties(
             if definition:
                 ui.separator()
                 with ui.row().classes("items-center gap-2"):
-                    ui.icon("inventory_2").classes("text-slate-400 text-sm")
-                    ui.label(f"Catalog: {definition}").classes("text-xs text-slate-500 font-mono")
+                    ui.icon("inventory_2").classes("text-muted text-sm")
+                    ui.label(f"Catalog: {definition}").classes("text-xs text-muted font-mono")
 
             # Capabilities (read-only)
             caps = inst.get("capabilities", [])
             if caps:
                 ui.separator()
-                ui.label("Capabilities").classes("text-sm font-semibold text-slate-600")
+                ui.label("Capabilities").classes("text-sm font-semibold text-muted")
                 for cap in caps:
                     name = cap.get(
                         "name",
                         f"{cap.get('direction', '')} {cap.get('function', '')}",
                     )
-                    ui.label(name).classes("text-sm text-slate-500")
+                    ui.label(name).classes("text-sm text-muted")
             else:
                 ui.separator()
-                ui.label("No capability data (library)").classes("text-xs text-slate-400 italic")
+                ui.label("No capability data (library)").classes("text-xs text-muted italic")
 
             # Connected pins
             connected = [conn for conn in state.connections.values() if conn["instrument"] == role]
             if connected:
                 ui.separator()
-                ui.label("Connected Pins").classes("text-sm font-semibold text-slate-600")
+                ui.label("Connected Pins").classes("text-sm font-semibold text-muted")
                 for conn in connected:
                     target = f"CH{conn['channel']}"
                     if conn.get("terminal"):
                         target += f":{conn['terminal'].upper()}"
                     ui.label(f"{conn['uut_pin']} -> {target}").classes(
-                        "text-sm text-slate-500 font-mono"
+                        "text-sm text-muted font-mono"
                     )
 
             # Delete button
@@ -242,8 +246,8 @@ def show_instrument_properties(
                 "Delete Instrument",
                 icon="delete",
                 on_click=lambda: _delete_instrument(state, role, drawer, rebuild),
-                color="red",
-            ).props("flat").classes("w-full")
+                color="negative",
+            ).classes("testerkit-button").props("flat").classes("w-full")
 
     drawer.value = True
 
@@ -264,7 +268,7 @@ def show_connection_properties(
         with ui.column().classes("w-full p-4 gap-3"):
             # Header
             with ui.row().classes("w-full items-center justify-between"):
-                ui.label("Connection").classes("text-lg font-semibold text-slate-800")
+                ui.label("Connection").classes("text-lg font-semibold text-text")
                 _close_button(state, drawer, rebuild)
 
             ui.separator()
@@ -290,8 +294,8 @@ def show_connection_properties(
                 "Delete Connection",
                 icon="link_off",
                 on_click=lambda: _delete_connection(state, point_name, drawer, rebuild),
-                color="red",
-            ).props("flat").classes("w-full")
+                color="negative",
+            ).classes("testerkit-button").props("flat").classes("w-full")
 
     drawer.value = True
 
@@ -318,7 +322,7 @@ def show_add_pin_dialog(state: DesignerState, rebuild: Callable) -> None:
         ui.input("Net", placeholder="e.g. VOUT_3V3").classes("w-full").bind_value(form, "net")
 
         with ui.row().classes("w-full justify-end gap-2 mt-2"):
-            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("Cancel", on_click=dialog.close).classes("testerkit-button").props("flat")
 
             def _add():
                 if not form["key"]:
@@ -330,7 +334,7 @@ def show_add_pin_dialog(state: DesignerState, rebuild: Callable) -> None:
                     dialog.close()
                     rebuild()
 
-            ui.button("Add", on_click=_add, color="primary")
+            ui.button("Add", on_click=_add, color="primary").classes("testerkit-button")
 
     dialog.open()
 
@@ -347,7 +351,7 @@ def show_add_instrument_dialog(
         ui.label("Add Instrument").classes("text-lg font-semibold")
         ui.label(
             "Adds the instrument to this designer view only. The station file is not changed."
-        ).classes("text-sm text-slate-500")
+        ).classes("text-sm text-muted")
         ui.separator()
 
         # If catalog types are available, show a dropdown
@@ -384,7 +388,7 @@ def show_add_instrument_dialog(
         )
 
         with ui.row().classes("w-full justify-end gap-2 mt-2"):
-            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("Cancel", on_click=dialog.close).classes("testerkit-button").props("flat")
 
             def _add():
                 if not form["role"]:
@@ -413,7 +417,7 @@ def show_add_instrument_dialog(
                     dialog.close()
                     rebuild()
 
-            ui.button("Add", on_click=_add, color="primary")
+            ui.button("Add", on_click=_add, color="primary").classes("testerkit-button")
 
     dialog.open()
 
@@ -430,8 +434,8 @@ def show_load_station_dialog(
         ui.separator()
 
         if not stations:
-            ui.label("No stations found.").classes("text-slate-500")
-            ui.button("Close", on_click=dialog.close).props("flat")
+            ui.label("No stations found.").classes("text-muted")
+            ui.button("Close", on_click=dialog.close).classes("testerkit-button").props("flat")
         else:
             station_options = {s.id: s.name or s.id for s in stations}
             selected = {"station_id": ""}
@@ -441,11 +445,11 @@ def show_load_station_dialog(
             ).bind_value(selected, "station_id")
 
             ui.label("This will import all instruments from the selected station.").classes(
-                "text-xs text-slate-500"
+                "text-xs text-muted"
             )
 
             with ui.row().classes("w-full justify-end gap-2 mt-2"):
-                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Cancel", on_click=dialog.close).classes("testerkit-button").props("flat")
 
                 def _load():
                     if selected["station_id"]:
@@ -466,7 +470,7 @@ def show_load_station_dialog(
                         else:
                             ui.notify("Failed to load station", type="negative")
 
-                ui.button("Load", on_click=_load, color="primary")
+                ui.button("Load", on_click=_load, color="primary").classes("testerkit-button")
 
     dialog.open()
 
@@ -484,7 +488,9 @@ def _close_button(state: DesignerState, drawer: ui.right_drawer, rebuild: Callab
         drawer.value = False
         rebuild()
 
-    ui.button(icon="close", on_click=on_close).props("flat dense round").classes("text-slate-400")
+    ui.button(icon="close", on_click=on_close).classes("testerkit-button").props(
+        "flat dense round"
+    ).classes("text-muted")
 
 
 def _update_pin_field(

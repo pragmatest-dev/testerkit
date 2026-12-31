@@ -5,10 +5,11 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import click
 
-from testerkit.cli._common import _discover_instruments, argument
+from testerkit.cli._common import _discover_instruments, add_renamed, argument
 from testerkit.cli.root import main
 from testerkit.cli.setup_cmd import (
     setup_claude_code,
@@ -235,12 +236,38 @@ def init(
         click.echo("  pytest                # run tests with mock instruments")
     else:
         # A bare project has no test yet.
-        click.echo("  testerkit new-test first   # write a first test")
-        click.echo("  pytest tests/ --mock-instruments --uut-serial=TEST001")
+        click.echo("  testerkit test new first   # write a first test")
+        click.echo("  pytest tests/ --mock-instruments --uut-serial-number=TEST001")
     click.echo("  testerkit serve          # open operator UI at localhost:8000")
 
 
-@main.command("new-test")
+_TEST_HINT = (
+    "Tests are run with pytest, not with testerkit: pytest\n"
+    "Create one with: testerkit test new NAME"
+)
+
+
+class _TestGroup(click.Group):
+    """A word that is not a command here (a test file, say) is a usage error with the hint."""
+
+    def resolve_command(self, ctx: click.Context, args: list[str]) -> Any:
+        if not ctx.resilient_parsing and self.get_command(ctx, args[0]) is None:
+            raise click.UsageError(f"No such command {args[0]!r}.\n{_TEST_HINT}", ctx)
+        return super().resolve_command(ctx, args)
+
+
+@main.group("test", cls=_TestGroup, invoke_without_command=True)
+@click.pass_context
+def test_group(ctx: click.Context) -> None:
+    """Create a test file. Tests are run with pytest."""
+    if ctx.invoked_subcommand is None:
+        click.echo(_TEST_HINT)
+
+
+add_renamed(main, "new-test", "test new")
+
+
+@test_group.command("new")
 @argument("name", help="Name of the test; the file is tests/test_<name>.py.")
 def new_test(name: str):
     """Scaffold a new test file.
@@ -249,9 +276,9 @@ def new_test(name: str):
 
     Examples:
 
-        testerkit new-test output_voltage
+        testerkit test new output_voltage
 
-        testerkit new-test smoke_check
+        testerkit test new smoke_check
     """
     # Normalize name: strip test_ prefix if present, we'll add it back
     test_name = name.removeprefix("test_")

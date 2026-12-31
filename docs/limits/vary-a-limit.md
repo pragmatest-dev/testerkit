@@ -173,17 +173,17 @@ testerkit validate sequences/ripple.yaml
 ```
 
 ```text
-sequences/ripple.yaml FAIL
+sequences/ripple.yaml failed
 sequences/ripple.yaml: steps.ripple_over_temperature.limits.ripple.bands: no band of limit `ripple` holds the planned vector temperature=105; the bands apply when: {temperature: {high: 50}}, {temperature: {low: 50, high: 85, comparator: GTLE}}
   Fix: add a band whose `when:` covers it, or give the limit its own low/high
 ```
 
-The path is shortened here. Remove 105, and the file is `OK`.
+The path is shortened here. Remove 105, and the file is `passed`.
 
 - **Only the values in the sweep are checked.** A gap between two bands is found when the sweep has a value in it.
 - **Gaps in a part's bands are found too.** A run with such a gap stops before the first test.
 
-The policy [`bands_covered`](../profiles/policies.md#instrument-coverage) is another check: it compares the accuracy bands of your instruments with the part, not the bands of a limit.
+The policy [`require_band_coverage`](../profiles/policies.md#instrument-coverage) is another check: it compares the accuracy bands of your instruments with the part, not the bands of a limit.
 
 ## Related pages
 

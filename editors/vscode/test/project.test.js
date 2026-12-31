@@ -14,7 +14,7 @@ let details;
 let runs;
 
 const step = (step_path, outcome, more) => ({
-  step_path, step_name: step_path, step_section: 'main', outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
+  step_path, step_name: step_path, step_section: 'main', step_retry: 0, outcome, measurements: [], instruments: [], started_at: 't', ended_at: 't', ...more,
 });
 const left = (name) => step(name, 'skipped', { message: 'not selected (narrowed by sequences/rail.yaml::a)' });
 /** The next run, newest first as TesterKit lists them. */
@@ -107,16 +107,16 @@ test('a step says its outcome in its line unless it passed, and always when poin
   const lines = async (over) => {
     ran('A', 'errored', [
       step('ok', 'passed'), step('dmm', 'errored', { message: 'DMM timeout', step_retry: 1 }),
-      step('cut_off', null, { ended_at: null }), step('failing', 'failed', { ended_at: null }), step('later', null, { started_at: null, ended_at: null }),
+      step('cut_off', null, { ended_at: null }), step('failing', 'failed', { ended_at: null }), step('later', null, { started_at: null, ended_at: null, message: 'not started: stopped with Ctrl-C' }),
     ], over ? {} : { ended_at: null });
     return (await project.runSteps(runs[0])).map((row) => [row.description, row.tooltip, row.iconPath.args[0]]);
   };
   assert.deepEqual(await lines(true), [
     ['', 'ok: passed', 'pass'], ['errored · attempt 2 · DMM timeout', 'dmm: errored\nDMM timeout', 'warning'],
-    ['aborted', 'cut_off: aborted', 'debug-disconnect'], ['failed', 'failing: failed', 'error'], ['never ran', 'later: never ran', 'circle-outline'],
+    ['aborted', 'cut_off: aborted', 'debug-disconnect'], ['failed', 'failing: failed', 'error'], ['not started · stopped with Ctrl-C', 'later: not started\nstopped with Ctrl-C', 'circle-outline'],
   ]);
   assert.deepEqual((await lines(false)).slice(2), [
-    ['running', 'cut_off: running', 'sync~spin'], ['running', 'failing: running', 'sync~spin'], ['waiting', 'later: waiting', 'circle-outline'],
+    ['running', 'cut_off: running', 'sync~spin'], ['running', 'failing: running', 'sync~spin'], ['stopped with Ctrl-C', 'later: not started\nstopped with Ctrl-C', 'circle-outline'],
   ]);
   details[runs[0].run_id].ended_at = 't';  // it ended after the list was read
   assert.equal((await project.runSteps(runs[0]))[2].description, 'aborted');
@@ -134,9 +134,46 @@ test('a reading says its outcome the same way', () => {
 
 test('failed steps: the last attempt counts, setup and cleanup never', () => {
   assert.deepEqual(failedSteps([
-    step('retried', 'failed'), step('retried', 'passed'), step('bad', 'failed'),
+    step('retried', 'failed'), step('retried', 'passed', { step_retry: 1 }), step('bad', 'failed'),
     step('power_on', 'errored', { step_section: 'setup' }), step('power_off', 'errored', { step_section: 'cleanup' }),
   ]), ['bad']);
+});
+
+test('the reason is that of a step that stayed bad, not of an attempt that a retry made good', () => {
+  assert.equal(project.failure({ steps: [
+    step('glitch', 'errored', { message: 'VISA timeout' }), step('glitch', 'passed', { step_retry: 1 }), step('idle', 'errored', { message: 'no supply' }),
+  ] }), 'no supply');
+});
+
+test('a retry of one condition does not hide another that failed', () => {
+  const read = (vector_index, measurement_outcome) => ({ measurement_name: 'v', measurement_value: vector_index, vector_index, measurement_outcome });
+  const steps = [step('sweep', 'errored', { measurements: [read(0, 'failed'), read(1, 'failed')] }), step('sweep', 'passed', { step_retry: 1, measurements: [read(1, 'passed')] })];
+  assert.deepEqual(failedSteps(steps), ['sweep']);
+  assert.match(project.failure({ steps }), /^v 0 /);
+});
+
+test('tests of one name in different files are told apart', async () => {
+  const at = (file, outcome, more) => step('test_v', outcome, { step_target: `tests/${file}.py::test_v`, ...more });
+  const steps = [at('a', 'failed', { message: 'a is bad\nassert False' }), at('b', 'errored'), at('b', 'passed', { step_retry: 1 }), step('other', 'passed')];
+  assert.equal(project.failure({ steps }), 'a is bad\nassert False');
+  const run = ran('A', 'failed', steps);
+  const rows = await project.runSteps(run || runs[0]);
+  assert.deepEqual(rows.map((r) => r.label), ['test_v (tests/a.py)', 'test_v (tests/b.py)', 'test_v (tests/b.py)', 'other']);
+  assert.equal(rows[0].description, 'failed · a is bad', 'a row is one line');
+  assert.match(rows[0].tooltip, /assert False/);
+  assert.match(project.runItem(runs[0], 'A failed', 'a is bad\nassert False').tooltip, /a is bad\nassert False/, 'what a row cuts is in its tooltip');
+  const made = [step('inner', 'passed', { step_target: 'tests/a.py::one' }), step('inner', 'passed', { step_target: 'tests/a.py::two' })];
+  ran('A', 'passed', made);
+  assert.deepEqual((await project.runSteps(runs[0])).map((r) => r.label), ['inner', 'inner'], 'one file: no file named');
+});
+
+test('a run that cannot be read does not clear its unit', async () => {
+  ran('A', 'failed', [step('a', 'failed')]);
+  ran('A', 'passed', [step('a', 'passed')]);
+  const { detail } = project;
+  project.detail = (run) => (run === runs[0] ? Promise.reject(new Error('not readable')) : detail(run));
+  await project.poll();
+  assert.deepEqual(await attention(), ['A']);
 });
 
 test('failed steps: a call gives way to its own failed steps', () => {
@@ -148,8 +185,21 @@ test('Rerun Failed uses the failed run\'s unit, profile and station', async () =
   state.answers = ['A'];
   await project.rerunFailed(runs[0]);
   assert.equal(state.shown[0].options.value, 'A');
-  assert.deepEqual(state.tasks[0].execution.args, ['-m', 'pytest', '--mock-instruments', '--uut-serial', 'A', '--test-profile', 'dev',
-    '--station', 'bench_02', 'sequences/rail.yaml::a', 'sequences/rail.yaml::c']);
+  assert.deepEqual(state.tasks[0].execution.args, ['-m', 'pytest', '--mock-instruments', '--uut-serial-number', 'A', '--test-profile', 'dev',
+    '--station-definition', 'bench_02', 'sequences/rail.yaml::a', 'sequences/rail.yaml::c']);
+});
+
+test('the newest ten runs are listed, one line each, then a way to all of them', async () => {
+  assert.deepEqual(project.runRows(), [], 'the empty text shows');
+  for (let i = 1; i <= 12; i++) ran('SN-' + i, i === 12 ? 'failed' : 'passed', [step('a', 'passed')], { started_at: new Date().toISOString() });
+  await project.poll();
+  const rows = project.runRows();
+  assert.deepEqual([rows.length, rows[0].label, rows[9].label, rows[10].label], [11, 'SN-12', 'SN-3', 'All Runs']);
+  assert.match(rows[0].description, /^failed · rail · /);
+  assert.match(rows[1].description, /^rail · /);
+  runs[11].ended_at = null;
+  await project.poll();
+  assert.equal(project.runRows()[10].label, 'SN-1', 'a run still going is always listed');
 });
 
 test('without a serial number nothing runs', async () => {
@@ -166,7 +216,7 @@ test('a serial number set for development runs is used without asking, and in no
   await project.start();
   assert.equal(state.shown.length, 0);
   const { args } = state.tasks[0].execution;
-  assert.deepEqual(args.slice(3, 7), ['--uut-serial', 'A', '--uut-part-number', 'PN-1']);
+  assert.deepEqual(args.slice(3, 7), ['--uut-serial-number', 'A', '--uut-part-number', 'PN-1']);
   assert.equal(args[args.indexOf('--test-phase') + 1], 'development', 'also where the environment names another phase');
   project.choose({ profile: 'prod' });
   await project.start();
@@ -208,15 +258,15 @@ test('a fixture with several sites asks for each unit, and a rerun tests one at 
   state.answers = ['A', 'B'];
   await project.start();
   assert.deepEqual(state.shown.map((s) => s.options.prompt), ['Serial number of the unit at site left', 'Serial number of the unit at site 1']);
-  assert.deepEqual(state.tasks[0].execution.args.slice(3, 5), ['--uut-serials', '0=A,1=B']);
+  assert.deepEqual(state.tasks[0].execution.args.slice(3, 5), ['--uut-serial-numbers', '0=A,1=B']);
   assert.ok(state.shown[1].options.validateInput('A'), 'one unit is not at two sites');
   ran('B', 'failed', [step('a', 'failed')], { site_index: 1, profile_id: 'dev', fixture_definition: 'dual' });
   project.defaults.default_fixture = 'single';
   state.answers = ['B'];
   await project.rerunFailed(runs[0]);
   let { args } = state.tasks[1].execution;
-  assert.deepEqual(args.slice(3, 7), ['--uut-serial', 'B', '--site', '1']);
-  assert.equal(args[args.indexOf('--fixture') + 1], 'dual', 'the run\'s fixture, not today\'s default');
+  assert.deepEqual(args.slice(3, 7), ['--uut-serial-number', 'B', '--site', '1']);
+  assert.equal(args[args.indexOf('--fixture-definition') + 1], 'dual', 'the run\'s fixture, not today\'s default');
   project.defaults.default_fixture = 'dual';
   ran('B', 'failed', [step('a', 'failed')], { fixture_definition: 'single' });
   state.answers = ['B'];
@@ -373,4 +423,13 @@ test('every command in the manifest exists, and every command the code runs is i
   }
   const known = new Set([...manifest.matchAll(/"command":"(testerkit\.\w+)"/g)].map((m) => m[1]));
   for (const [, used] of manifest.matchAll(/command:(testerkit\.\w+)/g)) assert.ok(known.has(used), used);
+});
+
+test('setup is in the menu of the first section too: VS Code keeps the one above it to itself', () => {
+  const menu = require('../package.json').contributes.menus['view/title'];
+  for (const name of ['install', 'choosePython', 'setupAssistant', 'showLog']) {
+    const { when } = menu.find((entry) => entry.command === `testerkit.${name}`);
+    const shown = new RegExp(when.match(/^view =~ \/(.*)\/$/)[1]);
+    assert.ok(shown.test('testerkit.next') && shown.test('testerkit.project') && !shown.test('testerkit.runs'), name);
+  }
 });

@@ -50,7 +50,7 @@ from uuid import NAMESPACE_OID, UUID, uuid4, uuid5
 
 import orjson
 
-from testerkit.data.events import FileCheckpoint, FileEnded, FileStarted
+from testerkit.data.events import FileCheckpointed, FileEnded, FileStarted
 from testerkit.data.files.catalog_manager import open_frame_relay
 
 # Optional-extra deps: nptdms (TDMS) and h5py (HDF5) are gated behind
@@ -96,7 +96,7 @@ class StreamingSink(Protocol):
 
     - own the open file handle (or its library equivalent)
     - publish an ephemeral frame notification per :meth:`write` (via the
-      files daemon, not the event log)
+      files service, not the event log)
     - emit :class:`FileEnded` exactly once on :meth:`close` (and
       tolerate repeated :meth:`close` calls — idempotent)
 
@@ -227,7 +227,7 @@ class _BaseSink:
         session_id: str,
         event_log: EventLog | None,
         run_id: UUID | None = None,
-        checkpoint_cadence: float | None = None,
+        checkpoint_interval_seconds: float | None = None,
     ) -> None:
         self._uri = uri
         self._files_dir = files_dir
@@ -240,11 +240,11 @@ class _BaseSink:
         self._byte_offset = 0
         self._closed = False
         # Stream liveness checkpoint: when set, the write path emits one
-        # ``FileCheckpoint`` (carrying byte_offset) per ``checkpoint_cadence``
+        # ``FileCheckpointed`` (carrying byte_offset) per ``checkpoint_interval_seconds``
         # so a long active file stream renews the session lease instead of going
         # silent on the spine. ``_last_spine_emit`` (monotonic) tracks the sink's
         # most recent event-log emission — FileStarted / checkpoint reset it.
-        self._checkpoint_cadence = checkpoint_cadence
+        self._checkpoint_interval_seconds = checkpoint_interval_seconds
         self._last_spine_emit: float | None = None
         # Resolve the live frame fan-out ONCE (not per chunk). ``None`` when no
         # catalog daemon serves this dir — the writer's hot path then skips all
@@ -331,19 +331,19 @@ class _BaseSink:
         self._last_spine_emit = time.monotonic()
 
     def _maybe_checkpoint(self) -> None:
-        """Emit a ``FileCheckpoint`` if a cadence of writing has elapsed since
+        """Emit a ``FileCheckpointed`` if a cadence of writing has elapsed since
         the sink's last spine event — one per cadence, carrying byte_offset, so a
         long active stream renews the session lease. No-op without a cadence/log."""
-        if self._checkpoint_cadence is None or self._event_log is None:
+        if self._checkpoint_interval_seconds is None or self._event_log is None:
             return
         now = time.monotonic()
         if (
             self._last_spine_emit is not None
-            and now - self._last_spine_emit < self._checkpoint_cadence
+            and now - self._last_spine_emit < self._checkpoint_interval_seconds
         ):
             return
         self._event_log.emit(
-            FileCheckpoint(
+            FileCheckpointed(
                 session_id=self._session_uuid(),
                 run_id=self._run_id,
                 uri=self._uri,

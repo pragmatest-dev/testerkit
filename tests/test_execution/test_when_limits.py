@@ -14,7 +14,10 @@ from __future__ import annotations
 import textwrap
 
 import pytest
+from pydantic import ValidationError
 
+from testerkit.models.sequence import SequenceLimit
+from testerkit.models.test_config import MeasurementLimitConfig
 from tests.test_execution.test_sequence_run import write_default_profile
 
 pytest_plugins = ["pytester"]
@@ -333,10 +336,9 @@ def test_band_with_tolerance_pct_and_characteristic(pytester: pytest.Pytester) -
             """
             limits:
                 v_rail:
-                  characteristic: rail_3v3
                   bands:
-                    - {when: {input_voltage: 5.0}, tolerance_pct: 2}
-                    - {when: {input_voltage: 3.3}, tolerance_pct: 5}
+                    - {when: {input_voltage: 5.0}, characteristic: rail_3v3, tolerance_pct: 2}
+                    - {when: {input_voltage: 3.3}, characteristic: rail_3v3, tolerance_pct: 5}
 """
         ),
     )
@@ -392,3 +394,21 @@ def test_characteristic_with_no_band_for_the_values_errors(pytester: pytest.Pyte
     result = pytester.runpytest("-v")
     result.assert_outcomes(failed=1)
     result.stdout.fnmatch_lines(["*characteristic 'rail_3v3' of part *has no spec band at *"])
+
+
+def test_a_band_with_only_a_tolerance_under_an_entry_with_a_characteristic_is_refused() -> None:
+    """The band takes nothing from beside `bands:` (Y347), so it would be read as a tolerance of
+    the step's characteristic, which can be another than the entry says."""
+    entry = {
+        "characteristic": "rail_3v3",
+        "bands": [{"when": {"vin": 5.0}, "tolerance_pct": 2}],
+    }
+    with pytest.raises(ValidationError, match="name the characteristic in the band"):
+        MeasurementLimitConfig.model_validate(entry)
+    entry["bands"] = [{"when": {"vin": 5.0}, "characteristic": "rail_3v3", "tolerance_pct": 2}]
+    MeasurementLimitConfig.model_validate(entry)
+    entry = {"characteristic": {"param": "rail"}, "bands": [{"tolerance_pct": 2}]}
+    with pytest.raises(ValidationError, match=r"`characteristic: \{param: rail\}`"):
+        SequenceLimit.model_validate(
+            entry | {"bands": [{"when": {"vin": 5.0}, "tolerance_pct": 2}]}
+        )

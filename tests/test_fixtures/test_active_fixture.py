@@ -256,7 +256,7 @@ def test_a_fixture_owned_role_is_a_test_argument_once_the_fixture_is_chosen(
         """
     )
 
-    result = pytester.runpytest("--mock-instruments", "--fixture", "jig")
+    result = pytester.runpytest("--mock-instruments", "--fixture-definition", "jig")
 
     result.assert_outcomes(passed=1)
 
@@ -281,5 +281,5 @@ def test_a_fixture_owned_role_is_not_found_when_no_fixture_is_chosen(
     # our error names the fixture that provides the role, not pytest's "fixture not found"
     output = result.stdout.str() + result.stderr.str()
     assert "role 'mux' belongs to fixture jig, which this run did not choose" in output
-    assert "pass --fixture jig" in output
+    assert "pass --fixture-definition jig" in output
     assert "fixture 'mux' not found" not in output

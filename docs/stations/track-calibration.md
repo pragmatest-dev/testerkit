@@ -1,6 +1,6 @@
 # Track calibration
 
-At the end, each instrument has its calibration dates, and a run in a phase that turns on `instruments_in_calibration` doesn't start if an instrument its tests take as an argument is past its date, and stops if a test asks for such an instrument while it runs. You need a [station file](set-up-a-station.md) whose roles have a `definition`. [Calibration](calibration.md) explains how the dates are used.
+At the end, each instrument has its calibration dates, and a run in a phase that turns on `require_calibration` doesn't start if an instrument its tests take as an argument is past its date, and stops if a test asks for such an instrument while it runs. You need a [station file](set-up-a-station.md) whose roles have a `definition`. [Calibration](calibration.md) explains how the dates are used.
 
 The output on this page comes from two stand-in driver classes. On your bench, `testerkit station check` and `pytest` contact the real instruments.
 
@@ -58,7 +58,7 @@ Without a policy, an instrument past its date gives only a warning. Turn on the 
 ```yaml
 # testerkit.yaml (under phases:)
 production:
-  instruments_in_calibration: true
+  require_calibration: true
 ```
 
 By default, every phase except `development` also requires that the project's files are committed to git, so commit the changed asset.
@@ -82,11 +82,11 @@ station: bench_01 (hostname bench-pc-1)
 Then start a run in the phase. `rail` is a sequence in this project, and `PB-0001` is the board's serial number:
 
 ```bash
-pytest -v --sequence rail --test-phase production --uut-serial PB-0001
+pytest -v --sequence rail --test-phase production --uut-serial-number PB-0001
 ```
 
 ```text
-testerkit: requires instruments_in_calibration (testerkit.yaml:5)
+testerkit: requires require_calibration (testerkit.yaml:5)
 ...
 sequences/rail.yaml::rail PASSED                                         [100%]
 ```
@@ -94,7 +94,7 @@ sequences/rail.yaml::rail PASSED                                         [100%]
 Before the multimeter's new dates were entered, the same command started no test:
 
 ```text
-ERROR: testerkit.yaml:5: requirement 'instruments_in_calibration' (testerkit.yaml:5): instruments are not in calibration:
+ERROR: testerkit.yaml:5: policy 'require_calibration' (testerkit.yaml:5): instruments are not in calibration:
   dmm: calibration past due (2026-11-30)
 ```
 

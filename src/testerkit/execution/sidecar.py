@@ -12,10 +12,10 @@ dispatch / parse / coerce layer. The resolver only walks typed objects.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.execution._state import (
     get_active_characteristic,
     get_active_limits,
@@ -129,24 +129,41 @@ def check_limit_names(
             )
 
 
+def bare_tolerance(limit: MeasurementLimitConfig) -> bool:
+    """Whether the limit states a tolerance and nothing to be a tolerance of."""
+    stated = (limit.low, limit.high, limit.nominal, limit.callable, limit.characteristic)
+    tolerance = limit.tolerance_pct is not None or limit.tolerance_abs is not None
+    return tolerance and all(value is None for value in stated)
+
+
 def bare_tolerance_error(field: str | None = None) -> ConfigError:
     """A tolerance with nothing to be a tolerance of, as a run and the check say it."""
     return ConfigError(
         field=field,
         problem="the limit states a tolerance but no `nominal` and no `characteristic:`",
-        fix="state `nominal`, name a `characteristic:`, or mark the test with "
-        "`testerkit_characteristics`",
+        fix="state `nominal`, name a `characteristic:`, name the measurement after the "
+        "characteristic, or list the one characteristic in the step's `characteristics:` "
+        "(on a test, `testerkit_characteristics`)",
     )
 
 
 def unknown_characteristic_error(part: Any, char_id: str, field: str | None = None) -> ConfigError:
     """A characteristic that *part* does not have, as a run and the check say it."""
     available = ", ".join(sorted(part.characteristics)) or "none"
+    hint = did_you_mean(char_id, part.characteristics)
+    near = f" (did you mean {hint!r}?)" if hint else ""
     return ConfigError(
         field=field,
-        problem=f"characteristic {char_id!r} is not on part {part.id!r}",
+        problem=f"characteristic {char_id!r} is not on part {part.id!r}{near}",
         fix=f"use one of the part's characteristics: {available}",
     )
+
+
+def unknown_characteristics(cfg: MeasurementLimitConfig, parts: Iterable[Any]) -> list[str]:
+    """The characteristics that a limit entry or a band of it names and none of *parts* has."""
+    named = {row.characteristic for row in (cfg, *cfg.bands) if row.characteristic}
+    known = {char_id for part in parts for char_id in part.characteristics}
+    return sorted(named - known)
 
 
 def characteristics_read(
@@ -159,6 +176,8 @@ def characteristics_read(
         return set()  # the entry itself has a gap there
     if band is None:
         return limit_characteristics(name, cfg.model_copy(update={"bands": []}))
+    if bare_tolerance(band_limit(cfg, band)):
+        return {name}
     found = _band_characteristic(band)
     return set() if found is None else {found}
 
@@ -294,8 +313,9 @@ def limit_units(
     characteristic that any of them names, else of the one `name` is. With neither, the one the
     test, the call or the loop names (`named_char`) counts, when its unit converts to one
     stated: another quantity is not a reading of it. `test_char` is what an entry without
-    values takes, which another limit of the test may name.
+    values takes under a name that is not a characteristic.
     """
+    characteristics = {} if part is None else part.characteristics
     found: set[str] = set()
     named: set[str] = set()
     for entry in layers:
@@ -309,12 +329,11 @@ def limit_units(
             char_id = (
                 row.characteristic
                 if isinstance(row, Limit)
-                else _named_characteristic(row, test_char)
+                else _named_characteristic(row, test_char, name, characteristics)
             )
             if isinstance(char_id, str):
                 named.add(char_id)
     names = project_names_and_units()
-    characteristics = {} if part is None else part.characteristics
 
     def unit_of(char_id: str) -> str | None:
         char = characteristics.get(char_id)
@@ -398,7 +417,13 @@ def unjudging_band_note(name: str) -> str:
     cfg = get_active_limits().get(name)
     if spec_ctx is None:
         return ""
-    char_id = name if cfg is None else _named_characteristic(cfg, get_active_characteristic())
+    char_id = (
+        name
+        if cfg is None
+        else _named_characteristic(
+            cfg, get_active_characteristic(), name, spec_ctx.part.characteristics
+        )
+    )
     char = spec_ctx.part.characteristics.get(char_id or "")
     band = char.get_spec_at(dict(get_active_vector_params())) if char else None
     if band is None or not (band.low is None and band.high is None and band.accuracy is None):
@@ -414,10 +439,17 @@ def unjudging_band_note(name: str) -> str:
     )
 
 
-def _named_characteristic(cfg: MeasurementLimitConfig, test_char: str | None) -> str | None:
-    """The characteristic an entry names, or takes from the test when it states no values."""
-    states_own = any(v is not None for v in (cfg.low, cfg.high, cfg.nominal))
-    return cfg.characteristic or (None if states_own or cfg.callable else test_char)
+def _named_characteristic(
+    cfg: MeasurementLimitConfig,
+    test_char: str | None,
+    name: str | None,
+    on_part: Collection[str],
+) -> str | None:
+    """The characteristic an entry is about: the one it names; else, when it states no values,
+    the one of the part (*on_part*) its measurement is named after, or the test's."""
+    if cfg.characteristic or _states_values(cfg) or cfg.callable:
+        return cfg.characteristic
+    return name if name is not None and name in on_part else test_char
 
 
 def _states_values(cfg: MeasurementLimitConfig) -> bool:
@@ -437,7 +469,10 @@ def limit_characteristics(name: str, cfg: MeasurementLimitConfig) -> set[str]:
     if (not cfg.bands or cfg.has_direct_policy()) and not _states_values(cfg):
         read.append(cfg.characteristic)
     found = {char_id for char_id in read if char_id is not None}
-    if not cfg.bands and not cfg.has_direct_policy():
+    rows = [band_limit(cfg, band) for band in cfg.bands]
+    if not cfg.bands or cfg.has_direct_policy():
+        rows.append(cfg)
+    if (not cfg.bands and not cfg.has_direct_policy()) or any(map(bare_tolerance, rows)):
         found.add(name)
     return found
 
@@ -449,6 +484,7 @@ def _resolve_single(
     params: Mapping[str, Any],
     test_char: str | None,
     context: Any,
+    name: str | None,
 ) -> Limit | None:
     """Resolve one :class:`MeasurementLimitConfig` (no band recursion) to a concrete :class:`Limit`.
 
@@ -460,9 +496,10 @@ def _resolve_single(
       that nominal.
     * ``nominal`` alone → judged as stated: a text with ``EQ``, a number with the ``EQ`` or
       ``NE`` that it has to state.
-    * ``characteristic:`` (or, for an entry stating none of the above and no
-      ``callable:``, the test-wide one) + ``tolerance_*`` → a window around the
-      part characteristic's nominal at the active vector params.
+    * ``characteristic:`` + ``tolerance_*`` → a window around the part
+      characteristic's nominal at the active vector params. An entry stating none
+      of the above and no ``callable:`` takes the characteristic of its own name,
+      else the test-wide one.
     * ``characteristic:`` alone → the characteristic's spec band on the part.
     * ``callable:`` → the :class:`Limit` the callable returns.
     * Without a part loaded, a part-derived entry or an entry with no policy →
@@ -476,7 +513,8 @@ def _resolve_single(
     """
     states_edge = cfg.low is not None or cfg.high is not None
     states_tolerance = cfg.tolerance_pct is not None or cfg.tolerance_abs is not None
-    char_id = _named_characteristic(cfg, test_char)
+    on_part = spec_ctx.part.characteristics if spec_ctx is not None else ()
+    char_id = _named_characteristic(cfg, test_char, name, on_part)
 
     # An entry under a characteristic that states no unit is in the characteristic's (Y306).
     own_numbers = states_edge or isinstance(cfg.nominal, (int, float))
@@ -580,10 +618,11 @@ def resolve_limit_config(
             params=params,
             test_char=test_char,
             context=context,
+            name=name,
         )
 
     fallback = _resolve_single(
-        cfg, spec_ctx=spec_ctx, params=params, test_char=test_char, context=context
+        cfg, spec_ctx=spec_ctx, params=params, test_char=test_char, context=context, name=name
     )
     if fallback is None and cfg.bands and not cfg.has_direct_policy():
         applies = ", ".join(describe_when(row.when) for row in cfg.bands)

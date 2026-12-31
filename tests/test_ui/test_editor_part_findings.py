@@ -110,7 +110,7 @@ def test_each_reading_is_on_the_row_a_run_would_take(tmp_path: Path) -> None:
     page.part = data.Part(ws, "board")
     page.recorded = {"rail": ("V", taken)}
     strips = [page._strip(row) for row in _rows(ws).values()]
-    none_outside = 'd="" stroke="var(--fail)"'
+    none_outside = 'd="" stroke="var(--tk-fail)"'
     assert none_outside in strips[0]  # 3.31 V at 25 °C, inside its row
     assert none_outside in strips[1]  # 3.5 V passed at 85 °C
     assert none_outside not in strips[2]  # 3.35 V failed at -20 °C
@@ -139,7 +139,7 @@ class _Query:
         temperature = DynamicFieldDescriptor(
             role=FieldRole.INPUT,
             name="temperature",
-            value_types=["scalar:int", "scalar:float"],
+            value_types=["int", "float"],
         )
         return ColumnSchema(fixed=[], fields=[temperature])
 
@@ -147,7 +147,7 @@ class _Query:
         found = []
         for minute, temperature, value in self.taken:
             when = datetime(2030, 1, 1, 0, minute, tzinfo=UTC)
-            if x == "measurement_timestamp":
+            if x == "measured_at":
                 found.append(ParametricRow(x=when, y=value, group="a"))
             elif x == "step_path":
                 found.append(ParametricRow(x="a", y=value, group="V"))
@@ -359,11 +359,11 @@ def load_part_text(ws: Workspace) -> Any:
 # -- 7: pins in use --------------------------------------------------------------
 
 
-def test_a_pin_named_by_a_range_or_a_child_bus_is_in_use(tmp_path: Path) -> None:
+def test_a_pin_named_in_a_list_or_a_child_bus_is_in_use(tmp_path: Path) -> None:
     base = (
         "name: B\npins:\n  G0: {designator: J1}\n  G1: {designator: J2}\n"
         "  D: {designator: J3}\ncharacteristics:\n  io:\n    function: dc_voltage\n"
-        '    direction: output\n    unit: V\n    pins: "G[0:1]"\n    bands:\n      - nominal: 1\n'
+        "    direction: output\n    unit: V\n    pins: [G0, G1]\n    bands:\n      - nominal: 1\n"
     )
     child = (
         "name: C\nbase: board\nsignal_groups:\n  b:\n    protocol: i2c\n"

@@ -3,7 +3,7 @@
 The shipped list lives in ``names_and_units.yaml`` next to this module; a project adds
 units under ``units:`` in ``testerkit.yaml``. Two shipped units convert only when they
 share a quantity and differ by an SI prefix; nothing else converts. A condition name
-is free: the optional ``dimensions:`` map of ``testerkit.yaml`` lists the names a
+is free: the optional ``condition_names:`` map of ``testerkit.yaml`` lists the names a
 project uses, only so a typo can be caught.
 """
 
@@ -19,7 +19,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, model_validator
 
-from testerkit.config_errors import ConfigError, ConfigWarning, did_you_mean, warn
+from testerkit.config_errors import ConfigError, did_you_mean, warn_of_file
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.utils import pending
 
@@ -90,7 +90,7 @@ class NamesAndUnits(BaseModel):
 class _ProjectNames(BaseModel):
     """The two ``testerkit.yaml`` keys that name conditions and units."""
 
-    dimensions: dict[str, ConditionName]
+    condition_names: dict[str, ConditionName]
     units: dict[str, Unit]
 
 
@@ -258,7 +258,10 @@ def get_project_root() -> Path | None:
 
 
 def set_project_root(root: Path | None) -> Token[Path | None]:
-    """Make *root* the project whose ``dimensions:`` / ``units:`` apply; returns the reset token."""
+    """Make *root* the project whose ``condition_names:`` / ``units:`` apply.
+
+    Returns the reset token.
+    """
     return _project_root_var.set(root)
 
 
@@ -309,6 +312,21 @@ def project_root_for(path: Path) -> Iterator[None]:
         reset_project_root(token)
 
 
+_looked_up: ContextVar[tuple[NamesAndUnits, dict[str, ConditionName]] | None] = ContextVar(
+    "_looked_up", default=None
+)
+
+
+@contextmanager
+def names_looked_up_once() -> Iterator[None]:
+    """Within the block, the project is looked for once and its names and units are kept."""
+    token = _looked_up.set(_project_file())
+    try:
+        yield
+    finally:
+        _looked_up.reset(token)
+
+
 def _project_file() -> tuple[NamesAndUnits, dict[str, ConditionName]]:
     """The shipped units merged with the current project's, and its declared names.
 
@@ -318,6 +336,9 @@ def _project_file() -> tuple[NamesAndUnits, dict[str, ConditionName]]:
     """
     from testerkit.store import read_yaml
 
+    kept = _looked_up.get()
+    if kept is not None:
+        return kept
     shipped = get_names_and_units()
     root = get_project_root() or project_folder()
     if root is None:
@@ -339,11 +360,14 @@ def _project_file() -> tuple[NamesAndUnits, dict[str, ConditionName]]:
     data = read_yaml(path)
     try:
         project = _ProjectNames.model_validate(
-            {"dimensions": data.get("dimensions") or {}, "units": data.get("units") or {}}
+            {
+                "condition_names": data.get("condition_names") or {},
+                "units": data.get("units") or {},
+            }
         )
     except ValidationError as exc:
         raise config_error_from_validation(exc, path) from exc
-    entry = (merge_names_and_units(shipped, project.units, file=path), project.dimensions)
+    entry = (merge_names_and_units(shipped, project.units, file=path), project.condition_names)
     if key is not None:
         _project_names.clear()
         _project_names[key] = entry
@@ -356,7 +380,7 @@ def project_names_and_units() -> NamesAndUnits:
 
 
 def project_condition_names() -> dict[str, ConditionName]:
-    """The condition names the current project declares under ``dimensions:``."""
+    """The condition names the current project declares under ``condition_names:``."""
     return _project_file()[1]
 
 
@@ -366,16 +390,22 @@ def check_when_name(name: str) -> None:
     A project that declares no names is never warned: condition names are free, matched
     exactly, and the list is opt-in.
     """
+    if near := near_condition_name(name):
+        warn_of_file(near[0])
+
+
+def near_condition_name(name: str) -> tuple[str, str] | None:
+    """What is said of *name*, and what to do, when it is close to a name the project declares."""
     declared = project_condition_names()
     if not declared or name in declared:
-        return
+        return None
     close = did_you_mean(name, declared, cutoff=0.8)
-    if close is not None:
-        warn(
-            f"`when:` name {name!r} is close to the project name {close!r}",
-            ConfigWarning,
-            stacklevel=2,
-        )
+    if close is None:
+        return None
+    return (
+        f"`when:` name {name!r} is close to the project name {close!r}",
+        f"if they are the same, write `{close}`",
+    )
 
 
 def check_when_keys(when: Mapping[str, Any]) -> None:

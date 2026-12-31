@@ -20,6 +20,9 @@ from typing import Any
 
 import pytest
 
+# Loaded before any inner run: pytest forgets the modules a run was the first to load, and the
+# export formats would then register a second time in the test after it.
+import testerkit.data.subscribers  # noqa: F401
 from testerkit.data.event_store import EventStore
 from testerkit.execution._state import get_current_run_scope
 

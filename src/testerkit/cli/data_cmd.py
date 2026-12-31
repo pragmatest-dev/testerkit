@@ -671,14 +671,14 @@ def _drop_indexes(root: Path, stores: tuple[_IndexStore, ...]) -> None:
 @_store_option(required=False, what="Indexes to rebuild")
 @click.option("--data-dir", default=None, help="Results directory")
 def data_reindex(stores: tuple[str, ...], data_dir: str | None) -> None:
-    """Kill the index daemons and rebuild on next access (all four unless --store names some).
+    """Kill the index services and rebuild on next access (all four unless --store names some).
 
     Use this when the index is out of date (e.g. after upgrading testerkit).
     """
     results = Path(_get_data_dir(data_dir))
     _drop_indexes(results, _selected_stores(stores))
 
-    click.echo("Index daemons stopped. Index will rebuild on next query.")
+    click.echo("Index services stopped. Index will rebuild on next query.")
 
 
 # ── testerkit data index — derived-index (DuckDB) epoch lifecycle (#53 P4/P5) ──
@@ -1094,16 +1094,16 @@ def _ingest_counts(client: FlightQueryClient) -> tuple[int, int]:
 @click.option(
     "--background",
     is_flag=True,
-    help="Start the daemons and return immediately; don't block until the runs index is warm.",
+    help="Start the services and return immediately; don't block until the runs index is warm.",
 )
 def data_index_build(
     stores: tuple[str, ...], data_dir: str | None, rebuild: bool, background: bool
 ) -> None:
     """Eagerly build the CURRENT index epoch of every store (or those named by --store).
 
-    The runs index builds first and the command blocks until it is warm: the runs daemon reads
+    The runs index builds first and the command blocks until it is warm: the runs service reads
     every date folder, so a run file copied into an older one is indexed too. The events,
-    channels and files daemons start and build their indexes in the background.
+    channels and files services start and build their indexes in the background.
 
     ``--rebuild`` discards the current index of each store first and needs ``--store`` to say
     which (runs, events, channels, files or all).
@@ -1152,14 +1152,15 @@ def data_index_build(
         for store in others:
             if store.start_daemon(store.directory(data_dir)):
                 click.echo(
-                    f"{store.name.capitalize()} index: daemon started (fp {store.current_fp12()}); "
+                    f"{store.name.capitalize()} index: "
+                    f"service started (fp {store.current_fp12()}); "
                     f"it ingests {store.ingests} in the background."
                 )
 
     if background:
         if build_runs:
             runs_duckdb_manager.acquire(runs_dir)  # start the daemon; don't wait for warm
-            click.echo("Index build started in the background (daemon warming).")
+            click.echo("Index build started in the background (service warming).")
         start_others()
         return
     if build_runs:
@@ -1174,13 +1175,17 @@ def _build_runs_index(runs_dir: Path, fp12: str, discard_runs: bool, schema_vers
     from testerkit.data import runs_duckdb_manager
     from testerkit.data._flight_query import _get_pooled_client
     from testerkit.data._runs_prune import RUNS_SCAN_ACTION
+    from testerkit.data.index_wait import SCREEN, read_status, using, wait_until_built
     from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 
     disk_count = len(all_run_files(runs_dir))
     started = time.monotonic()
     client = _flight_client_for_runs(runs_dir, "testerkit data index build")
-    initial_reconciled, initial_ok = _ingest_counts(client)
+    with using(SCREEN):  # what is read by now, without waiting: the new files count from here
+        initial_reconciled, initial_ok = _ingest_counts(client)
     already_warm = initial_reconciled >= disk_count
+    # Shows how far a new index is.
+    wait_until_built(lambda: read_status(client.get_client()), "runs")
 
     # The service reads every date folder, so a run copied into an older one is indexed too,
     # and answers when it is done: however long the history, there is nothing to guess.
@@ -1230,7 +1235,7 @@ def _build_runs_index(runs_dir: Path, fp12: str, discard_runs: bool, schema_vers
 @click.option(
     "--force",
     is_flag=True,
-    help="Also remove the CURRENT epoch (restarts its daemon first to release the lock).",
+    help="Also remove the CURRENT epoch (restarts its service first to release the lock).",
 )
 def data_index_rm(fingerprint: str, data_dir: str | None, force: bool) -> None:
     """Delete one index epoch file (any of the four stores) by fingerprint prefix."""
@@ -1262,7 +1267,7 @@ def data_index_rm(fingerprint: str, data_dir: str | None, force: bool) -> None:
     if is_current and not force:
         raise click.ClickException(
             f"Refusing to remove {store.name}/{fp12} — it's the CURRENT epoch (the active "
-            "daemon serves it). Pass --force to remove it anyway (its daemon "
+            "service serves it). Pass --force to remove it anyway (its service "
             "is restarted first), or use "
             f"`testerkit data index build --rebuild --store {store.name}` instead."
         )
@@ -1430,15 +1435,15 @@ def _merge_data_dir(src: Path, dst: Path, differing: list[Path] | None = None) -
 )
 @click.option("--data-dir", default=None, help="Destination results dir (default: configured).")
 def data_import(source: Path, data_dir: str | None) -> None:
-    """Merge another ``data_dir`` into this one; the store daemons rebuild from the files.
+    """Merge another ``data_dir`` into this one; the store services rebuild from the files.
 
     Copies SOURCE's runs / events / channels / files into the destination store
-    (skipping collisions — identities are unique), then restarts the store daemons
+    (skipping collisions — identities are unique), then restarts the store services
     so they rebuild their warm indexes from the merged files. The source's uploader records are
     not copied, and the destination's next ``testerkit forward`` pass checks every date folder,
     sending what its own lists do not hold. Use after copying a
     ``data_dir`` from another machine, or merging two stores: the data files are the
-    source of truth, so the daemons reconcile by rebuilding — but their state files
+    source of truth, so the services reconcile by rebuilding — but their state files
     (pids/ports from the other machine) are stale and must be cleared.
     """
     src = source.resolve()
@@ -1465,4 +1470,4 @@ def data_import(source: Path, data_dir: str | None) -> None:
     # Restart the store daemons: clear their now-stale state files + rebuild from
     # the merged data on next access (every store drops its persisted index).
     _drop_indexes(dst, _INDEX_STORES)
-    click.echo("Store daemons restarted; warm indexes rebuild on next access.")
+    click.echo("Store services restarted; warm indexes rebuild on next access.")

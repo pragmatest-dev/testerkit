@@ -7,7 +7,7 @@ A misspelled `default_station` key in the project's settings, or a power supply 
 This runs the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles), which checks a 3.3 V supply board with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. Some lines are left out:
 
 ```text
-$ pytest --uut-serial=SN001
+$ pytest --uut-serial-number=SN001
 profile:  development   (default_profile)
 station:  bench_01   (default_station)
 part:  buck_3v3   (the only part definition)
@@ -44,7 +44,7 @@ For one unit whose part file names a driver, TesterKit connects the unit before 
 
 **An unanswered question waits.** You can also [answer it from elsewhere](answer-a-prompt.md). On build servers, which set the variable `CI`, the start is normally refused.
 
-**A question about the part or fixture comes first.** If several fit and none is selected, TesterKit asks before it checks the policies, for a part together with the required inputs. In `development`, the start is refused. [Run selection](run-selection.md) has the rules.
+**A question about the part or fixture comes first.** If several fit and none is selected, TesterKit asks before it checks the policies, for a part together with the required inputs. Where nobody can answer, as with `CI` set, the start is refused. [Run selection](run-selection.md) has the rules.
 
 ## Connection
 

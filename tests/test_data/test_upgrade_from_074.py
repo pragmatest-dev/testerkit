@@ -131,9 +131,9 @@ def test_a_pytest_run_shows_its_steps_measurements_and_vectors(data_dir: Path, s
         assert readings[("iin", index)] == (iin, "done", None, 0.2, "LE")
         assert readings[("vout_line", index)] == (pytest.approx(vout), "passed", 3.2, 3.4, "GELE")
 
-    inputs = sorted((i.name, i.value_double) for i in run.inputs)
+    inputs = sorted((i.name, i.value_float) for i in run.inputs)
     assert inputs == [("ambient", 23.0), ("vin", 4.5), ("vin", 5.0), ("vin", 5.5)]
-    outputs = {o.name: str(o.value_text) for o in run.outputs}
+    outputs = {o.name: str(o.value_str) for o in run.outputs}
     assert outputs["lux"] == "420"
     assert outputs["rail_current"].startswith("channel://rail.current?session=")
     # The second site to save a name in the shared session got "boot_log_2.txt".
@@ -148,7 +148,7 @@ def test_a_run_saved_with_the_client_shows_its_measurements(data_dir: Path) -> N
         (m.measurement_name, m.measurement_value, m.measurement_outcome) for m in run.measurements
     )
     assert readings == [("vdrop", 0.2, "failed"), ("vout", 3.29, "passed")]
-    assert [(i.name, i.value_double) for i in run.inputs] == [("load", 0.5)]
+    assert [(i.name, i.value_float) for i in run.inputs] == [("load", 0.5)]
 
 
 @pytest.fixture
@@ -189,8 +189,8 @@ def test_the_events_of_a_session_are_read_from_its_files(
     # 0.7.4 saved no "session.started" for the two-site launch.
     assert (types["session.started"], types["session.ended"]) == (1 if runs == 1 else 0, 1)
     assert types["run.started"] == types["run.ended"] == types["run.materialized"] == runs
-    assert types["test.measurement"] == 8 * runs
-    assert types["test.step_ended"] == 6 * runs + 2 * runs  # six steps, and two more records
+    assert types["measurement.recorded"] == 8 * runs
+    assert types["step.ended"] == 6 * runs + 2 * runs  # six steps, and two more records
     assert types["prompt.opened"] == types["prompt.answered"] == 2 * runs
 
 
@@ -230,7 +230,7 @@ def test_saved_files_are_listed_and_read(data_dir: Path) -> None:
     assert np.load(saved).tolist() == [1.002, -0.004]
 
     # The reference a run holds leads to the file.
-    outputs = {o.name: str(o.value_text) for o in _detail(data_dir, "SN-A1").outputs}
+    outputs = {o.name: str(o.value_str) for o in _detail(data_dir, "SN-A1").outputs}
     assert store.read(outputs["eeprom"]) == b"\x01\x02\x03\x04"
 
 
@@ -260,6 +260,35 @@ def test_the_forwarders_readers_read_everything(data_dir: Path) -> None:
         for artifact in read_new_run_artifacts(root, set())
     ]
     assert sorted(a.path.stem.rsplit("_", 1)[1] for a in artifacts) == sorted(_RUNS)
+
+
+def test_values_saved_under_the_old_names_are_all_there(
+    data_dir: Path,
+    runs_index: duckdb.DuckDBPyConnection,
+    events_index: duckdb.DuckDBPyConnection,
+) -> None:
+    detail = _detail(data_dir, "SN-A1")
+    assert all(m.measured_at is not None for m in detail.measurements)
+    assert {(i.name, i.value_type) for i in detail.inputs} == {
+        ("ambient", "float"),
+        ("vin", "float"),
+    }
+    unfilled = runs_index.execute(
+        "SELECT count(*) FILTER (WHERE measured_at IS NULL), count(*) FROM measurements"
+    ).fetchone()
+    assert unfilled is not None and unfilled[0] == 0 and unfilled[1] > 0
+    inputs = runs_index.execute(
+        "SELECT DISTINCT value_type, value_float IS NOT NULL FROM inputs"
+    ).fetchall()
+    assert inputs == [("float", True)]
+    assert runs_index.execute(
+        "SELECT count(*) FROM outputs WHERE value_type LIKE 'scalar:%'"
+    ).fetchone() == (0,)
+
+    listed = events_index.execute("SELECT DISTINCT event_type FROM events").fetchall()
+    types = {r[0] for r in listed}
+    assert {"step.started", "measurement.recorded", "instrument.connected"} <= types
+    assert not {t for t in types if t.startswith(("test.", "fixture."))}
 
 
 def test_a_prune_dry_run_keeps_what_the_runs_use(

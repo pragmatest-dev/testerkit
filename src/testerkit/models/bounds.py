@@ -81,6 +81,11 @@ def _scaled(value: float, unit: str) -> str:
     return f"{_num(value)} {unit}"
 
 
+def describe_quantity(value: float, unit: str) -> str:
+    """One value with its unit (``0.025, V`` -> ``25 mV``)."""
+    return _scaled(value, unit)
+
+
 def describe_bound(
     low: float | None,
     high: float | None,

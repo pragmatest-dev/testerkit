@@ -22,8 +22,8 @@ SectionKind = Literal["project", "profile", "station", "part", "fixture", "instr
 
 # Where a section's content came from. ``committed``: the file's git blob is the one at HEAD.
 # ``modified``: it differs from HEAD, or is not in git. ``inline``: given inline by the run,
-# no file. ``env-launch``: set by the launch environment. ``unknown``: git was unavailable.
-SectionSource = Literal["committed", "modified", "inline", "env-launch", "unknown"]
+# no file. ``unknown``: git was unavailable.
+SectionSource = Literal["committed", "modified", "inline", "unknown"]
 
 
 def canonical_json(value: Any) -> str:

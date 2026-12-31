@@ -30,8 +30,8 @@ This is a collaborative workflow — the user approves at every gate. After rung
 - ALWAYS use ask_user_input_v0 (or AskUserQuestion in Claude Code) at approval gates — never present options as text like [A]pprove [E]dit.
 - Pass project= to ALL MCP calls after init.
 - Every step below is an MCP tool call. Read a schema with testerkit_schema before saving YAML of that kind.
-- Part characteristics use the full Capability schema (signals, conditions, controls, attributes) and their own `bands:`. Limits come from `bands:`; testerkit_match compares stations by `signals:` only. Write a value in both: in `bands:` with the keys `low`, `high`, `nominal`, `typical` and `accuracy`, each copied from the datasheet's column of that name (no `value`, `range` or `qualifier` in a part file's bands, and no `qualifier` anywhere in it). Read the schema with testerkit_project(action="read", path="docs:reference/part-file").
-- When `validate` reports a file with status `FAIL`, show the user its errors, fix the file and validate again before moving to the next step.
+- Part characteristics use the full Capability schema (signals, conditions, controls, attributes) and their own `bands:`. Limits come from `bands:`, and testerkit_match compares them too, with their `when:`. Write the values in `bands:` with the keys `low`, `high`, `nominal`, `typical` and `accuracy`, each copied from the datasheet's column of that name (no `value`, `range` or `qualifier` in a part file's bands, and no `qualifier` anywhere in it). Read the schema with testerkit_project(action="read", path="docs:reference/part-file").
+- When `validate` reports a file with status `failed`, show the user its errors, fix the file and validate again before moving to the next step.
 - A sequence is written only at rung 2. Instrument matching (testerkit_match) runs only once definitions exist, at rung 4.
 </rules>
 
@@ -45,7 +45,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 | testerkit_project(action="read", path="...", project=...) | Read a project file or `template:` |
 | testerkit_project(action="read", path="docs:<page>") | Read a shipped docs page (e.g. `docs:sequences/write-a-sequence`) |
 | testerkit_project(action="new", type="instrument", id="<name>", template="generic_dmm", project=...) | Copy a shipped generic instrument definition to `instruments/<name>.yaml` |
-| testerkit_project(action="validate", path="<file or folder>", project=...) | Validate a file as `testerkit validate --json` does: `{files: [{file, status, errors}], passed, failed}` |
+| testerkit_project(action="validate", path="<file or folder>", project=...) | Validate a file as `testerkit validate --json` does: `{files: [{file, status, errors, warnings}], passed, failed}` |
 | testerkit_project(action="lookup_enum", id="FRES") | Resolve datasheet abbreviation to enum value |
 | testerkit_project(action="enum_reference") | Full enum abbreviation table (markdown) |
 | testerkit_schema(yaml_type="part\|station\|instrument\|sequence\|fixture") | JSON Schema for a YAML kind |
@@ -201,7 +201,7 @@ Emit: <gate-result phase="2-run" action="stop|continue" />
 Goal: operators edit limits and sweeps without touching code.
 
 <step id="3.1">
-Read testerkit_project(action="read", path="docs:sequences/write-a-sequence"). Move the inline limits and sweeps into `sequences/<part>.yaml`. Each step names a test (`path.py::function` or `path.py::TestClass::method`) and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or `{characteristic: <id>, tolerance_pct: <n>}` to bind to a part characteristic (needs rung 3).
+Read testerkit_project(action="read", path="docs:sequences/write-a-sequence"). Move the inline limits and sweeps into `sequences/<part>.yaml`. Each step names a test (`path.py::function` or `path.py::TestClass::method`) and carries any combination of `sweeps:`, `limits:`, `mocks:`, `characteristics:`. Limit shapes: `{low, high, unit, nominal?, comparator?}` for an explicit band, or, to bind to a part characteristic (needs rung 3), `<id>: {tolerance_pct: <n>}` for a measurement named after it (give a measurement its own name, with `characteristic: <id>` in the limit, only where one characteristic is measured more than once). A limit adds no pins to a loop: a step that loops over connections lists `characteristics:`, or the test uses `for_characteristic`.
 
 ```yaml
 # sequences/<part>.yaml
@@ -245,7 +245,7 @@ Run it: testerkit_run(project=project_root, sequence="<part>", uut_serial_number
 Goal: save the datasheet's characteristics as a part spec so limits can bind to them.
 
 <step id="4.1">
-testerkit_schema(yaml_type="part"). Show the draft spec (YAML preview) built from the phase 1 extraction. Highlight any uncertainties or missing fields. Characteristics use the Capability schema — the same four dicts (signals, conditions, controls, attributes) and `when:` matching as instrument definitions. In the characteristic's `bands:`, for limits, write the datasheet's minimum and maximum as `low` and `high`, or its nominal value and deviation as `nominal` and `accuracy`; a typical value goes in `typical` and never judges. Put the value or range in `signals:` for matching stations at rung 4.
+testerkit_schema(yaml_type="part"). Show the draft spec (YAML preview) built from the phase 1 extraction. Highlight any uncertainties or missing fields. Characteristics use the Capability schema — the same four dicts (signals, conditions, controls, attributes) and `when:` matching as instrument definitions. In the characteristic's `bands:`, for limits, write the datasheet's minimum and maximum as `low` and `high`, or its nominal value and deviation as `nominal` and `accuracy`; a typical value goes in `typical` and never judges. Matching stations at rung 4 reads the bands too; a `signals:` entry is only for a range that no band states.
 </step>
 
 <step id="4.3">
@@ -253,7 +253,7 @@ End with specific observations about the spec — missing guardbands, additional
 - "I notice the efficiency spec varies with load. Should we test at all three load points?"
 - "The thermal limits assume natural convection. Are you adding a heatsink?"
 
-If a sequence exists (rung 2), offer to bind its limits to the characteristics with `{characteristic: <id>, tolerance_pct: <n>}`.
+If a sequence exists (rung 2), offer to bind its limits to the characteristics: rename each measurement to its characteristic and state `<id>: {tolerance_pct: <n>}`.
 </step>
 
 <gate id="4">

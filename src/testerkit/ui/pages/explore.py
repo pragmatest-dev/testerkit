@@ -19,7 +19,7 @@ import logging
 import math
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any
+from typing import Any, TypeVar
 
 from fastapi import Request
 from nicegui import run, ui
@@ -35,12 +35,14 @@ from testerkit.data.models import Outcome
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
+    InputSetsCatalogRow,
     InputSetValueRow,
     InputSetValuesRequest,
     MeasurementCombinationsCatalogRow,
     MeasurementDaySummaryRow,
     MeasurementIdentity,
 )
+from testerkit.data.step_names import with_files
 from testerkit.ui.pages.explore_chart import (
     ChartPlan,
     build_option,
@@ -96,11 +98,13 @@ from testerkit.ui.pages.explore_model import (
 )
 from testerkit.ui.shared.components import (
     data_table,
+    filter_row,
     format_datetime,
     multi_select_filter,
     page_header,
     page_layout,
     push_url_state,
+    refresh_button,
     render_definition_error,
     render_no_data_card,
     render_skeleton,
@@ -123,10 +127,12 @@ _PHASE_STORAGE_KEY = "testerkit.explore.phases"
 
 
 def identity_key(identity: MeasurementIdentity) -> str:
-    """A stable text key for a measurement identity (step + name + characteristic + pin)."""
+    """A stable text key for a measurement identity (step, its test, name, characteristic and
+    pin)."""
     return "\x1f".join(
         [
             identity.step_path,
+            identity.step_target or "",
             identity.measurement_name,
             identity.characteristic or "",
             identity.uut_pin or "",
@@ -136,13 +142,15 @@ def identity_key(identity: MeasurementIdentity) -> str:
 
 def identity_options(rows: list[MeasurementCombinationsCatalogRow]) -> dict[str, str]:
     """The picker's options, ``{key: label}``, sorted by label: ``v_out · OUT1`` (name, then
-    pin, then characteristic). A name that is not unique across steps carries its step."""
+    pin, then characteristic). A name that is not unique across steps carries its step, with
+    the file where two files have that step."""
     seen: dict[str, MeasurementIdentity] = {}
     for r in rows:
         if r.step_path is None or r.measurement_name is None:
             continue
         ident = MeasurementIdentity(
             step_path=r.step_path,
+            step_target=r.step_target,
             measurement_name=r.measurement_name,
             characteristic=r.characteristic,
             uut_pin=r.uut_pin,
@@ -155,23 +163,31 @@ def identity_options(rows: list[MeasurementCombinationsCatalogRow]) -> dict[str,
     labels: dict[str, list[str]] = {}
     for key, ident in seen.items():
         labels.setdefault(base(ident), []).append(key)
+    steps = dict(
+        zip(seen, with_files([(i.step_path, i.step_target) for i in seen.values()]), strict=True)
+    )
     options = {
-        key: base(ident) if len(labels[base(ident)]) == 1 else f"{base(ident)} ({ident.step_path})"
+        key: base(ident) if len(labels[base(ident)]) == 1 else f"{base(ident)} ({steps[key]})"
         for key, ident in seen.items()
     }
     return dict(sorted(options.items(), key=lambda kv: (kv[1], kv[0])))
 
 
 def identity_from_key(key: str) -> MeasurementIdentity:
-    step, name, char, pin = key.split("\x1f")
+    step, target, name, char, pin = key.split("\x1f")
     return MeasurementIdentity(
-        step_path=step, measurement_name=name, characteristic=char or None, uut_pin=pin or None
+        step_path=step,
+        step_target=target or None,
+        measurement_name=name,
+        characteristic=char or None,
+        uut_pin=pin or None,
     )
 
 
 def state_identity(state: ExploreState) -> MeasurementIdentity:
     return MeasurementIdentity(
         step_path=state.step_path,
+        step_target=state.step_target or None,
         measurement_name=state.measurement_name,
         characteristic=state.characteristic,
         uut_pin=state.uut_pin,
@@ -180,10 +196,17 @@ def state_identity(state: ExploreState) -> MeasurementIdentity:
 
 def pick_identity(state: ExploreState, options: dict[str, str]) -> MeasurementIdentity | None:
     """The identity the page shows: the URL's when it exists, else the first by label (the
-    picker's catalog is count-free, so the default is alphabetical)."""
+    picker's catalog is count-free, so the default is alphabetical). A URL that names no test
+    takes the first one of its step."""
     if state.step_path and state.measurement_name:
-        if identity_key(state_identity(state)) in options:
-            return state_identity(state)
+        wanted = state_identity(state)
+        if identity_key(wanted) in options:
+            return wanted
+        if not wanted.step_target:
+            for key in options:
+                found = identity_from_key(key)
+                if found.model_copy(update={"step_target": None}) == wanted:
+                    return found
     return identity_from_key(next(iter(options))) if options else None
 
 
@@ -209,6 +232,7 @@ class ViewData:
     window: tuple[str, str | None]
     request: InputSetCellsRequest
     day_label: str  # the trend axis name: how the stations in view cut their days
+    step_target: str | None = None  # the test shown, for a run without a sequence
 
 
 def _fetch_catalog(data_dir: str):
@@ -249,6 +273,7 @@ def cells_request(
 ) -> InputSetCellsRequest:
     return InputSetCellsRequest(
         step_path=state.step_path,
+        step_target=state.step_target or None,
         measurement_name=state.measurement_name,
         characteristic=state.characteristic,
         uut_pin=state.uut_pin,
@@ -261,6 +286,15 @@ def cells_request(
     )
 
 
+_Row = TypeVar("_Row", InputSetCell, InputSetsCatalogRow, MeasurementDaySummaryRow)
+
+
+def _of_shown(rows: list[_Row], target: str | None) -> list[_Row]:
+    """The rows of the shown test. A request names a test by its ``step_target``; a sequence
+    step has none, which a request can't ask for, so its rows are kept here."""
+    return rows if target else [r for r in rows if r.step_target is None]
+
+
 def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -> ViewData:
     """Read the cells and input sets of the state's measurement. The reads apply no default
     phase filter, so with no phase picked the page reads every phase and applies the
@@ -268,8 +302,11 @@ def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -
     window = window_of(state, today)
     request = cells_request(state, window, picked_phases(state.phases))
     with MeasurementsQuery(_data_dir=data_dir) as q:
-        read = q.input_set_cells(request)
-        sets = {s.code: s for s in map(parse_input_set, q.input_sets(state_identity(state)))}
+        identity = state_identity(state)
+        target = identity.step_target
+        read = _of_shown(q.input_set_cells(request), target)
+        catalog = _of_shown(q.input_sets(identity), target)
+        sets = {s.code: s for s in map(parse_input_set, catalog)}
         day_label = q.station_day_label(
             part=state.part or None,
             station=state.station or None,
@@ -284,6 +321,7 @@ def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -
         window=window,
         request=request,
         day_label=day_label,
+        step_target=target,
     )
 
 
@@ -294,7 +332,8 @@ def _fetch_days(data_dir: str, request: InputSetCellsRequest) -> list[Measuremen
 
 def fetch_day_rows(data_dir: str, view: ViewData) -> list[MeasurementDaySummaryRow]:
     """The per-day rows of the view's cells, with the development rule applied the same way."""
-    return drop_development(_fetch_days(data_dir, view.request), view.development)
+    rows = _fetch_days(data_dir, view.request)
+    return drop_development(_of_shown(rows, view.step_target), view.development)
 
 
 def raw_request(
@@ -314,6 +353,7 @@ def raw_request(
     base = view.request
     fields: dict[str, Any] = {
         "step_path": base.step_path,
+        "step_target": base.step_target,
         "measurement_name": base.measurement_name,
         "characteristic": base.characteristic,
         "uut_pin": base.uut_pin,
@@ -374,6 +414,8 @@ def fetch_cell_rows(
     )
     if isinstance(result, str):
         return result
+    if not view.step_target:  # see _of_shown: a sequence step's rows
+        result = [r for r in result if r.sequence_id or r.step_target is None]
     rows = drop_development(result, view.development)
     rows = rows_of_group(rows, group_by, cell.group)
     return keep_outcomes(rows, state.outcomes)
@@ -434,19 +476,19 @@ def _render_no_measurements_state() -> None:
         page_header("Measurements", icon="scatter_plot")
         with ui.card().classes("w-full max-w-3xl"):
             with ui.card_section():
-                ui.label("No measurements recorded yet.").classes("text-lg text-slate-700")
+                ui.label("No measurements recorded yet.").classes("text-lg text-text")
                 ui.label(
                     "This page draws each measurement across runs, one cell per set of test "
                     "conditions — drift, spread, failures against limits. It needs at "
                     "least one finished run that recorded a value via "
                     "``logger.measure()`` or the ``verify`` fixture."
-                ).classes("text-sm text-slate-500 mt-1")
+                ).classes("text-sm text-muted mt-1")
             ui.separator()
             with ui.card_section():
-                ui.label("Quick start").classes("text-xs uppercase tracking-wider text-slate-500")
+                ui.label("Quick start").classes("text-xs text-muted")
                 ui.html(
                     """
-                    <pre class="text-xs bg-slate-50 p-3 rounded mt-2 overflow-auto">"""
+                    <pre class="text-xs bg-sunken p-3 rounded mt-2 overflow-auto">"""
                     """from testerkit.models.test_config import Limit\n\n"""
                     """def test_voltage_in_range(verify):\n"""
                     """    verify("vout", 3.3, limit=Limit(low=3.0, high=3.6, unit="V"))</pre>""",
@@ -455,7 +497,7 @@ def _render_no_measurements_state() -> None:
                 ui.label(
                     "Run that with ``testerkit serve`` (or ``pytest`` directly), "
                     "then revisit this page."
-                ).classes("text-xs text-slate-500 mt-2")
+                ).classes("text-xs text-muted mt-2")
 
 
 def _query_dict_from_request(request: Request) -> dict[str, list[str]]:
@@ -490,7 +532,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
             render_no_data_card(
                 ui.column().classes("w-full"),
                 title="Measurements are unavailable",
-                reason=f"The query failed: {exc}. Check the data daemon, then reload.",
+                reason=f"The query failed: {exc}. Check the runs service, then reload.",
                 emphasis="warning",
             )
         return
@@ -504,6 +546,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
         chosen = pick_identity(state, options)
     assert chosen is not None
     state.step_path, state.measurement_name = chosen.step_path, chosen.measurement_name
+    state.step_target = chosen.step_target or ""
     state.characteristic, state.uut_pin = chosen.characteristic, chosen.uut_pin
     state.phases = [p for p in state.phases if p in [PHASE_ALL, *catalog.phases]]
 
@@ -560,7 +603,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
                         render_no_data_card(
                             chart_status,
                             title="The measurement could not be read",
-                            reason=f"{exc}. Try Refresh; if it persists, check the data daemon.",
+                            reason=f"{exc}. Try Refresh; if it persists, check the runs service.",
                             emphasis="warning",
                         )
                         return
@@ -709,7 +752,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
         with cond_row:
             if not varying:
                 ui.label("This measurement ran at one input set; nothing varies.").classes(
-                    "text-sm text-slate-500"
+                    "text-sm text-muted"
                 )
             for name in varying:
 
@@ -782,11 +825,11 @@ async def explore_page(request: Request):  # noqa: PLR0915
 
     def _render_prompt(prompt: Prompt) -> None:
         with chart_status, ui.card().classes("w-full").props('data-testid="explore-prompt"'):
-            ui.label(prompt.title).classes("text-lg font-semibold text-slate-700")
-            ui.label(prompt.message).classes("text-sm text-slate-500")
+            ui.label(prompt.title).classes("text-lg font-semibold text-text")
+            ui.label(prompt.message).classes("text-sm text-muted")
             for name, counts in prompt.narrow_by:
                 with ui.row().classes("items-center gap-2 flex-wrap"):
-                    ui.label(name).classes("text-xs uppercase text-slate-500 w-28")
+                    ui.label(name).classes("text-xs text-muted w-28")
                     for key, label, count in counts:
 
                         async def _pick(input_name: str = name, picked: str = key) -> None:
@@ -796,7 +839,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
 
                         ui.button(
                             f"{label} ({count} {'set' if count == 1 else 'sets'})", on_click=_pick
-                        ).props("outline dense no-caps size=sm")
+                        ).classes("testerkit-button").props("outline dense no-caps size=sm")
 
     async def _on_point_click(e: Any) -> None:
         data = e.data if isinstance(e.data, dict) else {}
@@ -820,9 +863,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
         table_host.clear()
         ordered = worst_first(cells)
         with table_host:
-            ui.label(f"{len(ordered):,} cells, worst first").classes(
-                "text-xs uppercase tracking-wider text-slate-500"
-            )
+            ui.label(f"{len(ordered):,} cells, worst first").classes("text-xs text-muted")
             if not ordered:
                 render_no_data_card(
                     ui.column().classes("w-full"),
@@ -881,13 +922,13 @@ async def explore_page(request: Request):  # noqa: PLR0915
             .mark("explore-overlay"),
         ):
             ui.label(f"{ticked} selected, over the days").classes(
-                "text-base font-semibold text-slate-700"
+                "text-base font-semibold text-text"
             )
             if ticked > OVERLAY_LIMIT:
                 ui.label(
                     f"Drawing the first {OVERLAY_LIMIT} of {ticked} ticked cells, one colour "
                     "each. Untick some to compare others."
-                ).classes("text-sm text-amber-700").props('data-testid="explore-overlay-cap"').mark(
+                ).classes("text-sm text-warn").props('data-testid="explore-overlay-cap"').mark(
                     "explore-overlay-cap"
                 )
             plan = build_trend_plan(
@@ -900,7 +941,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
             )
             if not plan.cells:
                 ui.label("The selected cells have no values on any day in the window.").classes(
-                    "text-sm text-slate-500"
+                    "text-sm text-muted"
                 )
                 return
             ui.echart(build_option(plan)).classes("w-full").style("height: 320px")
@@ -922,13 +963,13 @@ async def explore_page(request: Request):  # noqa: PLR0915
             ui.label(
                 f"{set_label(info) if info else cell.code}"
                 + (f" · {cell.group}" if cell.group else "")
-            ).classes("text-base font-semibold text-slate-700")
+            ).classes("text-base font-semibold text-text")
             ui.label(
                 f"{cell.stats.n:,} values in {cell.stats.row_count:,} rows · "
                 f"{cell.failures:,} failed"
-            ).classes("text-sm text-slate-500")
-            trend_host = ui.column().classes("w-full")
-            raw_host = ui.column().classes("w-full")
+            ).classes("text-sm text-muted")
+            trend_host = ui.column().classes("testerkit-holder w-full")
+            raw_host = ui.column().classes("testerkit-holder w-full")
         await _fill_detail(data, cell, trend_host, raw_host)
 
     async def _fill_detail(data: ViewData, cell: Cell, trend_host: Any, raw_host: Any) -> None:
@@ -953,9 +994,11 @@ async def explore_page(request: Request):  # noqa: PLR0915
                     selected.update(day=None, all_days=True)
                     await _fill_raw(data, cell, raw_host)
 
-                ui.button("All days", on_click=_all).props("outline dense no-caps")
+                ui.button("All days", on_click=_all).classes("testerkit-button").props(
+                    "outline dense no-caps"
+                )
                 ui.label("Click a day on the trend to read its raw values.").classes(
-                    "text-xs text-slate-400"
+                    "text-xs text-muted"
                 )
         if selected["day"] is not None or selected["all_days"]:
             await _fill_raw(data, cell, raw_host)
@@ -976,7 +1019,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
         day: date | None = selected["day"]
         with raw_host:
             ui.label(f"Raw values{f' on {day}' if day else ' in the window'}").classes(
-                "text-xs uppercase tracking-wider text-slate-500"
+                "text-xs text-muted"
             )
 
             async def _on_include(e: Any) -> None:
@@ -991,7 +1034,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
                 ],
                 label="Include input / output values",
                 on_change=_on_include,
-            ).classes("w-72").props("use-chips dense outlined")
+            ).classes("w-72").props("use-chips")
         result = await run.io_bound(
             lambda: fetch_cell_rows(
                 data_dir,
@@ -1070,7 +1113,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
                 for name, value in r.outputs.items():
                     row[f"out_{name}"] = format_value(value)
                 table_rows.append(row)
-            ui.label("Click a row to open its run.").classes("text-xs text-slate-400")
+            ui.label("Click a row to open its run.").classes("text-xs text-muted")
             data_table(
                 columns,
                 table_rows,
@@ -1091,6 +1134,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
 
     def _switch_identity(ident: MeasurementIdentity) -> None:
         state.step_path, state.measurement_name = ident.step_path, ident.measurement_name
+        state.step_target = ident.step_target or ""
         state.characteristic, state.uut_pin = ident.characteristic, ident.uut_pin
         state.selection.clear()
         state.x = state.facet = ""
@@ -1209,32 +1253,28 @@ async def explore_page(request: Request):  # noqa: PLR0915
 
         # FILTERS — above everything they filter
         with ui.card().classes("w-full").props('data-testid="explore-filters"'):
-            with ui.row().classes("w-full gap-3 flex-wrap items-end"):
-                identity_select = (
-                    ui.select(
-                        options,
-                        value=identity_key(state_identity(state)),
-                        label="Measurement",
-                        with_input=True,
-                        on_change=_on_identity,
-                    )
-                    .classes("w-72")
-                    .props("dense outlined")
-                )
+            with filter_row():
+                identity_select = ui.select(
+                    options,
+                    value=identity_key(state_identity(state)),
+                    label="Measurement",
+                    with_input=True,
+                    on_change=_on_identity,
+                ).classes("w-72 testerkit-wide")
                 ui.select(
                     parts,
                     value=state.part if state.part in parts else None,
                     label="Part",
                     clearable=True,
                     on_change=_on_part,
-                ).classes("w-48").props("dense outlined")
+                ).classes("w-48")
                 ui.select(
                     stations,
                     value=state.station if state.station in stations else None,
                     label="Station",
                     clearable=True,
                     on_change=_on_station,
-                ).classes("w-48").props("dense outlined")
+                ).classes("w-48")
                 phase_filter = multi_select_filter(
                     "Phase",
                     [PHASE_ALL, *catalog.phases],
@@ -1261,27 +1301,21 @@ async def explore_page(request: Request):  # noqa: PLR0915
                 ui.switch(
                     "Include retried attempts", value=state.include_retried, on_change=_on_retried
                 )
-                chip = (
-                    ui.chip(
-                        DEVELOPMENT_HIDDEN_LABEL,
-                        icon="visibility_off",
-                        on_click=_include_development,
-                    )
-                    .props('data-testid="explore-development-hidden"')
-                    .classes("self-center")
-                )
+                chip = ui.chip(
+                    DEVELOPMENT_HIDDEN_LABEL,
+                    icon="visibility_off",
+                    on_click=_include_development,
+                ).props('data-testid="explore-development-hidden"')
                 chip.tooltip("Click to include development runs")
                 chip.set_visibility(False)
                 note = (
                     ui.label(DEVELOPMENT_ONLY_NOTE)
                     .props('data-testid="explore-development-only"')
-                    .classes("self-center text-sm text-slate-600")
+                    .classes("text-sm text-muted")
                 )
                 note.set_visibility(False)
-                ui.button("Refresh", icon="refresh", on_click=_reload).props("outline")
-            ui.label("CONDITIONS").classes(
-                "text-xs font-semibold text-slate-500 tracking-wider mt-2"
-            )
+                refresh_button(_reload)
+            ui.label("Conditions").classes("text-xs font-semibold text-muted mt-2")
             cond_row = ui.row().classes("w-full gap-3 flex-wrap items-end")
 
         # PRESETS and drawing controls
@@ -1294,45 +1328,37 @@ async def explore_page(request: Request):  # noqa: PLR0915
             for name in PRESETS:
                 holder = ui.element("div")
                 with holder:
-                    button = ui.button(
-                        PRESET_LABELS[name], on_click=lambda _, n=name: _on_preset(n)
-                    ).props("outline color=primary dense no-caps")
+                    button = (
+                        ui.button(PRESET_LABELS[name], on_click=lambda _, n=name: _on_preset(n))
+                        .classes("testerkit-button")
+                        .props("outline color=primary dense no-caps")
+                    )
                 preset_buttons[name] = (button, holder)
-            x_select = (
-                ui.select({}, label="X", on_change=_on_x).classes("w-44").props("dense outlined")
-            )
-            facet_select = (
-                ui.select({"": "(none)"}, value="", label="Panels by", on_change=_on_facet)
-                .classes("w-44")
-                .props("dense outlined")
-            )
-            group_select = (
-                ui.select(
-                    {"": "(none)", **GROUP_BY_LABELS},
-                    value=state.group_by if state.group_by in GROUP_BY_LABELS else "",
-                    label="Group by",
-                    on_change=_on_group,
-                )
-                .classes("w-40")
-                .props("dense outlined")
-            )
-            connect_select = (
-                ui.select(
-                    {"": "(off)", **CONNECT_LABELS},
-                    value=state.connect if state.connect in CONNECT_LABELS else "",
-                    label="Connect",
-                    on_change=_on_connect,
-                )
-                .classes("w-48")
-                .props("dense outlined")
-            )
+            x_select = ui.select({}, label="X", on_change=_on_x).classes("w-44")
+            facet_select = ui.select(
+                {"": "(none)"}, value="", label="Panels by", on_change=_on_facet
+            ).classes("w-44")
+            group_select = ui.select(
+                {"": "(none)", **GROUP_BY_LABELS},
+                value=state.group_by if state.group_by in GROUP_BY_LABELS else "",
+                label="Group by",
+                on_change=_on_group,
+            ).classes("w-40")
+            connect_select = ui.select(
+                {"": "(off)", **CONNECT_LABELS},
+                value=state.connect if state.connect in CONNECT_LABELS else "",
+                label="Connect",
+                on_change=_on_connect,
+            ).classes("w-48")
             connect_select.set_visibility(False)
 
-        chart_status = ui.column().classes("w-full")
-        chart_host = ui.column().classes("w-full")
-        table_host = ui.column().classes("w-full").style("flex: none; height: 400px")
-        overlay_host = ui.column().classes("w-full")
-        detail_host = ui.column().classes("w-full")
+        chart_status = ui.column().classes("testerkit-holder w-full")
+        chart_host = ui.column().classes("testerkit-holder w-full")
+        table_host = (
+            ui.column().classes("testerkit-holder w-full").style("flex: none; height: 400px")
+        )
+        overlay_host = ui.column().classes("testerkit-holder w-full")
+        detail_host = ui.column().classes("testerkit-holder w-full")
         render_skeleton(chart_status, "h-64")
 
     async def _first_load() -> None:

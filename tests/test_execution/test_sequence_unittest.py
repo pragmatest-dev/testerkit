@@ -340,7 +340,7 @@ def test_each_way_a_method_can_end_is_saved_as_pytest_reports_it(
         ("skipped", 0): "skipped",
         ("absent", 0): "skipped",
         ("known", 0): "passed",
-        ("fixed", 0): "errored",  # an unexpected success, as in a run without a sequence
+        ("fixed", 0): "failed",  # an unexpected success, as in a run without a sequence
         ("hangs", 0): "errored",
         ("known_hangs", 0): "errored",
         ("again", 0): "failed",
@@ -432,7 +432,7 @@ def test_a_step_with_re_pointed_roles_runs_the_case(pytester: pytest.Pytester) -
     (pytester.path / "stations").mkdir()
     (pytester.path / "stations" / "bench.yaml").write_text(STATION)
     _, _, rows = run_all_steps(
-        pytester, "--sequence", "buck", "--station=bench", "--mock-instruments", want=1
+        pytester, "--sequence", "buck", "--station-definition=bench", "--mock-instruments", want=1
     )
     assert outcomes(rows) == {"m": "done"}
 

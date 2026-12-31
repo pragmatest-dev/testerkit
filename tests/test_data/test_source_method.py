@@ -22,7 +22,7 @@ from testerkit.data.backends._row_helpers import RunParquetRow, encode_io_struct
 from testerkit.data.backends.parquet import materialize_run_to_parquet
 from testerkit.data.events import (
     MeasurementRecorded,
-    Observation,
+    OutputRecorded,
     RunEnded,
     RunStarted,
     StepEnded,
@@ -119,7 +119,7 @@ def test_a_step_row_carries_the_marks_and_an_observation_adds_its_own(tmp_path: 
     rows = _rows(
         [
             lambda s, r: StepStarted(session_id=s, run_id=r, step_name="s", step_index=0),
-            lambda s, r: Observation(
+            lambda s, r: OutputRecorded(
                 session_id=s,
                 run_id=r,
                 step_name="s",
@@ -210,7 +210,7 @@ def test_observe_and_configure_mark_the_vector_and_the_event(
     finally:
         reset_current_vector(token)
     assert vec.observation_source_methods == {"lux": "auto_answer"}
-    events = {e.name: e for e in log.events if isinstance(e, Observation)}
+    events = {e.name: e for e in log.events if isinstance(e, OutputRecorded)}
     assert events["lux"].source_method == "auto_answer"
     assert events["temp"].source_method is None
     assert ctx.observed_source_methods == {"lux": "auto_answer"}

@@ -16,7 +16,6 @@ import bdb
 import functools
 import inspect
 import os
-import shlex
 import signal
 import sys
 import textwrap
@@ -91,11 +90,6 @@ from testerkit.execution._state import (
     set_test_node_aliases,
     set_test_node_configs,
 )
-from testerkit.execution.agent_launch import (
-    STARTED_BY_AGENT,
-    STARTED_BY_ENV,
-    agent_auto_answers_refusal,
-)
 from testerkit.execution.audit import audit_traceability
 from testerkit.execution.dead_output import stdout_was_terminal
 from testerkit.execution.fixture_phase import in_fixtures
@@ -111,10 +105,11 @@ from testerkit.execution.identity import (
     resolve_serial,
 )
 from testerkit.execution.phase_policy import (
-    RequirementInForce,
+    PolicyInForce,
     banner_lines,
     project_file,
     run_requirement,
+    unlisted_phase_line,
 )
 from testerkit.execution.profile_steps import (
     REPLACED_WHOLE,
@@ -181,7 +176,11 @@ from testerkit.execution.sequence import (
     unused_param_text,
     unused_params,
 )
-from testerkit.execution.sidecar import check_limit_names
+from testerkit.execution.sidecar import (
+    check_limit_names,
+    unknown_characteristic_error,
+    unknown_characteristics,
+)
 from testerkit.execution.site_runner import is_orchestrator_mode, is_worker_mode
 from testerkit.execution.sites import site_label
 from testerkit.execution.step_timeout import (
@@ -204,6 +203,8 @@ from testerkit.execution.verify import (
     LimitFailure,
     exception_message,
     exception_outcome,
+    is_failed_check,
+    refuse,
     stated_reason,
 )
 from testerkit.instruments.loader import check_identical_models_are_pinned
@@ -218,8 +219,13 @@ from testerkit.models.names_and_units import (
     set_project_root,
 )
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import DEVELOPMENT
-from testerkit.models.sequence import CODE_STEPS, ActionStep, CallStep, CodeStep, PromptStep
+from testerkit.models.sequence import (
+    CODE_STEPS,
+    ActionStep,
+    CodeStep,
+    PromptStep,
+    SequenceStepConfig,
+)
 from testerkit.models.test_config import (
     FixtureConnection,
     RetryConfig,
@@ -262,11 +268,12 @@ from testerkit.pytest_plugin.autouse import (
     end_item_vector,
     limits_of,
     note_break,
-    warn_of_shared_loops,
 )
+from testerkit.pytest_plugin.helper_asserts import assert_counts, register_helper_asserts
 from testerkit.pytest_plugin.helpers import (
     FIXTURE_DRIVER_KEY,
     PHASE_RULES_ENV,
+    PROFILE_SWEPT,
     PROJECT_FILE_KEY,
     PROJECT_KEY,
     RAN_KEY,
@@ -284,6 +291,7 @@ from testerkit.pytest_plugin.helpers import (
     UNIT_DRIVER_KEY,
     UNIT_IDENTITY_KEY,
     VALUE_SOURCES_KEY,
+    YAML_NAMES,
     AnswerRef,
     UnitIdentity,
     ask_identity,
@@ -299,6 +307,7 @@ from testerkit.pytest_plugin.helpers import (
     given_fixture_serial,
     identity_prompts_allowed,
     item_conditions,
+    item_value_sources,
     item_vector_params,
     join_marker_names,
     load_chosen_fixture,
@@ -325,8 +334,10 @@ from testerkit.pytest_plugin.helpers import (
     state_node,
     step_ids_given,
     store_answer,
+    yaml_names,
 )
 from testerkit.pytest_plugin.markers import (
+    DEFAULT_LIMITS,
     FILE_LAYERS,
     FILE_LIMITS,
     REPLACED_MARKS,
@@ -415,6 +426,7 @@ from testerkit.pytest_plugin.unused_limits import (
     watch_step_limits,
 )
 from testerkit.pytest_plugin.vscode import report_final_attempts
+from testerkit.renamed import OPTIONS, check_renamed_variables
 from testerkit.store import (
     check_definition_ids,
     check_fixture_fit,
@@ -570,35 +582,41 @@ def pytest_assertion_pass(item: pytest.Item, lineno: int, orig: str, expl: str) 
 
     This is the runtime version of the AST scan we tried first —
     accurate by construction (per assert hit, per step), no static
-    analysis, no module/function scoping puzzles. Cross-module
-    helpers come along for free as long as their module is
-    registered with ``pytest.register_assert_rewrite()``.
+    analysis, no module/function scoping puzzles. pytest reports the asserts of
+    the modules it rewrites, which for the helper files of the tests folder
+    TesterKit asks it to (:mod:`~testerkit.pytest_plugin.helper_asserts`).
 
-    Only an assert in the project's own code is a verdict. pytest also rewrites
+    Only an assert in the project's own tests is a verdict
+    (:func:`~testerkit.pytest_plugin.helper_asserts.assert_counts`). pytest also rewrites
     TesterKit and every other installed pytest plugin, whose asserts check their
     own workings and say nothing about the unit (Y124: a step that only records
     is ``DONE``).
     """
-    _ = item, lineno, orig, expl
+    _ = lineno, orig, expl
     from testerkit.execution._state import get_current_step
 
     step = get_current_step()
-    if step is not None and _is_project_code(_asserting_file()):
+    if step is None:
+        return
+    file, module = _asserting_file()
+    if _is_project_code(file) and assert_counts(file, module, item):
         _STEP_JUDGMENT_INTENT.add(str(step.id))
 
 
 _TESTERKIT_DIR = Path(__file__).resolve().parents[1]
 
 
-def _asserting_file() -> str:
-    """The file of the assert that fired :func:`pytest_assertion_pass`: the hook is given
-    none, so it is the nearest caller that is not the pytest or pluggy code calling the hook."""
+def _asserting_file() -> tuple[str, str]:
+    """The file and module name of the assert that fired :func:`pytest_assertion_pass`: the hook
+    is given none, so it is the nearest caller that is not the pytest or pluggy code calling
+    the hook."""
     frame: types.FrameType | None = sys._getframe(2)  # past this function and the hook
     while frame is not None:
         if str(frame.f_globals.get("__name__", "")).partition(".")[0] not in ("_pytest", "pluggy"):
-            return str(frame.f_globals.get("__file__") or frame.f_code.co_filename)
+            file = frame.f_globals.get("__file__") or frame.f_code.co_filename
+            return str(file), str(frame.f_globals.get("__name__", ""))
         frame = frame.f_back
-    return ""
+    return "", ""
 
 
 @functools.cache
@@ -761,11 +779,10 @@ def _restore_env(name: str, value: str | None) -> None:
 
 
 def _agent_answers_allowed(config: pytest.Config) -> bool:
-    """Whether an agent may answer this run's prompts itself: the run uses mock instruments
-    (E5, amending Y218 (86): the development phase alone no longer allows it). A run whose
-    configuration cannot be resolved allows none."""
+    """Whether an agent may answer this run's prompts itself: yes unless the run's phase has
+    ``require_operator_answers`` (Y285). A run whose rules cannot be resolved allows none."""
     try:
-        return mocks_active(config)
+        return phase_rules(config).requirement("require_operator_answers") is None
     except ConfigError:
         return False
 
@@ -780,8 +797,8 @@ def pytest_configure(config):
     inherited_auto_answers = os.environ.get(TESTERKIT_USE_AUTO_ANSWERS)
     config.stash[_PRIOR_PART_KEY] = get_active_part_context()
     config.stash[VALUE_SOURCES_KEY] = read_value_sources()
-    # The run's prompts are relayed on the event log: an agent may answer one itself only with
-    # mock instruments (E5).
+    # The run's prompts are relayed on the event log: an agent's own answer is taken unless the
+    # phase requires the operator's.
     config.stash[_AGENT_ANSWERS_TOKEN] = set_agent_answers_allowed(
         lambda: _agent_answers_allowed(config)
     )
@@ -798,7 +815,11 @@ def pytest_configure(config):
         raise pytest.UsageError("--part is now --uut-part-number (the run column name)")
     if config.getoption("--auto-confirm"):
         raise pytest.UsageError("--auto-confirm is now --use-auto-answers")
+    for old, new in OPTIONS.items():
+        if config.getoption(old) is not None:
+            raise pytest.UsageError(f"{old} is now {new}")
     with _config_errors_as_usage():
+        check_renamed_variables()
         # A word the variable does not know ends the launch here, before anything connects,
         # also when the option below replaces it.
         auto_answers_mode_of(inherited_auto_answers)
@@ -820,13 +841,13 @@ def pytest_configure(config):
         "multi-key dict = zipped axes (paired argvalues). Stacking "
         "multiple testerkit_sweeps markers on one test is an error; put "
         "every level in the one list.",
-        "testerkit_retry(max_retries=N, delay=S, when='failed'|'errored'): Declare retry "
+        "testerkit_retry(max_retries=N, delay_seconds=S, when='failed'|'errored'): Declare retry "
         "policy — runner-neutral alias for retry markers. Translates to "
         "pytest-rerunfailures' @pytest.mark.flaky in pytest; OpenHTF / "
         "unittest wrappers map to their own retry primitives. "
-        "max_retries is retries beyond the original (0 = no retry); delay "
-        "is seconds between retries; on is an optional list of exception "
-        "class names to retry on (default: any exception).",
+        "max_retries is retries beyond the original (0 = no retry); delay_seconds "
+        "is the time between retries; when limits the retry to failed or errored "
+        "attempts (default: both).",
         "testerkit_limits(**kwargs): Inject limits by measurement name. "
         "Precedence per measurement name: code < sequence < step < profile.",
         "testerkit_characteristics([<characteristic>, ...]): Bind the test to one "
@@ -862,7 +883,6 @@ def pytest_configure(config):
         config.stash[PROJECT_KEY] = load_project_defaults()
         config.stash[PROJECT_FILE_KEY] = project_file()
         _install_profile_checks(config)
-        _refuse_agent_auto_answers(config, inherited_auto_answers)
     # A setting read at launch holds for the whole run: auto answers, once the flag and the
     # profile above have set it.
     hold_auto_answers()
@@ -942,44 +962,6 @@ def pytest_configure(config):
         setattr(fixtures_module, role, _make_owned())
 
     config.pluginmanager.register(fixtures_module, fixtures_module.__name__)
-
-
-def _refuse_agent_auto_answers(config: pytest.Config, inherited: str | None) -> None:
-    """Stop a run an agent started that turns auto answers on with real instruments (E5).
-
-    The launch sets ``_TESTERKIT_STARTED_BY`` for an agent's run and refuses what it can see;
-    this applies the same rule (:func:`agent_auto_answers_refusal`) to the settings as pytest
-    resolved them, ini ``addopts`` included, before anything connects or is reserved. The
-    orchestrator of a multi-site run checks once, before it starts any site; a site worker
-    does not repeat it. A run a person started is never checked.
-    """
-    if (
-        os.environ.get(STARTED_BY_ENV) != STARTED_BY_AGENT
-        or is_worker_mode()
-        or config.getoption("--collect-only", default=False)
-    ):
-        return
-    addopts = [
-        *_tokens(config.getini("addopts")),
-        *shlex.split(os.environ.get("PYTEST_ADDOPTS", "")),
-    ]
-    addopts_flag = "--use-auto-answers" in addopts
-    profile = get_active_profile()
-    error = agent_auto_answers_refusal(
-        mocked=mocks_active(config),
-        request_flag=bool(config.getoption("use_auto_answers", default=False)) and not addopts_flag,
-        env_name=TESTERKIT_USE_AUTO_ANSWERS if auto_answers_mode_of(inherited) else None,
-        addopts_flag=addopts_flag,
-        profile_name=get_active_profile_name(),
-        profile_use_auto_answers=bool(profile and profile.use_auto_answers),
-    )
-    if error is not None:
-        raise error
-
-
-def _tokens(value: object) -> list[str]:
-    """The tokens of an ini ``addopts`` value (a list, or a string pytest has not split)."""
-    return list(value) if isinstance(value, list | tuple) else shlex.split(str(value or ""))
 
 
 def _install_profile_checks(config) -> None:
@@ -1123,7 +1105,7 @@ def _open_session_for_pytest(session) -> None:
         is_multi_site_worker,
         is_xdist_worker_of_launched_session,
         resolve_station_id,
-        stream_site,
+        stream_site_index,
     )
     from testerkit.store import load_project_config
 
@@ -1164,8 +1146,10 @@ def _open_session_for_pytest(session) -> None:
         options=project.channels,
         serve=True,
         event_log=scope.event_log,
-        checkpoint_cadence=project.stream.resolve_cadence(project.session.idle_lease_seconds),
-        site=stream_site(session.config),
+        checkpoint_interval_seconds=project.stream.resolve_cadence(
+            project.session.idle_lease_seconds
+        ),
+        site_index=stream_site_index(session.config),
     )
     scope.attach_channel_store(channel_store)
 
@@ -1346,7 +1330,7 @@ def _resolve_serials(config: pytest.Config) -> None:
     the fixture serial (read from an active fixture's driver when it reports one) and last
     the unit serial, one per site for a multi-site fixture. A reported value is used without
     a prompt, and one given as well must match it; otherwise a flag or environment value;
-    otherwise a prompt the phase's requirements call for.
+    otherwise a prompt the phase's policies call for.
     """
     if config.getoption("--collect-only", default=False):
         return
@@ -1357,9 +1341,9 @@ def _resolve_serials(config: pytest.Config) -> None:
             reported = ReportedIdentity()
             if not orchestrator:
                 reported = _connect_unit(config)
-            _resolve_fixture_serial(config, needed.get("fixture_serial_recorded"))
+            _resolve_fixture_serial(config, needed.get("require_fixture_serial_number"))
             _resolve_unit_serial(
-                config, needed.get("unit_serial_recorded"), reported, orchestrator=orchestrator
+                config, needed.get("require_uut_serial_number"), reported, orchestrator=orchestrator
             )
     except BaseException:
         _disconnect_unit(config)
@@ -1438,7 +1422,7 @@ def _hold_if_ending(config: pytest.Config, key: pytest.StashKey[Any]) -> None:
         threading.Event().wait()
 
 
-def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce | None) -> None:
+def _resolve_fixture_serial(config: pytest.Config, required: PolicyInForce | None) -> None:
     """Decide the fixture serial of a ``serialized: true`` fixture whose phase requires it:
     what an active fixture's own driver reports (connected here, before the fixture-serial
     prompt), else a prompt."""
@@ -1452,7 +1436,7 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         return ask_identity(
             config,
             "Fixture serial number",
-            given_by="--fixture-serial <serial> or set TESTERKIT_FIXTURE_SERIAL",
+            given_by="--fixture-serial-number <serial> or set TESTERKIT_FIXTURE_SERIAL_NUMBER",
             requirement=required,
         )
 
@@ -1471,12 +1455,12 @@ def _resolve_fixture_serial(config: pytest.Config, required: RequirementInForce 
         serialized=serialized,
         prompt=prompt,
     )
-    config.option.fixture_serial = serial
+    config.option.fixture_serial_number = serial
 
 
 def _resolve_unit_serial(
     config: pytest.Config,
-    required: RequirementInForce | None,
+    required: PolicyInForce | None,
     reported: ReportedIdentity,
     *,
     orchestrator: bool,
@@ -1484,22 +1468,22 @@ def _resolve_unit_serial(
     """Decide the unit serial (one per site for a multi-site orchestrator) and record where
     it came from."""
     # A serial of only spaces is none, as a typed one is.
-    flag = (config.getoption("--uut-serial") or "").strip() or None
-    config.option.uut_serial = flag
-    # --uut-serials is for the process that starts the sites. A site, and a --site run, have
+    flag = (config.getoption("--uut-serial-number") or "").strip() or None
+    config.option.uut_serial_number = flag
+    # --uut-serial-numbers is for the process that starts the sites. A site, and a --site run, have
     # their own serial, whatever addopts holds.
     one_site = is_worker_mode() or config.getoption("--site")
-    if config.getoption("--uut-serials") and not one_site:
+    if config.getoption("--uut-serial-numbers") and not one_site:
         return
-    given = flag or os.environ.get("TESTERKIT_UUT_SERIAL", "").strip() or None
+    given = flag or os.environ.get("TESTERKIT_UUT_SERIAL_NUMBER", "").strip() or None
 
     if orchestrator:
         sites = _resolved_fixture_sites(config)
         if given and len(sites) > 1:
             raise ConfigError(
-                field="--uut-serial",
+                field="--uut-serial-number",
                 problem=f"one serial {given!r} was given for {len(sites)} sites",
-                fix="each site needs its own serial: pass --uut-serials "
+                fix="each site needs its own serial: pass --uut-serial-numbers "
                 "(0=SN1,1=SN2 or left=SN1,right=SN2), or leave it out to be asked per site",
             )
         if given or required is None:
@@ -1515,20 +1499,20 @@ def _resolve_unit_serial(
                     ask_identity(
                         config,
                         f"Serial number of the unit at site {label}",
-                        given_by="--uut-serials <site=serial,...>",
+                        given_by="--uut-serial-numbers <site=serial,...>",
                         requirement=required,
                     )
                     if identity_prompts_allowed(config)
                     else None
                 ),
-                flag="--uut-serials",
+                flag="--uut-serial-numbers",
                 env_var=None,
             )
             serials.append(f"{site.site_index}={choice.serial}")
         if serials:
-            config.option.uut_serials = ",".join(serials)
+            config.option.uut_serial_numbers = ",".join(serials)
             try:
-                CLIUUTProvider.parse_serials(config.option.uut_serials, sites)
+                CLIUUTProvider.parse_serials(config.option.uut_serial_numbers, sites)
             except UUTProviderError as exc:
                 raise ConfigError(problem=str(exc), fix="give each site its own serial") from exc
         return
@@ -1541,7 +1525,7 @@ def _resolve_unit_serial(
             ask_identity(
                 config,
                 "Serial number of the unit under test",
-                given_by="--uut-serial <serial> or set TESTERKIT_UUT_SERIAL",
+                given_by="--uut-serial-number <serial> or set TESTERKIT_UUT_SERIAL_NUMBER",
                 requirement=required,
             )
             if identity_prompts_allowed(config)
@@ -1549,7 +1533,7 @@ def _resolve_unit_serial(
         ),
     )
     if choice.serial:
-        config.option.uut_serial = choice.serial
+        config.option.uut_serial_number = choice.serial
         if choice.source == "entered":
             identity = config.stash.get(UNIT_IDENTITY_KEY, UnitIdentity())
             config.stash[UNIT_IDENTITY_KEY] = identity.model_copy(update={"serial_entered": True})
@@ -1572,7 +1556,7 @@ def _check_station_wiring(config) -> None:
                     f"{profile.stations}"
                 ),
                 fix=(
-                    "add a station definition, pass --station <id>, or give a listed "
+                    "add a station definition, pass --station-definition <id>, or give a listed "
                     "station a `hostname:` that matches this machine"
                 ),
             )
@@ -1627,7 +1611,7 @@ def _resolve_and_install_site(config) -> None:
             raise pytest.UsageError(
                 "--site is for single-process runs; this process was spawned "
                 "by the multi-site orchestrator (saw _TESTERKIT_SITE_INDEX env var). "
-                "Use --uut-serials at the orchestrator level instead."
+                "Use --uut-serial-numbers at the orchestrator level instead."
             )
         site_index = int(env_site_index_str)
         set_current_site_index(site_index)
@@ -1664,24 +1648,24 @@ def _resolve_and_install_site(config) -> None:
 
 
 def _refuse_site_with_serials(config) -> None:
-    """``--uut-serials`` is never read by a ``--site`` run, so the two together are refused.
+    """``--uut-serial-numbers`` is never read by a ``--site`` run, so the two together are refused.
 
     One arrangement stays: serials that only a project's ``addopts`` states, overridden on
     this run by ``--site`` with the unit's own serial.
     """
-    if not config.getoption("--uut-serials"):
+    if not config.getoption("--uut-serial-numbers"):
         return
     typed = any(
-        str(arg) == "--uut-serials" or str(arg).startswith("--uut-serials=")
+        str(arg) == "--uut-serial-numbers" or str(arg).startswith("--uut-serial-numbers=")
         for arg in config.invocation_params.args
     )
-    one_serial = (config.getoption("--uut-serial") or "").strip() or os.environ.get(
-        "TESTERKIT_UUT_SERIAL", ""
+    one_serial = (config.getoption("--uut-serial-number") or "").strip() or os.environ.get(
+        "TESTERKIT_UUT_SERIAL_NUMBER", ""
     ).strip()
     if typed or not one_serial:
         raise pytest.UsageError(
-            "--site and --uut-serials cannot be used together: a --site run tests one unit, "
-            "so give its serial with --uut-serial."
+            "--site and --uut-serial-numbers cannot be used together: a --site run tests one unit, "
+            "so give its serial with --uut-serial-number."
         )
 
 
@@ -1761,9 +1745,9 @@ def _start_after_collection(session: pytest.Session) -> None:
         station_model = load_run_station(config)
         if station_model is not None:
             check_identical_models_are_pinned(station_model, mocks_active(config))
-        warn_of_shared_loops(session)
     # What can be known now is checked before anything connects or anyone is asked for a serial.
     _check_limit_names(session)
+    _check_limit_characteristics(session)
     _check_launch(session)
     _ask_run_inputs(config)
     _resolve_serials(config)
@@ -1863,8 +1847,55 @@ def _check_limit_names(session: pytest.Session) -> None:
                     raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
 
 
+def _check_limit_characteristics(session: pytest.Session) -> None:
+    """Refuse, before anything runs, a limit of a test or step that names a characteristic the
+    run's part doesn't have. One that several tests get, from the top of a sequence or a marker
+    of a class or module, warns: not every one of them may measure it, and the one that does
+    errors."""
+    config = session.config
+    goes_on = config.option.continue_on_collection_errors
+    if config.option.collectonly or is_worker_mode() or (session.testsfailed and not goes_on):
+        return
+    with _config_errors_as_usage():
+        choice = select_part(config)
+        part = load_part(choice[0]) if choice else None
+    if part is None:
+        return
+    warned: set[str] = set()
+    for item in session.items:
+        if (
+            not isinstance(item, pytest.Function)
+            or _CONFIG_SKIP in item.stash
+            or _certainly_skipped(item)
+        ):
+            continue
+        with _config_errors_as_usage():
+            limits = limits_of(item)[0]
+        own = _own_limit_names(item)
+        for name, limit in limits.items():
+            for char_id in unknown_characteristics(limit, [part]):
+                error = unknown_characteristic_error(part, char_id, field=f"limits.{name}")
+                if name in own:
+                    raise pytest.UsageError(f"{item.nodeid}: {error}")
+                if str(error) not in warned:
+                    warned.add(str(error))
+                    show_config_warning(str(error))
+
+
+def _own_limit_names(item: pytest.Function) -> set[str]:
+    """The limits of *item* that are its own test's or step's, and no other's."""
+    # A sequence step's markers hold every layer merged: its test's own are on the function,
+    # and the file says which names it and the step state.
+    step = isinstance(item, SequenceStepItem)
+    marks = marks_of(item.obj) if step else item.own_markers
+    names = {n for m in marks if m.name == "testerkit_limits" for n in m.kwargs}
+    if step:
+        names |= item.stash.get(FILE_LIMITS, frozenset())
+    return names - item.stash.get(DEFAULT_LIMITS, frozenset())
+
+
 def _check_launch(session: pytest.Session) -> None:
-    """Hold the launch to its phase's rules (:func:`check_launch`). A listing is never refused,
+    """Hold the launch to its phase's policies (:func:`check_launch`). A listing is never refused,
     a site was checked by its orchestrator, and collection errors that stop the session are
     reported instead."""
     config = session.config
@@ -1902,6 +1933,11 @@ def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> Non
         return
     # An xdist controller opens no run of its own; its workers' runs are this launch's.
     if config.stash.get(RAN_KEY, False) or config.pluginmanager.hasplugin("dsession"):
+        # Without the header, what it says of an unlisted phase comes here.
+        if config.option.verbose < 0 or config.option.no_header:
+            project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
+            if unlisted := unlisted_phase_line(phase_rules(config).phase, project):
+                terminalreporter.write_line(f"testerkit: {unlisted}")
         terminalreporter.write_line(phase_line(config))
 
 
@@ -2936,6 +2972,7 @@ def pytest_load_initial_conftests(early_config, parser, args):
         )
     _enable_hook_in_rewriter_cache_key()
     if isinstance(early_config, pytest.Config):
+        register_helper_asserts(early_config)
         saved_warnings.start_early(early_config)
 
 
@@ -2976,9 +3013,9 @@ def pytest_addoption(parser):
         project = load_project_defaults(find_project_root(Path.cwd()) or Path.cwd())
     _kept_terminals.append(_Terminal())
     group = parser.getgroup("testerkit")
-    group.addoption("--uut-serial", default=None, help="UUT serial number")
+    group.addoption("--uut-serial-number", default=None, help="UUT serial number")
     group.addoption(
-        "--uut-serials",
+        "--uut-serial-numbers",
         default=None,
         help="Per-site UUT serials: 0=SN1,1=SN2 (by index) or left=SN1,right=SN2 (by name)",
     )
@@ -2989,7 +3026,7 @@ def pytest_addoption(parser):
         "(e.g. ``0``, ``1``, or a named site like ``left``). Use this when "
         "running a single UUT against a specific position in a multi-site "
         "fixture so the run records which site was exercised. Multi-site "
-        "orchestration uses ``--uut-serials`` instead — supplying both is an error.",
+        "orchestration uses ``--uut-serial-numbers`` instead — supplying both is an error.",
     )
     group.addoption("--uut-part-number", default=None, help="UUT part number")
     group.addoption("--uut-revision", default=None, help="UUT revision")
@@ -2999,7 +3036,7 @@ def pytest_addoption(parser):
         help="UUT lot/batch number (mirrors TESTERKIT_UUT_LOT_NUMBER env var)",
     )
     group.addoption(
-        "--station",
+        "--station-definition",
         default=None,
         help="Station ID or YAML path. Bare id looks up "
         "``stations/<id>.yaml``; a value with ``/`` or ``.yaml``/"
@@ -3009,11 +3046,11 @@ def pytest_addoption(parser):
         "``ProjectConfig.default_station``.",
     )
     group.addoption(
-        "--station-serial",
+        "--station-serial-number",
         default=None,
         help="Serial number of the station copy to run on. Names the copy's asset record and "
-        "so the station definition it belongs to; with --station, it must be a copy of that "
-        "station. A serial no asset has is an error.",
+        "so the station definition it belongs to; with --station-definition, it must be a copy "
+        "of that station. A serial no asset has is an error.",
     )
     group.addoption(
         "--sequence",
@@ -3040,6 +3077,8 @@ def pytest_addoption(parser):
         "platform data dir)",
     )
     group.addoption("--part", default=None, help=argparse.SUPPRESS)
+    for old in OPTIONS:
+        group.addoption(old, default=None, help=argparse.SUPPRESS)
     group.addoption(
         "--auto-confirm", action="store_true", dest="old_auto_confirm", help=argparse.SUPPRESS
     )
@@ -3071,7 +3110,7 @@ def pytest_addoption(parser):
         "and a profile's or testerkit.yaml's `mock_instruments: true`).",
     )
     group.addoption(
-        "--fixture",
+        "--fixture-definition",
         default=None,
         help="Fixture ID or YAML path. Bare id looks up "
         "``fixtures/<id>.yaml``; a value with ``/`` or ``.yaml``/"
@@ -3081,19 +3120,20 @@ def pytest_addoption(parser):
         "fallback in ``fixtures/``.",
     )
     group.addoption(
-        "--fixture-serial",
+        "--fixture-serial-number",
         default=None,
-        help="Serial number of the fixture copy on the bench (env TESTERKIT_FIXTURE_SERIAL). "
-        "Must belong to an asset of the chosen fixture definition or one it builds on; a "
-        "serial no asset has is recorded as given, for a copy with no record yet.",
+        help="Serial number of the fixture copy on the bench "
+        "(env TESTERKIT_FIXTURE_SERIAL_NUMBER). Must belong to an asset of the chosen fixture "
+        "definition or one it builds on; a serial no asset has is recorded as given, for a copy "
+        "with no record yet.",
     )
     group.addoption(
         "--test-phase",
         default=None,
-        help="The phase the run is saved in and whose rules it must meet: development "
-        "(default, no rules) or a name under `phases:` in testerkit.yaml. Typed with a "
-        "profile of another phase, only development is accepted: it runs the profile without "
-        "the phase's rules.",
+        help="The phase the run is saved in and whose policies it must meet: development "
+        "(default, no policies) or any other name, with the policies `phases:` in "
+        "testerkit.yaml sets for it. Typed with a profile of another phase, only development is "
+        "accepted: it runs the profile without the phase's policies.",
     )
     group.addoption(
         "--rehearse",
@@ -3487,12 +3527,26 @@ def reserve_looked_up(item: pytest.Item, connection: FixtureConnection, route_ma
         elif pool.holds_reservation(role):
             continue
         hold = _lookup_hold(item)
-        if channels:
-            pool.reserve_channels(role, channels, timeout=0)
-            route_manager.refuse_when_busy(connection.name)  # also a route closed by a script
-        else:
-            pool.reserve(role, step_index=hold.step_index, step_retry=hold.step_retry)
+        try:
+            if channels:
+                pool.reserve_channels(role, channels, timeout=0)
+                route_manager.refuse_when_busy(connection.name)  # also a route closed by a script
+            else:
+                pool.reserve(role, step_index=hold.step_index, step_retry=hold.step_retry)
+        except ResourceInUse as exc:
+            exc.args = (f"{exc}. {_how_to_wait_for(role)}",)
+            raise
         hold.held.taken.append((role, channels))
+
+
+def _how_to_wait_for(role: str) -> str:
+    """How a test gets the instrument of *role*, one it took at first use, waited for. What
+    a step lists can select other connections too, or contradict its characteristics."""
+    return (
+        "A connection the step doesn't list is reserved when the test first uses it, and is not "
+        "waited for. To reserve it before the test starts, and wait for it, take the instrument "
+        f"as an argument of the test (`{role}`)"
+    )
 
 
 def _lookup_hold(item: pytest.Item) -> _StepHold:
@@ -4043,7 +4097,14 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         # pure structural step and the methods' context stays un-shadowed.
         c_vec: TestVector | None = None
         if want["condition"]:
-            c_vec = TestVector(index=vi, params=dict(want["condition"]))
+            c_vec = TestVector(
+                index=vi,
+                params=dict(want["condition"]),
+                # A sequence's sweeps are its file's; a class's are a marker's.
+                param_source_methods=(
+                    dict.fromkeys(dict(want["condition"]), "config") if group is not None else {}
+                ),
+            )
             logger_inst.begin_outer_vector(c_vec)
         stack.append(
             {
@@ -4198,10 +4259,18 @@ def _record_left_out(logger_inst: Any, item: pytest.Item, inputs: dict[str, Any]
         return
     matrix_map = state_node(item).stash.get(VECTORS_MATRIX_KEY, {})
     count = len(matrix_map.get(getattr(item, "originalname", ""), []))
+    sources = item_value_sources(item)
+    from_yaml = yaml_names(item)
     for vector, reason in left_out:
         # With the item's own inputs, such as a fixture's param, as the loop's other vectors.
         params = {**inputs, **vector.params()}
-        logger_inst.record_skipped_vector(vector["_index"], params, reason, count=count)
+        logger_inst.record_skipped_vector(
+            vector["_index"],
+            params,
+            reason,
+            count=count,
+            sources={**sources, **{n: "config" for n in vector.params() if n in from_yaml}},
+        )
 
 
 def _record_setup_failure_step(
@@ -4226,7 +4295,13 @@ def _record_setup_failure_step(
     if _own_inputs(item, inputs):
         # Which vector this was, so a retry of it that passes replaces this record.
         index = vec_idx if vec_idx is not None else 0
-        vector = TestVector(index=index, params=dict(inputs), outcome=outcome, message=message)
+        vector = TestVector(
+            index=index,
+            params=dict(inputs),
+            param_source_methods=item_value_sources(item),
+            outcome=outcome,
+            message=message,
+        )
         logger_inst.begin_outer_vector(vector)
     _keep_message(step, message)
     step.outcome = escalate_outcome(step.outcome, outcome)
@@ -4255,8 +4330,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
     bare-assert visibility gap — ``assert v > 0`` failures escalate the
     step to FAILED even when no measurement was recorded). On a passing
     test, also runs :func:`_audit_traceability`: when the stamped phase requires
-    ``measurements_linked_to_spec``, every measurement must name a characteristic or a
-    uut_pin.
+    ``require_characteristics``, every measurement must name a characteristic.
     """
     logger_inst = get_current_run_scope()
     func = getattr(item, "function", None)
@@ -4274,7 +4348,11 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         _record_left_out(logger_inst, item, inputs)
         outer_vec: TestVector | None = None
         if _own_inputs(item, inputs):
-            outer_vec = TestVector(index=vec_idx if vec_idx is not None else 0, params=dict(inputs))
+            outer_vec = TestVector(
+                index=vec_idx if vec_idx is not None else 0,
+                params=dict(inputs),
+                param_source_methods=item_value_sources(item),
+            )
             logger_inst.begin_outer_vector(outer_vec)
         item.stash[_BODY_RUNNING] = True
         outcome_obj = None
@@ -4618,14 +4696,13 @@ def _stamp_step_from_call_outcome(logger_inst: Any, outcome_obj: Any) -> None:
         - otherwise → ``DONE`` (the step ran code, recorded no
           judgment; "recorded but unjudged" is the right semantic)
     * ``Skipped`` (``pytest.skip``, ``@pytest.mark.skip``, skipif) → SKIPPED
-    * ``AssertionError`` (rewritten or bare) → FAILED
+    * ``AssertionError`` (rewritten or bare), or the test's own ``pytest.fail`` → FAILED
     * Anything else → ERRORED
 
     The PASSED-vs-DONE branch consults the runtime
     ``_STEP_JUDGMENT_INTENT`` set instead of guessing from the AST.
-    Accurate by construction; cross-module helpers come along for
-    free if their module is registered via
-    ``pytest.register_assert_rewrite()``.
+    Accurate by construction, for the asserts that count
+    (:func:`~testerkit.pytest_plugin.helper_asserts.assert_counts`).
 
     Uses ``escalate_outcome`` so a measurement-level FAILED that already
     cascaded into the step is not weakened by a later runner-side stamp.
@@ -4651,7 +4728,7 @@ def _stamp_step_from_exception(logger_inst: Any, exc: BaseException) -> None:
         return
     # A stop interrupted the step (the run's message and outcome were set when it came).
     new_outcome = Outcome.TERMINATED if isinstance(exc, StopRequested) else exception_outcome(exc)
-    if isinstance(exc, AssertionError):
+    if is_failed_check(exc):
         _STEP_ASSERT_FAILED.add(str(step.id))
     elif isinstance(exc, PromptStoppedError):
         logger_inst.record_run_message(exception_message(exc))
@@ -4894,12 +4971,12 @@ def pytest_keyboard_interrupt(excinfo: Any) -> None:
 
 
 def _audit_traceability(item: pytest.Item, logger_inst: Any) -> None:
-    """Pytest adapter — the ``measurements_linked_to_spec`` check for the run's rules.
+    """Pytest adapter — the ``require_characteristics`` check for the run's rules.
 
     A failed check fails the test and the step (the step was already stamped from the
     call outcome, so it is escalated here).
     """
-    requirement = run_requirement(logger_inst, "measurements_linked_to_spec")
+    requirement = run_requirement(logger_inst, "require_characteristics")
     try:
         audit_traceability(
             logger_inst,
@@ -5074,7 +5151,7 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         reasons = "; ".join(e["msg"].removeprefix("Value error, ") for e in exc.errors())
     if reasons is not None:
         # Outside the ``except``: inside it, pytest prints the pydantic traceback too.
-        pytest.fail(f"{metafunc.definition.nodeid}: testerkit_sweeps: {reasons}", pytrace=False)
+        refuse(f"{metafunc.definition.nodeid}: testerkit_sweeps: {reasons}")
 
     outer_calls: list[tuple[Any, list[Any], dict[str, Any]]] = []
     for entry in outer_sweeps:
@@ -5092,6 +5169,10 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
         metafunc.definition, "vectors"
     )
     _stash_sweep_layers(metafunc, outer_calls, inner_calls, loops)
+    if (node := metafunc.definition.parent) is not None:
+        node.stash.setdefault(PROFILE_SWEPT, {})[metafunc.definition.originalname] = swept_names(
+            profile_entry.sweeps
+        )
 
     if loops:
         # Inner sweeps + function-level @parametrize feed the matrix.
@@ -5629,7 +5710,7 @@ def _sequence_test_refs(sequence_path: Path) -> list[str]:
         seen.add(path)
         sequence = load_strict(load_sequence, path)
         for step in sequence.all_steps:
-            if isinstance(step, CallStep):
+            if isinstance(step, SequenceStepConfig):
                 walk(load_called(step, path)[1])
             elif not isinstance(step, PromptStep):
                 refs.append(step.test)
@@ -5770,7 +5851,7 @@ def _without_the_sequence(config: pytest.Config) -> str:
     """How to run a test the sequence does not use (Y219)."""
     return (
         "--no-sequence"
-        if phase_rules(config).phase == DEVELOPMENT
+        if phase_rules(config).requirement("require_all_steps") is None
         else "--test-phase development: this run's phase does not allow steps left out"
     )
 
@@ -5850,10 +5931,14 @@ def _named_steps(
     return named, items if one_vector else None
 
 
-def _marker_params(func: Callable[..., Any]) -> dict[str, Any]:
-    """The values a bare test's own ``testerkit_params`` marker gives its arguments."""
+def _marker_params(
+    collector: pytest.Module | pytest.Class, func: Callable[..., Any]
+) -> dict[str, Any]:
+    """The values the ``testerkit_params`` markers give a bare test's arguments: its module's,
+    then its classes', then its own, which wins per name."""
     params: dict[str, Any] = {}
-    for mark in marks_of(func):
+    inherited = [m for node in collector.listchain() for m in node.own_markers]
+    for mark in [*inherited, *marks_of(func)]:
         if mark.name == "testerkit_params":
             params.update(mark.kwargs)
     return params
@@ -5926,9 +6011,7 @@ def _with_params_applied(func: Callable[..., Any], params: dict[str, Any]) -> Ca
         # An ``{output:}`` param is the answer of a prompt step that has run by now.
         return func(*args, **kwargs, **resolve_answers(params))
 
-    return _with_signature(
-        wrapper, signature.replace(parameters=remaining), testerkit_params_applied=True
-    )
+    return _with_signature(wrapper, signature.replace(parameters=remaining))
 
 
 def _role_filler(target: str) -> Callable[..., Any]:
@@ -6109,11 +6192,16 @@ def pytest_pycollect_makeitem(
                 return None  # pytest's own ``unittest`` support makes the class node
             return pytest.Class.from_parent(collector, name=name)
         return []
-    if not callable(obj) or getattr(obj, "testerkit_params_applied", False):
+    # What this node's own pass applied is collected as it is.
+    if not callable(obj) or getattr(obj, "testerkit_params_applied_at", None) == collector.nodeid:
         return None
-    params = _marker_params(obj)
-    if params and collector.istestfunction(obj, name):
-        arguments = inspect.signature(obj).parameters
+    # A test inherited from a class that was collected first comes here wrapped with that
+    # class's values: this class's start from the function itself.
+    original = getattr(obj, "testerkit_params_original", obj)
+    params = _marker_params(collector, original)
+    kept: dict[str, Any] = {}
+    if params and collector.istestfunction(original, name):
+        arguments = inspect.signature(original).parameters
         unknown = [n for n in params if n not in arguments]
         if unknown:
             raise pytest.UsageError(
@@ -6125,16 +6213,20 @@ def pytest_pycollect_makeitem(
                     )
                 )
             )
-        kept = _params_not_swept(collector, name, obj, params)
-        if not kept:
-            return None
-        applied = _with_params_applied(obj, kept)
-        setattr(collector.obj, name, applied)
-        # pytest reads the arguments to look up as fixtures from the callable it is handed.
-        return collector.ihook.pytest_pycollect_makeitem(
-            collector=collector, name=name, obj=applied
-        )
-    return None
+        kept = _params_not_swept(collector, name, original, params)
+    if kept:
+        applied = _with_params_applied(original, kept)
+        applied.testerkit_params_applied_at = collector.nodeid  # type: ignore[attr-defined]
+        applied.testerkit_params_original = original  # type: ignore[attr-defined]
+        # Recorded as the test's inputs (:func:`item_conditions`).
+        applied.testerkit_marker_params = kept  # type: ignore[attr-defined]
+    elif original is not obj:
+        applied = original
+    else:
+        return None
+    setattr(collector.obj, name, applied)
+    # pytest reads the arguments to look up as fixtures from the callable it is handed.
+    return collector.ihook.pytest_pycollect_makeitem(collector=collector, name=name, obj=applied)
 
 
 class SequenceFile(pytest.File):
@@ -6201,7 +6293,7 @@ class SequenceFile(pytest.File):
             tests: list[tuple[Any, Callable[..., Any], Path, pytest.Collector]] = []
             callees: dict[str, _Callee] = {}
             for step in sequence.all_steps:
-                if isinstance(step, CallStep):
+                if isinstance(step, SequenceStepConfig):
                     callees[step.name] = self._load_callee(step, self.path, "")
                     tests.append((step, _prompt_step_body, self.path, self))
                 elif isinstance(step, PromptStep):
@@ -6235,7 +6327,7 @@ class SequenceFile(pytest.File):
                             step.name,
                         ),
                     )
-                    if isinstance(step, CallStep):
+                    if isinstance(step, SequenceStepConfig):
                         plan.extend(
                             self._plan_call(
                                 sequence,
@@ -6358,6 +6450,7 @@ class SequenceFile(pytest.File):
                     test=step.prompt.message if isinstance(step, PromptStep) else step.test,
                     outer=planned.outer,
                     vector=row,
+                    yaml={*planned.step.params, *swept_names(planned.step.sweeps)},
                     groups=planned.groups,
                     requires=planned.requires,
                     req_scopes=planned.req_scopes,
@@ -6518,7 +6611,7 @@ class SequenceFile(pytest.File):
 
     def _load_callee(
         self,
-        call: CallStep,
+        call: SequenceStepConfig,
         file: Path,
         where: str,
     ) -> _Callee:
@@ -6537,7 +6630,7 @@ class SequenceFile(pytest.File):
             check_declared_params(callee, callee_path)
         steps: list[tuple[Any, Callable[..., Any], Path, Any, _Callee | None]] = []
         for child in callee.all_steps:
-            if isinstance(child, CallStep):
+            if isinstance(child, SequenceStepConfig):
                 nested = self._load_callee(child, callee_path, inner)
                 steps.append((child, _prompt_step_body, callee_path, self, nested))
             elif isinstance(child, PromptStep):
@@ -6549,7 +6642,7 @@ class SequenceFile(pytest.File):
     def _plan_call(
         self,
         sequence: Any,
-        call: CallStep,
+        call: SequenceStepConfig,
         info: _Callee,
         values: dict[str, Any],
         parent_groups: list[_GroupRef],
@@ -6936,6 +7029,7 @@ def _stamp_step_item(
     sweeps: SweepLayers | None = None,
     levels: tuple[StepLevel, ...] = (),
     marks: Sequence[pytest.Mark] = (),
+    yaml: set[str] | None = None,
 ) -> None:
     """Record on the item where it sits in the sequence and which vector it runs."""
     for mark in marks:  # the marks of its values, as ``pytest.param`` would put them on it
@@ -6961,6 +7055,7 @@ def _stamp_step_item(
     item.stash[_STEP_TEST] = test
     item.stash[STEP_OUTER] = outer
     item.stash[STEP_VECTOR] = vector
+    item.stash[YAML_NAMES] = yaml or set()
 
 
 def _watch_step_limits(item: pytest.Item, planned: _PlannedItem, sequence_file: Path) -> None:
@@ -6998,6 +7093,7 @@ def _apply_step_config(item: SequenceStepItem, effective: Any, stated: set[str])
     apply_entry_markers(item, entry)
     item.stash[FILE_LIMITS] = frozenset(effective.file_limits)
     item.stash[FILE_LAYERS] = effective.limit_layers
+    item.stash[DEFAULT_LIMITS] = frozenset(effective.default_limits)
     if effective.removed_limits:
         removed = dict.fromkeys(effective.removed_limits)
         item.add_marker(pytest.mark.testerkit_limits(**removed))

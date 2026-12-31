@@ -66,6 +66,9 @@ class Dmm:
     def __init__(self, resource_name=""):
         pass
 
+    def read(self):
+        return 1.0
+
     def disconnect(self):
         pass
 """
@@ -94,7 +97,7 @@ def write_bench(
     (pytester.path / "stations").mkdir()
     (pytester.path / "stations" / "bench.yaml").write_text(
         "instruments:\n"
-        "  dmm:\n    type: dmm\n    driver: drivers.Dmm\n    resource_name: R1\n"
+        f"  dmm:\n    type: dmm\n    driver: drivers.Dmm\n    resource_name: {resource}-meter\n"
         f"  mux:\n    type: relay_board\n    driver: drivers.Mux\n    resource_name: {resource}\n"
     )
     (pytester.path / "fixtures").mkdir()
@@ -107,7 +110,11 @@ def write_bench(
 
 def _run(pytester: pytest.Pytester, *args: str) -> pytest.RunResult:
     return run_pytest(
-        pytester, "--station=bench", "--fixture=mx", f"--uut-serial={uuid4().hex}", *args
+        pytester,
+        "--station-definition=bench",
+        "--fixture-definition=mx",
+        f"--uut-serial-number={uuid4().hex}",
+        *args,
     )
 
 
@@ -191,6 +198,32 @@ def test_a_run_opens_the_relays_a_dead_run_left_closed(
     assert orphaned_keys(f"{resource}#ch#") == []
 
 
+def test_a_switch_connected_during_a_test_opens_every_relay_a_dead_run_left_closed(
+    pytester: pytest.Pytester, resource: str
+) -> None:
+    """Also a relay no route of this run uses: it would stay joined to the one that is closed."""
+    key = channel_key(resource, "102")
+    dead = _other_runs_route(resource).model_copy(update={"channel": "102"})
+    release_resource(key, acquire_resource(key, dead), keep_holder=True)
+    write_bench(
+        pytester,
+        resource,
+        """
+        from pathlib import Path
+
+        def test_x(context):
+            context.connections["vout"].instrument.read()
+            log = Path("mux.log").read_text().splitlines()
+            assert log == ["open ['102']", "close ['101']"], log
+        """,
+    )
+    try:
+        _run(pytester).assert_outcomes(passed=1)
+        assert orphaned_keys(f"{resource}#ch#") == []
+    finally:
+        clear_holder(key)
+
+
 class _Captured(Exception):
     pass
 
@@ -219,9 +252,9 @@ def test_a_switch_shared_by_two_sites_is_served_as_a_switch(
         patched.setattr(site_runner, "InstrumentServer", capture)
         run_pytest(
             pytester,
-            "--station=bench",
-            "--fixture=mx",
-            f"--uut-serials={uuid4().hex},{uuid4().hex}",
+            "--station-definition=bench",
+            "--fixture-definition=mx",
+            f"--uut-serial-numbers={uuid4().hex},{uuid4().hex}",
             crashes=True,
         )
     # Opened before the server, which would serve the switch to the sites.

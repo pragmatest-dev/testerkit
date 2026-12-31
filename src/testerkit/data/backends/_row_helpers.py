@@ -69,10 +69,10 @@ IO_FIELDS: tuple[str, ...] = (
     "name",
     "value_type",
     "value_int",
-    "value_double",
+    "value_float",
     "value_bool",
-    "value_text",
-    "value_timestamp",
+    "value_str",
+    "value_datetime",
     "value_json",
     "unit",
     "uut_pin",
@@ -89,7 +89,7 @@ MEASUREMENT_STRUCT_FIELDS: tuple[str, ...] = (
     "value",
     "unit",
     "outcome",
-    "timestamp",
+    "measured_at",
     "limit_low",
     "limit_high",
     "limit_nominal",
@@ -108,7 +108,7 @@ MEASUREMENT_STRUCT_FIELDS: tuple[str, ...] = (
 _MEASUREMENT_SCALAR_FIELDS: frozenset[str] = frozenset(
     {
         "measurement_name",
-        "measurement_timestamp",
+        "measured_at",
         "measurement_value",
         "measurement_unit",
         "measurement_outcome",
@@ -208,25 +208,25 @@ def _io_entry(
     entry["unit"] = unit
     entry["uut_pin"] = uut_pin
     entry["source_method"] = source_method or DEFAULT_SOURCE_METHOD
-    if value_type == "scalar:bool":
+    if value_type == "bool":
         entry["value_bool"] = bool(value)
-    elif value_type == "scalar:int":
+    elif value_type == "int":
         number = int(value)
         # One that the 64-bit column can't hold is written as its digits (Y342).
         if fits_int64(number):
             entry["value_int"] = number
         else:
-            entry["value_text"] = str(number)
-    elif value_type == "scalar:float":
-        entry["value_double"] = float(value)
-    elif value_type == "scalar:datetime":
-        entry["value_timestamp"] = _as_utc(value)
-    elif value_type in ("scalar:str", "uri"):
-        entry["value_text"] = str(value)
-    elif value_type in ("list", "dict"):
+            entry["value_str"] = str(number)
+    elif value_type == "float":
+        entry["value_float"] = float(value)
+    elif value_type == "datetime":
+        entry["value_datetime"] = _as_utc(value)
+    elif value_type in ("str", "uri"):
+        entry["value_str"] = str(value)
+    elif is_json_kind(value_type):
         entry["value_json"] = dumps_numbers(value, default=str)
     else:  # other:*
-        entry["value_text"] = repr(value)
+        entry["value_str"] = repr(value)
     return entry
 
 
@@ -251,29 +251,29 @@ def encode_io_structs(
     ]
 
 
-def int_value(value_int: int | None, value_text: str | None) -> int | None:
-    """The whole number of a ``scalar:int`` IO entry: ``value_int``, and when that is empty, the
-    digits in ``value_text``."""
+def int_value(value_int: int | None, value_str: str | None) -> int | None:
+    """The whole number of a ``int`` IO entry: ``value_int``, and when that is empty, the
+    digits in ``value_str``."""
     if value_int is not None:
         return value_int
-    return None if value_text is None else int(value_text)
+    return None if value_str is None else int(value_str)
 
 
 def _io_value(entry: dict[str, Any]) -> Any:
     """Inverse of :func:`_io_entry` — read the value from its IO entry by ``value_type``."""
     value_type = entry.get("value_type")
-    if value_type == "scalar:bool":
+    if value_type == "bool":
         return entry.get("value_bool")
-    if value_type == "scalar:int":
-        return int_value(entry.get("value_int"), entry.get("value_text"))
-    if value_type == "scalar:float":
-        return entry.get("value_double")
-    if value_type == "scalar:datetime":
-        return entry.get("value_timestamp")
-    if value_type in ("list", "dict"):
+    if value_type == "int":
+        return int_value(entry.get("value_int"), entry.get("value_str"))
+    if value_type == "float":
+        return entry.get("value_float")
+    if value_type == "datetime":
+        return entry.get("value_datetime")
+    if is_json_kind(value_type):
         raw = entry.get("value_json")
         return loads_numbers(raw) if raw is not None else None
-    return entry.get("value_text")  # scalar:str, uri, other:*
+    return entry.get("value_str")  # str, uri, other:*
 
 
 def decode_io_structs(entries: list[dict[str, Any]] | None) -> dict[str, Any]:
@@ -428,7 +428,7 @@ class RunParquetRow(BaseModel):
 
     # Measurement payload — populated only when record_type == 'measurement'.
     measurement_name: str | None = None
-    measurement_timestamp: datetime | None = None
+    measured_at: datetime | None = None
     measurement_value: float | None = None
     measurement_unit: str | None = None
     measurement_outcome: str | None = None
@@ -557,6 +557,7 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         # Station
         "station_definition": test_run.station_definition,
         "station_name": test_run.station_name,
+        "station_serial_number": test_run.station_serial_number,
         "station_location": test_run.station_location,
         "station_hostname": test_run.station_hostname,
         "station_utc_offset_minutes": test_run.station_utc_offset_minutes,
@@ -707,7 +708,7 @@ def build_measurement_fields(measurement: Measurement) -> dict[str, Any]:
     """Extract measurement-level fields from a Measurement."""
     return {
         "measurement_name": measurement.name,
-        "measurement_timestamp": measurement.timestamp,
+        "measured_at": measurement.measured_at,
         "measurement_value": measurement.value,
         "measurement_unit": measurement.unit,
         # measurement.outcome is contractually set by log_measurement
@@ -740,7 +741,7 @@ def build_measurement_struct(measurement: Measurement) -> dict[str, Any]:
         "value": measurement.value,
         "unit": measurement.unit,
         "outcome": measurement.outcome.value if measurement.outcome else None,
-        "timestamp": measurement.timestamp,
+        "measured_at": measurement.measured_at,
         "limit_low": measurement.limit_low,
         "limit_high": measurement.limit_high,
         "limit_nominal": measurement.limit_nominal,
@@ -773,32 +774,51 @@ def build_input_columns(vector: TestVector) -> dict[str, Any]:
 def observation_kind(value: Any) -> str:
     """Classify a value into its EAV value-type tag.
 
-    Returns a short tag (``scalar:int`` / ``scalar:float`` / ``scalar:bool`` /
-    ``scalar:str`` / ``scalar:datetime`` / ``uri`` / ``list`` / ``dict`` /
-    ``other:*``) that :func:`_io_entry` uses to route the value to its
-    ``value_*`` field and that is stored as the ``value_type`` field.
+    Returns the type as Python writes it (``int``, ``float``, ``bool``, ``str``, ``datetime``,
+    ``list[float]``, ``list[list[float]]``, ``list``, ``dict``), or ``uri`` / ``other:*``. It is
+    stored as the ``value_type`` field, and :func:`_io_entry` routes the value to its
+    ``value_*`` field by it.
 
     URIs (``channel://`` and ``file://``) are tagged ``"uri"`` even
     though they're ``str`` — keeps a claim-check ref distinct from a free
-    string (both share the ``value_text`` field, disambiguated by ``value_type``).
+    string (both share the ``value_str`` field, disambiguated by ``value_type``).
     """
     if is_ref(value):
         return "uri"
     if isinstance(value, bool):
-        return "scalar:bool"
+        return "bool"
     if isinstance(value, int):
-        return "scalar:int"
+        return "int"
     if isinstance(value, float):
-        return "scalar:float"
+        return "float"
     if isinstance(value, str):
-        return "scalar:str"
+        return "str"
     if isinstance(value, datetime):
-        return "scalar:datetime"
+        return "datetime"
     if isinstance(value, list):
-        return "list"
+        return _list_kind(value)
     if isinstance(value, dict):
         return "dict"
     return f"other:{type(value).__name__}"
+
+
+_LEAF_KINDS = frozenset({"bool", "int", "float", "str", "datetime"})
+
+
+def _list_kind(values: list[Any]) -> str:
+    """``list[float]`` and ``list[list[float]]`` for a list of one type, else ``list`` (Y368)."""
+    kinds = {observation_kind(v) for v in values}
+    if len(kinds) != 1:
+        return "list"
+    kind = kinds.pop()
+    if kind in _LEAF_KINDS or (kind.startswith("list[") and not kind.startswith("list[list[")):
+        return f"list[{kind}]"
+    return "list"
+
+
+def is_json_kind(value_type: str | None) -> bool:
+    """Whether a value of this ``value_type`` is saved as JSON text, in ``value_json``."""
+    return value_type == "dict" or (value_type or "").startswith("list")
 
 
 def build_output_columns(
@@ -1178,15 +1198,15 @@ def step_entry_dict(
     Shared by the batch path (``ParquetBackend._append_step_rows``) and the
     streaming path (``EventAccumulator._build_step_results_from_events``);
     both pre-compute their values and pass them as kwargs. Timestamps are
-    serialised here, ``duration_s`` derived from start/end.
+    serialised here, ``duration_seconds`` derived from start/end.
 
     ``vector_index`` is always NULL at rest (step rows never carry their
     own sweep index). ``vector_outer_index`` identifies which outer (class-
     level) vector this step ran inside; NULL for top-level steps.
     """
-    duration_s: float | None = None
+    duration_seconds: float | None = None
     if started_at and ended_at:
-        duration_s = (ended_at - started_at).total_seconds()
+        duration_seconds = (ended_at - started_at).total_seconds()
     return {
         "index": index,
         "name": name,
@@ -1200,7 +1220,7 @@ def step_entry_dict(
         "message": message,
         "started_at": started_at.isoformat() if started_at else None,
         "ended_at": ended_at.isoformat() if ended_at else None,
-        "duration_s": duration_s,
+        "duration_seconds": duration_seconds,
         "vector_index": vector_index,
         "vector_outer_index": vector_outer_index,
         "inputs": inputs or {},
@@ -1263,8 +1283,9 @@ def _call_reason(call_reasons: dict[str, str], step_path: str) -> str | None:
 def _append_not_started(
     manifest: list[dict[str, Any]],
     collected_items: list[dict[str, JsonValue]],
-    executed_passes: set[tuple[str, int | None]],
+    executed_passes: set[tuple[tuple[str, str], int | None]],
     not_started_message: str | None = None,
+    shared_paths: set[str] | None = None,
 ) -> None:
     """Append ``planned`` entries for each planned pass of a step that never started.
 
@@ -1278,8 +1299,10 @@ def _append_not_started(
 
     The plan holds one entry per step; its passes are expanded from the entry
     (:func:`planned_passes`). A pass gets a "not-started" entry iff its
-    ``(step_path, vector_outer_index)`` did not appear in the executed events.
+    ``((step_path, step_target), vector_outer_index)`` did not appear in the executed events,
+    the target "" for a path not in ``shared_paths`` (tests of one file only).
     """
+    shared_paths = shared_paths or set()
     # A call a ``stop`` inside ended says why on its own row; the rows of the call that never
     # started carry that reason, not the run's.
     call_reasons = {
@@ -1301,8 +1324,9 @@ def _append_not_started(
         step_section = raw_section if isinstance(raw_section, str) else None
         raw_skip = ci.get("skip_reason")
         skip_reason = raw_skip if isinstance(raw_skip, str) else None
+        node = (step_path, step_target if step_path in shared_paths else "")
         for outer in planned_passes(ci):
-            if (step_path, outer) in executed_passes:
+            if (node, outer) in executed_passes:
                 continue
             manifest.append(
                 {
@@ -1314,9 +1338,9 @@ def _append_not_started(
                     "step_path": step_path,
                     "description": None,
                     # No outcome stamped — the absence IS the receipt
-                    # that this step never ran (the row was collected
+                    # that this step did not start (the row was collected
                     # but its turn never came). Display layer renders
-                    # "Never Ran" for outcome=None at finalize time.
+                    # "Not Started" for outcome=None at finalize time.
                     # An empty reason is a call whose steps are all skipped: SKIPPED, no message.
                     "outcome": "skipped" if skip_reason is not None else None,
                     "message": (skip_reason or None)
@@ -1338,24 +1362,27 @@ def _append_not_started(
 
 def planned_vector_placeholders(
     collected_items: list[dict[str, JsonValue]],
-    executed_vectors: set[tuple[str, int | None, int]],
-    step_index_of: dict[tuple[str, int | None], int],
+    executed_vectors: set[tuple[tuple[str, str], int | None, int]],
+    step_index_of: dict[tuple[tuple[str, str], int | None], int],
     not_started_message: str | None,
+    shared_paths: set[str],
 ) -> list[dict[str, Any]]:
     """Vector entries for every planned sweep point that never ran.
 
     Each is expanded from the plan entry's sweep definitions (never stored per point): no
     outcome, the point's values (with its pass's outer values) as ``inputs``, and the
     not-started message. A vector's index runs on across the passes of its step, as a
-    running vector's does. ``executed_vectors`` holds ``(step_path, outer, vector_index)``
-    of every vector that started or ended; ``step_index_of`` maps ``(step_path, outer)`` to
-    the index of the step record the placeholder sits under. A skipped step has none.
+    running vector's does. ``executed_vectors`` holds ``(node, outer, vector_index)``
+    of every vector that started or ended; ``step_index_of`` maps ``(node, outer)`` to
+    the index of the step record the placeholder sits under. A skipped step has none. A
+    ``node`` is ``(step_path, step_target)``, the target "" for a path not in
+    ``shared_paths``.
     """
     out: list[dict[str, Any]] = []
-    # The vector indices that ran, once per (step path, pass) rather than scanned per pass.
-    ran_by_pass: dict[tuple[str, int | None], set[int]] = {}
-    for path, o, vi in executed_vectors:
-        ran_by_pass.setdefault((path, o), set()).add(vi)
+    # The vector indices that ran, once per (step, pass) rather than scanned per pass.
+    ran_by_pass: dict[tuple[tuple[str, str], int | None], set[int]] = {}
+    for ran_node, o, vi in executed_vectors:
+        ran_by_pass.setdefault((ran_node, o), set()).add(vi)
     for ci in collected_items:
         layers = ci.get("sweeps")
         if not isinstance(layers, list) or not layers or ci.get("skip_reason") is not None:
@@ -1378,12 +1405,13 @@ def planned_vector_placeholders(
         outer_rows = _plan_sweep_rows(outer_layers, ci) if outer_layers else [{}]
         if points is None or outer_rows is None:
             continue
+        node = (step_path, step_target if step_path in shared_paths else "")
         for position, outer_row in enumerate(outer_rows):
             outer = position if outer_layers else None
-            index = step_index_of.get((step_path, outer))
+            index = step_index_of.get((node, outer))
             if index is None:
                 continue
-            ran = ran_by_pass.get((step_path, outer), set())
+            ran = ran_by_pass.get((node, outer), set())
             # A step that walks its own vectors numbers them from 0 in every pass; a step
             # whose vectors are items numbers them on across the passes.
             walked = position > 0 and any(vi < len(points) for vi in ran)

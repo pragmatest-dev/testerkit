@@ -25,7 +25,7 @@ The top right shows what goes on now. While tests of the project run, wherever t
 
 The sidebar has these groups:
 
-**NAVIGATION**: start tests and read results.
+**Navigation**: start tests and read results.
 
 - [Dashboard](dashboard.md): stations and the latest runs.
 - [Launch](launch.md): start a run, which opens its [live page](live.md).
@@ -33,13 +33,13 @@ The sidebar has these groups:
 - [Metrics](metrics.md): yield, failures and time.
 - [Measurements](measurements.md): one measurement across runs.
 
-**DATA STORES**: what the runs recorded.
+**Data stores**: what the runs recorded.
 
 - [Events](events.md): everything that happened, in order.
 - [Channels](channels.md): recorded signals.
 - [Files](files.md): saved pictures, logs and data.
 
-**CONFIGURATION**: the project's files.
+**Configuration**: the project's files.
 
 - [System designer](designer.md): draw the wiring between a part and a station (experimental).
 - [Stations](stations.md), [Parts](parts.md), [Fixtures](fixtures.md), [Instruments](instruments.md), [UUTs](uuts.md), [Tests](tests.md), [Sequences](sequences.md), [Profiles](profiles.md): the project's setup.
@@ -51,7 +51,7 @@ The sidebar marks the section of the page you are on. In a window 1180 pixels wi
 
 ## File status
 
-The lists under **CONFIGURATION** use the same words:
+The lists under **Configuration** use the same words:
 
 - **Configured**: the project has a file for this entry.
 - **Observed**: saved runs name it, but the project has no file for it. It has no page to open.

@@ -653,6 +653,19 @@ def test_facet_panels_share_one_y_range(explore_part: str) -> None:
     assert [t["text"] for t in option["title"]] == ["load = 1", "load = 2"]
 
 
+def test_an_end_worked_out_from_the_data_has_no_label(explore_part: str) -> None:
+    """A padded range ends on numbers such as 3.1073973343483576, which would be written
+    with every digit beside the round labels between them (#414)."""
+    data = _view(explore_part)
+    plan = build_parametric_plan(
+        _cells(data), data.sets, x_input="vin", facet_by="load", group_by=None, y_name="v"
+    )
+    option = build_option(plan)
+    for axis in [*option["xAxis"], *option["yAxis"]]:
+        assert axis["min"] < axis["max"]
+        assert axis["axisLabel"] == {"showMinLabel": False, "showMaxLabel": False}
+
+
 def test_the_window_defaults_to_ninety_days() -> None:
     today = date(2026, 11, 20)
     assert page.window_of(ExploreState(), today) == ("2026-08-22", None)
@@ -669,9 +682,9 @@ def test_parse_input_set_reads_typed_values() -> None:
         measurement_name="m",
         input_set_code="abc",
         input_set=(
-            '[{"name":"vin","uut_pin":null,"value_type":"scalar:float","value_double":5.0,'
+            '[{"name":"vin","uut_pin":null,"value_type":"float","value_float":5.0,'
             '"unit":"V"},{"name":"mode","uut_pin":"P1","value_type":"scalar:text",'
-            '"value_text":"fast"}]'
+            '"value_str":"fast"}]'
         ),
     )
     info = parse_input_set(row)
@@ -808,7 +821,9 @@ def test_conditions_keep_their_legend_order_and_colours_after_a_reload() -> None
             rows, sets, x_input="vin", facet_by=None, group_by=None, y_name="v"
         )
         option = build_option(plan)
-        assert option["legend"]["data"] == expected
+        # The ninth entry repeats a colour, so it carries its own dashed style.
+        legend = [e if isinstance(e, str) else e["name"] for e in option["legend"]["data"]]
+        assert legend == expected
         assert [(s["name"], s["itemStyle"]["color"]) for s in option["series"]] == [
             (label, _PALETTE[i % len(_PALETTE)]) for i, label in enumerate(expected)
         ]
@@ -866,6 +881,22 @@ def test_connect_lines_pass_through_the_drawn_points() -> None:
         for i in s["data"]
     }
     assert line["data"] and all((x, y) in drawn for x, y in line["data"])
+
+
+def test_a_ninth_series_repeats_the_first_colour_as_a_dashed_outline() -> None:
+    sets, cells = _grid((3, 3, 3))
+    plan = build_parametric_plan(
+        cells, sets, x_input="vin", facet_by=None, group_by=None, y_name="v", connect="means"
+    )
+    option = build_option(plan)
+    marks = [s for s in option["series"] if s["type"] == "custom"]
+    assert marks[8]["itemStyle"] == marks[0]["itemStyle"]
+    assert [{i["value"][11] for i in s["data"]} for s in marks] == [{0}] * 8 + [{1}]
+    lines = [s["lineStyle"]["type"] for s in option["series"] if s["type"] == "line"]
+    assert lines == ["solid"] * 8 + ["dashed"]
+    *plain, ninth = option["legend"]["data"]
+    assert plain == [s["name"] for s in marks[:8]]
+    assert ninth["name"] == marks[8]["name"] and ninth["itemStyle"]["borderType"] == "dashed"
 
 
 def test_a_cell_whose_input_has_no_value_is_skipped_not_fatal() -> None:

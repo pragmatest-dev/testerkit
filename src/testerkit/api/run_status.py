@@ -23,7 +23,7 @@ from testerkit.execution.phase_policy import rehearsal_line
 
 # A planned step has one entry; a step run again (under a swept class, or retried) writes a
 # StepStarted/StepEnded pair per execution, told apart by the sweep vector and the retry.
-_Execution = tuple[str, int | None, int]
+_Execution = tuple[str, str | None, int | None, int]
 
 
 class _StepEvent(BaseModel):
@@ -31,16 +31,18 @@ class _StepEvent(BaseModel):
 
     step_name: str = ""
     step_path: str = ""
+    step_target: str | None = None
     vector_outer_index: int | None = None
     retry: int = 0
 
     @property
-    def step(self) -> str:
-        return self.step_path or self.step_name
+    def step(self) -> tuple[str, str | None]:
+        """The step: two tests of one name in different files are two."""
+        return (self.step_path or self.step_name, self.step_target)
 
     @property
     def execution(self) -> _Execution:
-        return (self.step, self.vector_outer_index, self.retry)
+        return (*self.step, self.vector_outer_index, self.retry)
 
 
 def _occurred(event: dict[str, Any]) -> datetime:
@@ -94,10 +96,12 @@ def run_status(run_id: str, *, data_dir: Path | None = None) -> RunStatus | None
     # that has ended needs no session read; the order is what makes the pair race-free.)
     session_end = _session_end(store, str(started[0].get("session_id") or ""))
     ended = _events(store, run_uuid, "run.ended")
-    planned_events = _events(store, run_uuid, "test.steps_discovered")
+    begun = [_StepEvent.model_validate(e) for e in _events(store, run_uuid, "step.started")]
+    finished = [_StepEvent.model_validate(e) for e in _events(store, run_uuid, "step.ended")]
+    # Read after the steps: a run records its plan before its first step, so a step seen above
+    # always has its plan here. The other way round a run could read 0 % in its second step.
+    planned_events = _events(store, run_uuid, "steps.discovered")
     planned = len(planned_events[-1].get("items") or []) if planned_events else 0
-    begun = [_StepEvent.model_validate(e) for e in _events(store, run_uuid, "test.step_started")]
-    finished = [_StepEvent.model_validate(e) for e in _events(store, run_uuid, "test.step_ended")]
 
     open_steps = {e.execution for e in begun} - {e.execution for e in finished}
     in_flight = [e for e in begun if e.execution in open_steps]
@@ -227,6 +231,8 @@ def status_of_run(
                 )
     if logged is None:
         return launched
+    if launched is not None and launched.warning:
+        logged = logged.model_copy(update={"warning": launched.warning})
     with RunsQuery(_data_dir=data_dir) as runs_query:
         row = runs_query.get(run_id)
         # A multi-site launch id is its session's id: any of its site runs says it.

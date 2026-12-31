@@ -79,6 +79,24 @@ Otherwise it says "from the part" and lists each part's numbers in the panel. Th
 the spec, never copied numbers. *Why:* a sequence names no part, so one part's numbers could be read as
 true for all.
 
+**Y393 – A limit only judges; it never chooses pins.** A limit that names a characteristic adds no
+connection to a test and reserves no instrument. The pins of a loop are named on the step or marker
+(`characteristics:`, `connections:`) or in the test's loop (`for_characteristic`, which the step need
+not list). Limits at the top of a sequence, and limit markers on a class or module, stay one definition
+for every step that measures that name. A limit with only a tolerance is about the characteristic its
+measurement is named after, else the step's one listed characteristic or the loop's, never another
+limit's. A measurement takes the characteristic's name; a name of its own only where one characteristic
+is measured more than once. *Why:* inherited limits added pins, the warning before the run about it was
+false (#365), a profile that removed a limit emptied the loop, and unused instruments were reserved.
+*Not chosen:* no limits at the top; a list of limits on each step to opt in; a loop that follows the
+measurement's limit to its pin. *Owner:* yes, 2026-12-30. *Completes Y233.*
+
+**Y394 – A test loops over the argument `connections`.** Docs, examples, skills, scaffolds and error
+messages take `connections`, as they take `pins`. `context.connections` is the same object, keeps
+working and is described in the reference, for a test that takes `context` anyway. *Why:* shorter,
+the signature shows that the test uses the wiring, and it has the same form as `pins` and `verify`.
+*Owner:* yes, 2026-12-30.
+
 ## Bands
 
 **Y34 – The narrowest band that fits wins; the order never matters.** Two bands that overlap

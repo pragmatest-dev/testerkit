@@ -16,32 +16,37 @@ from nicegui import ui
 from testerkit.data.event_store import EventStore
 from testerkit.ui.components.site_scope import SiteScope
 from testerkit.ui.shared.event_binding import ui_subscribe
+from testerkit.ui.shared.theme import load_theme
 from testerkit.ui.shared.timestamps import parse_iso_timestamp
 
 # Category → (color-dot class, badge bg, label)
 _CATEGORIES: dict[str, tuple[str, str, str]] = {
-    "session": ("bg-blue-500", "bg-blue-100 text-blue-800", "Session"),
-    "run": ("bg-blue-400", "bg-blue-50 text-blue-700", "Run"),
-    "fixture": ("bg-purple-500", "bg-purple-100 text-purple-800", "Fixture"),
-    "test": ("bg-orange-500", "bg-orange-100 text-orange-800", "Test"),
-    "site": ("bg-amber-500", "bg-amber-100 text-amber-800", "Site"),
-    "sync": ("bg-amber-400", "bg-amber-50 text-amber-700", "Sync"),
-    "route": ("bg-teal-500", "bg-teal-100 text-teal-800", "Route"),
-    "instrument": ("bg-emerald-500", "bg-emerald-100 text-emerald-800", "Instrument"),
-    "channel": ("bg-emerald-400", "bg-emerald-50 text-emerald-700", "Channel"),
-    "warning": ("bg-amber-600", "bg-amber-200 text-amber-900", "Warning"),
-    "file": ("bg-cyan-500", "bg-cyan-100 text-cyan-800", "File"),
-    "prompt": ("bg-pink-500", "bg-pink-100 text-pink-800", "Prompt"),
+    "session": ("bg-chart-1", "bg-chart-1/20 text-text", "Session"),
+    "run": ("bg-chart-1", "bg-chart-1/20 text-text", "Run"),
+    "test": ("bg-chart-2", "bg-chart-2/20 text-text", "Test"),
+    "site": ("bg-chart-8", "bg-chart-8/20 text-text", "Site"),
+    "sync": ("bg-chart-8", "bg-chart-8/20 text-text", "Sync"),
+    "route": ("bg-chart-7", "bg-chart-7/20 text-text", "Route"),
+    "instrument": ("bg-chart-3", "bg-chart-3/20 text-text", "Instrument"),
+    "channel": ("bg-chart-3", "bg-chart-3/20 text-text", "Channel"),
+    "warning": ("bg-warn", "bg-warn-soft text-warn", "Warning"),
+    "file": ("bg-chart-6", "bg-chart-6/20 text-text", "File"),
+    "prompt": ("bg-chart-5", "bg-chart-5/20 text-text", "Prompt"),
 }
 
 
 # An event of a category without a chip of its own.
-_OTHER_CATEGORY = ("bg-slate-400", "bg-slate-100 text-slate-600", "Other")
+_OTHER_CATEGORY = ("bg-skip", "bg-sunken text-muted", "Other")
+
+
+# The events of a test's steps and what they record share one chip.
+_TEST_THINGS = frozenset({"step", "steps", "vector", "measurement", "output"})
 
 
 def _category_for(event_type: str) -> str:
-    """Extract category from dotted event_type (e.g. 'test.measurement' → 'test')."""
-    return event_type.split(".")[0] if "." in event_type else event_type
+    """The chip of an event type (e.g. 'measurement.recorded' → 'test')."""
+    thing = event_type.split(".")[0]
+    return "test" if thing in _TEST_THINGS else thing
 
 
 def _detail_measurement(e: dict) -> str:
@@ -99,14 +104,14 @@ def _detail_stream_ended(e: dict) -> str:
 
 
 _DETAIL_FORMATTERS: dict[str, Callable[[dict], str]] = {
-    "test.measurement": _detail_measurement,
-    "test.observation": _detail_observation,
+    "measurement.recorded": _detail_measurement,
+    "output.recorded": _detail_observation,
     "instrument.read": _detail_read,
     "instrument.set": _detail_set,
     "session.started": _detail_session_started,
     "run.started": _detail_run_started,
-    "test.step_started": lambda e: e.get("step_name", ""),
-    "test.step_ended": _detail_step_ended,
+    "step.started": lambda e: e.get("step_name", ""),
+    "step.ended": _detail_step_ended,
     "run.ended": lambda e: e.get("outcome", ""),
     "channel.started": _detail_channel_started,
     "channel.ended": lambda e: f"{e.get('channel_id', '')} ({e.get('reason', '')})",
@@ -152,6 +157,8 @@ def create_event_timeline(
     Returns (container, unsubscribe) so the caller can stop updates.
     """
 
+    load_theme()
+
     # State
     all_events: list[dict] = []
     active_filters: set[str] = set(_CATEGORIES.keys())
@@ -170,19 +177,20 @@ def create_event_timeline(
                         if c in active_filters:
                             active_filters.discard(c)
                             chip_elements[c].classes(
-                                remove=b_cls, add="bg-slate-200 text-slate-400"
+                                remove=b_cls, add="bg-sunken text-muted opacity-60"
                             )
                         else:
                             active_filters.add(c)
                             chip_elements[c].classes(
-                                remove="bg-slate-200 text-slate-400", add=b_cls
+                                remove="bg-sunken text-muted opacity-60", add=b_cls
                             )
                         _rebuild_rows()
 
                     return toggle
 
                 btn = (
-                    ui.button(label, on_click=make_toggle(cat, badge_cls))
+                    ui.button(label, on_click=make_toggle(cat, badge_cls), color=None)
+                    .classes("testerkit-button")
                     .classes(f"text-xs px-2 py-0.5 rounded-full {badge_cls}")
                     .props("flat dense")
                 )
@@ -213,20 +221,20 @@ def create_event_timeline(
         with rows_container:
             with (
                 ui.expansion()
-                .classes("w-full border-b border-slate-100")
+                .classes("w-full border-b border-line")
                 .props("dense header-class='py-1 px-2'") as exp
             ):
                 with exp.add_slot("header"):
                     with ui.row().classes("items-center gap-2 w-full text-sm"):
                         ui.element("div").classes(f"w-2 h-2 rounded-full {dot_cls} flex-shrink-0")
                         ui.label(et).classes(f"px-1.5 py-0.5 rounded text-xs font-mono {badge_cls}")
-                        ui.label(rel).classes("text-xs text-slate-400 flex-shrink-0")
+                        ui.label(rel).classes("text-xs text-muted flex-shrink-0")
                         if scope is not None:
                             ui.label(site or "—").classes(
-                                "text-xs font-semibold text-slate-600 w-16 flex-shrink-0"
+                                "text-xs font-semibold text-muted w-16 flex-shrink-0"
                             )
                         if detail:
-                            ui.label(detail).classes("text-xs text-slate-600 truncate")
+                            ui.label(detail).classes("text-xs text-muted truncate")
                 ui.code(json.dumps(evt, indent=2, default=str)).classes("text-xs w-full")
 
     def _on_event(evt: dict) -> None:

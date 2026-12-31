@@ -8,11 +8,21 @@ markers, ``MeasurementLimitConfig`` policy resolution, and the
 from __future__ import annotations
 
 import textwrap
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
-from testerkit.execution._state import get_active_characteristic, get_active_connection
+from testerkit.config_errors import ConfigError
+from testerkit.execution._state import (
+    get_active_characteristic,
+    get_active_connection,
+    get_active_part_context,
+    set_active_part_context,
+)
 from testerkit.execution.connections import ConnectionIterator
+from testerkit.models.enums import MeasurementFunction
 from testerkit.models.test_config import FixtureConnection
 from tests.test_execution.test_sequence_run import write_default_profile
 
@@ -151,7 +161,7 @@ def test_connections_marker_iterates_and_stamps_pin(pytester: pytest.Pytester) -
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -173,7 +183,7 @@ def test_part_context_carries_the_selected_fixture(pytester: pytest.Pytester) ->
         )
     )
 
-    result = pytester.runpytest("--fixture=mini")
+    result = pytester.runpytest("--fixture-definition=mini")
 
     result.assert_outcomes(passed=1)
 
@@ -208,7 +218,7 @@ def test_characteristic_spec_derives_tolerance_limit(pytester: pytest.Pytester) 
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -243,7 +253,7 @@ def test_multi_pin_characteristic_iterates_all_connections(pytester: pytest.Pyte
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -273,7 +283,7 @@ def test_unused_listed_connections_warn(pytester: pytest.Pytester) -> None:
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
     result.stdout.fnmatch_lines(
         ["*The step lists connections: [[]vout_measure], but the test used none*"]
@@ -281,13 +291,17 @@ def test_unused_listed_connections_warn(pytester: pytest.Pytester) -> None:
 
 
 def test_no_markers_ctx_connections_is_empty(pytester: pytest.Pytester) -> None:
-    """Without spec/connections markers, a loop visits nothing; test runs normally."""
+    """Without spec/connections markers, there is nothing to visit; asking how many is an error."""
     pytester.makeini(_INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
             """
+            import pytest
+            from testerkit.config_errors import ConfigError
+
             def test_rail(context, verify):
-                assert len(context.connections) == 0
+                with pytest.raises(ConfigError):
+                    len(context.connections)
                 verify("v_rail", 3.30)
             """
         )
@@ -374,7 +388,7 @@ def test_multi_char_marker_iterates_union(pytester: pytest.Pytester) -> None:
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -413,7 +427,7 @@ def test_multi_char_default_iterator_stamps_per_connection_char(
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -452,75 +466,7 @@ def test_for_characteristic_narrows_and_pushes_active_char(
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
-    result.assert_outcomes(passed=1)
-
-
-def test_per_limit_char_not_in_marker_errors(pytester: pytest.Pytester) -> None:
-    """Limit names a char not in the marker's list → UsageError at fixture setup."""
-    pytester.makeini(_INI)
-    _write_two_char_part(pytester)
-    _write_fixture(pytester)
-    pytester.makepyfile(
-        test_seq=textwrap.dedent(
-            """
-            def test_rails(context, verify):
-                pass
-            """
-        )
-    )
-    write_default_profile(
-        pytester,
-        textwrap.dedent(
-            """
-            steps:
-              test_rails:
-                characteristics: [rail_3v3]
-                limits:
-                  i_idle: {characteristic: idle_current, tolerance_pct: 20}
-            """
-        ),
-    )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
-    result.stdout.fnmatch_lines(
-        ["*UsageError*idle_current*not declared in testerkit_characteristics*"]
-    )
-
-
-def test_marker_absent_scope_derived_from_limit_chars(
-    pytester: pytest.Pytester,
-) -> None:
-    """No ``characteristics:`` marker → scope is the union of per-limit chars."""
-    pytester.makeini(_INI)
-    _write_two_char_part(pytester)
-    _write_fixture(pytester)
-    pytester.makepyfile(
-        test_seq=textwrap.dedent(
-            """
-            def test_rails(context, verify):
-                # Marker is absent; limits self-declare via characteristic:.
-                assert sorted(context.characteristics) == ["idle_current", "rail_3v3"]
-                seen = []
-                for conn in context.connections:
-                    seen.append(conn.uut_pin)
-                # Order follows limit-listing order.
-                assert seen == ["TP_VOUT", "TP_VIN"]
-            """
-        )
-    )
-    write_default_profile(
-        pytester,
-        textwrap.dedent(
-            """
-            steps:
-              test_rails:
-                limits:
-                  v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
-                  i_idle: {characteristic: idle_current, tolerance_pct: 20}
-            """
-        ),
-    )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -556,7 +502,7 @@ def test_verify_explicit_characteristic_override(
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -593,7 +539,7 @@ def test_ctx_limits_for_characteristic_filter(pytester: pytest.Pytester) -> None
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -678,7 +624,7 @@ def test_per_function_matching_routes_to_correct_connection(
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -745,7 +691,7 @@ def test_function_unset_connection_is_fallback(
             """
         ),
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1)
 
 
@@ -781,14 +727,15 @@ def test_raising_inner_characteristic_loop_does_not_leak_into_next_test(
             """
         )
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1, failed=1)
 
 
 def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Pytester) -> None:
     """Limits on two characteristics: the plain loop stops, ``for_characteristic`` does not.
 
-    One run holds every case, and the run warns before the first step.
+    One run holds every case. Nothing warns before a loop is at a wrong pin: what a test does
+    with its connections is known only then (#365).
     """
     pytester.makeini(_INI)
     _write_two_char_part(pytester)
@@ -799,10 +746,13 @@ def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Py
             import pytest
             from testerkit.config_errors import ConfigError
 
-            pytestmark = pytest.mark.testerkit_limits(
-                v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2},
-                i_idle={"characteristic": "idle_current", "tolerance_pct": 20},
-            )
+            pytestmark = [
+                pytest.mark.testerkit_characteristics(["rail_3v3", "idle_current"]),
+                pytest.mark.testerkit_limits(
+                    v_rail={"characteristic": "rail_3v3", "tolerance_pct": 2},
+                    i_idle={"characteristic": "idle_current", "tolerance_pct": 20},
+                ),
+            ]
 
             @pytest.mark.parametrize("verb", ["verify", "measure"])
             def test_plain_loop(context, request, verb):
@@ -822,6 +772,10 @@ def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Py
                 for conn in context.connections.for_characteristic("idle_current"):
                     assert verify("i_idle", 0.05).uut_pin == "TP_VIN"
 
+            def test_by_name(context, verify):
+                context.connections["vout_measure"]
+                verify("v_rail", 3.3)
+
             def test_break_in_nested_loops(context, verify):
                 for _ in context.connections.for_characteristic("rail_3v3"):
                     for _ in context.connections.for_characteristic("idle_current"):
@@ -838,19 +792,9 @@ def test_a_check_is_not_taken_at_another_characteristics_pin(pytester: pytest.Py
             """
         )
     )
-    write_default_profile(
-        pytester,
-        textwrap.dedent(
-            """
-            steps:
-              test_own_pins:
-                characteristics: [rail_3v3, idle_current]
-            """
-        ),
-    )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
-    result.assert_outcomes(passed=6)
-    assert str(result.stdout).count("ConfigWarning: test_plain_loop, ") == 1
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
+    result.assert_outcomes(passed=7)
+    assert "a loop over" not in str(result.stdout)
 
 
 def test_a_pin_two_characteristics_share_is_visited_for_each(pytester: pytest.Pytester) -> None:
@@ -900,11 +844,11 @@ def test_a_pin_two_characteristics_share_is_visited_for_each(pytester: pytest.Py
             """
         )
     )
-    result = pytester.runpytest("-v", "--fixture=fixtures/mini.yaml")
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
     result.assert_outcomes(passed=1, failed=2)
     text = str(result.stdout)
     result.stdout.fnmatch_lines(["*test_shared FAILED*", "E *dropout*2.5*"])
-    assert "none is in this step for typo" in text
+    assert "characteristic 'typo' is not on part 'mini'" in text
 
 
 def test_every_loop_visits_every_connection() -> None:
@@ -934,3 +878,200 @@ def test_every_loop_visits_every_connection() -> None:
     assert seen == [(a, b) for a in ("vin", "vout") for b in ("vin", "vout")]
     assert get_active_connection() is None
     assert get_active_characteristic() is None
+
+
+def test_a_limit_only_judges(pytester: pytest.Pytester) -> None:
+    """A limit that names a characteristic adds no pins to a loop, and takes no instrument
+    (Y393): not from the module or a class, not from a profile."""
+    pytester.makeini(_INI)
+    _write_two_char_part(pytester)
+    _write_fixture(pytester)
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+            from testerkit.pytest_plugin.reservation import item_take
+
+            pytestmark = pytest.mark.testerkit_limits(
+                rail_3v3={"tolerance_pct": 2},
+                idle_current={"tolerance_pct": 20},
+            )
+
+            def test_lists_nothing(context, request, verify):
+                assert context.characteristics == ()
+                with pytest.raises(Exception, match="no connection to visit"):
+                    len(context.connections)
+                assert not item_take(request.node).roles
+                assert verify("rail_3v3", 3.3).characteristic == "rail_3v3"
+
+            @pytest.mark.testerkit_characteristics("rail_3v3")
+            def test_one_of_two_listed(context):
+                assert [c.uut_pin for c in context.connections] == ["TP_VOUT"]
+
+            class TestClass:
+                pytestmark = pytest.mark.testerkit_limits(i_idle={
+                    "characteristic": "idle_current", "tolerance_pct": 20})
+
+                @pytest.mark.testerkit_characteristics("rail_3v3")
+                def test_same_from_a_class(self, context):
+                    assert [c.uut_pin for c in context.connections] == ["TP_VOUT"]
+
+            def test_from_a_profile(context):
+                assert [c.uut_pin for c in context.connections] == ["TP_VOUT"]
+
+            def test_for_characteristic_without_a_list(context, verify):
+                for conn in context.connections.for_characteristic("idle_current"):
+                    assert conn.uut_pin == "TP_VIN"
+                    assert verify("idle_current", 0.05).characteristic == "idle_current"
+                for conn in context.connections.for_characteristic("rail_3v3"):
+                    assert conn.uut_pin == "TP_VOUT"
+
+            def test_unknown_characteristic(context):
+                context.connections.for_characteristic("rail_3v")
+            """
+        )
+    )
+    write_default_profile(
+        pytester,
+        textwrap.dedent(
+            """
+            steps:
+              test_from_a_profile:
+                characteristics: [rail_3v3]
+                limits:
+                  rail_3v3: null
+                  idle_current: {low: 0, high: 1, unit: A}
+                  v_other: {characteristic: idle_current, tolerance_pct: 20}
+            """
+        ),
+    )
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
+    result.assert_outcomes(passed=5, failed=1)
+    result.stdout.fnmatch_lines(["*'rail_3v' is not on part*", "*idle_current, rail_3v3*"])
+
+
+def test_a_tolerance_takes_its_own_name_and_never_a_siblings(pytester: pytest.Pytester) -> None:
+    """``name: {tolerance_pct: 2}`` under a characteristic's name is about that characteristic.
+    Under another name it takes the one the step lists or the loop names, else it is an error."""
+    pytester.makeini(_INI)
+    _write_two_char_part(pytester)
+    _write_fixture(pytester)
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+
+            pytestmark = pytest.mark.testerkit_limits(
+                rail_3v3={"tolerance_pct": 2},
+                v_other={"tolerance_pct": 2},
+            )
+
+            @pytest.mark.testerkit_characteristics("idle_current")
+            def test_own_name_beats_the_list(verify):
+                row = verify("rail_3v3", 3.3)
+                assert (row.characteristic, row.limit_nominal) == ("rail_3v3", 3.3)
+
+            @pytest.mark.testerkit_characteristics("rail_3v3")
+            def test_the_listed_one(verify):
+                assert verify("v_other", 3.3).characteristic == "rail_3v3"
+
+            def test_the_loops_one(context, verify):
+                for _ in context.connections.for_characteristic("rail_3v3"):
+                    assert verify("v_other", 3.3).characteristic == "rail_3v3"
+
+            @pytest.mark.testerkit_limits(
+                v_linked={"characteristic": "rail_3v3", "tolerance_pct": 2})
+            def test_not_a_siblings(verify):
+                verify("v_other", 3.3)
+            """
+        )
+    )
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
+    result.assert_outcomes(passed=3, failed=1)
+    result.stdout.fnmatch_lines(["*states a tolerance but no `nominal`*"])
+
+
+def test_a_loop_in_a_step_that_lists_nothing_says_what_to_add(pytester: pytest.Pytester) -> None:
+    pytester.makeini(_INI)
+    _write_two_char_part(pytester)
+    _write_fixture(pytester)
+    pytester.makepyfile(
+        test_seq=textwrap.dedent(
+            """
+            import pytest
+
+            @pytest.mark.testerkit_limits(rail_3v3={"tolerance_pct": 2})
+            def test_one_named(context):
+                for _ in context.connections:
+                    pass
+
+            @pytest.mark.testerkit_limits(v_in={"characteristic": "idle_current", "low": 0,
+                                                "high": 1, "unit": "A"})
+            def test_named_beside_numbers(context):
+                for _ in context.connections:
+                    pass
+
+            def test_none_named(context):
+                for _ in context.connections:
+                    pass
+            """
+        )
+    )
+    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
+    result.assert_outcomes(failed=3)
+    text = str(result.stdout)
+    assert "characteristics: [rail_3v3]" in text
+    assert 'for_characteristic("rail_3v3")' in text
+    assert "characteristics: [idle_current]" in text
+    assert "characteristics: [<name>]" in text and "idle_current, rail_3v3" in text
+
+
+@pytest.mark.parametrize("no_fixture_for", [(), ("rail_3v3",)], ids=["nothing", "no fixture"])
+@pytest.mark.parametrize(
+    "ask",
+    [iter, len, bool, lambda c: c.keys(), lambda c: c.values()],
+    ids=["loop", "len", "if", "keys", "values"],
+)
+def test_every_way_to_take_all_connections_is_an_error_where_a_loop_is(
+    ask: Callable[[ConnectionIterator], object], no_fixture_for: tuple[str, ...]
+) -> None:
+    """Else a test that takes them all checks nothing, and passes (Y233)."""
+    connections = ConnectionIterator([], no_fixture_for=no_fixture_for)
+    with pytest.raises(ConfigError):
+        ask(connections)
+
+
+@pytest.mark.parametrize(
+    ("listed", "visited"),
+    [(["vin_volt", "vin_amp"], ["vin_amp"]), (["vin_volt"], [])],
+    ids=["both meters", "voltmeter only"],
+)
+def test_for_characteristic_skips_a_listed_instrument_of_another_function(
+    listed: list[str], visited: list[str]
+) -> None:
+    """A current is not read with the voltmeter that is at the same pin; none left is an
+    error that names both (Y404)."""
+    current = SimpleNamespace(resolved_pins=["TP_VIN"], function=MeasurementFunction.DC_CURRENT)
+    part = SimpleNamespace(characteristics={"idle_current": current})
+    functions = {
+        "vin_volt": MeasurementFunction.DC_VOLTAGE,
+        "vin_amp": MeasurementFunction.DC_CURRENT,
+    }
+    connections = [
+        FixtureConnection(
+            name=name, instrument_role=name, uut_pin="TP_VIN", function=functions[name]
+        )
+        for name in listed
+    ]
+    before = get_active_part_context()
+    set_active_part_context(cast(Any, SimpleNamespace(part=part)))
+    try:
+        iterator = ConnectionIterator(connections, listed_connections=True)
+        if visited:
+            assert [c.name for c in iterator.for_characteristic("idle_current")] == visited
+        else:
+            said = "vin_volt measures dc_voltage, idle_current is dc_current"
+            with pytest.raises(ConfigError, match=said):
+                iterator.for_characteristic("idle_current")
+    finally:
+        set_active_part_context(before)

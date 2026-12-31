@@ -18,7 +18,7 @@ test_phase: development
 steps:
   rail:
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 5}
+      rail_3v3: {tolerance_pct: 5}
 ```
 
 It names a sequence, and changes the limit of its step `rail`. Everything it doesn't mention stays as in the sequence. A profile can't add steps or change their order.
@@ -37,7 +37,7 @@ steps:
     sweeps:
       - {vin: [4.5, 4.75, 5.0, 5.25, 5.5]}
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 10}
+      rail_3v3: {tolerance_pct: 10}
 ```
 
 The second has a tight limit, and is only for this bench and this fixture:
@@ -52,7 +52,7 @@ fixture: board_fixture
 steps:
   rail:
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
+      rail_3v3: {tolerance_pct: 2}
 ```
 
 ## Phase
@@ -88,11 +88,11 @@ The run doesn't start:
 
 ```text
 ERROR: phase 'production': the run does not start:
-  - mock instruments are on (mock_instruments in testerkit.yaml). Fix: turn them off for this run
-  - requirement 'files_committed' (built in): the test files are not committed: not in a git repository with a commit. Fix: commit them, or set `files_committed: false` under phases.production in testerkit.yaml
+  - policy 'require_real_hardware' (built in): mock instruments are on (mock_instruments in testerkit.yaml). Fix: turn them off for this run, or set `require_real_hardware: false` under phases.production in testerkit.yaml
+  - policy 'require_committed_files' (built in): the test files are not committed: not in a git repository with a commit. Fix: commit them, or set `require_committed_files: false` under phases.production in testerkit.yaml
 ```
 
-"Requirement" means a policy. A production result from a mock meter would say nothing about the board, so mocks run only in `development`. You fix both points in the next lesson.
+A production result from a mock meter would say nothing about the board, so production refuses mocks. You fix both points in the next lesson.
 
 ## Rehearsal
 
@@ -107,9 +107,9 @@ pytest -v --test-profile production --test-phase development
 ```text
 Measurements:
   i_in: 0.05 A [passed]  limit <= 0.1
-  v_rail: 3.31 V [passed]  limit 3.234 to 3.366  at vin=4.5
-  v_rail: 3.31 V [passed]  limit 3.234 to 3.366  at vin=5
-  v_rail: 3.31 V [passed]  limit 3.234 to 3.366  at vin=5.5
+  rail_3v3: 3.31 V [passed]  limit 3.234 to 3.366  at vin=4.5
+  rail_3v3: 3.31 V [passed]  limit 3.234 to 3.366  at vin=5
+  rail_3v3: 3.31 V [passed]  limit 3.234 to 3.366  at vin=5.5
 ```
 
 The same option runs the five voltages of `characterization`.

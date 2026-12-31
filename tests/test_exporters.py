@@ -509,56 +509,8 @@ class TestInstrumentStructKeys:
         assert set(records[0].keys()) == set(INSTRUMENT_STRUCT_FIELDS)
 
 
-class TestReconstructTestRun:
-    """Roundtrip: build TestRun → save to Parquet → reconstruct → compare."""
-
-    def test_roundtrip(self, sample_test_run: TestRun, tmp_path: Path):
-        from testerkit.data.backends.parquet import ParquetBackend, reconstruct_test_run_from_file
-
-        backend = ParquetBackend(data_dir=tmp_path)
-        pq_file = backend.save_test_run(sample_test_run)
-
-        rebuilt = reconstruct_test_run_from_file(pq_file)
-
-        # Compare key fields
-        assert rebuilt.id == sample_test_run.id
-        assert rebuilt.uut.serial == sample_test_run.uut.serial
-        assert rebuilt.station_definition == sample_test_run.station_definition
-        assert rebuilt.outcome == sample_test_run.outcome
-        assert len(rebuilt.steps) == len(sample_test_run.steps)
-
-        orig_step = sample_test_run.steps[0]
-        rebuilt_step = rebuilt.steps[0]
-        assert rebuilt_step.name == orig_step.name
-        assert len(rebuilt_step.vectors) == len(orig_step.vectors)
-
-        orig_vec = orig_step.vectors[0]
-        rebuilt_vec = rebuilt_step.vectors[0]
-        assert len(rebuilt_vec.measurements) == len(orig_vec.measurements)
-
-        for orig_m, rebuilt_m in zip(orig_vec.measurements, rebuilt_vec.measurements):
-            assert rebuilt_m.name == orig_m.name
-            assert rebuilt_m.value == orig_m.value
-            assert rebuilt_m.unit == orig_m.unit
-            assert rebuilt_m.outcome == orig_m.outcome
-            assert rebuilt_m.limit_low == orig_m.limit_low
-            assert rebuilt_m.limit_high == orig_m.limit_high
-
-    def test_roundtrip_instrument_records(self, sample_test_run: TestRun, tmp_path: Path):
-        """instrument_records survives Parquet save → reconstruct."""
-        from testerkit.data.backends.parquet import ParquetBackend, reconstruct_test_run_from_file
-
-        backend = ParquetBackend(data_dir=tmp_path)
-        pq_file = backend.save_test_run(sample_test_run)
-        rebuilt = reconstruct_test_run_from_file(pq_file)
-
-        step = rebuilt.steps[0]
-        assert step.instrument_records is not None
-        assert len(step.instrument_records) == 1
-        rec = step.instrument_records[0]
-        assert rec["role"] == "DMM_01"
-        assert rec["resource_name"] == "TCPIP::192.168.1.10"
-        assert rec["driver"] == "Keysight34465A"
+class TestCsvRunColumns:
+    """A run's own inputs reach the CSV file."""
 
     def test_csv_subscriber_includes_run_columns(self, sample_test_run: TestRun, tmp_path: Path):
         """CSV subscriber includes run_input_* columns from RunEnded."""

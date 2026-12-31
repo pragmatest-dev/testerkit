@@ -67,7 +67,7 @@ UserWarning: dmm: could not query instrument identity, so the declared model / s
 
 You get the first part of the warning alone if the driver reports nothing, or if the instrument doesn't answer `*IDN?`.
 
-**After this warning, the run can be using the wrong instrument.** No phase refuses it by default. A phase that turns on [`instruments_in_calibration`](calibration.md#phase-policy) refuses it if no serial number is known either. [Bring a driver](bring-a-driver.md#identity-methods) shows how to make a driver report its identity.
+**After this warning, the run can be using the wrong instrument.** No phase refuses it by default. A phase that turns on [`require_calibration`](calibration.md#phase-policy) refuses it if no serial number is known either. [Bring a driver](bring-a-driver.md#identity-methods) shows how to make a driver report its identity.
 
 ## Pinned serial
 

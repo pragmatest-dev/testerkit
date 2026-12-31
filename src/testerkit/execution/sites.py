@@ -119,7 +119,7 @@ def format_known_sites(sites: list[ResolvedSite]) -> str:
 
     Bare (unnamed) sites render as a bracketed index (``[1]``); named
     sites render by name. Shared by every caller that needs to tell an
-    operator which ``--site`` / ``--uut-serials`` tokens are valid. An
+    operator which ``--site`` / ``--uut-serial-numbers`` tokens are valid. An
     empty ``sites`` list (no fixture loaded, or a name token resolved
     against zero sites) renders a dedicated message instead of an empty
     string, so callers don't produce a confusing "(known: )." tail.
@@ -130,12 +130,12 @@ def format_known_sites(sites: list[ResolvedSite]) -> str:
 
 
 def resolve_site_token(token: str, sites: list[ResolvedSite]) -> int:
-    """Resolve a ``--site`` / ``--uut-serials`` key token to a concrete site_index.
+    """Resolve a ``--site`` / ``--uut-serial-numbers`` key token to a concrete site_index.
 
     ``token`` is tried as a decimal ``site_index`` first; if that
     fails, it's matched against ``sites`` by name. The single resolver
     behind both the CLI ``--site`` flag (``hooks._resolve_and_install_site``)
-    and ``--uut-serials`` keyed parsing (``CLIUUTProvider.parse_serials``).
+    and ``--uut-serial-numbers`` keyed parsing (``CLIUUTProvider.parse_serials``).
 
     Integer tokens are validated against ``sites`` only when ``sites``
     is non-empty — bringup / single-site runs (no multi-site fixture

@@ -37,6 +37,8 @@ from testerkit.data.channels.models import (
     sample_schema,
     stream_key,
 )
+from testerkit.data.index_wait import read_status, wait_until_built
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 
 def _subscribe_ticket(
@@ -49,11 +51,11 @@ def _subscribe_ticket(
     broadcast). The ``"*"`` wildcard subscribes to every channel: it sends NO
     ``channel_id`` predicate (empty filter = all rows). ``LATEST`` adds
     ``&conflate=latest`` (the gauge that keeps the newest batch of each stream). A *wiring*
-    filter's ``site`` rides as a ``site=`` predicate (the live rows carry their site).
+    filter's ``site_index`` rides as a predicate (the live rows carry their site's number).
     """
     parts = [] if channel_id == "*" else [f"channel_id={quote(channel_id)}"]
-    if wiring is not None and wiring.site is not None:
-        parts.append(f"site={quote(wiring.site)}")
+    if wiring is not None and wiring.site_index is not None:
+        parts.append(f"site_index={wiring.site_index}")
     if policy is SubscribePolicy.LATEST:
         parts.append("conflate=latest")
     return flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__SUBSCRIBE__\0{'&'.join(parts)}".encode())
@@ -116,6 +118,7 @@ class ChannelClient:
     def __init__(self, location: str = "grpc://localhost:8815") -> None:
         self._location = location
         self._client = flight.connect(location)
+        self._built = False  # whether the service's index was found built
         self._readers: list[tuple[Callable[[], None], threading.Thread]] = []
         self._stop = threading.Event()
         # Per-channel monotonic write position — this remote producer stamps
@@ -123,14 +126,24 @@ class ChannelClient:
         # carries it unchanged into both the relayed live batch and the index.
         self._channel_seq: dict[str, itertools.count] = {}
 
+    def _wait_for_index(self) -> None:
+        """Wait, as the caller's policy says, until the service's index is built."""
+        if not self._built:
+            self._built = wait_until_built(lambda: read_status(self._client), "channels")
+
+    def index_built(self) -> bool:
+        """Whether the service's index is built. Never waits."""
+        return read_status(self._client).built
+
+    @renamed_keywords({"source": "driver_method", "sample_interval": "sample_interval_seconds"})
     def write(
         self,
         channel_id: str,
         value: object,
         *,
-        source: str = "remote",
+        driver_method: str = "",
         unit: str | None = None,
-        sample_interval: float | None = None,
+        sample_interval_seconds: float | None = None,
         sampled_at: datetime | None = None,
         session_id: str | None = None,
     ) -> None:
@@ -139,7 +152,7 @@ class ChannelClient:
         ``sampled_at`` (build item 11) is the optional hardware-side
         acquisition timestamp; ``None`` when the remote producer
         doesn't know. ``session_id`` attributes the sample to a session
-        in the daemon's index; ``None`` for sessionless writes.
+        in the service's index; ``None`` for sessionless writes.
         """
         value_str = encode_value(value)
         seq = next(self._channel_seq.setdefault(channel_id, itertools.count()))
@@ -150,13 +163,13 @@ class ChannelClient:
                 "received_at": [datetime.now(UTC)],
                 "sampled_at": [sampled_at],
                 "value": [value_str],
-                "source_method": [source],
+                "driver_method": [driver_method],
                 "unit": [unit or ""],
-                "sample_interval": [sample_interval],
+                "sample_interval_seconds": [sample_interval_seconds],
                 "session_id": [session_id],
                 "sample_offset": [seq],
                 "wiring": [""],  # a remote producer writes the unwired stream
-                "site": [""],
+                "site_index": [None],
             },
             schema=schema,
         )
@@ -177,6 +190,7 @@ class ChannelClient:
             wiring.instrument_role is None
             and wiring.instrument_channel is None
             and wiring.uut_pin is None
+            and wiring.site is None
         ):
             return callback
         gate = _StreamGate(self, wiring, kind)
@@ -230,7 +244,7 @@ class ChannelClient:
     ) -> Callable[[], None]:
         """Subscribe to live channel data as whole (coalesced) batches.
 
-        Each batch the daemon yields is handed to ``callback`` once — the
+        Each batch the service yields is handed to ``callback`` once — the
         consumer decodes N rows columnar instead of paying a per-sample
         callback. Spawns a reader thread; returns an unsubscribe callable.
         """
@@ -302,6 +316,7 @@ class ChannelClient:
         # ``channels\0<channel_id>?params`` routes to the query-hook verb.
         payload = channel_id + "?" + "&".join(params)
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())
+        self._wait_for_index()
         try:
             return self._client.do_get(ticket, options=call_options()).read_all()
         except flight.FlightServerError as exc:
@@ -311,12 +326,13 @@ class ChannelClient:
             raise
 
     def channel_registry(self) -> pa.Table:
-        """Fetch the daemon's registry rows: one version row per stream (a channel
+        """Fetch the service's registry rows: one version row per stream (a channel
         name plus its wiring) per session, with ``last_updated``.
 
         Unlike :meth:`channels` (one current descriptor per stream), this returns
         every session's row — for liveness/discovery.
         """
+        self._wait_for_index()
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__registry__".encode())
         reader = self._client.do_get(ticket, options=call_options())
         return reader.read_all()
@@ -331,10 +347,11 @@ class ChannelClient:
                     row["instrument_role"],
                     row["instrument_channel"],
                     row["uut_pin"],
+                    row["site_index"],
                     row["site"],
                 ),
                 channel_kind(row["value_type"]),
-                row["last_updated"] or row["first_seen"],
+                row["last_updated"] or row["first_seen_at"],
             )
             for row in self.channel_registry().to_pylist()
         ]
@@ -344,9 +361,10 @@ class ChannelClient:
         a name read through several wirings is listed once per wiring, and a stream that
         sessions wrote with several kinds once per kind (the newest session's descriptor).
 
-        The daemon serves the full ``ChannelDescriptor`` (unit, role, wiring, …) as a
+        The service serves the full ``ChannelDescriptor`` (unit, role, wiring, …) as a
         JSON row per stream over the ``__channels__`` enumeration verb.
         """
+        self._wait_for_index()
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__channels__".encode())
         table = self._client.do_get(ticket, options=call_options()).read_all()
         return [

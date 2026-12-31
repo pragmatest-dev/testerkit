@@ -34,17 +34,15 @@ from testerkit.execution._state import (
     get_active_profile,
     get_active_profile_name,
     get_current_site_index,
-    get_current_site_name,
 )
 from testerkit.execution.inline import (
     inline_sequence_path,
 )
 from testerkit.execution.phase_policy import (
     PhaseRules,
-    RequirementInForce,
-    check_phase_name,
+    PolicyInForce,
+    policies_for,
     rehearsal_line,
-    requirements_for,
 )
 from testerkit.execution.profile_steps import check_needs_no_sequence
 from testerkit.execution.profiles import (
@@ -54,7 +52,6 @@ from testerkit.execution.profiles import (
 )
 from testerkit.execution.sequence import sequences_run
 from testerkit.execution.site_runner import is_worker_mode
-from testerkit.execution.sites import site_label
 from testerkit.execution.value_sources import SourceWord
 from testerkit.models.asset import Asset
 from testerkit.models.names_and_units import find_project_root, project_folder
@@ -67,7 +64,7 @@ from testerkit.prompts import (
     UnansweredInCIError,
     ask,
 )
-from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS
+from testerkit.prompts.core import TESTERKIT_USE_AUTO_ANSWERS, answered_by
 from testerkit.pytest_plugin.markers import field_markers
 from testerkit.pytest_plugin.pytest_internals import testerkit_fixtures
 from testerkit.store import (
@@ -104,6 +101,11 @@ STEP_VECTOR: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 STEP_PARAMS: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
 # The values that replace a swept name in every vector of a step that walks `vectors`.
 STEP_PINNED: pytest.StashKey[dict[str, Any]] = pytest.StashKey()
+# The names a sequence step's YAML gives values to: its ``params:`` and ``sweeps:``.
+YAML_NAMES: pytest.StashKey[set[str]] = pytest.StashKey()
+# The names a profile's ``sweeps:`` give a plain test, by function name, on the node it hangs
+# under.
+PROFILE_SWEPT: pytest.StashKey[dict[str, set[str]]] = pytest.StashKey()
 # The markers a sequence step's test inherits from its module and class (outermost first).
 # They sit after the function's own on the item.
 STEP_INHERITED_MARKS: pytest.StashKey[list[pytest.Mark]] = pytest.StashKey()
@@ -130,12 +132,12 @@ class AnswerRef:
     instance: tuple[int, ...]
 
 
-_answers_var: ContextVar[dict[tuple[str, tuple[int, ...]], Any] | None] = ContextVar(
+_answers_var: ContextVar[dict[tuple[str, tuple[int, ...]], tuple[Any, str]] | None] = ContextVar(
     "_answers_var", default=None
 )
 
 
-def get_answers() -> dict[tuple[str, tuple[int, ...]], Any]:
+def get_answers() -> dict[tuple[str, tuple[int, ...]], tuple[Any, str]]:
     """The answers prompt steps gave so far in this run."""
     answers = _answers_var.get()
     if answers is None:
@@ -145,8 +147,9 @@ def get_answers() -> dict[tuple[str, tuple[int, ...]], Any]:
 
 
 def store_answer(key: str, instance: tuple[int, ...], value: Any) -> None:
-    """Keep a prompt step's answer for the steps that take ``{output: <step>}``."""
-    get_answers()[(key, instance)] = value
+    """Keep a prompt step's answer for the steps that take ``{output: <step>}``, with who
+    gave it."""
+    get_answers()[(key, instance)] = (value, answered_by())
 
 
 def clear_answers() -> None:
@@ -168,7 +171,7 @@ def resolve_answers(params: Mapping[str, Any], *, missing_ok: bool = False) -> d
                 if missing_ok:
                     continue
                 raise RuntimeError(f"no answer from prompt step {value.key!r} to hand on")
-            value = answers[(value.key, value.instance)]
+            value, _source = answers[(value.key, value.instance)]
         resolved[name] = value
     return resolved
 
@@ -182,14 +185,43 @@ def item_vector_params(item: pytest.Item) -> dict[str, Any]:
 
 def item_conditions(item: pytest.Item) -> dict[str, Any]:
     """The values the item's test gets: the sequence's sweep values, under the step's own
-    params, under the step's vector. A param that sets a name the sequence sweeps wins."""
+    params, under the step's vector. A param that sets a name the sequence sweeps wins. Without
+    a sequence, they are its sweep values and what ``testerkit_params`` gives it."""
     callspec = getattr(item, "callspec", None)
+    function = getattr(item, "function", None)
     return {
         **(dict(callspec.params) if callspec is not None else {}),
+        **getattr(function, "testerkit_marker_params", {}),
         **item.stash.get(STEP_OUTER, {}),
         **resolve_answers(item.stash.get(STEP_PARAMS, {}), missing_ok=True),
         **item.stash.get(STEP_VECTOR, {}),
     }
+
+
+def item_value_sources(item: pytest.Item) -> dict[str, str]:
+    """By name, who gave each of :func:`item_conditions` that the test's Python did not (Y280):
+    ``config`` for a ``params:`` or ``sweeps:`` of a sequence or profile, and for an
+    ``{output:}`` whoever answered the prompt."""
+    names = yaml_names(item) | item.stash.get(STEP_OUTER, {}).keys()
+    conditions = item_conditions(item)
+    sources = {name: "config" for name in conditions if name in names}
+    answers = get_answers()
+    swept = item.stash.get(STEP_VECTOR, {})
+    for name, value in item.stash.get(STEP_PARAMS, {}).items():
+        if isinstance(value, AnswerRef) and name in conditions and name not in swept:
+            sources[name] = answers[(value.key, value.instance)][1]
+    return sources
+
+
+def yaml_names(item: pytest.Item) -> set[str]:
+    """The names a YAML file gives values to for this test: a sequence step's ``params:`` and
+    ``sweeps:``, or the ``sweeps:`` of a profile for a plain test."""
+    own = item.stash.get(YAML_NAMES, None)
+    if own is not None:
+        return own
+    parent = item.parent
+    swept = parent.stash.get(PROFILE_SWEPT, {}) if parent is not None else {}
+    return swept.get(getattr(item, "originalname", item.name), set())
 
 
 def config_search_roots(config) -> list[Path]:
@@ -230,7 +262,7 @@ def find_yaml_in_subdir(config, subdir: str, filename: str) -> Path | None:
 def is_yaml_path(value: str) -> bool:
     """Return True if ``value`` looks like a path to a YAML file.
 
-    Used by the unified ``--station`` / ``--fixture``
+    Used by the unified ``--station-definition`` / ``--fixture-definition``
     flags to dispatch between "look up ``<subdir>/<id>.yaml``" and "use
     this string as a path verbatim." A real ID never contains ``/`` or
     a ``.yaml`` / ``.yml`` extension, so the heuristic is safe.
@@ -263,7 +295,7 @@ def resolve_id_or_path(config, value: str, subdir: str) -> Path | None:
     finds nothing.
     """
     if is_yaml_path(value):
-        _refuse_other_project(f"--{subdir.removesuffix('s')}", Path(value))
+        _refuse_other_project(f"--{subdir.removesuffix('s')}-definition", Path(value))
         return Path(value)
     return find_yaml_in_subdir(config, subdir, f"{value}.yaml")
 
@@ -301,8 +333,8 @@ def select_station(config) -> tuple[Path, str] | None:
     The rules are :func:`testerkit.copies.choose_station`, shared with ``station check``
     (first match wins), Y64, Y96:
 
-    1. ``--station-serial <serial>`` — the station asset with that serial and its definition.
-    2. ``--station <id-or-path>`` — an id looks up ``stations/<id>.yaml``; a path
+    1. ``--station-serial-number <serial>`` — the station asset with that serial and its definition.
+    2. ``--station-definition <id-or-path>`` — an id looks up ``stations/<id>.yaml``; a path
        (containing ``/`` or ending in ``.yaml``/``.yml``) is used as-is. A station asset
        naming this machine and that station still lays its facts over it.
     3. A station asset naming this machine's hostname, then a station file's ``hostname:``.
@@ -314,7 +346,7 @@ def select_station(config) -> tuple[Path, str] | None:
     A name, serial or ``default_station`` matching nothing, and any ambiguity, is a
     :class:`ConfigError` (an explicit choice never falls back, a clash never picks one).
 
-    The second item is the reason: ``--station``, ``--station-serial``,
+    The second item is the reason: ``--station-definition``, ``--station-serial-number``,
     ``hostname <host>[, asset <id>]``, ``default_station`` or ``the only station definition``.
     """
     stash = getattr(config, "stash", None)
@@ -363,8 +395,8 @@ def _choose_station(config) -> tuple[tuple[Path, str] | None, StationCopy]:
     choice = choose_station(
         _station_files(config),
         lambda value: resolve_id_or_path(config, value, "stations"),
-        name=config.getoption("--station"),
-        serial=config.getoption("--station-serial"),
+        name=config.getoption("--station-definition"),
+        serial=config.getoption("--station-serial-number"),
         assets=_run_assets(config),
     )
     if choice is None:
@@ -899,9 +931,9 @@ def find_fixture_file(config) -> Path | None:
 
 
 def _explicit_fixture(config) -> tuple[Path, str] | None:
-    """The fixture named by ``--fixture``, the profile or ``default_fixture`` (Y96).
+    """The fixture named by ``--fixture-definition``, the profile or ``default_fixture`` (Y96).
 
-    1. ``--fixture <id-or-path>`` — an id looks up ``fixtures/<id>.yaml``; a path
+    1. ``--fixture-definition <id-or-path>`` — an id looks up ``fixtures/<id>.yaml``; a path
        (containing ``/`` or ending in ``.yaml``/``.yml``) is used as-is.
     2. The active profile's ``fixture:``.
     3. ``ProjectConfig.default_fixture``.
@@ -909,16 +941,16 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     A name that matches no file is a :class:`ConfigError`: an explicit choice that
     matches nothing never falls back. ``None`` when none of the three is set.
 
-    When ``--fixture <X>`` is passed and the active profile declares ``fixture: <Y>``
+    When ``--fixture-definition <X>`` is passed and the active profile declares ``fixture: <Y>``
     with ``Y != X``, the CLI wins with a warning.
     """
-    cli_fixture = config.getoption("--fixture")
+    cli_fixture = config.getoption("--fixture-definition")
     profile = get_active_profile()
     profile_fixture = profile.fixture if profile is not None else None
 
     if cli_fixture and profile_fixture and cli_fixture != profile_fixture:
         warn(
-            f"--fixture={cli_fixture!r} overrides active profile's "
+            f"--fixture-definition={cli_fixture!r} overrides active profile's "
             f"fixture={profile_fixture!r}. CLI wins (explicit beats "
             "declarative).",
             stacklevel=2,
@@ -927,8 +959,10 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
     if cli_fixture:
         match = resolve_id_or_path(config, cli_fixture, "fixtures")
         if match is None:
-            raise no_such_fixture("--fixture", cli_fixture, _kind_files(config, "fixtures"))
-        return match, "--fixture"
+            raise no_such_fixture(
+                "--fixture-definition", cli_fixture, _kind_files(config, "fixtures")
+            )
+        return match, "--fixture-definition"
 
     if profile_fixture:
         match = find_yaml_in_subdir(config, "fixtures", f"{profile_fixture}.yaml")
@@ -950,14 +984,14 @@ def _explicit_fixture(config) -> tuple[Path, str] | None:
 
 
 def given_fixture_serial(config) -> str | None:
-    """The serial ``--fixture-serial`` or ``TESTERKIT_FIXTURE_SERIAL`` gives, stripped; one of
-    only spaces is none, as a UUT serial is."""
-    flag = (config.getoption("--fixture-serial") or "").strip()
-    return flag or os.environ.get("TESTERKIT_FIXTURE_SERIAL", "").strip() or None
+    """The serial ``--fixture-serial-number`` or ``TESTERKIT_FIXTURE_SERIAL_NUMBER`` gives,
+    stripped; one of only spaces is none, as a UUT serial is."""
+    flag = (config.getoption("--fixture-serial-number") or "").strip()
+    return flag or os.environ.get("TESTERKIT_FIXTURE_SERIAL_NUMBER", "").strip() or None
 
 
 def select_fixture_copy(config) -> FixtureCopy:
-    """The fixture copy named by ``--fixture-serial`` (or ``TESTERKIT_FIXTURE_SERIAL``).
+    """The fixture copy that ``--fixture-serial-number`` (or its environment variable) names.
 
     The serial must belong to an asset of the chosen fixture definition or of one it builds
     on; an asset of another definition is an error naming both. A serial no asset has is a
@@ -1030,7 +1064,7 @@ def decide_implicit_fixture(config, items: list[pytest.Item]) -> tuple[Path, str
                 f"the station (fixtures found: "
                 f"{'; '.join(f'{name}: {why}' for name, why in rejected) or 'none'})"
             ),
-            fix="pass --fixture <id>, set default_fixture in testerkit.yaml, or add "
+            fix="pass --fixture-definition <id>, set default_fixture in testerkit.yaml, or add "
             "a fixture that wires this part to this station",
         )
     if stash is not None:
@@ -1079,7 +1113,7 @@ def role_not_chosen(role: str, owners: list[str]) -> ConfigError:
         problem=(
             f"role {role!r} belongs to fixture {', '.join(owners)}, which this run did not choose"
         ),
-        fix=f"pass --fixture {owners[0]}, or set default_fixture in testerkit.yaml",
+        fix=f"pass --fixture-definition {owners[0]}, or set default_fixture in testerkit.yaml",
     )
 
 
@@ -1116,17 +1150,15 @@ def _fitting_fixtures(config) -> tuple[list[Path], list[tuple[str, str]]]:
 
 
 def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
-    """Several fixtures fit: ``development`` and headless runs stop; an operator is asked."""
+    """Several fixtures fit: an operator is asked, and a run that nobody can answer stops."""
     names = ", ".join(path.stem for path in fitting)
     error = ConfigError(
         field="fixture",
         problem=f"more than one fixture fits this part and station: {names}",
-        fix="pass --fixture <id>, or set default_fixture in testerkit.yaml",
+        fix="pass --fixture-definition <id>, or set default_fixture in testerkit.yaml",
     )
     if config.getoption("--collect-only", default=False):
         return None
-    if phase_rules(config).phase == DEVELOPMENT:
-        raise error
     try:
         answer = ask(
             PromptConfig(
@@ -1142,7 +1174,7 @@ def _pick_among(config, fitting: list[Path]) -> tuple[Path, str] | None:
                 "'Which fixture is on the bench?' is asked: CI is set, so nothing would answer it"
             ),
             fix=(
-                "pass --fixture <id>, or set default_fixture in testerkit.yaml "
+                "pass --fixture-definition <id>, or set default_fixture in testerkit.yaml "
                 f"({TESTERKIT_USE_AUTO_ANSWERS} never answers this)"
             ),
         ) from exc
@@ -1284,7 +1316,7 @@ def requested_test_phase(config: pytest.Config) -> str | None:
                 f"which sets test_phase {chosen!r}"
             ),
             fix=f"{stop} (the profile picks the phase), give --test-phase development "
-            "to run it without the phase's rules, or pick another profile",
+            "to run it without the phase's policies, or pick another profile",
         )
     return chosen
 
@@ -1300,7 +1332,6 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
     phase = requested or DEVELOPMENT
     project = config.stash.get(PROJECT_KEY, None) or load_project_defaults()
     file = config.stash.get(PROJECT_FILE_KEY, None)
-    check_phase_name(phase, project)
     run_rehearsal = bool(config.getoption("--rehearse", default=False))
     if run_rehearsal:
         if typed_option(config, "--rehearse") is None:
@@ -1312,7 +1343,7 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
         if typed_option(config, "--test-phase") == DEVELOPMENT:
             raise ConfigError(
                 field="--rehearse",
-                problem="--rehearse enforces a phase's rules and --test-phase development "
+                problem="--rehearse enforces a phase's policies and --test-phase development "
                 "drops them",
                 fix="give one of them",
             )
@@ -1326,7 +1357,7 @@ def _decide_phase_rules(config: pytest.Config) -> PhaseRules:
         requested=requested,
         phase=phase,
         run_rehearsal=run_rehearsal,
-        requirements=requirements_for(phase, project, file),
+        requirements=policies_for(phase, project, file),
     )
 
 
@@ -1425,27 +1456,22 @@ def is_xdist_worker_of_launched_session(config: pytest.Config) -> bool:
     return hasattr(config, "workerinput") and bool(os.environ.get("_TESTERKIT_SESSION_ID"))
 
 
-def stream_site(config: pytest.Config | None = None) -> str:
-    """The site this process's channel streams carry (Y218 (104), (106)): the site's name when
-    the fixture names its sites, else its index, in a multi-site launch's worker and in a
-    single-process run that selects one site (``--site=N``, given as *config*); ``""`` in every
-    other process (plain pytest, a single-site run, an interactive ``connect()`` session)."""
+def stream_site_index(config: pytest.Config | None = None) -> int | None:
+    """The number of the site that this process's channel streams carry (Y218 (104), (106)): in
+    a multi-site launch's worker and in a single-process run that selects one site
+    (``--site=N``, given as *config*); ``None`` in every other process (plain pytest, a single-site
+    run, an interactive ``connect()`` session)."""
     selected = config is not None and bool(config.getoption("--site", default=None))
     if not (is_multi_site_worker() or selected):
-        return ""
-    return site_label(get_current_site_name(), get_current_site_index())
+        return None
+    return get_current_site_index()
 
 
 def identity_prompts_allowed(config: pytest.Config) -> bool:
-    """Whether a missing identity value may be asked for: not a collect-only run, not a
-    site worker (its orchestrator already asked), and not ``development``, which never
-    prompts for the serial, part number or revision. A required input its phase names is
-    asked in every phase, ``development`` included; this gate does not cover it."""
-    return (
-        not config.getoption("--collect-only", default=False)
-        and not is_worker_mode()
-        and phase_rules(config).phase != DEVELOPMENT
-    )
+    """Whether a missing identity value may be asked for: not a collect-only run, and not a
+    site worker (its orchestrator already asked). A serial is asked only where a policy
+    requires it; a part number or revision whenever there are several to choose from."""
+    return not config.getoption("--collect-only", default=False) and not is_worker_mode()
 
 
 def ask_identity(
@@ -1453,7 +1479,7 @@ def ask_identity(
     message: str,
     *,
     given_by: str,
-    requirement: RequirementInForce | None = None,
+    requirement: PolicyInForce | None = None,
     choices: list[str] | None = None,
     field: str | None = None,
 ) -> str | None:
@@ -1483,6 +1509,6 @@ def ask_identity(
         ) from exc
     except PromptStoppedError:
         raise
-    except PromptUnavailableError:
+    except (PromptUnavailableError, ConfigError):  # auto answers have none for this
         return None
     return str(answer).strip() if answer is not None else None

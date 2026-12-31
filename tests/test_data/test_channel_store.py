@@ -57,7 +57,7 @@ class TestScalarChannel:
         """P2b: a never-opened store opens on first write; open() is idempotent."""
         store = ChannelStore(tmp_path, uuid4())  # constructed, NOT opened
         assert store._opened is False
-        store.write("dmm.dc_voltage", 3.3, source="measure")  # first write opens it
+        store.write("dmm.dc_voltage", 3.3, driver_method="measure")  # first write opens it
         assert store._opened is True
         store.open()  # idempotent — no re-init, no error
         store.close()
@@ -65,8 +65,8 @@ class TestScalarChannel:
 
     def test_writes_arrow_ipc_on_close(self, tmp_path: Path):
         store = _make_store(tmp_path)
-        store.write("dmm.dc_voltage", 3.3, source="measure_dc_voltage")
-        store.write("dmm.dc_voltage", 3.4, source="measure_dc_voltage")
+        store.write("dmm.dc_voltage", 3.3, driver_method="measure_dc_voltage")
+        store.write("dmm.dc_voltage", 3.4, driver_method="measure_dc_voltage")
         store.close()
 
         arrow_files = list((tmp_path / "channels").glob("*/*.arrow"))
@@ -90,14 +90,14 @@ class TestScalarChannel:
 
     def test_set_value_stored(self, tmp_path: Path):
         store = _make_store(tmp_path)
-        store.write("psu.voltage", 12.0, source="set_voltage")
+        store.write("psu.voltage", 12.0, driver_method="set_voltage")
         store.close()
 
         arrow_files = list((tmp_path / "channels").glob("*/*.arrow"))
         reader = ipc.open_stream(pa.OSFile(str(arrow_files[0]), "rb"))
         table = reader.read_all()
         assert table.column("value")[0].as_py() == 12.0
-        assert table.column("source_method")[0].as_py() == "set_voltage"
+        assert table.column("driver_method")[0].as_py() == "set_voltage"
 
 
 class TestArrayChannel:
@@ -105,7 +105,7 @@ class TestArrayChannel:
         store = _make_store(tmp_path)
         # Legacy waveform tuple: ([samples], dt) → normalized to dict
         waveform = ([1.0, 2.0, 3.0, 4.0], 1e-5)
-        store.write("scope.waveform", waveform, source="get_waveform")
+        store.write("scope.waveform", waveform, driver_method="get_waveform")
         store.close()
 
         arrow_files = list((tmp_path / "channels").glob("*/*.arrow"))
@@ -113,11 +113,11 @@ class TestArrayChannel:
         reader = ipc.open_stream(pa.OSFile(str(arrow_files[0]), "rb"))
         table = reader.read_all()
         # Post-C3a-pre: array payload lives in the ``value`` column
-        # (uniform with scalar rows). ``sample_interval`` distinguishes
+        # (uniform with scalar rows). ``sample_interval_seconds`` distinguishes
         # array-shape rows from scalar-shape rows.
         assert "value" in table.schema.names
         assert table.column("value")[0].as_py() == [1.0, 2.0, 3.0, 4.0]
-        assert table.column("sample_interval")[0].as_py() == 1e-5
+        assert table.column("sample_interval_seconds")[0].as_py() == 1e-5
 
     def test_flat_list_stored(self, tmp_path: Path):
         store = _make_store(tmp_path)
@@ -160,8 +160,8 @@ class TestDescriptor:
         assert meta and b"testerkit.channel_descriptor" in meta
         desc = ChannelDescriptor.model_validate_json(meta[b"testerkit.channel_descriptor"])
         assert desc.channel_id == "dmm.dc_voltage"
-        # Build item 14: typed leaf — ``3.3`` is ``float`` → ``"scalar:float"``.
-        assert desc.value_type == "scalar:float"
+        # Build item 14: typed leaf — ``3.3`` is ``float`` → ``"float"``.
+        assert desc.value_type == "float"
 
     def test_no_registry_json_written(self, tmp_path: Path):
         store = _make_store(tmp_path)
@@ -174,7 +174,7 @@ class TestStreaming:
     def test_flush_on_threshold(self, tmp_path: Path):
         store = _make_store(tmp_path, flush_threshold=5)
         for i in range(7):
-            store.write("dmm.dc_voltage", float(i), source="measure_dc_voltage")
+            store.write("dmm.dc_voltage", float(i), driver_method="measure_dc_voltage")
 
         # After 7 writes with threshold 5, writer should have flushed once
         assert len(list((tmp_path / "channels").glob("*/*.arrow"))) == 1  # one closed segment
@@ -254,11 +254,11 @@ class TestSubscriptions:
         store.on_channel("scope.waveform", received.append)
 
         waveform = ([1.0, 2.0, 3.0], 1e-5)
-        store.write("scope.waveform", waveform, source="get_waveform")
+        store.write("scope.waveform", waveform, driver_method="get_waveform")
 
         assert len(received) == 1
         # The list and its spacing apart, as a query reads them back.
-        assert (received[0].value, received[0].sample_interval) == ([1.0, 2.0, 3.0], 1e-5)
+        assert (received[0].value, received[0].sample_interval_seconds) == ([1.0, 2.0, 3.0], 1e-5)
         store.close()
 
 
@@ -496,7 +496,7 @@ class TestSchemaVersionStamp:
     def test_array_channel_ipc_carries_schema_version(self, tmp_path: Path) -> None:
         """An array-valued channel write also stamps schema_version on its IPC file."""
         store = ChannelStore(tmp_path, uuid4(), flush_threshold=1)
-        store.write("scope.waveform", [0.1, 0.2, 0.3, 0.4], sample_interval=1e-6)
+        store.write("scope.waveform", [0.1, 0.2, 0.3, 0.4], sample_interval_seconds=1e-6)
         store.close()
 
         arrow_files = list((tmp_path / "channels").glob("*/*.arrow"))
@@ -532,12 +532,12 @@ class TestSchemaVersionStamp:
 _ACROSS = {
     "int_float": ([1], [2.5], [1.0, 2.5]),
     "int_float_list": ([[1]], [[2.5]], [[1.0], [2.5]]),
-    "bool_text": ([True], ["ready"], "scalar:bool .*scalar:str"),
-    "bool_number": ([True], [2.5], "scalar:bool .*scalar:float"),
-    "text_number": (["12"], [3], "scalar:str .*scalar:int"),
-    "scalar_array": ([1.0], [[1.0]], "scalar:float .*array:float"),
-    "bool_field": ([{"a": True}], [{"a": 2.5}], "field 'a'.*scalar:bool"),
-    "inexact": ([2**53 + 1], [2.5], "scalar:int .*scalar:float"),
+    "bool_text": ([True], ["ready"], "bool .*str"),
+    "bool_number": ([True], [2.5], "bool .*float"),
+    "text_number": (["12"], [3], "str .*int"),
+    "scalar_array": ([1.0], [[1.0]], r"float .*list\[float\]"),
+    "bool_field": ([{"a": True}], [{"a": 2.5}], "field 'a'.*bool"),
+    "inexact": ([2**53 + 1], [2.5], "int .*float"),
 }
 
 
@@ -578,7 +578,7 @@ def test_read_over_sessions_of_different_types(tmp_path: Path, monkeypatch):
         )
         # MCP marks a problem object as a tool error; HTTP sends it with its status.
         answer = channels_query("bool_text", data_dir=tmp_path)
-        assert is_problem(answer) and "scalar:bool" in answer["detail"]
+        assert is_problem(answer) and "bool" in answer["detail"]
         app = FastAPI()
         app.include_router(create_api_router())
         response = TestClient(app).get("/api/channels/bool_text")
@@ -611,9 +611,9 @@ def test_a_float_after_integers_starts_a_new_file(tmp_path: Path):
     for _ in range(2):
         index = channel_index.ChannelIndex(tmp_path / "channels")
         index.open()
-        assert [d.value_type for d in index.descriptors()] == ["scalar:float"]
+        assert [d.value_type for d in index.descriptors()] == ["float"]
         index.absorb_descriptor("v", tables[0].schema)
-        assert [d.value_type for d in index.descriptors()] == ["scalar:float"]
+        assert [d.value_type for d in index.descriptors()] == ["float"]
         index.close()
 
 
@@ -700,15 +700,15 @@ def test_strings_written_unencoded_still_decode_and_the_index_is_rebuilt(monkeyp
     assert channel_index._projection_fingerprint() != before
 
 
-_FIVE = "number, bool, text, array, record"
+_FIVE = "number, bool, text, list, dict"
 # One name, one session per value type: (value, kind).
 _MIXED = [
     (1, "number"),
     (2.5, "number"),
     (True, "bool"),
     ("ready", "text"),
-    ([1.0, 2.0], "array"),
-    ({"a": 1}, "record"),
+    ([1.0, 2.0], "list"),
+    ({"a": 1}, "dict"),
 ]
 
 
@@ -733,7 +733,7 @@ def _put_live(client: ChannelClient, desc: ChannelDescriptor, value: object) -> 
 
 def test_the_channel_list_is_the_same_after_a_restart(tmp_path: Path):
     for value, attributes in ((1.0, {"coupling": "DC"}), (2, None), ("ready", None)):
-        writer = ChannelStore(tmp_path, uuid4(), site="left")
+        writer = ChannelStore(tmp_path, uuid4(), site_index=0)
         writer.write("x", value, unit="V", uut_pin="TP1", attributes=attributes)
         writer.write("y", value, instrument_resource_name="SIM")
         writer.close()
@@ -754,17 +754,17 @@ def test_the_channel_list_is_the_same_after_a_restart(tmp_path: Path):
 
 def test_channels_are_listed_and_read_by_kind(tmp_path: Path, monkeypatch):
     for value_type, kind in {
-        "scalar:int": "number",
-        "scalar:float": "number",
-        "scalar:bool": "bool",
-        "scalar:str": "text",
-        "array:float": "array",
-        "array:str": "array",
-        "array:bool": "array",
-        "array:any": "array",
-        "struct": "record",
-        "scalar:any": None,
-        "scalar": None,
+        "int": "number",
+        "float": "number",
+        "bool": "bool",
+        "str": "text",
+        "list[float]": "list",
+        "list[str]": "list",
+        "list[bool]": "list",
+        "list": "list",
+        "dict": "dict",
+        "other:object": None,
+        "scalar:float": None,
         None: None,
     }.items():
         assert channel_kind(value_type) == kind, value_type
@@ -790,7 +790,7 @@ def test_channels_are_listed_and_read_by_kind(tmp_path: Path, monkeypatch):
         # One entry per stream and kind, the newest session's: int and float are one.
         listed = {(d.uut_pin or "", str(d.kind)): d for d in client.channels()}
         assert sorted(listed) == sorted(
-            [("", k) for k in ("number", "bool", "text", "array", "record")] + [("TP1", "number")]
+            [("", k) for k in ("number", "bool", "text", "list", "dict")] + [("TP1", "number")]
         )
         assert listed[("", "number")].session_id == str(sessions[1])
         stored = listed[("", "number")].metadata_bytes()
@@ -806,15 +806,15 @@ def test_channels_are_listed_and_read_by_kind(tmp_path: Path, monkeypatch):
         assert sorted(values(kind="number")) == [1.0, 1.0, 2.5, 2.5, 9.0]
         assert values(kind="bool") == [True, True]
         assert values(kind="text") == ["ready", "ready"]
-        assert values(kind="array") == [[1.0, 2.0], [1.0, 2.0]]
-        assert values(kind="record") == [{"a": 1}, {"a": 1}]
+        assert values(kind="list") == [[1.0, 2.0], [1.0, 2.0]]
+        assert values(kind="dict") == [{"a": 1}, {"a": 1}]
         # The kind is chosen before last_n and max_points count rows.
         assert values(kind="number", wiring=unwired, last_n=3) == [1.0, 2.5, 2.5]
         assert values(kind="bool", last_n=1) == [True]
         assert len(values(kind="number", max_points=4)) <= 4
         assert values(kind="text", session_id=str(sessions[0])) == []
 
-        with pytest.raises(ChannelTypeError, match=r"present: number, bool, text, array, record"):
+        with pytest.raises(ChannelTypeError, match=r"present: number, bool, text, list, dict"):
             client.query("x")
         with pytest.raises(ChannelTypeError, match="session_id"):
             client.query("x")
@@ -830,7 +830,7 @@ def test_channels_are_listed_and_read_by_kind(tmp_path: Path, monkeypatch):
             assert datetime.now(UTC).timestamp() < deadline
         number, text = (
             ChannelDescriptor(channel_id="live", value_type=t, session_id=str(uuid4()))
-            for t in ("scalar:float", "scalar:str")
+            for t in ("float", "str")
         )
         _put_live(client, number, 1.5)
         _put_live(client, text, "go")

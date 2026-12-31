@@ -203,7 +203,7 @@ def measures(
                 names.append(name)
     pending = [n for n in sequence.unwritten.names.get(step_name, []) if n not in names]
     names += pending
-    test_char = _test_char(sequence, step, code, layers)
+    test_char = _test_char(sequence, step, code)
     rows = [
         _measure(
             sequence,
@@ -257,21 +257,11 @@ def _test_char(
     sequence: Sequence,
     step: dict[str, Any],
     code: CodeLayers,
-    layers: dict[str, list[tuple[str, Any]]],
 ) -> str | None:
-    """The one characteristic of the step, which a limit that states no values takes: of
-    those the step, the sequence or the test names, else of those its limits name."""
+    """The one characteristic of the step, which a limit that states no values under another
+    name takes: of those the step, the sequence or the test lists."""
     stated = next((s for s in (step, sequence.all) if "characteristics" in s), None)
     named = as_list(stated["characteristics"]) if stated else code.characteristics
-    if not named:
-        limits = (stated[-1][1] for stated in layers.values() if stated[-1][1] is not None)
-        found = (
-            c.characteristic
-            if isinstance(c, MeasurementLimitConfig)
-            else as_map(c).get("characteristic")
-            for c in limits
-        )
-        named = list(dict.fromkeys(c for c in found if isinstance(c, str)))
     return str(named[0]) if len(named) == 1 else None
 
 
@@ -485,7 +475,8 @@ def _describe(sequence: Sequence, raw: Any, test_char: str | None, name: str) ->
     compared = entry.comparator not in (None, Comparator.GELE)
     tightened = entry.guardband_pct is not None or entry.guardband_abs is not None
     if from_part:
-        spec = str(entry.characteristic or test_char or name)
+        own = name if any(name in p.characteristics for p in sequence.project.parts) else None
+        spec = str(entry.characteristic or own or test_char or name)
         return _from_part(sequence, entry, spec) | {"written": written}
     limit = _resolved(entry, None, None)
     if limit is None:
@@ -719,7 +710,7 @@ def layers_said(sequence: Sequence, step: str, name: str) -> list[LayerSaid]:
     m = next(m for m in sequence.rows[step].measures if m.name == name)
     stated = sequence.layers_of[step].get(name, [])
     code = sequence.layers(sequence.steps[step])
-    test_char = _test_char(sequence, sequence.steps[step], code, sequence.layers_of[step])
+    test_char = _test_char(sequence, sequence.steps[step], code)
     found = []
     for source, raw in reversed(stated):
         said = _layer(sequence, raw, test_char, name)

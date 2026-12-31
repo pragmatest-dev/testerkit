@@ -21,6 +21,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
 
+from testerkit.analysis.measurement_facets import ReadingChoice
 from testerkit.api.config_lists import (
     asset_row,
     list_assets_response,
@@ -70,6 +71,7 @@ from testerkit.data.channels.models import (
     parse_channel_kind,
 )
 from testerkit.data.data_dir import project_data_dir
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import Outcome, ensure_utc
 from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.execution.sequence import missing_test_warnings
@@ -100,6 +102,7 @@ from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CLEARABLE_KEYS, Clearable, SequenceConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition
+from testerkit.renamed import METRICS_ACTIONS
 from testerkit.serve_state import running_serve
 from testerkit.store import (
     ASSET_MODELS,
@@ -260,8 +263,8 @@ def testerkit_tool(
                   (``generic_dmm``); ``id`` is the new definition's name.
         test_phase: With ``list`` of ``profile``: only profiles of this phase.
         sequence: With ``list`` of ``profile``: only profiles of this sequence.
-        include_incomplete: With ``get`` of ``run``: also the steps that are running, waiting or
-                            never ran.
+        include_incomplete: With ``get`` of ``run``: also the steps that are running or have not
+                            started.
         version: With ``save`` over an existing file: the ``version`` that ``get`` returned.
         preview: With ``save``: return the diff and write nothing.
     """
@@ -364,7 +367,7 @@ def _validate_path(path: str | None, project: str) -> dict[str, Any]:
 
     Leaving *path* out checks the whole project, the same files as ``testerkit validate --json``
     with no paths: the definition folders and ``testerkit.yaml``.
-    ``{"files": [{"file", "status", "errors"}], "passed": n, "failed": n}``.
+    ``{"files": [{"file", "status", "errors", "warnings"}], "passed": n, "failed": n}``.
     """
     root = get_project_root(project)
     if path is None or not path.strip():
@@ -1221,7 +1224,7 @@ ELECTRONIC LOAD (direction: input):
 READBACK (readback: true):
   dc_voltage/input with readback: true  - Built-in voltage readback (PSU, eload)
   dc_current/input with readback: true  - Built-in current readback (PSU, eload)
-  Readback capabilities are excluded from auto-matching to prevent competition with DMMs.
+  Matching uses a readback only when no other instrument can measure, and says so.
 
 TERMINAL TOPOLOGY:
   terminals: [hi, lo]                 - Standard 2-wire (binding posts)
@@ -1791,6 +1794,7 @@ def query_channel_streams(
                     instrument_role=key.instrument_role,
                     instrument_channel=key.instrument_channel,
                     uut_pin=key.uut_pin,
+                    site_index=key.site_index,
                     site=key.site,
                     data=table.to_pylist(),
                 )
@@ -1858,7 +1862,7 @@ def channels_query(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
-    site: str | None = None,
+    site_index: int | Literal[""] | None = None,
     kind: str | None = None,
     *,
     data_dir: Path | None = None,
@@ -1873,7 +1877,7 @@ def channels_query(
     matches, the result is ``{"channel_id": name, "data": [...]}``; when more
     than one matches, it is ``{"channel_id": name, "streams": [{"instrument_role",
     "instrument_channel", "uut_pin", "data": [...]}, ...]}``, one entry per wiring (a stream
-    of a multi-site launch also carries its ``"site"``).
+    of a multi-site launch also carries its ``"site_index"``).
 
     Args:
         channel_id: Channel to query.
@@ -1887,10 +1891,10 @@ def channels_query(
         instrument_role: Only the stream read by this instrument role.
         instrument_channel: Only the stream read on this instrument channel.
         uut_pin: Only the stream wired to this UUT pin; ``""`` for streams with no pin.
-        site: Only the stream written by this site of a multi-site launch; ``""`` for
-            streams outside one.
-        kind: Only the samples of one kind: ``number``, ``bool``, ``text``, ``array`` or
-            ``record``.
+        site_index: Only the stream written by the site with this number of a multi-site
+            launch; ``""`` for streams outside one.
+        kind: Only the samples of one kind: ``number``, ``bool``, ``text``, ``list`` or
+            ``dict``.
         data_dir: Explicit results directory (takes precedence).
     """
     try:
@@ -1909,7 +1913,7 @@ def channels_query(
                 instrument_role=instrument_role,
                 instrument_channel=instrument_channel,
                 uut_pin=uut_pin,
-                site=site,
+                site_index=site_index,
             ),
             kind,
             data_dir=data_dir,
@@ -2006,6 +2010,8 @@ def recent_channel_streams(
                     kind=d.kind,
                 )
                 rows = table.to_pylist()
+            except IndexNotReadyError:
+                raise
             except (OSError, ValueError, RuntimeError):
                 rows = []
 
@@ -2104,7 +2110,7 @@ def channels_liveness_query(
     closed: set[tuple[str, str]] = set()
     ended: set[str] = set()
     # Only endings since the earliest listed channel first appeared matter.
-    firsts = [r["first_seen"] for r in registry if r.get("first_seen")]
+    firsts = [r["first_seen_at"] for r in registry if r.get("first_seen_at")]
     try:
         if firsts:
             floor = min(firsts)
@@ -2115,6 +2121,8 @@ def channels_liveness_query(
                     )
                 for e in es.events(event_type="session.ended", since=floor):
                     ended.add(str(e.get("session_id")))
+    except IndexNotReadyError:
+        raise
     except Exception:  # noqa: BLE001
         pass
 
@@ -2126,7 +2134,7 @@ def channels_liveness_query(
         rows.append(
             {
                 **r,
-                "first_seen": str(r["first_seen"]) if r.get("first_seen") else None,
+                "first_seen_at": str(r["first_seen_at"]) if r.get("first_seen_at") else None,
                 "last_updated": str(r["last_updated"]) if r.get("last_updated") else None,
                 "liveness": live,
             }
@@ -2231,7 +2239,7 @@ def channels_tool(
     instrument_role: str | None = None,
     instrument_channel: str | None = None,
     uut_pin: str | None = None,
-    site: str | None = None,
+    site_index: int | Literal[""] | None = None,
     kind: str | None = None,
     *,
     data_dir: Path | None = None,
@@ -2245,7 +2253,7 @@ def channels_tool(
         instrument_role=instrument_role,
         instrument_channel=instrument_channel,
         uut_pin=uut_pin,
-        site=site,
+        site_index=site_index,
         kind=kind,
         data_dir=data_dir or _resolve_data_dir(project),
     )
@@ -2285,7 +2293,7 @@ def steps_tool(
         action: ``list`` for flat ordered rows; ``tree`` for the
             ``step_path``-derived hierarchy.
         project: Project root path.
-        include_incomplete: Also return the steps that are running, waiting or never ran.
+        include_incomplete: Also return the steps that are running or have not started.
     """
     if action not in ("list", "tree"):
         return problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']")
@@ -2308,7 +2316,7 @@ def steps_tool(
 
 
 def runs_tool(
-    action: Literal["list", "get", "refused", "try_adding_again"] = "list",
+    action: Literal["list", "get", "refused"] = "list",
     run_id: str | None = None,
     limit: int = 50,
     project: str | None = None,
@@ -2327,9 +2335,7 @@ def runs_tool(
         action: ``list`` returns the most recent runs; ``get`` returns
             one run by ``run_id``, with TesterKit's warnings during it; ``refused``
             returns the runs the index could not show (not saved included), with the
-            reason for each (what ``GET /runs/refused`` returns); ``try_adding_again``
-            tries every one of them once and returns what happened to each (what
-            ``POST /runs/refused/try-adding-again`` returns; never deletes a file).
+            reason for each (what ``GET /runs/refused`` returns).
         run_id: Required when ``action='get'``: the run's id, or a start of it that only one
             run has.
         limit: Cap on rows returned by ``list`` (default 50).
@@ -2352,14 +2358,10 @@ def runs_tool(
 
     from testerkit.analysis.runs_query import RunsQuery
     from testerkit.api.schemas import load_run_warnings
-    from testerkit.data.refused_runs import refused_runs_report, try_adding_refused_runs_again
+    from testerkit.data.refused_runs import refused_runs_report
 
     if action == "refused":
         return refused_runs_report(data_dir=_resolve_data_dir(project)).model_dump(mode="json")
-    if action == "try_adding_again":
-        return try_adding_refused_runs_again(data_dir=_resolve_data_dir(project)).model_dump(
-            mode="json"
-        )
 
     q = RunsQuery(_data_dir=_resolve_data_dir(project))
     try:
@@ -2450,9 +2452,9 @@ def schema_tool(yaml_type: str | None = None) -> dict[str, Any]:
 # Tool 10: testerkit_metrics — manufacturing-test analytics
 # ---------------------------------------------------------------------------
 
-MetricsAction = Literal["summary", "pareto", "ppk", "trend", "retest", "time_loss"]
+MetricsAction = Literal["yield", "pareto", "ppk", "trend", "retest", "time_loss"]
 _METRICS_ACTIONS: tuple[MetricsAction, ...] = (
-    "summary",
+    "yield",
     "pareto",
     "ppk",
     "trend",
@@ -2474,18 +2476,22 @@ def metrics_tool(
     project: str | None = None,
     uut_lot_number: str | None = None,
     profile_id: str | None = None,
+    sequence_id: str | None = None,
+    readings: ReadingChoice = "first",
 ) -> dict[str, Any]:
     """Query manufacturing-test analytics (DuckDB SQL aggregated from parquet rows).
 
     Args:
-        action: One of: summary, pareto, ppk, trend, retest, time_loss.
-            ``summary`` returns yield rows with FPY, final yield, run counts,
-            duration stats, RTY (rolled throughput yield), DPMO (defects per
-            million step opportunities), and DPPM (defective parts per million).
+        action: One of: yield, pareto, ppk, trend, retest, time_loss.
+            ``yield`` returns yield rows per (part, station, phase, sequence, period)
+            with FPY, final yield, total yield (passes per run), runs per unit, run
+            counts, duration stats, RTY (rolled throughput yield) and DPMO (defects
+            per million measurement opportunities).
         uut_part_number: Filter by part number.
         station_hostname: Filter by station hostname.
         uut_lot_number: Filter by lot number.
         profile_id: Filter by the test profile the run used.
+        sequence_id: Filter by sequence. "(no sequence)" selects the runs that have none.
         test_phase: Filter by test phase. With none, development is hidden only when the other
             filters leave data from another phase; 'all' = no filter.
         since: Start of the window, inclusive. A date (``"2024-01-01"``) is each station's
@@ -2495,8 +2501,12 @@ def metrics_tool(
         period: Time bucket — day, week, or month (default: day).
         top_n: Number of top failures for pareto (default: 10).
         min_samples: Minimum sample count for ppk (default: 10).
+        readings: For ppk, which readings count when a unit was measured more than once:
+            first (default), last or all.
         project: Project root path.
     """
+    if new := METRICS_ACTIONS.get(action):
+        return problem(400, f"action '{action}' is now '{new}'")
     if action not in _METRICS_ACTIONS:
         return problem(400, f"Unknown action '{action}'. Valid: {list(_METRICS_ACTIONS)}")
 
@@ -2512,18 +2522,19 @@ def metrics_tool(
         "until": until,
         "lot": uut_lot_number,
         "profile": profile_id,
+        "sequence": sequence_id,
     }
 
     with MeasurementsQuery(_data_dir=data_dir) as store:
         match action:
-            case "summary":
+            case "yield":
                 rows = store.yield_summary(**kwargs, period=period)
                 return {"data": [r.model_dump() for r in rows]}
             case "pareto":
                 rows = store.pareto(**kwargs, top_n=top_n)
                 return {"data": [r.model_dump() for r in rows]}
             case "ppk":
-                rows = store.ppk(**kwargs, min_samples=min_samples)
+                rows = store.ppk(**kwargs, min_samples=min_samples, readings=readings)
                 return {"data": [r.model_dump() for r in rows]}
             case "trend":
                 rows = store.trend(**kwargs, period=period)
@@ -2550,6 +2561,7 @@ def input_set_cells_tool(
     until: str | None = None,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
@@ -2569,6 +2581,8 @@ def input_set_cells_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         until: Last station day of the window (default: no upper bound).
@@ -2594,6 +2608,7 @@ def input_set_cells_tool(
         request = InputSetCellsRequest.model_validate(
             {
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,
@@ -2621,6 +2636,7 @@ def input_set_days_tool(
     until: str | None = None,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
@@ -2641,6 +2657,8 @@ def input_set_days_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         until: Last station day of the window (default: no upper bound).
@@ -2667,6 +2685,7 @@ def input_set_days_tool(
         request = InputSetCellsRequest.model_validate(
             {
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,
@@ -2695,6 +2714,7 @@ def input_sets_tool(
     measurement_name: str,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     project: str | None = None,
     *,
     data_dir: Path | None = None,
@@ -2705,6 +2725,8 @@ def input_sets_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
@@ -2717,6 +2739,7 @@ def input_sets_tool(
         identity = MeasurementIdentity.model_validate(
             {
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,
@@ -2811,6 +2834,7 @@ def input_set_values_tool(
     day: str | None = None,
     characteristic: str | None = None,
     uut_pin: str | None = None,
+    step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
     test_phase: list[str] | None = None,
@@ -2836,6 +2860,8 @@ def input_set_values_tool(
 
     Args:
         step_path: Step path of the measurement.
+        step_target: Only the test of this file and function, as a row's ``step_target``
+            names it (default: every test of the step).
         measurement_name: Measurement name.
         since: First station day of the window (``YYYY-MM-DD``).
         input_set_code: The input set's code, from ``testerkit_input_set_cells``.
@@ -2879,6 +2905,7 @@ def input_set_values_tool(
                 **(limit_set if any(v is not None for v in limit_set.values()) else {}),
                 "outcome": outcome,
                 "step_path": step_path,
+                "step_target": step_target,
                 "measurement_name": measurement_name,
                 "characteristic": characteristic,
                 "uut_pin": uut_pin,

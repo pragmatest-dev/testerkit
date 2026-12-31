@@ -31,7 +31,6 @@ from testerkit.ui.editor.references import (
     step_files,
 )
 from testerkit.ui.editor.values import Refused, as_list, as_map, number, plain, some, unit_text
-from testerkit.utils.ranges import expand_range
 
 DIRECTIONS = {"output": "supplies", "input": "measures", "bidir": "both", "transform": "changes"}
 # the ends of the ruler of a base unit
@@ -353,7 +352,7 @@ def _channel_names(capability: Any) -> list[str]:
     channels = as_map(capability).get("channels")
     if channels is None:
         return []
-    return expand_range(channels)
+    return [str(c) for c in as_list(channels) or [channels]]
 
 
 def _names_channel(content: dict[str, Any], channel: str) -> bool:
@@ -582,13 +581,13 @@ class Editor(FileEditor):
             return set()
 
     def _copies(self, edits: list[Edit]) -> str:
-        """The base whose ranges these edits copy into the file, if they do."""
+        """The base whose capabilities these edits copy into the file, if they do."""
         whole = any(isinstance(e, SetValue) and e.path == ("capabilities",) for e in edits)
         return str(self.own.get("base") or "") if whole else ""
 
     def _renamed_in_capabilities(self, old: str, new: str) -> list[Edit]:
         """The edits that rename, or with no ``new`` drop, a channel in the capabilities,
-        those taken over from the base included. A range keeps at least one channel."""
+        those taken over from the base included. A capability keeps at least one channel."""
         now_list = copy.deepcopy(self.instrument.capabilities)
         edits: list[Edit] = []
         for index, capability in enumerate(now_list):

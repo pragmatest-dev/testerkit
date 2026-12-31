@@ -8,68 +8,56 @@ from __future__ import annotations
 
 import math
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import datetime
 
 from testerkit.analysis._common import parse_datetime
 from testerkit.data.run_counts import run_counts
 
+_ATTEMPTS = ("passed", "failed", "errored")
 
-def _yield_by_position(runs: list[dict], position: int) -> float:
-    """Calculate yield at a run position per serial (0=first, -1=last).
 
-    Groups runs by ``(uut_part_number, uut_serial_number, test_phase,
-    sequence_id)`` (a missing ``sequence_id`` is its own group, and a run with no serial is
-    a unit of its own), sorts each
-    group by run_started_at, then checks the run at the given position.
+def _unit_yield(runs: list[dict], passed: Callable[[list[str]], bool]) -> float:
+    """The share of units that passed, by ``passed`` over the outcomes of one result in order.
 
-    Returns:
-        Yield as a fraction (0.0–1.0). Returns 0.0 if no serials.
+    Only attempts count: runs that passed, failed or errored. A unit, its part and serial (a run
+    with no serial is a unit of its own), has one result per phase and sequence (a missing
+    ``sequence_id`` is its own group), and is good only if every one of its results passed.
     """
-    if not runs:
-        return 0.0
-
-    by_serial: dict[tuple, list[dict]] = defaultdict(list)
+    by_result: dict[tuple, list[dict]] = defaultdict(list)
     for r in runs:
         if not run_counts(None, r.get("run_rehearsal")):
             continue  # not an attempt (Y292)
-        # A run with no serial is a unit of its own.
         serial = r.get("uut_serial_number") or r.get("run_id")
-        if serial:
-            key = (
-                r.get("uut_part_number"),
-                serial,
-                r.get("test_phase"),
-                r.get("sequence_id"),
-            )
-            by_serial[key].append(r)
+        if serial and r.get("run_outcome") in _ATTEMPTS:
+            unit = (r.get("uut_part_number"), serial)
+            by_result[(unit, r.get("test_phase"), r.get("sequence_id") or None)].append(r)
 
-    if not by_serial:
-        return 0.0
+    good: dict[tuple, bool] = {}
+    for (unit, _, _), group in by_result.items():
+        group.sort(key=lambda r: r.get("run_started_at") or "")
+        good[unit] = good.get(unit, True) and passed([r["run_outcome"] for r in group])
 
-    passed = 0
-    for serial_runs in by_serial.values():
-        serial_runs.sort(key=lambda r: r.get("run_started_at") or "")
-        if serial_runs[position].get("run_outcome") == "passed":
-            passed += 1
-
-    return passed / len(by_serial)
+    return sum(good.values()) / len(good) if good else 0.0
 
 
 def calculate_fpy(runs: list[dict]) -> float:
-    """First-pass yield: % of serials whose *first* run passed.
+    """First-pass yield: % of units that passed on their *first* attempt of every phase and
+    sequence.
 
     Args:
         runs: List of run dicts with keys: uut_serial_number, run_outcome, run_started_at.
-              Must be deduplicated to one row per run_id.
+              Must be deduplicated to one row per run_id, and hold each unit's whole history.
 
     Returns:
-        FPY as a fraction (0.0–1.0). Returns 0.0 if no serials.
+        FPY as a fraction (0.0–1.0). Returns 0.0 if no unit has an attempt.
     """
-    return _yield_by_position(runs, 0)
+    return _unit_yield(runs, lambda outcomes: outcomes[0] == "passed")
 
 
 def calculate_final_yield(runs: list[dict]) -> float:
-    """Final yield: % of serials whose *last* run passed.
+    """Final yield: % of units that *eventually* passed every phase and sequence; a later failed
+    or errored run does not take a pass back.
 
     Args:
         runs: List of run dicts (deduplicated to one row per run_id).
@@ -77,7 +65,7 @@ def calculate_final_yield(runs: list[dict]) -> float:
     Returns:
         Final yield as a fraction (0.0–1.0).
     """
-    return _yield_by_position(runs, -1)
+    return _unit_yield(runs, lambda outcomes: "passed" in outcomes)
 
 
 def calculate_rty(fpy_by_phase: dict[str, float]) -> float:
@@ -262,7 +250,7 @@ def trend_by_period(
     runs: list[dict],
     period: str = "day",
 ) -> list[dict]:
-    """Yield trend grouped by time period.
+    """Yield trend grouped by time period, over the attempts (passed, failed or errored runs).
 
     Args:
         runs: Deduplicated run dicts with run_outcome, run_started_at.
@@ -286,7 +274,7 @@ def trend_by_period(
     buckets: dict[str, dict] = defaultdict(lambda: {"total": 0, "passed": 0})
     for r in runs:
         started = parse_datetime(r.get("run_started_at"))
-        if started is None:
+        if started is None or r.get("run_outcome") not in _ATTEMPTS:
             continue
 
         key = _period_key(started)
@@ -321,7 +309,8 @@ def timing_stats(
         by: "run" for run-level stats, "step" for per-step breakdown.
 
     Returns:
-        Dict with avg_s, min_s, max_s, p95_s, count, and optionally per_step.
+        Dict with avg_seconds, min_seconds, max_seconds, p95_seconds, count, and optionally
+        per_step.
     """
     if by == "step":
         return _step_time_stats(rows)
@@ -345,12 +334,13 @@ def _run_time_stats(runs: list[dict]) -> dict:
 
 def _step_time_stats(rows: list[dict]) -> dict:
     """Compute per-step duration stats."""
-    # Deduplicate to one entry per (run_id, step_name)
+    # Deduplicate to one entry per (run_id, step). A step is its path: two calls of a
+    # sequence have steps of one name.
     seen: set[tuple] = set()
     by_step: dict[str, list[float]] = defaultdict(list)
 
     for r in rows:
-        step = r.get("step_name")
+        step = r.get("step_path") or r.get("step_name")
         started = r.get("step_started_at")
         ended = r.get("step_ended_at")
         if not step or started is None or ended is None:
@@ -376,8 +366,8 @@ def _step_time_stats(rows: list[dict]) -> dict:
     result = _compute_duration_stats(all_durations)
 
     per_step = {}
-    for step_name in sorted(by_step):
-        per_step[step_name] = _compute_duration_stats(by_step[step_name])
+    for step in sorted(by_step):
+        per_step[step] = _compute_duration_stats(by_step[step])
     result["per_step"] = per_step
 
     return result
@@ -386,7 +376,13 @@ def _step_time_stats(rows: list[dict]) -> dict:
 def _compute_duration_stats(durations: list[float]) -> dict:
     """Compute avg/min/max/p95 from a list of durations in seconds."""
     if not durations:
-        return {"avg_s": None, "min_s": None, "max_s": None, "p95_s": None, "count": 0}
+        return {
+            "avg_seconds": None,
+            "min_seconds": None,
+            "max_seconds": None,
+            "p95_seconds": None,
+            "count": 0,
+        }
 
     durations_sorted = sorted(durations)
     n = len(durations_sorted)
@@ -394,9 +390,9 @@ def _compute_duration_stats(durations: list[float]) -> dict:
     p95_idx = min(int(n * 0.95), n - 1)
 
     return {
-        "avg_s": round(avg, 2),
-        "min_s": round(durations_sorted[0], 2),
-        "max_s": round(durations_sorted[-1], 2),
-        "p95_s": round(durations_sorted[p95_idx], 2),
+        "avg_seconds": round(avg, 2),
+        "min_seconds": round(durations_sorted[0], 2),
+        "max_seconds": round(durations_sorted[-1], 2),
+        "p95_seconds": round(durations_sorted[p95_idx], 2),
         "count": n,
     }

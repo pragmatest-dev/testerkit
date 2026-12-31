@@ -11,7 +11,9 @@ from pathlib import Path
 import click
 
 from testerkit.cli.root import main
+from testerkit.data.index_wait import screens
 from testerkit.models.names_and_units import project_folder
+from testerkit.renamed import check_renamed_service_variables
 from testerkit.serve_state import clear_serve_state, write_serve_state
 
 _PKG_ROOT = Path(__file__).resolve().parent.parent
@@ -39,6 +41,7 @@ def serve(host: str, port: int, reload: bool):
     Stopping it stops the runs it started and waits for their cleanup.
     """
     # Before anything is written or said: the server itself fails only after "ready to go".
+    check_renamed_service_variables()
     _check_port(host, port)
     # Launches read this file to link a run's live page; it goes when the server does.
     from testerkit.api.runner import served_project_root  # heavy: loaded only to serve
@@ -117,17 +120,19 @@ def _run_server(host: str, port: int, reload: bool) -> None:
         from testerkit.api.serve_stop import wait_for_runs_on_stop
         from testerkit.ui.custom import load_project_pages
 
-        create_app()
-        app.on_startup(wait_for_runs_on_stop)
-        load_project_pages(project_folder() or Path.cwd())
-        # ``timeout_graceful_shutdown=2`` makes Ctrl+C exit within ~2s
-        # even when WebSocket clients are still connected. Without it,
-        # uvicorn waits indefinitely for connections to close.
-        ui.run(
-            host=host,
-            port=port,
-            reload=False,
-            title="TesterKit",
-            favicon=_PKG_ROOT / "ui" / "static" / "branding" / "favicon-32.png",
-            timeout_graceful_shutdown=2,
-        )
+        # A page shows what has been read; a request of the API sets its own wait.
+        with screens():
+            create_app()
+            app.on_startup(wait_for_runs_on_stop)
+            load_project_pages(project_folder() or Path.cwd())
+            # ``timeout_graceful_shutdown=2`` makes Ctrl+C exit within ~2s
+            # even when WebSocket clients are still connected. Without it,
+            # uvicorn waits indefinitely for connections to close.
+            ui.run(
+                host=host,
+                port=port,
+                reload=False,
+                title="TesterKit",
+                favicon=_PKG_ROOT / "ui" / "static" / "branding" / "favicon-32.png",
+                timeout_graceful_shutdown=2,
+            )

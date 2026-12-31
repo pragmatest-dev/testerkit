@@ -256,7 +256,7 @@ def test_validate_knows_the_station_roles_without_a_sequence(tmp_path, monkeypat
     _write(tmp_path, "stations/bench.yaml", station)
     _write(tmp_path, "profiles/alone.yaml", "steps:\n  test_role:\n    retry: {max_retries: 1}\n")
     _, output = _validate(tmp_path, monkeypatch, "profiles")
-    assert "OK" in output and "gets no value" not in output, output
+    assert ".yaml passed" in output and "gets no value" not in output, output
 
 
 def test_validate_of_the_project_file_alone_finds_the_default_profile(tmp_path, monkeypatch):

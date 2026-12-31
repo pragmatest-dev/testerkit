@@ -11,11 +11,11 @@ class TestSwitchRoute:
         route = SwitchRoute(switch_role="matrix", channels=["r0c0"])
         assert route.switch_role == "matrix"
         assert route.channels == ["r0c0"]
-        assert route.settling_ms == 0
+        assert route.settling_seconds == 0
 
     def test_with_settling(self):
-        route = SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_ms=10.5)
-        assert route.settling_ms == 10.5
+        route = SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_seconds=0.0105)
+        assert route.settling_seconds == 0.0105
 
     def test_multiple_channels(self):
         route = SwitchRoute(switch_role="relay_board", channels=["ch1", "ch2", "ch3"])
@@ -49,12 +49,12 @@ class TestFixtureConnectionWithRoute:
             instrument_role="dmm",
             instrument_channel="1",
             uut_pin="VOUT",
-            route=SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_ms=5),
+            route=SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_seconds=0.005),
         )
         assert conn.route is not None
         assert conn.route.switch_role == "matrix"
         assert conn.route.channels == ["r0c0"]
-        assert conn.route.settling_ms == 5
+        assert conn.route.settling_seconds == 0.005
 
     def test_round_trip_dict(self):
         conn = FixtureConnection(
@@ -75,9 +75,9 @@ class TestFixtureConnectionWithRoute:
             "route": {
                 "switch_role": "matrix",
                 "channels": ["r0c0", "r0c1"],
-                "settling_ms": 10,
+                "settling_seconds": 0.01,
             },
         }
         conn = FixtureConnection.model_validate(data)
         assert conn.route is not None
-        assert conn.route.settling_ms == 10
+        assert conn.route.settling_seconds == 0.01

@@ -27,7 +27,7 @@ import pyarrow as pa
 import pyarrow.flight as flight
 
 OPEN_TIMEOUT_S = 10.0
-"""How long ``subscribe`` waits for the daemon's first message before giving up."""
+"""How long ``subscribe`` waits for the service's first message before giving up."""
 
 
 def _open(
@@ -52,7 +52,7 @@ def _open(
         opened = box.get("reader")
         if opened is not None:
             opened.cancel()
-        raise TimeoutError(f"{name}: no answer from the daemon within {timeout:g} s")
+        raise TimeoutError(f"{name}: no answer from the service within {timeout:g} s")
     if "error" in box:
         raise box["error"]
     return box["reader"]

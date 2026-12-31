@@ -589,7 +589,7 @@ def test_select_due_writers_unit() -> None:
             _events_table("b", range(2), age_s=5, now=T0),
         ]
     )
-    kw = {"now": T0, "min_bytes": 10**9, "max_age_s": 60.0}
+    kw = {"now": T0, "min_bytes": 10**9, "max_age_seconds": 60.0}
     out = replication.select_due_writers(t, **kw)
     assert out is not None and set(out.column("writer_key").to_pylist()) == {"a"}
     assert replication.select_due_writers(t.slice(2), **kw) is None
@@ -635,16 +635,16 @@ def test_wal_scanner_skips_files_already_past_the_cursor(tmp_path: Path, monkeyp
 
 def test_policy_defaults() -> None:
     p = ForwardBatchPolicy()
-    assert (p.channel_flush_bytes, p.channel_flush_age_s) == (4 * 1024 * 1024, 60.0)
-    assert (p.event_flush_bytes, p.event_flush_age_s) == (1024 * 1024, 60.0)
+    assert (p.channel_flush_bytes, p.channel_flush_age_seconds) == (4 * 1024 * 1024, 60.0)
+    assert (p.event_flush_bytes, p.event_flush_age_seconds) == (1024 * 1024, 60.0)
 
 
 def test_policy_resolves_flag_then_env_then_default(monkeypatch) -> None:
     monkeypatch.setenv("TESTERKIT_FORWARD_CHANNEL_FLUSH_BYTES", "123")
-    monkeypatch.setenv("TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE", "7.5")
+    monkeypatch.setenv("TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE_SECONDS", "7.5")
     monkeypatch.setenv("TESTERKIT_FORWARD_EVENT_FLUSH_BYTES", "junk")
-    p = ForwardBatchPolicy.resolve(channel_flush_age=3.0, event_flush_age=-1)
+    p = ForwardBatchPolicy.resolve(channel_flush_age_seconds=3.0, event_flush_age_seconds=-1)
     assert p.channel_flush_bytes == 123  # env
-    assert p.channel_flush_age_s == 3.0  # flag beats env
+    assert p.channel_flush_age_seconds == 3.0  # flag beats env
     assert p.event_flush_bytes == 1024 * 1024  # unparseable env -> default
-    assert p.event_flush_age_s == 60.0  # non-positive flag -> default
+    assert p.event_flush_age_seconds == 60.0  # non-positive flag -> default

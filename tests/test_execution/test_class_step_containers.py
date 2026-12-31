@@ -91,8 +91,8 @@ def _read_step_events(session_id: str) -> list[dict[str, Any]]:
     """Return all StepStarted + StepEnded events for the session, in chronological order."""
     store = EventStore.get_shared()
     sess_uuid = UUID(session_id)
-    started = store.events(session_id=sess_uuid, event_type="test.step_started")
-    ended = store.events(session_id=sess_uuid, event_type="test.step_ended")
+    started = store.events(session_id=sess_uuid, event_type="step.started")
+    ended = store.events(session_id=sess_uuid, event_type="step.ended")
     merged = sorted(
         started + ended,
         key=lambda e: (e.get("writer_key", ""), e.get("event_offset", 0)),
@@ -129,12 +129,10 @@ def test_unswept_class_emits_single_container(pytester: pytest.Pytester) -> None
     container_starts = [
         e
         for e in events
-        if e.get("event_type") == "test.step_started" and e.get("step_name") == "TestSeq"
+        if e.get("event_type") == "step.started" and e.get("step_name") == "TestSeq"
     ]
     container_ends = [
-        e
-        for e in events
-        if e.get("event_type") == "test.step_ended" and e.get("step_name") == "TestSeq"
+        e for e in events if e.get("event_type") == "step.ended" and e.get("step_name") == "TestSeq"
     ]
     assert len(container_starts) == 1, container_starts
     assert len(container_ends) == 1, container_ends
@@ -174,12 +172,10 @@ def test_class_sweep_emits_container_per_iteration(pytester: pytest.Pytester) ->
     container_starts = [
         e
         for e in events
-        if e.get("event_type") == "test.step_started" and e.get("step_name") == "TestSeq"
+        if e.get("event_type") == "step.started" and e.get("step_name") == "TestSeq"
     ]
     container_ends = [
-        e
-        for e in events
-        if e.get("event_type") == "test.step_ended" and e.get("step_name") == "TestSeq"
+        e for e in events if e.get("event_type") == "step.ended" and e.get("step_name") == "TestSeq"
     ]
     assert len(container_starts) == 3, [e.get("vector_index") for e in container_starts]
     assert len(container_ends) == 3
@@ -196,7 +192,7 @@ def test_class_sweep_emits_container_per_iteration(pytester: pytest.Pytester) ->
 
     # VectorStarted events carry the actual sweep params.
     store = EventStore.get_shared()
-    vec_events = store.events(session_id=UUID(session_id), event_type="test.vector_started")
+    vec_events = store.events(session_id=UUID(session_id), event_type="vector.started")
     container_vecs = sorted(
         (e for e in vec_events if e.get("step_name") == "TestSeq"),
         key=lambda e: e.get("vector_index", 0),
@@ -243,7 +239,7 @@ def test_canonical_composed_sweep_order(pytester: pytest.Pytester) -> None:
     assert result.ret == 0, result.stderr.str()
 
     events = _read_step_events(session_id)
-    started = [e for e in events if e.get("event_type") == "test.step_started"]
+    started = [e for e in events if e.get("event_type") == "step.started"]
 
     # Condition-first sequence — TestSeq container opens at each voltage,
     # methods A/B/C run in source order with B's inner sweep unrolled inline.
@@ -337,7 +333,7 @@ def test_canonical_composed_sweep_order(pytester: pytest.Pytester) -> None:
     # (test_swept_class_with_vectors_fixture_inner_sweep). Both must carry the
     # full enclosing+own condition on the vector row, not the inner layer alone.
     store = EventStore.get_shared()
-    vec_events = store.events(session_id=UUID(session_id), event_type="test.vector_started")
+    vec_events = store.events(session_id=UUID(session_id), event_type="vector.started")
     b_vecs = [e for e in vec_events if e.get("step_name") == "test_b"]
     assert len(b_vecs) == 9, b_vecs
     for e in b_vecs:
@@ -376,7 +372,7 @@ def test_method_step_path_contains_container(pytester: pytest.Pytester) -> None:
     assert result.ret == 0, result.stderr.str()
 
     events = _read_step_events(session_id)
-    started = [e for e in events if e.get("event_type") == "test.step_started"]
+    started = [e for e in events if e.get("event_type") == "step.started"]
     container = next(e for e in started if e.get("step_name") == "TestSeq")
     methods = [e for e in started if e.get("step_name") in {"test_a", "test_b"}]
 
@@ -416,9 +412,7 @@ def test_class_outcome_rollup_severity_max(pytester: pytest.Pytester) -> None:
     assert result.ret != 0
     events = _read_step_events(session_id)
     container_end = next(
-        e
-        for e in events
-        if e.get("event_type") == "test.step_ended" and e.get("step_name") == "TestSeq"
+        e for e in events if e.get("event_type") == "step.ended" and e.get("step_name") == "TestSeq"
     )
     assert container_end.get("outcome") == "failed", container_end.get("outcome")
 
@@ -440,9 +434,7 @@ def test_class_outcome_rollup_severity_max(pytester: pytest.Pytester) -> None:
     assert result.ret != 0
     events = _read_step_events(session_id)
     container_end = next(
-        e
-        for e in events
-        if e.get("event_type") == "test.step_ended" and e.get("step_name") == "TestSeq"
+        e for e in events if e.get("event_type") == "step.ended" and e.get("step_name") == "TestSeq"
     )
     assert container_end.get("outcome") == "errored", container_end.get("outcome")
 
@@ -469,9 +461,7 @@ def test_class_outcome_rollup_severity_max(pytester: pytest.Pytester) -> None:
     assert result.ret == 0
     events = _read_step_events(session_id)
     container_end = next(
-        e
-        for e in events
-        if e.get("event_type") == "test.step_ended" and e.get("step_name") == "TestSeq"
+        e for e in events if e.get("event_type") == "step.ended" and e.get("step_name") == "TestSeq"
     )
     assert container_end.get("outcome") == "passed", container_end.get("outcome")
 
@@ -507,7 +497,7 @@ def test_per_iteration_outcome_isolation(pytester: pytest.Pytester) -> None:
     # Use VectorEnded events for per-iteration outcome — they carry vi=0/1/2
     # and the vector's rolled-up outcome.
     store = EventStore.get_shared()
-    vec_ended = store.events(session_id=UUID(session_id), event_type="test.vector_ended")
+    vec_ended = store.events(session_id=UUID(session_id), event_type="vector.ended")
     container_vec_ends = [e for e in vec_ended if e.get("step_name") == "TestSeq"]
     assert len(container_vec_ends) == 3, container_vec_ends
 
@@ -539,7 +529,7 @@ def test_in_body_loop_failing_vector_ends_failed(pytester: pytest.Pytester) -> N
     assert result.ret != 0
 
     store = EventStore.get_shared()
-    ve = store.events(session_id=UUID(session_id), event_type="test.vector_ended")
+    ve = store.events(session_id=UUID(session_id), event_type="vector.ended")
     by_vi = {e.get("vector_index"): e.get("outcome") for e in ve if e.get("step_name") == "test_b"}
     assert by_vi.get(0) == "failed", by_vi
 
@@ -586,8 +576,8 @@ def test_swept_class_with_vectors_fixture_inner_sweep(pytester: pytest.Pytester)
     assert result.ret == 0, result.stderr.str()
 
     events = _read_step_events(session_id)
-    starts = [e for e in events if e.get("event_type") == "test.step_started"]
-    ends = [e for e in events if e.get("event_type") == "test.step_ended"]
+    starts = [e for e in events if e.get("event_type") == "step.started"]
+    ends = [e for e in events if e.get("event_type") == "step.ended"]
 
     container_starts = [e for e in starts if e.get("step_name") == "TestSeq"]
     container_ends = [e for e in ends if e.get("step_name") == "TestSeq"]
@@ -622,7 +612,7 @@ def test_swept_class_with_vectors_fixture_inner_sweep(pytester: pytest.Pytester)
     # Measurements carry the FULL effective inputs (outer voltage + inner current)
     # so analytics queries can filter on either dimension without joining steps.
     store = EventStore.get_shared()
-    meas_events = store.events(session_id=UUID(session_id), event_type="test.measurement")
+    meas_events = store.events(session_id=UUID(session_id), event_type="measurement.recorded")
     assert len(meas_events) == 9
     # Every measurement carries both keys.
     for m in meas_events:
@@ -640,7 +630,7 @@ def test_swept_class_with_vectors_fixture_inner_sweep(pytester: pytest.Pytester)
     # the merged {voltage, current} — the enclosing class condition overlaid with
     # the iteration's own — because the plugin builds TestVector.params as the
     # union at construction. The class-outer vectors carry only their own layer.
-    vec_events = store.events(session_id=UUID(session_id), event_type="test.vector_started")
+    vec_events = store.events(session_id=UUID(session_id), event_type="vector.started")
     inner_vecs = [e for e in vec_events if e.get("step_name") == "test_b"]
     assert len(inner_vecs) == 9, inner_vecs
     for e in inner_vecs:
@@ -696,7 +686,7 @@ def test_inner_loop_configure_is_logged(pytester: pytest.Pytester) -> None:
     assert result.ret == 0, result.stderr.str()
 
     store = EventStore.get_shared()
-    meas = store.events(session_id=UUID(session_id), event_type="test.measurement")
+    meas = store.events(session_id=UUID(session_id), event_type="measurement.recorded")
     assert len(meas) == 4, meas
     for m in meas:
         inp = m.get("inputs") or {}
@@ -706,7 +696,7 @@ def test_inner_loop_configure_is_logged(pytester: pytest.Pytester) -> None:
     # trim — the vector row reflects the final context, not the seeded params.
     ve = [
         e
-        for e in store.events(session_id=UUID(session_id), event_type="test.vector_ended")
+        for e in store.events(session_id=UUID(session_id), event_type="vector.ended")
         if e.get("step_name") == "test_b"
     ]
     assert len(ve) == 4, ve
@@ -769,16 +759,14 @@ def test_vectors_fixture_outcome_rollup(pytester: pytest.Pytester) -> None:
     method_end = next(
         e
         for e in events
-        if e.get("event_type") == "test.step_ended" and e.get("step_name") == "test_check"
+        if e.get("event_type") == "step.ended" and e.get("step_name") == "test_check"
     )
     # Step outcome reflects the rollup of inner measurements: FAILED wins
     # over the two PASSED siblings.
     assert method_end.get("outcome") == "failed", method_end.get("outcome")
 
     container_end = next(
-        e
-        for e in events
-        if e.get("event_type") == "test.step_ended" and e.get("step_name") == "TestSeq"
+        e for e in events if e.get("event_type") == "step.ended" and e.get("step_name") == "TestSeq"
     )
     # Container rolls up the step's outcome.
     assert container_end.get("outcome") == "failed", container_end.get("outcome")

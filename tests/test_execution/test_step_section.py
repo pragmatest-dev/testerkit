@@ -47,7 +47,7 @@ def run_all(
     pytester: pytest.Pytester, *args: str, want: int
 ) -> tuple[list[StepRow], list[StepRow]]:
     serial = uuid.uuid4().hex
-    run_pytest(pytester, *args, "-v", f"--uut-serial={serial}")
+    run_pytest(pytester, *args, "-v", f"--uut-serial-number={serial}")
     deadline = time.monotonic() + 30.0
     rows: list[StepRow] = []
     while time.monotonic() < deadline:

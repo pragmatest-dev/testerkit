@@ -23,7 +23,13 @@ from testerkit.ui.pages.designer.properties import (
     show_instrument_properties,
 )
 from testerkit.ui.pages.designer.state import DesignerState
-from testerkit.ui.shared.components import data_table, render_definition_error
+from testerkit.ui.shared.components import (
+    data_table,
+    filter_row,
+    page_header,
+    page_layout,
+    render_definition_error,
+)
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     discover_fixtures,
@@ -125,14 +131,16 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
         _on_part_change(part_id, state, rebuild)
         update_url()
 
-    with ui.column().classes("w-full p-6 gap-4"):
+    with page_layout():
+        page_header("System Designer", icon="design_services")
+
         # --- Experimental marker — this area is less mature than the rest of TesterKit ---
-        with ui.row().classes("items-center gap-2 text-amber-600"):
+        with ui.row().classes("items-center gap-2 text-warn"):
             ui.icon("science").classes("text-base")
             ui.label(
                 "Experimental — the System Designer is less mature than the rest of TesterKit."
             ).classes("text-sm")
-        with ui.row().classes("items-center gap-2 text-slate-600"):
+        with ui.row().classes("items-center gap-2 text-muted"):
             ui.icon("info").classes("text-base")
             ui.label(
                 "Nothing on this page is saved. To keep your wiring, copy the connections from "
@@ -141,7 +149,7 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
 
         # --- Selection bar ---
         with ui.row().classes("w-full items-end gap-3 flex-wrap justify-between"):
-            with ui.row().classes("items-end gap-3 flex-wrap"):
+            with filter_row(""):
                 ui.select(
                     part_options,
                     label="Part",
@@ -162,7 +170,7 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
                     "Load Fixture",
                     icon="upload",
                     on_click=lambda: _show_load_fixture_dialog(state, rebuild, update_url),
-                ).props("flat")
+                ).classes("testerkit-button").props("flat")
 
                 ui.button(
                     "Add Instrument",
@@ -170,7 +178,7 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
                     on_click=lambda: show_add_instrument_dialog(
                         state, rebuild, discover_instrument_types()
                     ),
-                ).props("flat")
+                ).classes("testerkit-button").props("flat")
 
         # --- IDs ---
         with ui.row().classes("w-full items-end gap-3"):
@@ -179,16 +187,16 @@ def designer_page(part: str = "", station: str = "", fixture: str = ""):
 
         # --- Status bar ---
         containers["status"] = ui.row().classes(
-            "w-full items-center gap-4 bg-white rounded-lg px-4 py-2 shadow-sm"
+            "w-full items-center gap-4 bg-raised rounded-lg px-4 py-2 border border-line"
         )
 
         # --- Graph card ---
         with ui.card().classes("w-full").props('data-testid="designer-surface"'):
-            ui.label("Design Surface").classes("text-xs text-slate-500 uppercase tracking-wide")
+            ui.label("Design Surface").classes("text-xs text-muted")
             ui.label(
                 "Click a pin to select it, then click a channel to wire. "
                 "Click a wire to disconnect."
-            ).classes("text-xs text-slate-400 mb-2")
+            ).classes("text-xs text-muted mb-2")
             containers["chart"] = ui.column().classes("w-full")
 
         # --- Detail tabs ---
@@ -217,26 +225,22 @@ def _rebuild_status(state: DesignerState, container, rebuild) -> None:
     container.clear()
     with container:
         with ui.row().classes("items-center gap-2"):
-            ui.icon("check_circle").classes("text-green-500 text-sm")
+            ui.icon("check_circle").classes("text-pass text-sm")
             ui.label(f"{state.wired_pin_count}/{state.total_pin_count} pins wired").classes(
-                "text-sm text-slate-600"
+                "text-sm text-muted"
             )
         with ui.row().classes("items-center gap-2"):
-            ui.icon("radio_button_unchecked").classes("text-slate-400 text-sm")
-            ui.label(f"{state.available_pin_count} available").classes("text-sm text-slate-400")
+            ui.icon("radio_button_unchecked").classes("text-muted text-sm")
+            ui.label(f"{state.available_pin_count} available").classes("text-sm text-muted")
         with ui.row().classes("items-center gap-2"):
-            ui.icon("precision_manufacturing").classes("text-purple-500 text-sm")
-            ui.label(count_text(len(state.instruments), "instrument")).classes(
-                "text-sm text-slate-600"
-            )
+            ui.icon("precision_manufacturing").classes("text-chart-5 text-sm")
+            ui.label(count_text(len(state.instruments), "instrument")).classes("text-sm text-muted")
 
         if state.selected_pin:
-            with ui.row().classes("items-center gap-2 bg-blue-50 rounded px-3 py-1"):
-                ui.icon("radio_button_checked").classes("text-blue-500 text-sm")
-                ui.label(f"Wiring: {state.selected_pin}").classes(
-                    "text-sm text-blue-700 font-medium"
-                )
-                ui.label("Click a channel to connect").classes("text-xs text-blue-400")
+            with ui.row().classes("items-center gap-2 bg-accent-soft rounded px-3 py-1"):
+                ui.icon("radio_button_checked").classes("text-accent text-sm")
+                ui.label(f"Wiring: {state.selected_pin}").classes("text-sm text-accent font-medium")
+                ui.label("Click a channel to connect").classes("text-xs text-accent")
 
         ui.space()
         ui.checkbox("Hide Unused", value=state.hide_disconnected).bind_value(
@@ -246,12 +250,12 @@ def _rebuild_status(state: DesignerState, container, rebuild) -> None:
             "Auto-Match",
             icon="auto_fix_high",
             on_click=lambda: _auto_match(state, rebuild),
-        ).props("flat dense")
+        ).classes("testerkit-button").props("flat dense")
         ui.button(
             "Clear All",
             icon="clear_all",
             on_click=lambda: _clear_all(state, rebuild),
-        ).props("flat dense")
+        ).classes("testerkit-button").props("flat dense")
 
 
 # ---------------------------------------------------------------------------
@@ -270,8 +274,8 @@ def _rebuild_chart(
     if not state.uut_pins and not state.instruments:
         with container:
             with ui.column().classes("w-full items-center py-12"):
-                ui.icon("design_services").classes("text-6xl text-slate-300")
-                ui.label("Select a part and load a station to begin").classes("text-slate-400")
+                ui.icon("design_services").classes("text-6xl text-line-strong")
+                ui.label("Select a part and load a station to begin").classes("text-muted")
         return
 
     option = build_graph_option(state)
@@ -407,7 +411,7 @@ def _rebuild_connections_tab(state, container, drawer, rebuild) -> None:
     with container:
         if not state.connections:
             ui.label("No connections yet. Wire pins to instrument channels above.").classes(
-                "text-slate-400 text-sm py-4"
+                "text-muted text-sm py-4"
             )
             return
 
@@ -453,7 +457,7 @@ def _rebuild_yaml_tab(state, container) -> None:
     container.clear()
     with container:
         if not state.connections:
-            ui.label("No connections to preview.").classes("text-slate-400 text-sm py-4")
+            ui.label("No connections to preview.").classes("text-muted text-sm py-4")
             return
 
         data = state.to_fixture_yaml()
@@ -534,8 +538,8 @@ def _show_load_fixture_dialog(state, rebuild, on_load=None) -> None:
         ui.separator()
 
         if not fixtures:
-            ui.label("No fixtures found.").classes("text-slate-500")
-            ui.button("Close", on_click=dialog.close).props("flat")
+            ui.label("No fixtures found.").classes("text-muted")
+            ui.button("Close", on_click=dialog.close).classes("testerkit-button").props("flat")
         else:
             fixture_options = {f.id: f.name or f.id for f in fixtures}
             selected: dict = {"fixture_id": ""}
@@ -545,7 +549,7 @@ def _show_load_fixture_dialog(state, rebuild, on_load=None) -> None:
             ).bind_value(selected, "fixture_id")
 
             with ui.row().classes("w-full justify-end gap-2 mt-2"):
-                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Cancel", on_click=dialog.close).classes("testerkit-button").props("flat")
 
                 def _load():
                     if selected["fixture_id"]:
@@ -561,6 +565,6 @@ def _show_load_fixture_dialog(state, rebuild, on_load=None) -> None:
                                 type="positive",
                             )
 
-                ui.button("Load", on_click=_load, color="primary")
+                ui.button("Load", on_click=_load, color="primary").classes("testerkit-button")
 
     dialog.open()

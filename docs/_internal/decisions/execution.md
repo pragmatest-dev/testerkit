@@ -84,3 +84,24 @@ line means the same in both kinds of test, and the value may be one that must no
 
 See also: `on_fail`, `on_error` and `timeout_seconds` in [sequences](sequences.md); mocks and rehearsals
 in [phases](phases.md).
+
+**Y388 – `pytest.fail()` in a test is `failed` (2026-12-30),** for the step and the run, in place of `errored`.
+*Why:* whoever writes it means the unit; pytest reports a failed test, too. As `errored`, a damaged board was
+missing from the failed units and the yield looked better than it was. TesterKit's own calls, such as for an
+instrument that isn't reserved, stay `errored`. Saved runs stay as they are. **It acts like every other failure
+and follows `on_fail` (owner):** a sequence carries on by default, as after a false `assert`, where it went
+straight to its cleanup steps before. That is breaking. *Decides #127.*
+
+**Y396 – A check the test wrote that does not hold is `failed`, whichever tool checks it (2026-12-30).**
+`pytest.raises`, `pytest.RaisesGroup`, `pytest.warns`, `pytest.deprecated_call` and a `unittest` unexpected
+success, like `assert`; it follows `on_fail`. `errored` is for an exception nobody asked for, a time-out or a
+test used wrong, so pytest's usage complaints and TesterKit's refusals stay. *Why:* the missing refusal is the
+verdict; a bad board was missing from the failures; `assertRaises` and `assert` were `failed` already; pytest,
+`unittest`, JUnit 5 and Robot Framework count it as a failed check. *Considered:* leave it `errored` because a
+sequence then stops, but that stop came only from the spelling. *Owner:* yes, 2026-12-30.
+
+**Y390 – A passing `assert` in a helper file counts (2026-12-30).** *Owner:* "a helper with an assert called by a test
+should impact that test". It counts in every Python file in the tests folder: the test is `passed`, not `done`, as
+with the `assert` in the test itself. A false one was `failed` already. In a driver it doesn't count: it says
+something about the driver, not the unit, and a step that only records would become `passed`. *Considered:* leave it
+and explain `verify` or `pytest.register_assert_rewrite` on the Outcomes page. *Decides #158.*

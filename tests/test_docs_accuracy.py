@@ -590,6 +590,9 @@ def _check_dead_names(label: str, path: Path) -> list[Problem]:
     text = path.read_text()
     problems = []
     for what, pattern in DEAD_NAMES.items():
+        # The agent briefs under .claude/ are the owner's to change.
+        if label.startswith(".claude/") and what.startswith("renamed station"):
+            continue
         for match in pattern.finditer(text):
             line = text.count("\n", 0, match.start()) + 1
             problems.append(Problem(f"{label}:{line}", "dead-name", f"{what}: {match.group(0)!r}"))
@@ -863,7 +866,7 @@ def test_two_problems_on_one_line_are_two_known_drift_keys() -> None:
 
 
 def test_an_example_is_checked_on_its_own_file_not_on_the_previous_example(tmp_path: Path) -> None:
-    project = "# testerkit.yaml (under dimensions:)\ndimensions:\n  fan_speed:\n"
+    project = "# testerkit.yaml (under condition_names:)\ncondition_names:\n  fan_speed:\n"
     station = "# stations/bench.yaml\ninstruments:\n  dmm: {type: dmm, mock: true}\n"
     assert _yaml_problems(tmp_path, project, station) == []
 

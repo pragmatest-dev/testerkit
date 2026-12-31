@@ -30,7 +30,7 @@ def benchmark(full: bool, rounds: int | None, output: str, no_save: bool) -> Non
     footprint. Send it to the maintainers when reporting a perf issue.
 
     Nothing is sent anywhere automatically; the temp directory and its
-    daemons are removed when the run finishes.
+    services are removed when the run finishes.
     """
     from testerkit.benchmark import BenchmarkOptions, run_benchmark, write_report
     from testerkit.benchmark.runner import format_summary

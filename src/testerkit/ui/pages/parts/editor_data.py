@@ -31,7 +31,6 @@ from testerkit.ui.editor.values import (
     unit_text,
 )
 from testerkit.ui.pages.parts.readings import Reading
-from testerkit.utils.ranges import expand_range
 
 MAPS = ("pins", "signal_groups", "characteristics")
 
@@ -497,18 +496,11 @@ class Project:
 
 
 def _pins_of(spec: dict[str, Any]) -> set[str]:
-    """The pins a spec names, a range such as ``G[0:1]`` written out."""
+    """The pins a spec names."""
     listed = spec.get("pins")
     items = listed if isinstance(listed, list) else [listed]
     found = {str(spec["pin"])} if spec.get("pin") else set()
-    for item in items:
-        if not isinstance(item, str) or not item:
-            continue
-        try:
-            found.update(expand_range(item))
-        except ValueError:
-            found.add(item)
-    return found
+    return found | {item for item in items if isinstance(item, str) and item}
 
 
 def entry_lines(text: str, mapping: str, name: str) -> range:

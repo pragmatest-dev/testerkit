@@ -28,7 +28,7 @@ def _put(events_dir: Path, folder: str, name: str, event_id: str | None, *, at: 
     (events_dir / folder).mkdir(parents=True, exist_ok=True)
     _events_ipc_file(
         events_dir / folder / name,
-        [{"id": event_id, "session_id": "s", "event_type": "test.measurement"}],
+        [{"id": event_id, "session_id": "s", "event_type": "measurement.recorded"}],
         at=at,
     )
 
@@ -105,7 +105,7 @@ def test_files_caught_up_together_are_fenced_as_if_read_one_by_one(tmp_path: Pat
     folder = tmp_path / _day(0)
     folder.mkdir()
     ending = [
-        {"id": "m1", "session_id": "s", "event_type": "test.measurement"},
+        {"id": "m1", "session_id": "s", "event_type": "measurement.recorded"},
         {"id": "end", "session_id": "s", "event_type": "session.ended"},
     ]
     _events_ipc_file(folder / "a.arrow", ending)

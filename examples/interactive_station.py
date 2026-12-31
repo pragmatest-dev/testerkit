@@ -149,7 +149,7 @@ def main_page() -> None:
     ui.add_css(Path(__file__).parent / "static" / "station.css")
     config = station.config
 
-    with ui.header().classes("bg-slate-800 text-white items-center px-6"):
+    with ui.header().classes("bg-surface text-text border-b border-line items-center px-6"):
         ui.label(config.name).classes("text-lg font-semibold")
 
     with ui.column().classes("w-full max-w-7xl mx-auto p-6 gap-6"):
@@ -205,7 +205,7 @@ def _build_readback_card(
             toggle = InstrumentToggle(station, role)
 
         reading = ui.label("No reading").classes(
-            "text-xl font-mono text-slate-400 mb-2",
+            "text-xl font-mono text-muted mb-2",
         )
 
         def _on_sample(sample: ChannelSample) -> None:
@@ -216,8 +216,8 @@ def _build_readback_card(
             stem = sample.channel_id.removeprefix(f"{role}.")
             reading.text = f"{stem}: {val:.4f}"
             reading.classes(
-                remove="text-slate-400",
-                add="text-emerald-700",
+                remove="text-muted",
+                add="text-pass",
             )
 
         for ch in layout.reads:
@@ -254,7 +254,7 @@ def _build_readback_card(
                         getattr(toggle.driver, fn)()
 
                     ui.button(ch.label, on_click=_read).props(
-                        "color=teal dense outline",
+                        "color=primary dense outline",
                     )
 
 
@@ -293,9 +293,9 @@ def _build_scope_card(
                         "type": "line",
                         "data": [],
                         "smooth": True,
-                        "lineStyle": {"width": 2, "color": "#6366f1"},
+                        "lineStyle": {"width": 2},
                         "symbol": "none",
-                        "areaStyle": {"opacity": 0.08, "color": "#6366f1"},
+                        "areaStyle": {"opacity": 0.08},
                     }
                 ],
                 "grid": {"top": 30, "bottom": 30, "left": 50, "right": 20},
@@ -304,7 +304,7 @@ def _build_scope_card(
         ).classes("w-full h-48")
 
         status = ui.label("No waveform").classes(
-            "text-sm font-mono text-slate-400",
+            "text-sm font-mono text-muted",
         )
         acq_count = [0]
 
@@ -312,10 +312,10 @@ def _build_scope_card(
             val = sample.value
             if isinstance(val, dict):
                 samples = val.get("samples", [])
-                dt = val.get("sample_interval", 0)
+                dt = val.get("sample_interval_seconds", 0)
             elif isinstance(val, list):
                 samples = val
-                dt = sample.sample_interval or 0
+                dt = sample.sample_interval_seconds or 0
             else:
                 return
             if not samples:
@@ -326,8 +326,8 @@ def _build_scope_card(
             vpp = (max(samples) - min(samples)) * 1000
             status.text = f"Acq #{acq_count[0]}: {len(samples)} pts, {vpp:.1f} mVpp, dt={dt:.1e}s"
             status.classes(
-                remove="text-slate-400",
-                add="text-indigo-700",
+                remove="text-muted",
+                add="text-accent",
             )
 
         channel_data(f"{role}.waveform").subscribe(_on_waveform)
@@ -348,7 +348,7 @@ def _build_scope_card(
             station.configure(role, "start_continuous", channel="CH1")
             running["active"] = True
             running["task"] = background_tasks.create(_continuous())
-            run_btn.props(remove="color=green", add="color=red")
+            run_btn.props(remove="color=positive", add="color=negative")
             run_btn.text = "Stop"
 
         def _stop() -> None:
@@ -357,7 +357,7 @@ def _build_scope_card(
                 running["task"].cancel()
                 running["task"] = None
             station.configure(role, "stop_continuous")
-            run_btn.props(remove="color=red", add="color=green")
+            run_btn.props(remove="color=negative", add="color=positive")
             run_btn.text = "Run"
             acq_count[0] = 0
 
@@ -370,12 +370,12 @@ def _build_scope_card(
                 toggle.driver.fetch_waveform("CH1")
 
             ui.button("Single", on_click=_single).props(
-                "color=indigo dense outline",
+                "color=primary dense outline",
             )
             run_btn = ui.button(
                 "Run",
                 on_click=lambda: _stop() if running["active"] else _start(),
-            ).props("color=green dense")
+            ).props("color=positive dense")
 
 
 ui.run(title="TesterKit Station Monitor", port=8080, reload=True)

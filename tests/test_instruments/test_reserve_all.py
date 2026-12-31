@@ -346,8 +346,8 @@ class TestAllTogether:
         let_go()
         assert done.wait(10.0)
         assert sorted(e.event_type for e in log.events) == ["instrument.reserved"] * 2
-        waited = {e.role: e.waited_ms for e in log.events}
-        assert waited["psu"] > 400 and waited["dmm"] < 50
+        waited = {e.role: e.waited_seconds for e in log.events}
+        assert waited["psu"] > 0.4 and waited["dmm"] < 0.05
 
 
 class TestFileLockPath:

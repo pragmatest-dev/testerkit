@@ -61,7 +61,7 @@ What this does today:
 - **A loop over [connections](../fixtures/connections.md), the wires of the fixture, doesn't find the group's pins.** The step is errored:
 
 ```text
-connections: this loop has no connection to visit, so its checks would be skipped: none is in this step for bus_level
+connections: this loop has no connection to visit, so its checks would be skipped: no connection of the fixture is at bus_level
 ```
 
 To measure each line in such a loop, state the pins as well:

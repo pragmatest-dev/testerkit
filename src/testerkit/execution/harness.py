@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from testerkit.config_errors import ConfigError, warn
 from testerkit.data.channels.models import waveform_channel_fields
-from testerkit.data.events import Observation, VectorEnded, VectorStarted
+from testerkit.data.events import OutputRecorded, VectorEnded, VectorStarted
 from testerkit.data.models import (
     Measurement,
     Outcome,
@@ -43,7 +43,6 @@ from testerkit.execution._state import (
     get_current_run_scope,
     get_current_step,
     get_current_vector,
-    get_named_characteristic,
     no_active_resource_error,
     push_current_context,
     push_current_step,
@@ -57,7 +56,11 @@ from testerkit.execution._state import (
 from testerkit.execution.connections import Connection
 from testerkit.execution.fixture_phase import refuse_in_fixture
 from testerkit.execution.limits import check_limit_can_judge, limit_in_unit, refused_by_model
-from testerkit.execution.run_scope import _auto_traceability, _resolve_measurement_limit
+from testerkit.execution.run_scope import (
+    _auto_traceability,
+    _characteristic_to_save,
+    _resolve_measurement_limit,
+)
 from testerkit.execution.sidecar import (
     check_one_unit,
     resolve_characteristic_limit,
@@ -129,7 +132,8 @@ class LimitsView(Mapping[str, MeasurementLimitConfig]):
 
         * Entries with an explicit ``characteristic: <id>`` field are
           always included when ``id == char_id``.
-        * Entries with **no** ``characteristic:`` field are included
+        * An entry with no ``characteristic:`` field under the name of a part
+          characteristic belongs to that one. Any other is included
           only when the active-char ContextVar matches ``char_id``.
           That ContextVar is pushed by ``ConnectionIterator`` during
           ``for connection in ctx.connections.for_characteristic(...)``
@@ -147,10 +151,12 @@ class LimitsView(Mapping[str, MeasurementLimitConfig]):
         ``{k: v for k, v in ctx.limits.items() if v.characteristic == "rail_3v3"}``.
         """
         active = get_active_characteristic()
+        spec = get_active_part_context()
+        on_part = spec.part.characteristics if spec is not None else {}
         return {
             label: cfg
             for label, cfg in self._data.items()
-            if cfg.characteristic == char_id or (cfg.characteristic is None and active == char_id)
+            if (cfg.characteristic or (label if label in on_part else active)) == char_id
         }
 
 
@@ -393,6 +399,8 @@ class Context:
             self._param_units[key] = unit
         if source_method is not None:
             self._param_source_methods[key] = source_method
+        else:
+            self._param_source_methods.pop(key, None)
 
     def observe(
         self,
@@ -418,7 +426,7 @@ class Context:
           (role ``output``) directly.
         - **Waveform** → ChannelStore (item 6 verb-layer unpack:
           writes ``wf.Y`` as the array payload with
-          ``sample_interval=wf.dt``); the outputs IO entry carries the
+          ``sample_interval_seconds=wf.dt``); the outputs IO entry carries the
           ``channel://`` URI. **Caveat**: ``t0`` and
           ``Waveform.attributes`` have no row-level home in today's
           schema (open per design doc §15) — they're dropped with a
@@ -460,7 +468,7 @@ class Context:
         # Item 16: namespace= prefix sugar. Applies uniformly to the
         # observations dict key, the channel_id (when written to
         # ChannelStore), the file artifact name (when written to
-        # FileStore), and the Observation event's ``name``.
+        # FileStore), and the OutputRecorded event's ``name``.
         run_only, _ = self._writes_run_record(level)
         full_key = f"{namespace}.{key}" if namespace else key
         if unit is not None:
@@ -508,14 +516,13 @@ class Context:
             # Item 6: Waveform routes to ChannelStore via verb-layer
             # unpack. classify_value reports Waveform as ``blob`` (no
             # ``tolist``); the design doc §4 says channel-shaped, so we
-            # route directly. Y → value; dt → sample_interval; t0 →
+            # route directly. Y → value; dt → sample_interval_seconds; t0 →
             # sampled_at; attributes → channel descriptor attributes.
             if isinstance(value, Waveform):
                 fields = waveform_channel_fields(value, observe_key=full_key, unit=unit)
                 if self._channel_store is not None:
                     uri = self._channel_store.write(
                         full_key,
-                        source="observe",
                         run_id=self._current_run_id(),
                         **fields,
                     )
@@ -541,7 +548,7 @@ class Context:
                         "block that wires the ChannelStore ContextVar."
                     )
                 uri = self._channel_store.write(
-                    full_key, value, source="observe", run_id=self._current_run_id(), unit=unit
+                    full_key, value, run_id=self._current_run_id(), unit=unit
                 )
                 self._default_io_unit_from_channel(full_key)
                 self._stamp_observation(full_key, uri, run_only=run_only, stored="list")
@@ -722,12 +729,12 @@ class Context:
         *,
         run_level: bool = False,
     ) -> None:
-        """Emit an ``Observation`` event for the value that landed in ``_observations``.
+        """Emit an ``OutputRecorded`` event for the value that landed in ``_observations``.
 
         Item 4 in the v0.2.0 data-architecture lift. Pre-item-4 the
         observe path was silent on the event timeline; subscribers
         couldn't see captures. After item 4, each observe call
-        produces exactly one ``Observation`` event with the value
+        produces exactly one ``OutputRecorded`` event with the value
         (or claim URI) plus step/vector context pulled from the
         active ContextVars.
 
@@ -767,7 +774,7 @@ class Context:
         run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
 
         event_log.emit(
-            Observation(
+            OutputRecorded(
                 session_id=self._session_id,
                 run_id=run_id,
                 step_name=getattr(step, "name", "") if step else "",
@@ -797,7 +804,7 @@ class Context:
         :meth:`_emit_observation` so in-body vectors land on the same timeline.
 
         ``vector_retry`` is sourced here as the 0-based occurrence ordinal of
-        this ``(step_path, vector_index)`` across the whole run, via the
+        this step's ``vector_index`` across the whole run, via the
         session-scoped :meth:`RunScope.next_vector_occurrence` counter. Because
         the counter survives pytest reruns, it counts in-body ``testerkit_retry``
         re-executions AND outer item reruns alike. The ordinal is written back
@@ -821,7 +828,10 @@ class Context:
         # The outer (class-level) vector this step's method runs inside.
         enc = run_scope._step_enclosing[-1] if run_scope._step_enclosing else None
         vector_outer_index: int | None = enc.index if enc is not None else None
-        occurrence = run_scope.next_vector_occurrence(step_path, vector_outer_index, vector_index)
+        step_target = getattr(step, "step_target", None) if step else None
+        occurrence = run_scope.next_vector_occurrence(
+            step_path, step_target, vector_outer_index, vector_index
+        )
         if vector is not None:
             vector.retry = occurrence
         # Inputs from the LIVE context (flattened chain) — the same view the test
@@ -922,7 +932,7 @@ class Context:
         if ctx is not None:
             input_units.update(ctx.configured_units)
             output_units.update(ctx.observed_units)
-            input_sources.update(ctx.configured_source_methods)
+            input_sources = ctx.param_source_methods
             output_sources.update(ctx.observed_source_methods)
         event_log.emit(
             VectorEnded(
@@ -1020,7 +1030,6 @@ class Context:
         return self._channel_store.write(
             full_name,
             sample,
-            source="stream",
             run_id=self._current_run_id(),
             unit=unit,
             instrument_role=instrument_role,
@@ -1056,7 +1065,7 @@ class Context:
             limit: Optional ``Limit`` (or dict) to judge against. When
                 omitted and no limit resolves from any source, the stamped
                 phase decides: ``ConfigError`` when it requires
-                ``verify_limit_configured``, else recorded unjudged with a warning.
+                ``require_limits``, else recorded unjudged with a warning.
             characteristic: Override the active characteristic for
                 limit resolution.
             namespace: Item 16 — optional prefix sugar. When set, the
@@ -1076,7 +1085,7 @@ class Context:
             LimitFailure: When the value falls outside the limit.
             EmptyReading: When the value is ``None``, with or without a limit.
             ConfigError: When no limit is configured and the stamped phase
-                requires ``verify_limit_configured``.
+                requires ``require_limits``.
         """
         __tracebackhide__ = True
         return _perform_verify(
@@ -1159,7 +1168,15 @@ class Context:
         Args:
             values: Dict of parameter values.
         """
+        self._set_given_params(values, {})
+
+    def _set_given_params(self, values: dict[str, Any], sources: Mapping[str, str]) -> None:
+        """:meth:`set_params`, with who gave each value that the test's Python did not (Y280).
+        TesterKit's own: a test never states a source."""
         self._params.update(values)
+        for key in values:
+            self._param_source_methods.pop(key, None)
+        self._param_source_methods.update({k: v for k, v in sources.items() if k in values})
 
     def set_observations(self, values: dict[str, Any]) -> None:
         """Set multiple observation values at once.
@@ -1267,6 +1284,15 @@ class Context:
         return result
 
     @property
+    def param_source_methods(self) -> dict[str, str]:
+        """Who gave each of :attr:`params`, when not the test's code; parent-merged."""
+        result = self._parent.param_source_methods if self._parent is not None else {}
+        for key in self._params:
+            result.pop(key, None)
+        result.update({k: v for k, v in self._param_source_methods.items() if k in self._params})
+        return result
+
+    @property
     def configured_source_methods(self) -> dict[str, str]:
         """How each ``configure()``-set key was captured, when not by code; parent-merged."""
         result: dict[str, str] = {}
@@ -1294,8 +1320,7 @@ class Context:
     def characteristics(self) -> tuple[str, ...]:
         """Characteristic IDs in scope for the active test, in declaration order.
 
-        Sourced from the ``testerkit_characteristics`` marker (or the union of
-        per-limit ``characteristic:`` values when the marker is absent).
+        Sourced from the ``testerkit_characteristics`` marker.
         Read-only view; mirrors how :attr:`params` exposes the active
         vector params.
         """
@@ -1796,7 +1821,7 @@ class TestHarness:
                     part=self._part_context.part if self._part_context else None,
                     params=self._current_vector.params() if self._current_vector else {},
                     test_char=get_active_characteristic(),
-                    named_char=get_named_characteristic(),
+                    named_char=get_active_characteristic(),
                 )
                 resolved_limit = limit_in_unit(resolved_limit, unit)
         except ValidationError as exc:  # a vector's `_limits` entry is read here
@@ -1807,6 +1832,14 @@ class TestHarness:
                 refused_unit = refused_unit or entry["unit"]
         except ConfigError as exc:
             resolved_limit, refused = None, exc  # the reading is recorded first
+        characteristic, refused = _characteristic_to_save(
+            name,
+            resolved_limit.characteristic if resolved_limit else None,
+            self._part_context,
+            refused,
+        )
+        if refused is not None:
+            resolved_limit = None
 
         # Resolve channel traceability from PartContext if not provided
         resolved_uut_pin = uut_pin
@@ -1833,7 +1866,7 @@ class TestHarness:
             limit_high=resolved_limit.high if resolved_limit else None,
             limit_nominal=numeric_nominal(resolved_limit),
             limit_comparator=resolved_limit.comparator if resolved_limit else None,
-            characteristic=resolved_limit.characteristic if resolved_limit else None,
+            characteristic=characteristic,
             spec_ref=resolved_limit.spec_ref if resolved_limit else None,
             uut_pin=resolved_uut_pin,
             instrument_channel=resolved_instrument_channel,
@@ -2141,7 +2174,7 @@ class TestHarness:
             # event path did before this fix.
             test_vector.params = self._vector_context.params
             test_vector.param_units = self._vector_context.configured_units
-            test_vector.param_source_methods = self._vector_context.configured_source_methods
+            test_vector.param_source_methods = self._vector_context.param_source_methods
             test_vector.observations = self._vector_context.observations
             test_vector.ended_at = _utcnow()
             self._vector_context._emit_vector_ended()
@@ -2214,8 +2247,8 @@ class TestHarness:
                     break
 
                 # Retry delay — only sleep if there's another retry left
-                if retry < self._retry.max_retries and self._retry.delay > 0:
-                    time.sleep(self._retry.delay)
+                if retry < self._retry.max_retries and self._retry.delay_seconds > 0:
+                    time.sleep(self._retry.delay_seconds)
         except BaseException:
             # Interrupted before a last attempt could decide: what failed stays.
             if step is not None:

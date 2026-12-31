@@ -226,7 +226,7 @@ class TestEventStorePayloadFilterPerf:
             event_store.emit(evt)
 
         def query_then_filter_failed():
-            all_events = event_store.events(session_id=sid, event_type="test.measurement")
+            all_events = event_store.events(session_id=sid, event_type="measurement.recorded")
             return [e for e in all_events if e.get("outcome") == "failed"]
 
         result = benchmark(query_then_filter_failed)
@@ -414,7 +414,7 @@ class TestChannelStorePerf:
 
         def write_arrays():
             for _ in range(1_000):
-                store.write("scope.ch1", waveform, sample_interval=1e-6)
+                store.write("scope.ch1", waveform, sample_interval_seconds=1e-6)
 
         benchmark(write_arrays)
         store.close()

@@ -1,5 +1,5 @@
-"""``bands_covered`` (Y206, Y207): a phase that requires it stops before step 1 on a band gap
-and warns on a point the instrument's bands can't be checked at. In no built-in list."""
+"""``require_band_coverage`` (Y206, Y207): a phase that requires it stops before step 1 on
+a band gap and warns on a point the instrument's bands can't be checked at. In no built-in list."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ characteristics:
 """
 _UNCHECKED_PART = _GAP_PART.replace("      frequency:", "      freq:")
 _STATION = "instruments:\n  dmm:\n    definition: banded_dmm\n    mock: true\n"
-_REQUIRED = "name: demo\nphases:\n  development:\n    bands_covered: true\n"
+_REQUIRED = "name: demo\nphases:\n  development:\n    require_band_coverage: true\n"
 
 _GAP_TEXT = "dmm dc_voltage_input voltage: unspecified at voltage=3.3, frequency=75"
 _UNCHECKED_TEXT = (
@@ -67,10 +67,10 @@ def test_a_required_band_gap_stops_before_step_1_naming_the_requirement(
 ) -> None:
     _project(pytester, part=_GAP_PART, yaml=_REQUIRED)
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, "--station=banded", f"--uut-serial={serial}")
+    result = run_pytest(pytester, "--station-definition=banded", f"--uut-serial-number={serial}")
     text = _text(result)
     assert result.ret == pytest.ExitCode.USAGE_ERROR
-    assert "requirement 'bands_covered' (testerkit.yaml:" in text
+    assert "policy 'require_band_coverage' (testerkit.yaml:" in text
     assert _GAP_TEXT in text
     assert _runs_for(serial) == []
 
@@ -78,7 +78,9 @@ def test_a_required_band_gap_stops_before_step_1_naming_the_requirement(
 def test_an_unchecked_point_warns_and_the_run_passes(pytester: pytest.Pytester) -> None:
     _project(pytester, part=_UNCHECKED_PART, yaml=_REQUIRED)
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, "--station=banded", f"--uut-serial={serial}", "-W", "default")
+    result = run_pytest(
+        pytester, "--station-definition=banded", f"--uut-serial-number={serial}", "-W", "default"
+    )
     result.assert_outcomes(passed=1)
     assert _UNCHECKED_TEXT in _text(result)
 
@@ -88,7 +90,9 @@ def test_a_phase_that_does_not_require_it_neither_checks_nor_warns(
 ) -> None:
     _project(pytester, part=_GAP_PART, yaml="name: demo\n")
     serial = uuid.uuid4().hex
-    result = run_pytest(pytester, "--station=banded", f"--uut-serial={serial}", "-W", "default")
+    result = run_pytest(
+        pytester, "--station-definition=banded", f"--uut-serial-number={serial}", "-W", "default"
+    )
     result.assert_outcomes(passed=1)
     text = _text(result)
     assert "unspecified" not in text and "can't check" not in text
@@ -96,5 +100,5 @@ def test_a_phase_that_does_not_require_it_neither_checks_nor_warns(
 
 def test_collect_only_does_not_check(pytester: pytest.Pytester) -> None:
     _project(pytester, part=_GAP_PART, yaml=_REQUIRED)
-    result = run_pytest(pytester, "--station=banded", "--collect-only")
+    result = run_pytest(pytester, "--station-definition=banded", "--collect-only")
     assert result.ret == 0

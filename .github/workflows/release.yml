@@ -56,8 +56,8 @@ jobs:
         run: |
           cd /tmp/smoke_project
           uv run --project ${{ github.workspace }} pytest tests/ -q \
-            --station=starter \
-            --mock-instruments --uut-serial=SMOKE001
+            --station-definition=starter \
+            --mock-instruments --uut-serial-number=SMOKE001
       - name: "Smoke: testerkit runs"
         run: |
           cd /tmp/smoke_project
@@ -112,8 +112,11 @@ jobs:
           uv run testerkit data reindex --data-dir /tmp/upgrade_project/results || true
           uv run testerkit runs --data-dir /tmp/upgrade_project/results 2>&1 | head -20
 
+  fresh-install:
+    uses: ./.github/workflows/fresh-install.yml
+
   publish-pypi:
-    needs: [build, correctness, smoke-test, upgrade-test]
+    needs: [build, correctness, smoke-test, upgrade-test, fresh-install]
     runs-on: ubuntu-latest
     environment:
       name: pypi

@@ -24,7 +24,7 @@ What each word means in TesterKit, and the page that explains it.
 | Asset utilization | the time each instrument was connected to TesterKit, compared with the other instruments | [Asset utilization](../analysis/asset-utilization.md) |
 | Attempt | one time that a test with a retry runs | [Retries](../tests/retries.md) |
 | Auto answer | an answer that TesterKit gives to a prompt by itself, so a run goes on without an operator | [Auto answers](../tests/automatic-answers.md) |
-| Background service | a TesterKit process that keeps running for a while after a command or a test has ended; the commands call it a daemon | [Background services](../data/background-services.md) |
+| Background service | a TesterKit process that keeps running for a while after a command or a test has ended | [Background services](../data/background-services.md) |
 | Band | a row of a limit that applies only under stated conditions; a capability can have bands too | [Bands](../limits/bands.md) |
 | Base definition | a definition that another definition builds on | [Base definitions](../configuration/base-definitions.md) |
 | Bench session | a connection from your own Python code to the instruments of a station, without a test | [Bench sessions](../runs/bench-sessions.md) |

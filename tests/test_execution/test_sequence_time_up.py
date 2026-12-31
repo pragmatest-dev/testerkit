@@ -131,7 +131,7 @@ WHERE = {
     "session fixture teardown": ("test_session_teardown", False),
     "retry delay": ("test_misses", True),
 }
-RETRY = ", retry: {max_retries: 2, delay: 30}"
+RETRY = ", retry: {max_retries: 2, delay_seconds: 30}"
 CLEANUP = f"cleanup:\n{step('power_off')}"
 
 
@@ -308,7 +308,7 @@ def test_a_call_that_stops_the_caller_after_its_last_step(pytester: pytest.Pytes
 
 
 def test_a_retry_with_a_condition_stops_at_the_limit_too(pytester: pytest.Pytester) -> None:
-    retry = ", retry: {max_retries: 2, delay: 30, when: failed}"
+    retry = ", retry: {max_retries: 2, delay_seconds: 30, when: failed}"
     test = step("a", RAIL + "test_misses", retry)
     write(pytester, f"timeout_seconds: {LIMIT_S}\nsteps:\n{test}")
     result, run_row, rows = run(pytester, want=1)
@@ -332,7 +332,9 @@ def test_a_limit_too_short_for_anything_errors_the_run(pytester: pytest.Pytester
 @pytest.mark.parametrize("limit", [None, 20], ids=["no limit", "a longer limit"])
 def test_a_stop_ends_the_delay_and_wins(pytester: pytest.Pytester, limit: int | None) -> None:
     top = f"timeout_seconds: {limit}\n" if limit else ""
-    retried = step("a", f"{RAIL}test_stopped_in_the_delay", ", retry: {max_retries: 1, delay: 30}")
+    retried = step(
+        "a", f"{RAIL}test_stopped_in_the_delay", ", retry: {max_retries: 1, delay_seconds: 30}"
+    )
     write(pytester, f"{top}steps:\n{retried}{step('b')}")
     began = time.monotonic()
     result, run_row, rows = run(pytester, want=2)
@@ -347,7 +349,7 @@ def test_a_stop_ends_the_delay_and_wins(pytester: pytest.Pytester, limit: int | 
 def test_an_attempt_that_fails_before_its_setup_waits_no_longer_than_the_limit(
     pytester: pytest.Pytester,
 ) -> None:
-    retried = step("b", extra=", retry: {max_retries: 1, delay: 30}")
+    retried = step("b", extra=", retry: {max_retries: 1, delay_seconds: 30}")
     write(pytester, f"timeout_seconds: 2\nsteps:\n{step('a')}{retried}")
     conftest = pytester.path / "conftest.py"
     conftest.write_text(

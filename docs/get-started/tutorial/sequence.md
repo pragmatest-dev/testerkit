@@ -23,7 +23,7 @@ steps:
     sweeps:
       - {vin: [4.5, 5.0, 5.5]}
     limits:
-      v_rail: {low: 3.2, high: 3.4, unit: V}
+      rail_3v3: {low: 3.2, high: 3.4, unit: V}
 ```
 
 Each entry under `steps` is a [step](../../sequences/steps.md), and they run in this order. `name` is what the results call it. `test` is the file and the function. `limits` and `sweeps` have the same form as the markers.
@@ -46,7 +46,7 @@ def test_rail(supply, dmm, verify, vin):
     supply.set_voltage(vin)
     supply.enable_output()
     time.sleep(0.5)  # until the rail has settled
-    verify("v_rail", dmm.measure_dc_voltage())
+    verify("rail_3v3", dmm.measure_dc_voltage())
 ```
 
 The test says how to measure. The sequence says at which voltages, and what is good. Several sequences can therefore use the same test with their own settings.
@@ -83,7 +83,7 @@ The list now shows the steps of the sequence. `-k` still selects by name: `pytes
 Change `low` to 3.32 in the sequence and run again. The three `rail` readings fail, and no Python was edited:
 
 ```text
-E       testerkit.execution.verify.LimitFailure: v_rail = 3.31 V fails limit 3.32 ≤ v_rail ≤ 3.4 V
+E       testerkit.execution.verify.LimitFailure: rail_3v3 = 3.31 V fails limit 3.32 ≤ rail_3v3 ≤ 3.4 V
 ```
 
 Change it back to 3.2.

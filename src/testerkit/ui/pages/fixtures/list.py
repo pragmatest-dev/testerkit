@@ -62,19 +62,17 @@ def fixtures_page(filter: str = "All", status: str = ""):
 
         if not rows_data and not scan.problems:
             with ui.card().classes("w-full p-8 text-center"):
-                ui.icon("hub", size="xl").classes("text-slate-300")
-                ui.label("No fixtures configured or observed").classes(
-                    "text-xl text-slate-600 mt-4"
-                )
+                ui.icon("hub", size="xl").classes("text-line-strong")
+                ui.label("No fixtures configured or observed").classes("text-xl text-muted mt-4")
                 ui.label(
                     "Fixtures define how UUT pins connect to station instruments. "
                     "Each fixture is tied to a part family and maps pin names to "
                     "instrument names."
-                ).classes("text-slate-500 mt-2")
+                ).classes("text-muted mt-2")
                 ui.label(
                     "Press New, or add fixtures/<id>.yaml. For a fixture with a controller "
                     "or built-in instruments, run `testerkit fixture setup <id>`."
-                ).classes("text-sm text-slate-500 mt-4")
+                ).classes("text-sm text-muted mt-4")
             return
 
         columns = [
@@ -166,10 +164,12 @@ def fixtures_page(filter: str = "All", status: str = ""):
 
         with ui.card().classes("w-full").props('data-testid="fixtures-filters"'):
             with ui.row().classes("items-center gap-2"):
-                ui.label("Show").classes("text-sm font-medium text-slate-600 mr-2")
+                ui.label("Show").classes("text-sm font-medium text-muted mr-2")
                 for opt in _FILTER_OPTIONS:
-                    btn = ui.button(opt, on_click=lambda _e, o=opt: _apply_filter(o)).props(
-                        "dense no-caps"
+                    btn = (
+                        ui.button(opt, on_click=lambda _e, o=opt: _apply_filter(o))
+                        .classes("testerkit-button")
+                        .props("dense no-caps")
                     )
                     if opt == active_filter:
                         btn.props("unelevated color=primary")
@@ -181,11 +181,7 @@ def fixtures_page(filter: str = "All", status: str = ""):
             columns=columns,
             rows=_filtered(active_filter),
             row_key="row_key",
-            on_row_click=lambda r: (
-                ui.navigate.to(f"/fixtures/{r['id']}")
-                if r.get("provenance") != "observed_only"
-                else None
-            ),
+            on_row_click=lambda r: ui.navigate.to(f"/fixtures/{r['id']}"),
             time_columns=["last_run"],
         )
         table.props('data-testid="fixtures-table"')

@@ -12,24 +12,27 @@ import logging
 import re
 import time
 import uuid
-from collections.abc import Callable, Collection, Coroutine
+from collections.abc import Callable, Collection, Coroutine, Mapping, Sequence
 from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 from urllib.parse import quote, urlencode
 
-from nicegui import ui
+from nicegui import run, ui
 
 from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.channels.models import WiringFilter
+from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.index_wait import IndexStatus, indexes_being_built
 from testerkit.data.outcome_colors import outcome_classes
 from testerkit.data.run_ids import short_run_id
 from testerkit.instruments.locks import ReservationError, ResourceInUse
 from testerkit.models.config_problem import ConfigProblem
 from testerkit.store import detect_file_type
+from testerkit.ui.shared.theme import load_theme
 from testerkit.ui.shared.timestamps import local_time_text
 
 logger = logging.getLogger(__name__)
@@ -40,18 +43,73 @@ if TYPE_CHECKING:
     from testerkit.connect import StationConnection
 
 
+_Read = TypeVar("_Read")
+
+
+def index_being_built(store: str) -> IndexStatus | None:
+    """The status of *store*'s index while it is not built; ``None`` once it is."""
+    return indexes_being_built(resolve_data_dir()).get(store)
+
+
+def look_up(
+    store: str, read: Callable[[], _Read], found: Callable[[_Read], object] = bool
+) -> tuple[_Read, IndexStatus | None]:
+    """What a page for one thing reads, and the status of *store*'s index when it found
+    nothing because the index is not built: the page then says so, not "not found"."""
+    result = read()
+    if found(result):
+        return result, None
+    status = index_being_built(store)
+    if status is None:
+        result = read()  # the build may have ended since the first read
+    return result, status
+
+
+def render_index_building(store: str, status: IndexStatus) -> None:
+    """The card in place of what the index has not read yet. The page loads again when the
+    index is built."""
+    holder = ui.column().classes("testerkit-holder w-full")
+
+    def draw(now: IndexStatus) -> None:
+        holder.clear()
+        render_no_data_card(
+            holder,
+            title=f"The {store} index is still being built.",
+            reason=f"{now.counts().capitalize()}. This page loads again when the index is built.",
+            icon="hourglass_empty",
+        )
+
+    async def look() -> None:
+        building = await run.io_bound(indexes_being_built, resolve_data_dir())
+        if building is None:  # while shutting down
+            return
+        if store in building:
+            draw(building[store])
+        else:
+            timer.deactivate()
+            ui.navigate.reload()
+
+    draw(status)
+    timer = ui.timer(2.0, look)
+
+
 def channel_stream_label(
     channel_id: str,
     instrument_role: str | None,
     instrument_channel: str | None,
     uut_pin: str | None,
+    site_index: int | None = None,
     site: str | None = None,
+    *,
+    site_names: Mapping[int, str] | None = None,
 ) -> str:
     """The label of one stream: its name, then its wiring (``v_sense · TP1``).
 
     A UUT pin wins; with no pin the instrument role and channel (``v_sense ·
     dmm:ch1``); with no wiring at all, just the name. A stream of a multi-site launch
-    ends with its site (``v_sense · TP1 @ left``).
+    ends with its site's number (``v_sense · TP1 @ Site 0``), or with its name where the
+    caller has it from a run (``site_names``). ``site`` is the text 0.7 saved for a site
+    with a name.
     """
     if uut_pin:
         label = f"{channel_id} · {uut_pin}"
@@ -61,6 +119,8 @@ def channel_stream_label(
         label = f"{channel_id} · {instrument_role or instrument_channel}"
     else:
         label = channel_id
+    if site_index is not None:
+        site = (site_names or {}).get(site_index) or f"Site {site_index}"
     return f"{label} @ {site}" if site else label
 
 
@@ -205,24 +265,25 @@ def session_filter_banner(session_id: str, clear_path: str) -> None:
     if not session_id:
         return
     label, found = lookup_session_label(session_id)
-
-    from nicegui import ui
+    if not found and (status := index_being_built("events")) is not None:
+        render_index_building("events", status)
+        return
 
     # Banner styling diverges by lookup outcome: known sessions get the
-    # neutral blue "filtered to run" card; an unknown session_id (stale
-    # bookmark, deleted session, typo in the URL) gets an amber "session
+    # ``accent`` "filtered to run" card; an unknown session_id (stale
+    # bookmark, deleted session, typo in the URL) gets a ``warn`` "session
     # not found" card with explicit copy so operators can tell
     # "filtered, no rows match" apart from "filter targets a session
     # that doesn't exist."
     if found:
-        card_classes = "w-full bg-blue-50 border border-blue-200"
-        icon_classes = "text-blue-700"
-        label_classes = "text-sm text-blue-900"
+        card_classes = "w-full bg-accent-soft border border-accent"
+        icon_classes = "text-accent"
+        label_classes = "text-sm text-accent"
         text = f"Filtered to run: {label}"
     else:
-        card_classes = "w-full bg-amber-50 border border-amber-200"
-        icon_classes = "text-amber-700"
-        label_classes = "text-sm text-amber-900"
+        card_classes = "w-full bg-warn-soft border border-warn"
+        icon_classes = "text-warn"
+        label_classes = "text-sm text-warn"
         text = (
             "Session not found — the filtered session may have been removed. "
             "Clear the filter to see all rows."
@@ -237,7 +298,7 @@ def session_filter_banner(session_id: str, clear_path: str) -> None:
                 "Clear",
                 icon="close",
                 on_click=lambda: ui.navigate.to(clear_path),
-            ).props("flat dense color=primary")
+            ).classes("testerkit-button").props("flat dense color=primary")
 
 
 def lookup_session_label(session_id: str) -> tuple[str, bool]:
@@ -264,12 +325,19 @@ def lookup_session_label(session_id: str) -> tuple[str, bool]:
       operators reload the page rarely. Restart the server (or call
       ``_session_facts.cache_clear()``) to flush.
     """
-    session = _session_facts(session_id)
+    try:
+        session = _session_facts(session_id)
+    except _NotReadYet:
+        return "(unknown)", False
     if session is None:
         return "(unknown)", False
     base = format_session_label(session)
     uut = session.get("uut_serial_number") or ""
     return (f"{uut} · {base}" if uut else base), True
+
+
+class _NotReadYet(Exception):
+    """A session not found in an index that is still being built: not an answer to keep."""
 
 
 @lru_cache(maxsize=256)
@@ -283,6 +351,8 @@ def _session_facts(session_id: str) -> dict | None:
                 return s
     except (OSError, RuntimeError):
         pass
+    if index_being_built("events") is not None:
+        raise _NotReadYet  # lru_cache keeps no exception
     return None
 
 
@@ -772,8 +842,8 @@ def info_field(label: str, value: str) -> None:
     emits a ``<span class="testerkit-time">`` so the browser-local
     formatter can rewrite it on load. ``ui.html`` accepts both.
     """
-    with ui.column().classes("gap-1"):
-        ui.label(label).classes("text-xs text-slate-500 uppercase")
+    with ui.column().classes("gap-0"):
+        ui.label(label).classes("text-xs text-muted")
         ui.html(value or "", sanitize=False).classes("font-semibold")
 
 
@@ -788,8 +858,8 @@ def render_no_data_card(
     """Render a standardized empty-state card.
 
     Every list page that may have zero rows uses this so the empty
-    state reads the same everywhere: a title (italic, slate by
-    default; amber when ``emphasis="warning"``), an optional small
+    state reads the same everywhere: a title (italic, ``text-muted`` by
+    default; ``text-warn`` when ``emphasis="warning"``), an optional small
     icon, and an optional one- or two-sentence ``reason`` line in
     smaller muted text below.
 
@@ -803,27 +873,27 @@ def render_no_data_card(
             card renders into. The caller is responsible for entering
             ``with`` the container if needed; this function uses it
             via ``with container:``.
-        title: One-line title. Italic and slate-500 by default,
-            amber-700 when ``emphasis="warning"`` (used for missing-
+        title: One-line title. Italic and ``text-muted`` by default,
+            ``text-warn`` when ``emphasis="warning"`` (used for missing-
             directory / lost-data states distinct from "empty").
         reason: Optional supporting copy explaining the cause and a
-            concrete next step. Rendered as text-xs slate-400 below
+            concrete next step. Rendered as ``text-sm text-muted`` below
             the title. Empty string skips the line.
         icon: Optional Quasar icon name (e.g. ``"memory"``,
-            ``"folder"``). Rendered above the title in slate-300.
-        emphasis: ``"default"`` (slate) or ``"warning"`` (amber).
+            ``"folder"``). Rendered above the title in ``text-muted``.
+        emphasis: ``"default"`` (``text-muted``) or ``"warning"`` (``text-warn``).
             Warning emphasis distinguishes "data may have been lost"
             from "nothing has been recorded yet".
     """
     title_classes = (
-        "text-amber-700 italic font-medium" if emphasis == "warning" else ("text-slate-500 italic")
+        "text-warn italic font-medium" if emphasis == "warning" else ("text-muted italic")
     )
     with container, ui.card().classes("w-full p-6 text-center"):
         if icon:
-            ui.icon(icon).classes("text-4xl text-slate-300")
+            ui.icon(icon).classes("text-4xl text-muted")
         ui.label(title).classes(title_classes + (" mt-2" if icon else ""))
         if reason:
-            ui.label(reason).classes("text-sm text-slate-400")
+            ui.label(reason).classes("text-sm text-muted")
 
 
 class HeaderProblems(NamedTuple):
@@ -843,6 +913,8 @@ def page_header(
     problems: HeaderProblems | None = None,
     testid: str | None = None,
     unusable: str = "",
+    beside: Callable[[], Any] | None = None,
+    buttons: Callable[[], Any] | None = None,
 ) -> None:
     """TesterKit design-system page-header strip.
 
@@ -852,7 +924,9 @@ def page_header(
     learn the pattern once. ``problems`` renders the "N with problems" chip between the
     title and the actions (nothing when the count is 0); ``testid`` sets the strip's
     ``data-testid``. With ``unusable``, the actions are disabled and it says why beside them.
+    ``beside`` draws more next to the title; ``buttons`` draws a page's own buttons on the right.
     """
+    load_theme()
     actions = actions or []
     strip = ui.row().classes("items-center justify-between w-full")
     if testid:
@@ -860,23 +934,45 @@ def page_header(
     with strip:
         with ui.row().classes("items-center gap-2"):
             if icon:
-                ui.icon(icon).classes("text-slate-600")
-            ui.label(title).classes("text-lg font-semibold text-slate-700")
+                ui.icon(icon, size="18px").classes("text-muted")
+            ui.label(title).classes("testerkit-title")
             if badge:
                 ui.badge(badge).props("outline")
+            if beside:
+                beside()
         if problems is not None:
             problems_chip(problems.total, active=problems.active, on_click=problems.on_click)
         if actions:
             with ui.row().classes("items-center gap-2"):
                 if unusable:
-                    ui.label(unusable).classes("text-sm text-slate-500")
+                    ui.label(unusable).classes("text-sm text-muted")
                 for label, action_icon, on_click in actions:
-                    button = ui.button(label, icon=action_icon, on_click=on_click)
+                    button = ui.button(label, icon=action_icon, on_click=on_click).classes(
+                        "testerkit-button"
+                    )
                     button.props("color=primary dense")
                     button.set_enabled(not unusable)
+        if buttons:
+            with ui.row().classes("items-center gap-2"):
+                buttons()
 
 
-def stat_card(value: str, label: str, color_class: str = "text-slate-700") -> None:
+def filter_row(classes: str = "w-full") -> ui.row:
+    """A row of filters: fields and their buttons on one line of sight, two fields in a row on a
+    phone."""
+    return ui.row().classes(f"testerkit-filters items-start gap-3 flex-wrap {classes}")
+
+
+def refresh_button(on_click: Callable[..., Any]) -> ui.button:
+    """The **Refresh** of a filter row: outlined, since it isn't the page's main action."""
+    return (
+        ui.button("Refresh", icon="refresh", on_click=on_click)
+        .classes("testerkit-button")
+        .props("outline")
+    )
+
+
+def stat_card(value: str, label: str, color_class: str = "text-text") -> None:
     """TesterKit stat card — big value on top, small label below.
 
     Uniform shape for the KPI cards used in the run-detail
@@ -884,9 +980,9 @@ def stat_card(value: str, label: str, color_class: str = "text-slate-700") -> No
     text or HTML (e.g. a :func:`format_datetime` ``<span>`` that
     the global browser-local-time sweep formats on load).
     """
-    with ui.column().classes("items-center"):
-        ui.html(value, sanitize=False).classes(f"text-3xl font-bold {color_class}")
-        ui.label(label).classes("text-sm text-slate-500")
+    with ui.column().classes("items-start gap-0"):
+        ui.html(value, sanitize=False).classes(f"testerkit-stat {color_class}")
+        ui.label(label).classes("text-xs text-muted")
 
 
 class _PageShell(ui.column):
@@ -906,7 +1002,7 @@ class _PageShell(ui.column):
         return None
 
 
-def page_layout(*, padding: str = "p-6", gap: str = "gap-4"):
+def page_layout(*, padding: str = "px-6 py-4", gap: str = "gap-3"):
     """TesterKit design-system page shell — viewport-bound flex column.
 
     Every page that hosts tables / scrollable panels uses this. The
@@ -926,16 +1022,17 @@ def page_layout(*, padding: str = "p-6", gap: str = "gap-4"):
                 # banner, tabs, data_table, etc.
                 ...
     """
+    load_theme()
     return _PageShell().classes(f"testerkit-page {padding} {gap}")
 
 
 def info_field_link(label: str, value: str | None, base_path: str) -> None:
     """Render a read-only label/value pair where value is a link."""
     with ui.column().classes("gap-1"):
-        ui.label(label).classes("text-xs text-slate-500 uppercase")
+        ui.label(label).classes("text-xs text-muted")
         if value:
             ui.link(value, f"{base_path}/{value}").classes(
-                "font-semibold text-blue-600 hover:underline"
+                "font-semibold text-accent hover:underline"
             )
         else:
             ui.label("-").classes("font-semibold")
@@ -965,19 +1062,11 @@ def display_status(
 ) -> str:
     """Compute the display status from raw row fields.
 
-    Outcomes are past-tense by construction (the row reflects what
-    happened). For a row that's still in flight or never reached, we
-    derive a present-tense display label without polluting the
-    ``Outcome`` enum:
-
     * ``Running`` — ``started_at`` set, ``ended_at`` not set.
-      In flight right now.
-    * ``Waiting`` — outcome ``planned`` and the parent run is still
-      in flight (``parent_ended_at`` is None). Queued, hasn't had
-      its turn yet.
-    * ``Planned`` — outcome ``planned`` and the parent run already
-      finished. The step never ran.
-    * Otherwise — the past-tense outcome, title-cased.
+    * No outcome, in a run that has ended (``parent_ended_at`` set) — ``Not Started``.
+    * No outcome otherwise — ``Waiting``: a run or a site that has not begun. A step
+      still to come has no status (:func:`status_row_fields`).
+    * Otherwise — the outcome, title-cased.
 
     Pass ``parent_ended_at`` only for step rows; runs are top-level
     and don't have a parent.
@@ -987,10 +1076,7 @@ def display_status(
             return "Running"
         outcome = outcome or "aborted"  # cut off with its run: no end
     if not outcome:
-        # outcome=None at finalize means the row was collected but
-        # never ran — display "Never Ran" once the parent run has
-        # finalized; otherwise the row is still queued ("Waiting").
-        return "Waiting" if parent_ended_at is None else "Never Ran"
+        return "Waiting" if parent_ended_at is None else "Not Started"
     return outcome.title()
 
 
@@ -1023,7 +1109,7 @@ def render_summary_banner(
     """
     fields = fields or []
     actions = actions or []
-    sticky_classes = " sticky top-0 z-10 bg-white" if sticky else ""
+    sticky_classes = " sticky top-0 z-10 bg-raised" if sticky else ""
     with ui.card().classes(f"w-full{sticky_classes}"):
         with ui.card_section().classes("py-2 px-3"):
             with ui.row().classes("items-center justify-between w-full"):
@@ -1037,7 +1123,9 @@ def render_summary_banner(
                 if actions:
                     with ui.row().classes("items-center gap-1"):
                         for label, icon, on_click in actions:
-                            ui.button(label, icon=icon, on_click=on_click).props("flat dense")
+                            ui.button(label, icon=icon, on_click=on_click).classes(
+                                "testerkit-button"
+                            ).props("flat dense")
 
         if fields:
             with ui.card_section().classes("py-2 px-3"):
@@ -1054,7 +1142,7 @@ def render_empty_card(container: Any, title: str, message: str) -> None:
     with container:
         with ui.card().classes("w-full"):
             ui.label(title).classes("text-lg font-semibold mb-4")
-            ui.label(message).classes("text-slate-500 italic")
+            ui.label(message).classes("text-muted italic")
 
 
 def render_skeleton(container: Any, height: str = "h-32") -> None:
@@ -1065,7 +1153,7 @@ def render_skeleton(container: Any, height: str = "h-32") -> None:
     """
     container.clear()
     with container, ui.card().classes("w-full"), ui.card_section():
-        ui.element("div").classes(f"animate-pulse bg-slate-200 rounded {height} w-full")
+        ui.element("div").classes(f"animate-pulse bg-sunken rounded {height} w-full")
 
 
 # Sentinel values that mean "no filter active" — these never get
@@ -1307,7 +1395,7 @@ def multi_select_filter(
             on_change=lambda e: on_change(list(e.value or [])),
         )
         .classes(classes)
-        .props(f'use-chips dense outlined clearable hint="{placeholder}"')
+        .props(f'use-chips clearable hint="{placeholder}"')
     )
     return sel
 
@@ -1349,10 +1437,10 @@ def push_url_state(path: str, params: dict[str, Any], *, keep: Collection[str] =
     ui.run_javascript(f"history.replaceState(null, '', {json.dumps(new_url)})")
 
 
-_LIVE_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-700"
-_OPEN_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-700"
-_IDLE_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-500"
-_CLOSED_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-slate-200 text-slate-600"
+_LIVE_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-pass-soft text-pass"
+_OPEN_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-warn-soft text-warn"
+_IDLE_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-sunken text-muted"
+_CLOSED_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-sunken text-muted"
 
 
 class LiveBadge:
@@ -1445,7 +1533,7 @@ def render_capability_detail(cap: dict[str, Any]) -> None:
     # Signals
     signals = cap.get("signals", {})
     if signals:
-        ui.label("Signals").classes("text-xs text-slate-500 uppercase font-semibold mt-2")
+        ui.label("Signals").classes("text-xs text-muted font-semibold mt-2")
         for name, sig in signals.items():
             parts = [name]
             if isinstance(sig, dict):
@@ -1479,7 +1567,7 @@ def render_capability_detail(cap: dict[str, Any]) -> None:
     # Conditions
     conditions = cap.get("conditions", {})
     if conditions:
-        ui.label("Conditions").classes("text-xs text-slate-500 uppercase font-semibold mt-2")
+        ui.label("Conditions").classes("text-xs text-muted font-semibold mt-2")
         for name, cond in conditions.items():
             if isinstance(cond, dict):
                 r = cond.get("range")
@@ -1493,7 +1581,7 @@ def render_capability_detail(cap: dict[str, Any]) -> None:
     # Controls
     controls = cap.get("controls", {})
     if controls:
-        ui.label("Controls").classes("text-xs text-slate-500 uppercase font-semibold mt-2")
+        ui.label("Controls").classes("text-xs text-muted font-semibold mt-2")
         for name, ctrl in controls.items():
             if isinstance(ctrl, dict):
                 parts = [name]
@@ -1512,7 +1600,7 @@ def render_capability_detail(cap: dict[str, Any]) -> None:
     # Attributes
     attributes = cap.get("attributes", {})
     if attributes:
-        ui.label("Attributes").classes("text-xs text-slate-500 uppercase font-semibold mt-2")
+        ui.label("Attributes").classes("text-xs text-muted font-semibold mt-2")
         for name, attr in attributes.items():
             if isinstance(attr, dict):
                 val = attr.get("value", "")
@@ -1534,7 +1622,7 @@ STICKY_TABLE_CSS = """
     position: sticky;
     top: 0;
     z-index: 2;
-    background: white;
+    background: var(--tk-surface-raised);
 }
 """
 
@@ -1586,6 +1674,7 @@ def testerkit_table(
 
     Pass ``per_page=0`` to show all rows (no pagination limit).
     """
+    load_theme()
     pagination = {"rowsPerPage": 0} if per_page == 0 else {"rowsPerPage": per_page}
     return (
         ui.table(
@@ -1604,6 +1693,7 @@ def attach_status_chip(
     column: str = "status",
     *,
     with_prompt_badge: bool = False,
+    unseen: str = "",
 ) -> None:
     """Render a colored chip for any table column whose value is a
     display status (``passed``, ``running``, ``waiting``, …).
@@ -1617,7 +1707,7 @@ def attach_status_chip(
 
     Use :func:`status_row_fields` to build both at once.
 
-    When ``with_prompt_badge=True``, the cell also renders an amber
+    When ``with_prompt_badge=True``, the cell also renders a ``warn``
     bell + numeric badge to the right of the chip whenever the row
     carries ``prompt_count > 0``. The bell is clickable: it navigates
     straight to ``/live/{full_run_id}`` so the operator can answer
@@ -1628,23 +1718,27 @@ def attach_status_chip(
       target. Bell renders only when the row also has ``prompt_count
       > 0``; a row with ``prompt_count == 0`` keeps the original
       chip-only layout.
+
+    A row whose label is empty has no chip; ``unseen`` is the text a screen reader gets
+    in its place.
     """
     # Vue's mustache ``{{ ... }}`` collides with ``str.format``'s
     # placeholder syntax — ``.format()`` would collapse the doubles
     # to single braces and Vue would never interpolate. Build the
     # template via concat so the mustaches reach Vue intact.
     chip = (
-        f'<span :class="props.row.{column}_class" '
+        f'<span v-if="props.value" :class="props.row.{column}_class" '
         'class="px-2 py-0.5 rounded text-xs font-medium">'
         "{{ props.value }}"
         "</span>"
+        f'<span v-else class="sr-only">{unseen}</span>'
     )
     if with_prompt_badge:
         badge = (
             '<a v-if="props.row.prompt_count > 0" '
             ':href="`/live/${props.row.full_run_id}`" '
-            'class="inline-flex items-center gap-1 ml-2 text-amber-600 '
-            'hover:text-amber-700 cursor-pointer" '
+            'class="inline-flex items-center gap-1 ml-2 text-warn '
+            'hover:text-warn cursor-pointer" '
             'title="Operator prompt waiting — click to answer">'
             '<q-icon name="notification_important" size="xs"/>'
             '<span v-if="props.row.prompt_count > 1" '
@@ -1665,14 +1759,16 @@ def status_row_fields(
     parent_ended_at=None,
     column: str = "status",
 ) -> dict[str, str]:
-    """Build the ``<column>`` + ``<column>_class`` fields for a row.
+    """Build the ``<column>`` + ``<column>_class`` fields for a step's row.
 
     One call covers what every row needs to render through
     :func:`attach_status_chip` — the human label and its color
     classes, computed via :func:`display_status` and
     :func:`status_chip_classes` so the rest of the codebase doesn't
-    repeat the lookup.
+    repeat the lookup. A step still to come, in a run that is going, has an empty label.
     """
+    if not (started_at or outcome or parent_ended_at):
+        return {column: "", f"{column}_class": ""}
     label = display_status(
         started_at=started_at,
         ended_at=ended_at,
@@ -1738,6 +1834,7 @@ def data_table(
     #     callback ``(page, rows_per_page) -> (rows, total)``.
     #   * ``fetch_page`` None → client-side pagination over ``rows``;
     #     ``total_rows`` (if passed) seeds the footer's "of N".
+    load_theme()
     pagination: dict[str, int] = {"page": 1, "rowsPerPage": 50}
     if total_rows is not None:
         pagination["rowsNumber"] = int(total_rows)
@@ -1798,15 +1895,14 @@ def data_table(
 _PROBLEMS_FILTER_VALUE = "problems"
 _STATUS_SLOT_TEMPLATE = """
 <q-td :props="props">
-    <span v-if="props.value === 'error'" class="text-red-700 font-semibold">
+    <span v-if="props.value === 'error'" class="text-fail font-semibold">
         <q-icon name="warning" size="xs" class="q-mr-xs" />Error
     </span>
-    <span v-else-if="props.value === 'ok'" class="text-green-700">
+    <span v-else-if="props.value === 'ok'" class="text-pass">
         <q-icon name="check_circle" size="xs" class="q-mr-xs" />OK
     </span>
     <q-chip v-else dense square
-        :color="props.value === 'observed_only' ? 'warning' : 'grey-4'"
-        :text-color="props.value === 'observed_only' ? 'white' : 'grey-9'">
+        :class="props.value === 'observed_only' ? 'bg-warn text-on-accent' : 'bg-sunken text-text'">
         {{ props.value === 'observed_only' ? 'Observed' : 'Configured' }}
     </q-chip>
 </q-td>
@@ -1906,10 +2002,10 @@ def definition_problem_lines(problems: list[ConfigProblem], *, kind: str | None 
         )
         left_out = f"{kind} {problem.id} is left out: " if other else ""
         with ui.row().classes("items-center gap-2 no-wrap"):
-            ui.icon("warning").classes("text-red-700")
+            ui.icon("warning").classes("text-fail")
             ui.label(
                 f"Error: {left_out}{_problem_location(problem)}: {problem_one_line(problem)}"
-            ).classes("text-sm text-red-700")
+            ).classes("text-sm text-fail")
 
 
 def with_row_keys(rows: list[dict], id_field: str) -> list[dict]:
@@ -1929,8 +2025,12 @@ def problems_chip(count: int, *, active: bool, on_click: Callable[[], Any]) -> u
     """
     if count == 0:
         return None
-    chip = ui.button(f"⚠ {count} with problems", on_click=lambda _e: on_click()).props(
-        "dense no-caps " + ("unelevated color=negative" if active else "outline color=negative")
+    chip = (
+        ui.button(f"⚠ {count} with problems", on_click=lambda _e: on_click())
+        .classes("testerkit-button")
+        .props(
+            "dense no-caps " + ("unelevated color=negative" if active else "outline color=negative")
+        )
     )
     chip.props('data-testid="problems-chip"')
     return chip
@@ -1954,10 +2054,36 @@ def problems_list_link(file: str) -> str | None:
     return f"{page}?status={_PROBLEMS_FILTER_VALUE}" if page else None
 
 
+def render_match_findings(
+    notes: Sequence[str], problems: Sequence[str], unchecked: Sequence[str]
+) -> None:
+    """A station's match notes, band gaps and unchecked points (Y218 (31), Y313)."""
+    for label, texts, color in (
+        ("Notes", notes, "text-text"),
+        ("Gaps", problems, "text-fail"),
+        ("Can't check", unchecked, "text-warn"),
+    ):
+        if texts:
+            ui.label(f"{label}:").classes("text-xs text-muted mt-1")
+            for text in texts:
+                ui.label(text).classes(f"text-xs {color}")
+
+
 def render_definition_error(exc: ConfigError) -> None:
     """A page that needs a definition which did not load: the error card instead of the page."""
-    with ui.column().classes("w-full p-6 gap-6"):
+    with _framed():
         config_error_card_for(exc, "definition")
+
+
+def _framed():
+    """The page's frame, or a column inside the frame the caller is already in."""
+    slot = ui.context.slot
+    element: ui.element | None = slot.parent
+    while element is not None:
+        if "testerkit-page" in element.classes:
+            return ui.column().classes("w-full gap-3")
+        element = element.parent_slot.parent if element.parent_slot else None
+    return page_layout()
 
 
 def config_error_card_for(exc: ConfigError, name: str) -> None:
@@ -1970,12 +2096,12 @@ def config_error_card(problems: list[ConfigProblem]) -> None:
 
     def _field(label: str, value: str) -> None:
         with ui.column().classes("gap-0"):
-            ui.label(label).classes("text-xs text-slate-500 uppercase")
+            ui.label(label).classes("text-xs text-muted")
             ui.label(value).classes("font-semibold whitespace-pre-wrap")
 
     with ui.card().classes("w-full p-6").props('data-testid="config-error-card"'):
         with ui.row().classes("items-center gap-2"):
-            ui.icon("warning").classes("text-red-700")
+            ui.icon("warning").classes("text-fail")
             ui.label("This definition file did not load").classes("text-lg font-semibold")
         for problem in problems:
             with ui.column().classes("gap-2 mt-2"):
@@ -1987,7 +2113,7 @@ def config_error_card(problems: list[ConfigProblem]) -> None:
                     _field("Fix", problem.fix)
         links = {link for p in problems if (link := problems_list_link(p.file))}
         for link in sorted(links):
-            ui.link("Show the files with problems", link).classes("text-blue-600 hover:underline")
+            ui.link("Show the files with problems", link).classes("text-accent hover:underline")
 
 
 # ---------------------------------------------------------------------------
@@ -2022,7 +2148,7 @@ class InstrumentToggle:
         self._my_session = str(station.session_id)
         # Sessions (other than ours) that have this role connected
         self._other_sessions: set[str] = set()
-        self._btn = ui.button("Connect", on_click=self._toggle)
+        self._btn = ui.button("Connect", on_click=self._toggle).classes("testerkit-button")
         self._btn.props("color=primary dense")
         self._sync()
 
@@ -2071,10 +2197,10 @@ class InstrumentToggle:
         if evt.get("role") != self.role:
             return
 
-        if et == "fixture.instrument_connected":
+        if et == "instrument.connected":
             self._other_sessions.add(sid)
             self._sync()
-        elif et == "fixture.instrument_disconnected":
+        elif et == "instrument.disconnected":
             self._other_sessions.discard(sid)
             self._sync()
 
@@ -2126,16 +2252,16 @@ class InstrumentToggle:
         if in_use and not on:
             self._btn.text = "In Use"
             self._btn.props(
-                remove="color=primary color=red",
-                add="color=amber",
+                remove="color=primary color=negative",
+                add="color=warning",
             )
             self._btn.disable()
         else:
             self._btn.enable()
             self._btn.text = "Disconnect" if on else "Connect"
             self._btn.props(
-                remove="color=primary color=red color=amber",
-                add="color=red" if on else "color=primary",
+                remove="color=primary color=negative color=warning",
+                add="color=negative" if on else "color=primary",
             )
 
 

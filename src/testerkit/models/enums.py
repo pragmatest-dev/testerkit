@@ -7,7 +7,7 @@ in which direction (Direction), and with what physical properties.
 
 from enum import StrEnum
 
-from testerkit.config_errors import ConfigWarning, warn
+from testerkit.config_errors import warn_of_file
 
 # =============================================================================
 # Core Capability Enums
@@ -341,9 +341,17 @@ def canonical_instrument_type(raw: str) -> str:
     canonical = _INSTRUMENT_TYPE_SYNONYMS.get(normalized)
     if canonical is None:
         return normalized
-    warn(
-        f"instrument type {raw!r} is a synonym; read as {canonical.value!r}",
-        ConfigWarning,
-        stacklevel=2,
-    )
+    if synonym := instrument_type_synonym(raw):
+        warn_of_file(synonym[0])
     return canonical.value
+
+
+def instrument_type_synonym(raw: str) -> tuple[str, str] | None:
+    """What is said of *raw*, and what to do, when it is a synonym of an instrument type."""
+    canonical = _INSTRUMENT_TYPE_SYNONYMS.get(raw.strip().lower())
+    if canonical is None:
+        return None
+    return (
+        f"instrument type {raw!r} is a synonym; read as {canonical.value!r}",
+        f"write `{canonical.value}`",
+    )

@@ -95,7 +95,7 @@ A test can also be skipped in its code, in the ways [pytest offers](https://docs
 
 With `skip: true`, the text ends after the name of the file. An empty reason, `skip: ""`, is an error.
 
-A step that the run didn't reach, for example after an error, is `never_ran` instead of `skipped`.
+A step that the run didn't reach, for example after an error, is `not_started` instead of `skipped`.
 
 A [phase](../profiles/phases.md) can refuse runs in which steps were left out on the command line. A `skip` in a file is allowed there. [Policies](../profiles/policies.md) has the details.
 

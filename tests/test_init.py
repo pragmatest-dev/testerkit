@@ -205,9 +205,9 @@ class TestInitProject:
         assert not (project / "stations").exists()
         assert not (project / "parts").exists()
         assert not (project / "fixtures").exists()
-        # pyproject.toml has no --station addopts
+        # pyproject.toml has no --station-definition addopts
         pyproject = (project / "pyproject.toml").read_text()
-        assert "--station=" not in pyproject
+        assert "--station-definition=" not in pyproject
 
     def test_tier_bench_equivalent_to_starter(self, tmp_path):
         """--tier bench produces the same scaffold as --starter."""
@@ -236,8 +236,8 @@ class TestInitProject:
         assert 'addopts = "-v --mock-instruments"' in pyproject
         # Lets TesterKit see that an assert passed without pytest's private settings cache.
         assert "enable_assertion_pass_hook = true" in pyproject
-        assert "--station" not in pyproject
-        assert "--uut-serial" not in pyproject
+        assert "--station-definition" not in pyproject
+        assert "--uut-serial-number" not in pyproject
 
     def test_bench_part_pins_use_designator_and_type(self, tmp_path):
         """The example part has no id and its pin carries designator, net and type."""
@@ -316,12 +316,12 @@ class TestInitProject:
         project = load_project(tmp_path / "testerkit.yaml")
         written = project.phases["production"].model_dump(exclude_none=True)
         assert written == {
-            "unit_serial_recorded": True,
-            "fixture_serial_recorded": True,
-            "instruments_in_calibration": True,
-            "measurements_linked_to_spec": True,
-            "verify_limit_configured": True,
-            "required_inputs_recorded": True,
+            "require_uut_serial_number": True,
+            "require_fixture_serial_number": True,
+            "require_calibration": True,
+            "require_characteristics": True,
+            "require_limits": True,
+            "require_inputs": True,
         }
         assert set(project.phases) == {"production", "validation", "characterization"}
         rows = text.splitlines()
@@ -444,7 +444,7 @@ class TestInitNamedProject:
             result = CliRunner().invoke(init, ["bench_a", "--no-input", "--no-git"])
         assert load_project(tmp_path / "bench_a" / "testerkit.yaml").name == "bench_a"
         # No --tier: no test was written, so the next steps write one first.
-        assert "testerkit new-test" in result.output
+        assert "testerkit test new" in result.output
 
     @pytest.mark.parametrize("tier", [None, "bringup", "bench"])
     def test_tests_can_import_from_the_project_root(self, tmp_path, tier):

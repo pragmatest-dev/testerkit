@@ -8,11 +8,14 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.execution.phase_policy import phase_label
+from testerkit.ui.pages.versions import observed_or, versions_tab, versions_view
 from testerkit.ui.shared.components import (
     config_error_card_for,
     data_table,
     format_datetime,
     info_field,
+    page_header,
+    page_layout,
     setup_hash_sync_for_tabs,
 )
 from testerkit.ui.shared.layout import create_layout
@@ -41,38 +44,41 @@ def station_detail_page(station_id: str):
     else:
         create_layout("Station Not Found")
 
-    with ui.column().classes("w-full p-6 gap-6"):
+    with page_layout():
         if error:
             config_error_card_for(error, station_id)
+            versions_view("station", station_id)
         elif config:
             _render_station_detail(station_id, config)
         else:
-            _render_not_found()
+            observed_or("station", station_id, "/stations", _render_not_found)
 
 
 def _render_station_detail(station_id: str, config):
     """Render the station detail view."""
     instruments = config.instruments or {}
 
+    def _buttons() -> None:
+        ui.button(
+            "Edit",
+            icon="edit",
+            on_click=lambda: ui.navigate.to(f"/stations/{quote(station_id)}/edit"),
+        ).classes("testerkit-button").props("color=primary dense")
+        ui.button(
+            "Back",
+            icon="arrow_back",
+            on_click=lambda: ui.navigate.to("/stations"),
+        ).classes("testerkit-button").props("flat")
+
+    page_header(
+        "Station Information",
+        icon="settings_input_hdmi",
+        beside=lambda: _render_last_run(station_id),
+        buttons=_buttons,
+    )
+
     # Station info card
     with ui.card().classes("w-full"):
-        with ui.card_section():
-            with ui.row().classes("items-center justify-between w-full"):
-                with ui.row().classes("items-center gap-4"):
-                    ui.label("Station Information").classes("text-lg font-semibold")
-                    _render_last_run(station_id)
-                with ui.row().classes("gap-2"):
-                    ui.button(
-                        "Edit",
-                        icon="edit",
-                        on_click=lambda: ui.navigate.to(f"/stations/{quote(station_id)}/edit"),
-                    ).props("color=primary dense")
-                    ui.button(
-                        "Back",
-                        icon="arrow_back",
-                        on_click=lambda: ui.navigate.to("/stations"),
-                    ).props("flat")
-
         with ui.card_section():
             with ui.grid(columns=3).classes("gap-6"):
                 info_field("Station ID", config.id or "")
@@ -81,7 +87,7 @@ def _render_station_detail(station_id: str, config):
                 info_field("Base", config.base or "")
                 info_field("File to edit", definition_file("stations", station_id) or "")
                 with ui.column().classes("gap-1 col-span-3"):
-                    ui.label("Description").classes("text-xs text-slate-500 uppercase")
+                    ui.label("Description").classes("text-xs text-muted")
                     ui.label(config.description or "").classes("font-semibold")
 
     # Tabbed content
@@ -89,8 +95,9 @@ def _render_station_detail(station_id: str, config):
         instruments_tab = ui.tab("Instruments", icon="cable")
         capabilities_tab = ui.tab("Capabilities", icon="list_alt")
         runs_tab = ui.tab("Recent Runs", icon="history")
+        ui.tab("Versions", icon="difference")
 
-    setup_hash_sync_for_tabs(tabs, ["Instruments", "Capabilities", "Recent Runs"])
+    setup_hash_sync_for_tabs(tabs, ["Instruments", "Capabilities", "Recent Runs", "Versions"])
 
     with ui.tab_panels(tabs, value=instruments_tab).classes("w-full"):
         with ui.tab_panel(instruments_tab):
@@ -102,15 +109,18 @@ def _render_station_detail(station_id: str, config):
         with ui.tab_panel(runs_tab):
             _render_runs_tab(station_id)
 
+        with ui.tab_panel("Versions"):
+            versions_tab(tabs, "station", station_id)
+
     # Actions
     with ui.row().classes("mt-6 gap-2"):
         ui.button(
             "Start Test",
             icon="play_arrow",
             on_click=lambda: ui.navigate.to(f"/launch?station={station_id}"),
-        ).props("color=primary")
+        ).classes("testerkit-button").props("color=primary")
         ui.link("← Back to Stations", "/stations").classes(
-            "text-blue-600 hover:underline self-center"
+            "text-accent hover:underline self-center"
         )
 
 
@@ -118,15 +128,16 @@ def _render_last_run(station_id: str):
     """The last run recorded for this station, from the Query API."""
     last_run = usage_stats_by("station_definition").get(station_id, {}).get("last_run")
     if last_run:
-        ui.badge(f"Last run {format_datetime(last_run)}", color="grey").props("outline")
+        with ui.badge(color=None).props("outline").classes("text-muted"):
+            ui.html(f"Last run {format_datetime(last_run)}", sanitize=False)
     else:
-        ui.badge("No runs from this station yet", color="grey").props("outline")
+        ui.badge("No runs from this station yet", color=None).props("outline").classes("text-muted")
 
 
 def _render_instruments_tab(station_id: str, instruments: dict):
     """Render the instruments tab as a table — one row per instrument."""
     if not instruments:
-        ui.label("No instruments configured.").classes("text-slate-500 italic")
+        ui.label("No instruments configured.").classes("text-muted italic")
         return
 
     records = resolve_station_instrument_records(station_id)
@@ -178,12 +189,8 @@ def _render_instruments_tab(station_id: str, instruments: dict):
             serial = str(info.serial or "")
 
         cal_due = ""
-        if cal and cal.due_date:
-            cal_due = (
-                cal.due_date.isoformat()
-                if hasattr(cal.due_date, "isoformat")
-                else str(cal.due_date)
-            )
+        if cal and cal.due:
+            cal_due = cal.due.isoformat() if hasattr(cal.due, "isoformat") else str(cal.due)
 
         rows.append(
             {
@@ -220,7 +227,7 @@ def _render_capabilities_tab(station_id: str, config):
             with ui.card_section():
                 ui.label("Station Capabilities").classes("font-semibold")
                 ui.label("What this station's instruments can measure/source").classes(
-                    "text-xs text-slate-500"
+                    "text-xs text-muted"
                 )
             with ui.card_section():
                 columns = [
@@ -280,11 +287,11 @@ def _render_runs_tab(station_id: str):
             time_columns=["started"],
         )
     else:
-        ui.label("No runs found on this station.").classes("text-slate-500 italic")
+        ui.label("No runs found on this station.").classes("text-muted italic")
 
 
 def _render_not_found():
     """Render station not found message."""
     with ui.card().classes("w-full p-6 text-center"):
-        ui.label("Station not found.").classes("text-xl text-slate-600")
-        ui.link("← Back to Stations", "/stations").classes("text-blue-600 hover:underline")
+        ui.label("Station not found.").classes("text-xl text-muted")
+        ui.link("← Back to Stations", "/stations").classes("text-accent hover:underline")

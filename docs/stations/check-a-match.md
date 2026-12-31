@@ -40,7 +40,7 @@ dc_current output, current range 0 A to 500 mA
 66%
 ```
 
-**Gaps** and **Can't check** appear under a station when a [condition](matching.md#unchecked-conditions) isn't covered or can't be compared.
+**Notes** appear under a station when [one instrument serves characteristics on different pins](matching.md#one-instrument-several-characteristics) or a supply's readback is used, also under **Compatible Stations**. **Gaps** and **Can't check** appear when a [condition](matching.md#unchecked-conditions) isn't covered or can't be compared.
 
 ## Command
 
@@ -77,7 +77,7 @@ This is part of the answer:
       "characteristic": "rail_3v3",
       "function": "dc_voltage",
       "direction": "output",
-      "matched_by": {"role": "dmm", "capability": "dc_voltage_input", "channel": null}
+      "matched_by": {"role": "dmm", "capability": "dc_voltage_input", "channel": null, "readback": false}
     },
     {
       "characteristic": "load_current",
@@ -100,7 +100,7 @@ The characteristic with `"matched_by": null` is the one that nothing covers. Loo
 1. **The role has no `definition`,** or its definition has no capabilities. Then everything that instrument should cover is missing.
 2. **The capability isn't in the file.** The instrument can do it, and the definition doesn't say so. Add it from the datasheet.
 3. **The names differ,** such as the signal `voltage` in one file and `vout` in the other.
-4. **The capability is already used.** Another characteristic took the only channel.
+4. **The supply channel is already used.** Characteristics at another pin took it. One channel serves [what is asked of one pin](matching.md#one-instrument-several-characteristics), and a meter's channel serves any number of pins.
 5. **The instrument can't do it.** The station needs another one.
 
 For the last case, the tool can search the definitions in your project. Here `direction` is the instrument's:

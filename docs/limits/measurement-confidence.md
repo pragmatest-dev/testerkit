@@ -39,7 +39,7 @@ capabilities:
 v_rail: 3.33 V [passed]  limit 3.267 to 3.333
 ```
 
-**A run doesn't compare the accuracy with the limit.** The policy [`bands_covered`](../profiles/policies.md#instrument-coverage) uses the entry to check that the instrument's accuracy is known at the part's conditions. This reading passes, although the rail may be too high. It works the other way too: a good rail can read as too high and fail.
+**A run doesn't compare the accuracy with the limit.** The policy [`require_band_coverage`](../profiles/policies.md#instrument-coverage) uses the entry to check that the instrument's accuracy is known at the part's conditions. This reading passes, although the rail may be too high. It works the other way too: a good rail can read as too high and fail.
 
 A [guardband](guardbands.md) moves the limit inward. With `guardband_abs: 0.017`, the error of this meter, each end moves by 17 mV:
 
@@ -57,7 +57,7 @@ TesterKit doesn't correct for wires. If the test takes the reading at a [connect
 
 ## Calibration
 
-[Calibration](../stations/calibration.md) compares an instrument with a better reference on one day. TesterKit tracks the due date. If a real instrument's calibration is past due or not recorded, the run warns. With the [policy](../profiles/policies.md#instrument-calibration) `instruments_in_calibration`, it doesn't start.
+[Calibration](../stations/calibration.md) compares an instrument with a better reference on one day. TesterKit tracks the due date. If a real instrument's calibration is past due or not recorded, the run warns. With the [policy](../profiles/policies.md#instrument-calibration) `require_calibration`, it doesn't start.
 
 The date doesn't change how a reading is judged. A meter with an accuracy of 0.5 % still has it when it is in calibration, and calibration doesn't cover the wires and contacts of your bench.
 

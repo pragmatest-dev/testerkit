@@ -37,7 +37,7 @@ A [characteristic](../../parts/characteristics.md) is one specified property. Th
 
 ## Linked limit
 
-In the sequence, replace the two numbers with the name of the characteristic and a tolerance in percent:
+In the sequence, replace the two numbers with a tolerance in percent. The measurement has the name of the characteristic, so the limit is about it:
 
 ```yaml
 # sequences/power_board.yaml
@@ -52,7 +52,7 @@ steps:
     sweeps:
       - {vin: [4.5, 5.0, 5.5]}
     limits:
-      v_rail: {characteristic: rail_3v3, tolerance_pct: 3}
+      rail_3v3: {tolerance_pct: 3}
 ```
 
 The limit for `i_in` stays a number, because the part file says nothing about the input current.
@@ -62,15 +62,15 @@ Run `pytest -v`. The project has one part, so the run uses it without being told
 ```text
 Measurements:
   i_in: 0.05 A [passed]  limit <= 0.1
-  v_rail: 3.31 V [passed]  limit 3.201 to 3.399  at vin=4.5
-  v_rail: 3.31 V [passed]  limit 3.201 to 3.399  at vin=5
-  v_rail: 3.31 V [passed]  limit 3.201 to 3.399  at vin=5.5
+  rail_3v3: 3.31 V [passed]  limit 3.201 to 3.399  at vin=4.5
+  rail_3v3: 3.31 V [passed]  limit 3.201 to 3.399  at vin=5
+  rail_3v3: 3.31 V [passed]  limit 3.201 to 3.399  at vin=5.5
 ```
 
 To see the limit follow the part, change `nominal` to 3.5 and run again. The same readings now fail, and the message names the characteristic:
 
 ```text
-E       testerkit.execution.verify.LimitFailure: v_rail = 3.31 V fails limit 3.395 ≤ v_rail ≤ 3.605 V
+E       testerkit.execution.verify.LimitFailure: rail_3v3 = 3.31 V fails limit 3.395 ≤ rail_3v3 ≤ 3.605 V
 E         spec: rail_3v3
 ```
 

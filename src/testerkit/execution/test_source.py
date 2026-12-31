@@ -809,6 +809,11 @@ def _stand_in(function: TestFunction) -> Callable[..., None]:
     return test
 
 
+def limit_names(marks: Iterable[pytest.Mark]) -> frozenset[str]:
+    """The measurement names that the ``testerkit_limits`` markers in *marks* state."""
+    return frozenset(n for m in marks if m.name == "testerkit_limits" for n in m.kwargs)
+
+
 def _nothing_read() -> CodeLayers:
     """The layers of a test whose markers were not looked at."""
     return CodeLayers(partial=True, unread=dict.fromkeys(CODE_FIELDS, ""))
@@ -874,9 +879,11 @@ def source_loader(
         if function is None or not certain:
             return None, _nothing_read()
         markers, shared = function.markers, function.node_markers
+        shared_limits = limit_names(markers[:shared]) - limit_names(markers[shared:])
         if of_a_step:
             markers = [*for_a_step(markers[:shared]), *markers[shared:]]
         code = code_layers(markers, step.test)
+        code.shared_limits = shared_limits
         code.unread = {name: _from_root(at, root) for name, at in code.unread.items()}
         code.partial = not (function.markers_read and function.signature_read)
         code.fixtures = visible_fixtures(source, function.class_name, root, on_file, read=read)

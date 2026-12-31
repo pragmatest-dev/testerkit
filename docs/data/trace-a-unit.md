@@ -46,7 +46,7 @@ The file is in the current folder; `-o` names another place. The report has the 
 
 ```json
 {
-  "measurement_name": "v_rail",
+  "measurement_name": "rail_3v3",
   "characteristic": "rail_3v3",
   "uut_pin": "TP_VOUT",
   "fixture_connection": "vout_measure",

@@ -284,7 +284,7 @@ class TestSettling:
                 name="vout",
                 instrument_role="dmm",
                 uut_pin="VOUT",
-                route=SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_ms=50),
+                route=SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_seconds=0.05),
             ),
         }
         switch = FakeSwitch()
@@ -296,6 +296,32 @@ class TestSettling:
 
         assert len(sleep_calls) == 1
         assert abs(sleep_calls[0] - 0.05) < 1e-9
+
+    def test_a_stop_during_the_settling_opens_the_relays(self, monkeypatch):
+        """A run stopped in the wait left them closed: cleanup only knew routes that had settled."""
+
+        def stop(_seconds: float) -> None:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr("time.sleep", stop)
+        switch = FakeSwitch()
+        route = SwitchRoute(switch_role="matrix", channels=["r0c0"], settling_seconds=0.05)
+        connection = FixtureConnection(
+            name="vout_measure", instrument_role="dmm", uut_pin="VOUT", route=route
+        )
+        rm = _make_manager(
+            {"vout_measure": connection}, {"dmm": FakeInstrument(), "matrix": switch}
+        )
+
+        with pytest.raises(KeyboardInterrupt):
+            rm.activate("vout_measure")
+
+        assert switch.closed == [["r0c0"]]
+        assert switch.opened == [["r0c0"]]
+        assert rm.active_routes == {}
+        monkeypatch.setattr("time.sleep", lambda _seconds: None)
+        rm.activate("vout_measure")  # its channel and its instrument are free again
+        assert "vout_measure" in rm.active_routes
 
     def test_no_settling_when_zero(self, monkeypatch):
         sleep_calls: list[float] = []
