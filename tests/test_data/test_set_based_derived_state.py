@@ -231,8 +231,13 @@ def _event(
 
 
 def _files_of_events() -> list[list[dict[str, Any]]]:
-    opened = str(uuid4())
+    opened, twice = str(uuid4()), str(uuid4())
     first = [
+        # still open at the end: two rows with one key in one batch
+        _event("session.started", 4, "stays", idle_lease_seconds=1000, abandon_reason="one"),
+        _event("session.started", 5, "stays", idle_lease_seconds=2000, abandon_reason="two"),
+        _event("prompt.opened", 6, "stays", prompt="p7", event_id=twice),
+        _event("prompt.opened", 7, "stays", prompt="p8", event_id=twice),
         # one session started twice in one batch: the last will wins, the first dates it
         _event("session.started", 50, "a", idle_lease_seconds=1000, abandon_reason="one"),
         _event("session.started", 3, "a", idle_lease_seconds=2000, abandon_reason="two"),
