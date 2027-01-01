@@ -30,7 +30,7 @@ def test_rail_drift(dmm, observe, verify) -> None:
 
 - `channels.declare` sets the unit. Call it before the first sample.
 - `channels.stream` opens the recording, and `recording.write` adds one sample.
-- `observe` links the recording to the test. Without it, the **Channels** tab of the [run's page](../operator-ui/run-page.md) still lists the signal, but nothing says which test recorded it.
+- `observe` links the recording to the test: the link covers the samples of this test, or of this vector of a loop, not the whole channel. Without it, the **Channels** tab of the [run's page](../operator-ui/run-page.md) still lists the signal, but nothing says which test recorded it.
 - `verify` judges a number worked out from the samples. A stream itself has no limit.
 
 If an error stops the test inside the `with` block, the samples written so far are saved.

@@ -268,6 +268,7 @@ class ChannelClient:
         max_points: int | None = None,
         last_n: int | None = None,
         sample_offset: int | None = None,
+        sample_count: int | None = None,
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
         kind: str | None = None,
@@ -283,6 +284,7 @@ class ChannelClient:
             last_n: Return only the last N rows.
             sample_offset: Return only the row at this ``sample_offset`` of each
                 matching stream (what a single-sample link points at).
+            sample_count: With ``sample_offset``, that many rows from it on.
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`.
             keep_wiring: Keep each row's ``wiring`` tag column (the stream it
@@ -307,6 +309,8 @@ class ChannelClient:
             params.append(f"last_n={last_n}")
         if sample_offset is not None:
             params.append(f"sample_offset={sample_offset}")
+        if sample_count is not None:
+            params.append(f"sample_count={sample_count}")
         if wiring is not None:
             params.extend(
                 f"{name}={quote(value)}" for name, value in wiring.to_query_params().items()

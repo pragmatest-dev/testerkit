@@ -67,7 +67,7 @@ Besides the settings, it checks what the files refer to. For example:
 - a role under a step's `roles` that the test doesn't take, when no Python file of the project writes its name, is a `warning:` too, since a fixture of an installed plugin can take it
 - a station's drivers can be loaded, which imports their Python modules
 - the pins and roles in a fixture exist in its parts and stations
-- `default_profile` in `testerkit.yaml` names a file in `profiles/`
+- `default_profile` in `testerkit.yaml` names a file in `profiles/`, and `default_station` and `default_fixture` name a file in `stations/` and `fixtures/` — a `default_station` may also be a path to an existing file, as a run takes it
 - a name under a step's `connections` that no fixture has
 - each pin of a [characteristic](../parts/characteristics.md) is under the part's `pins`, when the part lists pins
 - a fixture connection that states a `net` states the [net](../parts/pins.md#nets) of its pin
@@ -106,7 +106,6 @@ A characteristic with no connected pin gets no note. The parts are the ones unde
 
 **A run can still stop on a file that passed.** The command doesn't find these, for example:
 
-- a `default_station` without a station file
 - a name under `characteristics` that the part doesn't have
 - a phase that refuses the run
 - a `callable` limit whose module the command can't import, or whose module name fits no file or several files in the project

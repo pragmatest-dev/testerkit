@@ -98,7 +98,7 @@ def save_to_testerkit(record):
                     if isinstance(validator, InRange):
                         limits = {"low": validator.minimum, "high": validator.maximum}
                 unit = m.units.suffix if m.units else None
-                step.measure(name, m.measured_value.value, unit=unit, **limits)
+                step.verify(name, m.measured_value.value, unit=unit, **limits)
             if failed:
                 step.fail("OpenHTF: the phase failed")
     if record.outcome.name in ("PASS", "FAIL"):

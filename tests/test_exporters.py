@@ -60,7 +60,7 @@ def sample_test_run() -> TestRun:
                     TestVector(
                         index=0,
                         retry=0,
-                        params={"vin": 5.0},
+                        inputs={"vin": 5.0},
                         outcome=Outcome.PASSED,
                         measurements=[
                             Measurement(
@@ -259,7 +259,7 @@ class TestExporterRobustness:
                         TestVector(
                             index=0,
                             retry=0,
-                            params={},
+                            inputs={},
                             outcome=Outcome.ERRORED,
                             measurements=[
                                 Measurement(
@@ -529,10 +529,10 @@ class TestCsvRunColumns:
 
 
 class TestHarnessLoggerIntegration:
-    """Verify harness.measure() streams through logger via event log."""
+    """Verify harness.verify() streams through logger via event log."""
 
     def test_harness_measure_emits_event(self, tmp_path):
-        """harness.measure() emits MeasurementRecorded to event log."""
+        """harness.verify() emits MeasurementRecorded to event log."""
         from testerkit.data.event_log import EventLog, EventSubscriber
         from testerkit.data.events import MeasurementRecorded
         from testerkit.execution.harness import TestHarness
@@ -566,7 +566,7 @@ class TestHarnessLoggerIntegration:
         with harness.step("test_voltage"):
             for vector in harness.vectors:
                 with harness.run_vector(vector):
-                    harness.measure("vout", 3.3)
+                    harness.verify("vout", 3.3)
 
         assert len(received) == 1
         assert received[0].measurement_name == "vout"
@@ -588,7 +588,7 @@ class TestHarnessLoggerIntegration:
         with harness.step("test_voltage") as step:
             for vector in harness.vectors:
                 with harness.run_vector(vector):
-                    harness.measure("vout", 3.3)
+                    harness.verify("vout", 3.3)
 
         # Only one measurement in the vector
         assert len(step.vectors[0].measurements) == 1

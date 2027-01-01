@@ -295,6 +295,7 @@ def _validate_project(
     if scanning or project_yaml.resolve() in [p.resolve() for p in paths]:
         _check_default_sequence(root, project_errors)
         _check_default_profile(root, project_errors)
+        _check_default_definitions(root, project_errors)
     stations = _selectable_stations(root)
     connections = _fixture_connections(root)
     templates = _station_template_files(root)
@@ -1096,6 +1097,37 @@ def _check_default_profile(root, project_errors):
             problem=str(exc),
             fix=f"name an existing profile, add profiles/{name}.yaml or remove `default_profile:`",
         )
+        project_errors.setdefault((root / "testerkit.yaml").resolve(), []).append(error)
+
+
+def _check_default_definitions(root: Path, project_errors: dict[Path, list[Exception]]) -> None:
+    """``default_station`` and ``default_fixture`` name a definition, as a run resolves them."""
+    from testerkit.copies import no_such_fixture, no_such_station
+    from testerkit.store import definition_files, find_definition_file, load_project_file
+
+    try:
+        project = load_project_file(root)
+    except ValueError:
+        return  # the project file itself does not load; validating testerkit.yaml reports that
+    for setting, kind, name, missing in (
+        ("default_station", "stations", project.default_station, no_such_station),
+        ("default_fixture", "fixtures", project.default_fixture, no_such_fixture),
+    ):
+        if not name:
+            continue
+        # A run resolves default_station as an id or as a path (resolve_id_or_path).
+        path_shaped = "/" in name or name.endswith((".yaml", ".yml"))
+        if setting == "default_station" and path_shaped:
+            if (root / name).is_file():
+                continue
+        try:
+            known = find_definition_file(root / kind, name) is not None
+        except ConfigError:
+            continue  # one id in two files: those files report it
+        if known:
+            continue
+        files = definition_files(root / kind, project_root=root)
+        error = with_file(missing(setting, name, files), root / "testerkit.yaml")
         project_errors.setdefault((root / "testerkit.yaml").resolve(), []).append(error)
 
 

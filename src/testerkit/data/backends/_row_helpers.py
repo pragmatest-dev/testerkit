@@ -741,7 +741,7 @@ def build_input_columns(vector: TestVector) -> dict[str, Any]:
     """
     cols: dict[str, Any] = {}
 
-    for param, value in vector.params.items():
+    for param, value in vector.inputs.items():
         if param.startswith("_"):
             continue
         cols[param] = value
@@ -818,7 +818,7 @@ def build_output_columns(
     """
     cols: dict[str, Any] = {}
 
-    for key, value in vector.observations.items():
+    for key, value in vector.outputs.items():
         if key.startswith("_"):
             continue
 

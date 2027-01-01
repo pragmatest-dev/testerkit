@@ -27,6 +27,9 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
         r"|testerkit (?:forward|connect)\b[^\n`]*--(?:timeout|interval)(?![\w-])"
         r"|\bTESTERKIT_(?:LIVE_[A-Z_]*_(?:MS|S)|FORWARD_[A-Z]*_FLUSH_AGE)(?![A-Z_])"
     ),
+    "renamed read of context (now 'inputs' or 'outputs')": re.compile(
+        r"\b(?:get_param|get_observation)\b|\b(?:context|ctx)\.(?:params|observations)\b"
+    ),
     "renamed serial option (now '-serial-number')": re.compile(
         r"--(?:uut|fixture|station)-serials?(?![\w-])"
     ),
@@ -53,6 +56,9 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
         r"\b(?:verify_limit_configured|unit_serial_recorded|required_inputs_recorded|files_committed"
         r"|all_steps_selected|fixture_serial_recorded|instruments_in_calibration"
         r"|measurements_linked_to_spec|bands_covered)\b"
+    ),
+    "removed 'context.get_limit' and as-written limits (now 'context.limits')": re.compile(
+        r"\b(?:context|ctx)\.get_limit\b|\blimits\.for_characteristic\b|\bLimitsView\b"
     ),
     "removed command 'service restart' (now 'service stop')": re.compile(
         r"testerkit service restart\b"

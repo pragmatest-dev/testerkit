@@ -318,3 +318,13 @@ has to be built, otherwise files are added as they are saved. `testerkit forward
 not the files service, so it works with no service running, and looks at the recent date folders each time.
 A files service of one place is not used for another. *Why:* files saved while no service ran were missing
 from the list, and none was uploaded.
+
+**Y423 – `observe` of a recording links what the test recorded (2026-12-31).** `stream` does not link itself to a
+test: a recording can span vectors, tests and runs. `observe(name, recording)` links it, and the link to a channel
+has the first sample and how many (`sample_offset`, `sample_count`), so it covers what this test or vector
+recorded. A link with only `sample_offset` is one sample, one with neither is the whole channel. A link to a file
+stays the whole file. *Why:* the link covered what other tests had written to the channel. *Decides #126.*
+
+**Y432 – A query for a name that doesn't exist says so (2026-12-31).** An empty answer for a channel or an event
+type that doesn't exist comes with a warning, once for a name, that suggests no other name. Channel names come
+from the service's own list, event types from the code. *Decides #160.*

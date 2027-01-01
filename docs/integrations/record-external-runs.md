@@ -19,12 +19,12 @@ run = client.start_run(
 )
 try:
     with run.step("rails") as step:
-        step.measure("v_3v3", 3.31, unit="V", low=3.2, high=3.4)
-        step.measure("v_5v0", 5.60, unit="V", low=4.75, high=5.25)
+        step.verify("v_3v3", 3.31, unit="V", low=3.2, high=3.4)
+        step.verify("v_5v0", 5.60, unit="V", low=4.75, high=5.25)
     with run.step("load_sweep") as step:
         for load, reading in [(0.1, 3.31), (0.5, 3.29), (1.0, 3.25)]:
             with step.vector(load_a=load) as vector:
-                vector.measure("v_3v3", reading, unit="V", low=3.2, high=3.4)
+                vector.verify("v_3v3", reading, unit="V", low=3.2, high=3.4)
 except BaseException as error:
     run.abort(f"{type(error).__name__}: {error}")
     raise
@@ -129,7 +129,7 @@ try:
     for name, readings in result["steps"].items():
         with run.step(name) as step:
             for reading in readings:
-                step.measure(**reading)
+                step.verify(**reading)
 except BaseException as error:
     run.abort(f"{type(error).__name__}: {error}")
     raise

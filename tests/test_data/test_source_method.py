@@ -202,16 +202,16 @@ def test_observe_and_configure_mark_the_vector_and_the_event(
     vec = TestVector(index=0)
     token = push_current_vector(vec)
     try:
+        with captured_as("operator"):
+            ctx.configure("vin", 5.0)
         with captured_as("auto_answer"):
             ctx.observe("lux", 100.0)
         ctx.observe("temp", 25.0)
-        with captured_as("operator"):
-            ctx.configure("vin", 5.0)
     finally:
         reset_current_vector(token)
     assert vec.observation_source_methods == {"lux": "auto_answer"}
     events = {e.name: e for e in log.events if isinstance(e, OutputRecorded)}
     assert events["lux"].source_method == "auto_answer"
     assert events["temp"].source_method is None
-    assert ctx.observed_source_methods == {"lux": "auto_answer"}
-    assert ctx.configured_source_methods == {"vin": "operator"}
+    assert ctx._observed_source_methods == {"lux": "auto_answer"}
+    assert ctx._configured_source_methods == {"vin": "operator"}

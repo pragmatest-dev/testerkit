@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import difflib
+import sys
 import warnings
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -175,6 +176,37 @@ def show_warning(text: str, category: type[Warning] = UserWarning, stacklevel: i
 def show_config_warning(text: str) -> None:
     """:func:`show_warning` of a :class:`ConfigWarning`."""
     show_warning(text, ConfigWarning, stacklevel=2)
+
+
+def frames_to_caller() -> int:
+    """The ``stacklevel`` that names the first line outside TesterKit, seen from the caller."""
+    frame, level = sys._getframe(1), 1
+    while frame.f_back and frame.f_globals.get("__name__", "").startswith("testerkit."):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
+def warn_unknown_name(
+    name: str,
+    is_not: str,
+    so: str,
+    warned: set[tuple[str, str, int]] | None,
+) -> None:
+    """Warn that a test asked about a value it never set, naming the user's line.
+
+    It never stops the test. *warned* holds what was said already, so that one line says it
+    once for a name, however many vectors run it.
+    """
+    level = frames_to_caller()
+    if warned is not None:
+        frame = sys._getframe(level - 1)
+        said = (name, frame.f_code.co_filename, frame.f_lineno)
+        if said in warned:
+            return
+        warned.add(said)
+    text = f'"{name}" is not {is_not} of this test, so {so}.'
+    text += f'\nFor a helper that runs in several tests: if "{name}" in context.inputs:'
+    show_warning(text, stacklevel=level)
 
 
 def did_you_mean(word: str, choices: Iterable[str], *, cutoff: float = 0.6) -> str | None:

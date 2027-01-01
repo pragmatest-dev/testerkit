@@ -79,8 +79,8 @@ def _save(values: dict[str, Any], observed: dict[str, Any] | None = None) -> str
     its id."""
     now = datetime.now(UTC)
     vector = TestVector(
-        params=dict(values),
-        observations=dict(values if observed is None else observed),
+        inputs=dict(values),
+        outputs=dict(values if observed is None else observed),
         outcome=Outcome.PASSED,
         measurements=[Measurement(name=_MEASURED, value=1.0, outcome=Outcome.PASSED)],
     )

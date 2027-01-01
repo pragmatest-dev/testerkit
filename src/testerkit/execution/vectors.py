@@ -25,7 +25,8 @@ from collections.abc import Mapping
 from itertools import product as itertools_product
 from typing import Any
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, warn_unknown_name
+from testerkit.execution._state import get_current_context
 from testerkit.utils.generators import RANGE_STRING_FIX, RANGE_STRING_PROBLEM, is_range_string
 
 _RESERVED_KEYS = frozenset({"expand", "vectors"})
@@ -52,12 +53,33 @@ class Vector(dict):
 
         Returns:
             True if the value differs from the previous vector, or if there
-            is no previous vector (first iteration).
+            is no previous vector (first iteration). False, with a warning, for a
+            name that no vector so far has and the test never set.
         """
+        if not self._had(key):
+            context = get_current_context()
+            if context is None or key not in context.inputs:
+                memory = None if context is None else context._changes
+                warn_unknown_name(
+                    key,
+                    "an input",
+                    f'changed("{key}") can\'t notice a change',
+                    None if memory is None else memory.warned,
+                )
+                return False
         prev = self.get("_prev")
         if prev is None:
             return True
         return self.get(key) != prev.get(key)
+
+    def _had(self, key: str) -> bool:
+        """Whether this vector or an earlier one has a value for *key*."""
+        vector: Any = self
+        while vector is not None:
+            if key in vector:
+                return True
+            vector = vector.get("_prev")
+        return False
 
     def params(self) -> dict[str, Any]:
         """Return only the non-metadata parameters (keys not starting with _)."""

@@ -166,3 +166,14 @@ stuff can go to cli". So the MCP tool `testerkit_runs` loses `try_adding_again` 
 the refused runs. `testerkit runs add-again`, the Results page and the HTTP API keep the action. *Why:* one rare
 action that writes cost the whole tool its read-only mark, by which an assistant can tell that listing runs
 changes nothing. *Considered:* a tool of its own for the action. *Built with #224.*
+
+**Y395 – `context.inputs` and `context.outputs` (2026-12-30),** in place of `params`, `get_param`, `observations`
+and `get_observation`, and the same on `TestVector`. Both are read-only mappings; an unknown name in brackets is
+an error that names it and the closest one, and says when it is saved on the run. An old name is an error that
+gives the new one. Every part of `context` that a test reads or calls is a fixture of the same name, and is the
+same object; only `changed` and `last` stay on `context`. A project's own fixture of the name wins. *Why:* one
+word for what the saved data calls an input and an output, and context is made up of fixtures. `limits`, the
+`station` and `fixture` names and what only TesterKit used on `context` are #426.
+
+**Y433 – The warnings of `context` suggest no name (2026-12-31).** Whoever wants to know which inputs there are
+lists them, as with `list(context.inputs)`.

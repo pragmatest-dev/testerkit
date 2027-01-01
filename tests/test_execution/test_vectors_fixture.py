@@ -4,7 +4,7 @@ When a test function takes ``vectors`` in its signature, pytest collects
 a single test case regardless of how many parametrize rows or profile
 vectors are declared. The fixture yields an iterator over the
 consolidated matrix; iterating pushes active params + index per row so
-``get_current_context().get_param`` / ``.changed`` / ``.last`` and
+``get_current_context().inputs.get`` / ``.changed`` / ``.last`` and
 ``logger.measure`` / ``verify`` behave identically to normal mode.
 """
 
@@ -42,7 +42,7 @@ def test_vectors_fixture_profile_single_case_iterates_matrix(
                 seen = []
                 for v in vectors:
                     seen.append(v["vin"])
-                    assert get_current_context().get_param("vin") == v["vin"]
+                    assert get_current_context().inputs.get("vin") == v["vin"]
                 assert seen == [4.5, 5.0, 5.5]
             """
         )
@@ -317,14 +317,14 @@ def test_vectors_fixture_mode2_child_context_hygiene(
                 for v in vectors:
                     ctx = get_current_context()
                     # (b) no bleed from prior iteration
-                    assert ctx.get_param("iter_key", "CLEAN") == "CLEAN"
+                    assert ctx.inputs.get("iter_key", "CLEAN") == "CLEAN"
                     ctx.configure("iter_key", v["x"])
                     # (a) step-scope key visible via parent chain each iteration
-                    assert ctx.get_param("setup_key") == 1
+                    assert ctx.inputs.get("setup_key") == 1
                 # (c) base not left holding per-iteration key
-                assert context.get_param("iter_key", "NONE") == "NONE"
+                assert context.inputs.get("iter_key", "NONE") == "NONE"
                 # (a) step-scope key still on base after loop
-                assert context.get_param("setup_key") == 1
+                assert context.inputs.get("setup_key") == 1
             """
         )
     )

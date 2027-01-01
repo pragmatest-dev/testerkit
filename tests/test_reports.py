@@ -224,7 +224,7 @@ class TestGenerateReport:
 
     def test_nan_and_infinity_are_printed(self, sample_run, request, tmp_path):
         vector = sample_run.steps[0].vectors[0]
-        vector.params = {"vin": float("inf")}
+        vector.inputs = {"vin": float("inf")}
         vector.measurements[0].value = float("nan")
         data_dir = request.getfixturevalue("data_dir")
         data = load_run_data(str(sample_run.run_id), str(data_dir))
@@ -510,7 +510,7 @@ def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
         return TestVector(
             index=index,
             retry=retry,
-            params={"load": load},
+            inputs={"load": load},
             outcome=outcome,
             measurements=[reading],
         )

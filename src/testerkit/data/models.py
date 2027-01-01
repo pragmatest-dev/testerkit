@@ -33,6 +33,25 @@ def ensure_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
+def as_time(value: datetime | str | None, name: str) -> datetime | None:
+    """The time *value* in UTC, also when it is given as text, such as ``"2026-12-24"``.
+
+    A time without an offset is UTC, as with a ``datetime``.
+
+    Raises:
+        ValueError: the text is not a date or a time.
+    """
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            raise ValueError(
+                f"{name}={value!r} is not a date or a time; write it as "
+                '"2026-12-24" or "2026-12-24T13:30:00"'
+            ) from None
+    return None if value is None else ensure_utc(value)
+
+
 class Outcome(StrEnum):
     """Canonical terminal outcome of a measurement / step / run.
 
@@ -360,7 +379,7 @@ class Measurement(RefusesOldNames):
         return self.outcome
 
 
-class TestVector(BaseModel):
+class TestVector(RefusesOldNames):
     """A test vector execution with its input parameters and observations.
 
     Represents a single execution of a test with specific input values.
@@ -377,18 +396,19 @@ class TestVector(BaseModel):
                 └── Measurement[] (values captured in that vector)
 
     Data categories:
-        - params (saved as inputs): Configuration - commanded values, setpoints, settings
-        - observations (saved as outputs): Measured context, environmental readings, raw data
+        - inputs: Configuration - commanded values, setpoints, settings
+        - outputs: Measured context, environmental readings, raw data
         - measurements: The actual test results (always scalars)
     """
 
     __test__ = False  # Prevent pytest collection
+    renamed_fields = {"params": "inputs", "observations": "outputs"}
 
     id: UUID = Field(default_factory=uuid4)
     test_step_id: UUID | None = None  # FK to parent TestStep
     index: int = 0  # 0-based index in the parameter expansion
-    params: dict[str, Any] = Field(default_factory=dict)  # Input parameter values (→ inputs)
-    observations: dict[str, Any] = Field(default_factory=dict)  # Observed context (→ outputs)
+    inputs: dict[str, Any] = Field(default_factory=dict)  # Input values
+    outputs: dict[str, Any] = Field(default_factory=dict)  # Observed values
     # Optional engineering unit per param / observation name → the IO entry's unit field.
     param_units: dict[str, str] = Field(default_factory=dict)
     observation_units: dict[str, str] = Field(default_factory=dict)

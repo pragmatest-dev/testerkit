@@ -125,7 +125,7 @@ class TestHarnessSpecIntegration:
                     test_value = float(
                         expected_limit.nominal or expected_limit.low or expected_limit.high or 0
                     )
-                    m = harness.measure(char_id, test_value)
+                    m = harness.verify(char_id, test_value)
 
                     # Verify limit was resolved from spec
                     assert m.spec_ref is not None
@@ -149,7 +149,7 @@ class TestHarnessSpecIntegration:
         with harness.step():
             for vector in harness.vectors:
                 with harness.run_vector(vector):
-                    m = harness.measure(char_id, 1.0)
+                    m = harness.verify(char_id, 1.0)
                     assert (m.characteristic, m.uut_pin) == (char_id, None)
 
     def test_measurement_pass_when_in_spec(self):
@@ -180,7 +180,7 @@ class TestHarnessSpecIntegration:
                     else:
                         test_value = limit.low or limit.high
 
-                    m = harness.measure(char_id, test_value)
+                    m = harness.verify(char_id, test_value)
                     assert m.outcome == Outcome.PASSED
 
     def test_measurement_fail_when_out_of_spec(self):
@@ -211,7 +211,7 @@ class TestHarnessSpecIntegration:
                     else:
                         pytest.fail("No testable limit bounds")
 
-                    m = harness.measure(char_id, test_value)
+                    m = harness.verify(char_id, test_value)
                     assert m.outcome == Outcome.FAILED
 
     def test_explicit_limit_overrides_spec(self):
@@ -235,7 +235,7 @@ class TestHarnessSpecIntegration:
         with harness.step():
             for vector in harness.vectors:
                 with harness.run_vector(vector):
-                    m = harness.measure(char_id, 50.0, limit=explicit_limit)
+                    m = harness.verify(char_id, 50.0, limit=explicit_limit)
 
                     assert m.limit_low == 0.0
                     assert m.limit_high == 100.0
@@ -268,7 +268,7 @@ class TestEndToEndWorkflow:
                 with harness.run_vector(vector):
                     # Signal with passing value
                     test_value = float(limit.nominal or limit.low or limit.high or 0)
-                    harness.measure(char_id, test_value)
+                    harness.verify(char_id, test_value)
 
         # Verify result structure
         assert step.outcome in [Outcome.PASSED, Outcome.FAILED]
@@ -304,7 +304,7 @@ class TestEndToEndWorkflow:
             for vector in harness.vectors:
                 with harness.run_vector(vector):
                     test_value = float(limit.nominal or limit.low or limit.high or 0)
-                    harness.measure(char_id, test_value)
+                    harness.verify(char_id, test_value)
 
         # Verify characteristic is populated
         m = step.vectors[0].measurements[0]
@@ -337,12 +337,12 @@ class TestEndToEndWorkflow:
 
                     # Signal
                     test_value = float(limit.nominal or limit.low or limit.high or 0)
-                    harness.measure(char_id, test_value)
+                    harness.verify(char_id, test_value)
 
         # Verify observations are captured
         tv = step.vectors[0]
-        assert tv.observations["temp_probe.temperature"] == 24.8
-        assert tv.observations["temp_probe.humidity"] == 45.2
+        assert tv.outputs["temp_probe.temperature"] == 24.8
+        assert tv.outputs["temp_probe.humidity"] == 45.2
 
     def test_failure_propagates_to_step(self):
         """Measurement failure propagates to vector and step outcome."""
@@ -372,7 +372,7 @@ class TestEndToEndWorkflow:
                     else:
                         pytest.fail("No testable limit bounds")
 
-                    harness.measure(char_id, bad_value)
+                    harness.verify(char_id, bad_value)
 
         # Failure should propagate
         assert step.vectors[0].outcome == Outcome.FAILED
@@ -418,7 +418,7 @@ class TestMinimalSpec:
                 with harness.run_vector(vector):
                     # Signal with in-spec value
                     test_value = float(limit.nominal or limit.low or limit.high or 0)
-                    m = harness.measure(char_id, test_value)
+                    m = harness.verify(char_id, test_value)
                     assert m.outcome == Outcome.PASSED
 
         assert step.outcome == Outcome.PASSED

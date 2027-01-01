@@ -762,6 +762,16 @@ def test_validate_warns_of_a_role_no_file_of_the_project_writes(tmp_path, monkey
             "Unknown --test-profile='nothere'",
         ),
         (
+            {"testerkit.yaml": "name: demo\ndefault_station: nothere\n"},
+            "testerkit.yaml",
+            "default_station 'nothere' matches no station definition (no station files found)",
+        ),
+        (
+            {"testerkit.yaml": "name: demo\ndefault_fixture: nothere\n"},
+            "testerkit.yaml",
+            "default_fixture 'nothere' matches no fixture definition (no fixture files found)",
+        ),
+        (
             {"profiles/p.yaml": "sequence: rail\nsteps:\n  rail: {connections: [nowhere]}\n"},
             "profiles/p.yaml",
             "Fixture connection 'nowhere' not found in fixture config.",
@@ -780,6 +790,32 @@ def test_validate_finds_what_stops_a_run(tmp_path, monkeypatch, files, failing, 
     assert code == 1, output
     assert _fails(output) == [failing]
     assert said in output
+
+
+def test_a_default_station_and_fixture_that_exist_pass(tmp_path, monkeypatch):
+    """The two defaults are looked up as a run looks them up (#355)."""
+    _write(
+        tmp_path,
+        "testerkit.yaml",
+        "name: demo\ndefault_station: bench_01\ndefault_fixture: buck\n",
+    )
+    _write(tmp_path, "stations/bench_01.yaml", "name: Bench\n")
+    _write(tmp_path, "parts/prod.yaml", "name: Prod\n")
+    _write(tmp_path, "fixtures/buck.yaml", "parts: [prod]\nstations: [bench_01]\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+
+
+def test_a_default_station_given_as_a_path_passes(tmp_path, monkeypatch):
+    """A run takes a path as ``default_station``; ``validate`` takes it too (#355)."""
+    _write(tmp_path, "testerkit.yaml", "name: demo\ndefault_station: stations/bench_01.yaml\n")
+    _write(tmp_path, "stations/bench_01.yaml", "name: Bench\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
 
 
 def test_a_broken_profile_fails_alone_and_the_others_still_apply(tmp_path, monkeypatch):

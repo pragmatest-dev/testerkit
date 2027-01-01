@@ -124,7 +124,7 @@ def _make_run_with_observations(session_id, observations: dict) -> TestRun:
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        observations=observations,
+                        outputs=observations,
                         measurements=[
                             Measurement(
                                 name="vout",

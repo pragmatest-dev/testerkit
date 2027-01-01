@@ -439,7 +439,7 @@ def evaluate_callable_limit(callable_str: str, context: Any) -> Limit:
     """Evaluate a ``callable:`` limit against the active harness context.
 
     ``callable_str`` is a dotted function path (``myproject.limits.vout``,
-    called with the context) or inline Python (``Limit(high=ctx.get_param('vin')
+    called with the context) or inline Python (``Limit(high=ctx.inputs['vin']
     * 0.01, unit='V')``, evaluated with ``ctx`` and the context's params in scope).
 
     .. warning::
@@ -454,7 +454,7 @@ def evaluate_callable_limit(callable_str: str, context: Any) -> Limit:
             raise missing_function_error(callable_str)
         return function(context)
 
-    namespace: dict[str, Any] = {"Limit": Limit, "ctx": context, **context.params}
+    namespace: dict[str, Any] = {"Limit": Limit, "ctx": context, **context.inputs}
     if "\n" in callable_str or callable_str.strip().startswith("if "):
         wrapped = "def __limit_fn__():\n"
         for line in callable_str.strip().split("\n"):

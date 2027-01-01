@@ -193,6 +193,10 @@ Python uses the names of the saved data: the name that you read in a result is t
 | a run from `list_runs` or `get_run` | `test_run_id`, `operator` | `run_id`, `operator_id` |
 | the unit, `context.run.uut` and `UUT(...)` | `serial`, `part_number`, `revision`, `lot_number` | `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` |
 | the rows of the [metrics](../analysis/metrics.md), in Python, `--json`, the HTTP API and the AI tools | `part`, `station`, `phase`, `sequence` | `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id` |
+| [`context`](../reference/python-context.md) | `params`, `get_param("vin", 5.0)`, `observations`, `get_observation("t")` | `inputs`, `inputs.get("vin", 5.0)`, `outputs`, `outputs.get("t")` |
+| a `TestVector` | `params`, `observations` | `inputs`, `outputs` |
+
+`context.inputs` and `context.outputs` are read-only. `dict(context.inputs)` gives a copy that you can change or save as JSON. `context.changed` is now `False`, with a warning, for a name the test never set; before, it was `True` once.
 
 An old keyword is an error that gives the new one:
 
@@ -236,6 +240,21 @@ vout.instrument.measure_dc_voltage(vout.instrument_channel)
 - `measure` and `verify` in a pytest fixture, `setup_method` or `setUpClass` are an error. Take the reading in the test.
 - `verify` and `measure` with a curve are an error: save it with `observe`. `Waveform` and `XYData` refuse an argument they don't know.
 - In the results client and the test harness, a limit that can't judge, such as `nominal` alone, raises `ConfigError`. Add `low`, `high` or `comparator="EQ"`, and in the results client, call `abort()` when an error stops your script.
+
+`context` and the [fixtures](../reference/pytest-fixtures.md) use the same names for the same things. In your tests and `conftest.py`, rename the fixtures `station_config` to `station` and `fixture_config` to `fixture`, and `get_limit(name)` of `context` to `context.limits.get(name)`. `context.limits` now gives each limit worked out, as `verify` uses it, not as written.
+### Inputs after a reading
+
+`context.configure` after a `verify`, `measure` or `observe` in the same step or vector is an error. Before, the earlier readings were saved with the new value. Move the call above the first reading, or use a [sweep](../tests/sweeps.md) to measure at several values.
+
+### Results client and test harness
+
+`verify` judges and `measure` only records, as in a test.
+
+| 0.7 | 0.8.0 |
+|---|---|
+| `step.measure("v", 3.31, low=3.2, high=3.4)`, `vector.measure(...)` | `step.verify(...)`, `vector.verify(...)`; `measure` with a limit is an error |
+| `harness.measure("v", 3.31)` with a limit in `limits` | `harness.verify("v", 3.31)`: **`measure` no longer judges, and gives no error** |
+| a `TestHarness` function that returns `[3.31, 0.15]`, named after the limits in order | return `{"v_rail": 3.31, "i_in": 0.15}`; a list is saved as one output and not checked |
 
 ### Queries
 

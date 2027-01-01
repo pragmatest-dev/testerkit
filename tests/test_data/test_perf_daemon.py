@@ -356,7 +356,7 @@ def parametric_dataset() -> str:
                         vectors=[
                             TestVector(
                                 outcome=Outcome.PASSED,
-                                params={
+                                inputs={
                                     "temperature": float(25 + (s % 5) * 10),
                                     "vin": round(3.2 + 0.1 * (r % 3), 2),
                                 },
@@ -528,7 +528,7 @@ def test_ingest_throughput():
                     vectors=[
                         TestVector(
                             outcome=Outcome.PASSED,
-                            params={"temperature": float(25 + (s % 5) * 10), "vin": 3.3},
+                            inputs={"temperature": float(25 + (s % 5) * 10), "vin": 3.3},
                             measurements=[
                                 Measurement(
                                     name="vout", value=3.3 + 0.001 * m, outcome=Outcome.PASSED
@@ -612,7 +612,7 @@ def test_ingest_phase_breakdown(tmp_path):
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        params={"temperature": float((s % 5) * 10), "vin": 3.3},
+                        inputs={"temperature": float((s % 5) * 10), "vin": 3.3},
                         measurements=[
                             Measurement(name="vout", value=3.3 + 0.001 * m, outcome=Outcome.PASSED)
                             for m in range(n_meas)
@@ -676,7 +676,7 @@ def _seed_phase_parquet(tmp_path, n_vec: int, n_meas: int, serial: str = "PHASE-
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        params={"temperature": float((s % 5) * 10), "vin": 3.3},
+                        inputs={"temperature": float((s % 5) * 10), "vin": 3.3},
                         measurements=[
                             Measurement(name="vout", value=3.3 + 0.001 * m, outcome=Outcome.PASSED)
                             for m in range(n_meas)

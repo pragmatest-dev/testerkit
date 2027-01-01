@@ -203,6 +203,6 @@ def test_the_harness_saves_the_characteristic_as_pytest_does(pytester: pytest.Py
     harness = TestHarness(part_context=PartContext(load_part(pytester.path / "parts/buck.yaml")))
     limit = {"low": 3, "high": 4, "unit": "V", "characteristic": "v_rial"}
     with harness.run_vector(harness.vectors[0]):
-        assert harness.measure("v_rail", 3.3).characteristic == "v_rail"
+        assert harness.verify("v_rail", 3.3).characteristic == "v_rail"
         with pytest.raises(ConfigError, match="did you mean 'v_rail'"):
-            harness.measure("a", 3.3, limit=Limit(**limit))
+            harness.verify("a", 3.3, limit=Limit(**limit))

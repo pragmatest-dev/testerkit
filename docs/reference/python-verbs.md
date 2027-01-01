@@ -93,7 +93,8 @@ Saves a value as an [output](../tests/inputs-and-outputs.md). What the value is 
 | number, text, `True` or `False`, `None` | the step itself |
 | `Waveform`, or a list, array or dictionary of numbers or text | a [channel](../data/channels.md) |
 | `XYData`, bytes, `Path` of a file, image, Pydantic model | a [file](../data/files.md) |
-| an open `channels.stream` or `files.stream` | nothing new; the step refers to it |
+| an open `channels.stream`, or the address that `stream` returned | nothing new; the step refers to the samples recorded in this step or vector |
+| an open `files.stream` | nothing new; the step refers to the file |
 
 `unit` is the unit and `namespace` a prefix, as in `verify`. `level="run"` saves the value on the run in place of the step. Returns `None`.
 

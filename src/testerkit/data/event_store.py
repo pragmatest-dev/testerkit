@@ -58,7 +58,7 @@ from testerkit.data.index_wait import (
     set_policy,
     using,
 )
-from testerkit.data.models import ensure_utc
+from testerkit.data.models import as_time, ensure_utc
 from testerkit.data.old_names import check_event_type
 from testerkit.execution.step_timeout import held_step_timeout
 
@@ -449,7 +449,7 @@ class EventStore:
         run_id: UUID | None = None,
         event_type: str | None = None,
         role: str | None = None,
-        since: datetime | None = None,
+        since: datetime | str | None = None,
         until: str | None = None,
         until_event_number: int | None = None,
         limit: int | None = None,
@@ -475,10 +475,15 @@ class EventStore:
         event number, oldest first in the answer. ``None`` returns all
         matching rows.
 
+        ``since`` takes a ``datetime`` or text such as ``"2026-12-24"``; without an
+        offset the time is UTC.
+
         Raises:
             ConfigError: *event_type* is an old name, or no event type.
+            ValueError: ``since`` is text that is not a date or a time.
         """
         check_event_type(event_type)
+        since = as_time(since, "since")
         if flush:
             self._flush_buffered()
         conditions = self._conditions(
@@ -681,7 +686,7 @@ class EventStore:
         self,
         *,
         session_id: UUID | None = None,
-        since: datetime | None = None,
+        since: datetime | str | None = None,
         limit: int | None = None,
     ) -> list[dict]:
         """List known sessions with metadata from SessionStarted events.
@@ -780,7 +785,7 @@ class EventStore:
         role: str | None = None,
         session_id: UUID | None = None,
         run_id: UUID | None = None,
-        since: datetime | None = None,
+        since: datetime | str | None = None,
         replay: str = "matching",
     ) -> Callable[[], None]:
         """Catch-up subscription.
@@ -809,6 +814,7 @@ class EventStore:
         Returns an unsubscribe callable. A call that has begun may still end after it.
         """
         check_event_type(event_type)
+        since = as_time(since, "since")
         # Capture the watcher's cursor BEFORE running replay. The cursor
         # is a monotonic ``event_number`` (insert-order sequence stamped
         # by the events daemon's ``nextval('event_seq')`` under the

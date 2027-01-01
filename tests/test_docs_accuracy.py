@@ -595,6 +595,9 @@ def _check_dead_names(label: str, path: Path) -> list[Problem]:
         # The agent briefs under .claude/ are the owner's to change.
         if label.startswith(".claude/") and what.startswith("renamed station"):
             continue
+        # The upgrade notes name the old reads to say what to change.
+        if label == "deployment/upgrades.md" and what.startswith("renamed read of context"):
+            continue
         for match in pattern.finditer(text):
             line = text.count("\n", 0, match.start()) + 1
             problems.append(Problem(f"{label}:{line}", "dead-name", f"{what}: {match.group(0)!r}"))

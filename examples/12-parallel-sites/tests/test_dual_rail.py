@@ -5,8 +5,8 @@
 doesn't run this test once — it spawns two parallel site subprocesses
 (the **orchestrator** dispatches, each **worker** runs the full test
 session against its own site). Each worker gets its site's own
-``connections`` (``fixture_config`` flattens ``sites[site_index]`` for
-the resolved site — see ``pytest_plugin/__init__.py::fixture_config``),
+``connections`` (the ``fixture`` fixture flattens ``sites[site_index]`` for
+the resolved site — see ``pytest_plugin/__init__.py``),
 so the same test body below runs unmodified on both sites even though
 ``left`` and ``right`` wire to different ``dmm`` / ``psu`` channels.
 

@@ -339,7 +339,7 @@ class ParquetBackend:
                     message=vector.message,
                     started_at=vector.started_at or step_started,
                     ended_at=vector.ended_at or step_ended,
-                    inputs=dict(vector.params),
+                    inputs=dict(vector.inputs),
                     outputs=build_output_columns(vector, ref_saver=ref_saver),
                     input_units=dict(vector.param_units),
                     output_units=dict(vector.observation_units),
@@ -1022,6 +1022,7 @@ def load_ref(
                 ticket.channel_id,
                 session_id=ticket.session_id or None,
                 sample_offset=ticket.sample_offset,
+                sample_count=ticket.sample_count,
                 wiring=ticket.wiring,
             )
             return table

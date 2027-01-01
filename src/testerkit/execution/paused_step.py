@@ -72,7 +72,7 @@ def _limit(context: Any, name: str, config: Any) -> PausedLimit:
         # The project's own code: looking must not run it.
         return PausedLimit(name=name, note="worked out by code when checked")
     try:
-        limit = context.get_limit(name)
+        limit = context.limits.get(name)
     except Exception as exc:  # noqa: BLE001  (a limit that cannot be worked out is shown, not raised)
         return PausedLimit(name=name, note=str(exc))
     return PausedLimit(name=name, limit=limit, note=None if limit else "no limit")
@@ -90,9 +90,9 @@ def paused_step() -> PausedStep | None:
         section=step.step_section,
         vector_index=vector.index if vector is not None else None,
         retry=vector.retry if vector is not None and vector.retry else step.retry,
-        inputs=_values(context.params, context.configured_units),
+        inputs=_values(context._inputs(), context._configured_units),
         limits=[_limit(context, name, cfg) for name, cfg in get_active_limits().items()],
-        observations=_values(context.observations, context.observed_units),
+        observations=_values(context._outputs(), context._observed_units),
         connection=get_active_connection(),
         station=context.station.id if context.station is not None else None,
         part=context.part.id if context.part is not None else None,

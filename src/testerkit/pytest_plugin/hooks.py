@@ -4223,7 +4223,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
         if want["condition"]:
             c_vec = TestVector(
                 index=vi,
-                params=dict(want["condition"]),
+                inputs=dict(want["condition"]),
                 # A sequence's sweeps are its file's; a class's are a marker's.
                 param_source_methods=(
                     dict.fromkeys(dict(want["condition"]), "config") if group is not None else {}
@@ -4421,7 +4421,7 @@ def _record_setup_failure_step(
         index = vec_idx if vec_idx is not None else 0
         vector = TestVector(
             index=index,
-            params=dict(inputs),
+            inputs=dict(inputs),
             param_source_methods=item_value_sources(item),
             outcome=outcome,
             message=message,
@@ -4474,7 +4474,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
         if _own_inputs(item, inputs):
             outer_vec = TestVector(
                 index=vec_idx if vec_idx is not None else 0,
-                params=dict(inputs),
+                inputs=dict(inputs),
                 param_source_methods=item_value_sources(item),
             )
             logger_inst.begin_outer_vector(outer_vec)

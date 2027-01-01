@@ -882,6 +882,7 @@ class ChannelIndex:
         last_n: int | None,
         max_points: int | None,
         sample_offset: int | None = None,
+        sample_count: int | None = None,
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
         kind: str | None = None,
@@ -955,8 +956,9 @@ class ChannelIndex:
             sql.append("AND received_at <= ?")
             params.append(end_utc)
         if sample_offset is not None:
-            sql.append("AND sample_offset = ?")
-            params.append(sample_offset)
+            sql.append("AND sample_offset >= ? AND sample_offset < ?")
+            count = 1 if sample_count is None else sample_count
+            params.extend((sample_offset, sample_offset + count))
         take = 0
         if last_n is None:
             sql.append("ORDER BY received_at, sample_offset")

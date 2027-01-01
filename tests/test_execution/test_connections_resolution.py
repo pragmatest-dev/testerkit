@@ -510,43 +510,6 @@ def test_verify_explicit_characteristic_override(
     result.assert_outcomes(passed=1)
 
 
-def test_ctx_limits_for_characteristic_filter(pytester: pytest.Pytester) -> None:
-    """``ctx.limits.for_characteristic(id)`` returns only that char's labelled limits."""
-    pytester.makeini(_INI)
-    _write_two_char_part(pytester)
-    _write_fixture(pytester)
-    pytester.makepyfile(
-        test_seq=textwrap.dedent(
-            """
-            def test_rails(context, verify):
-                rail_only = context.limits.for_characteristic("rail_3v3")
-                assert set(rail_only.keys()) == {"v_rail"}
-                idle_only = context.limits.for_characteristic("idle_current")
-                assert set(idle_only.keys()) == {"i_idle"}
-                # Default for_characteristic on full ctx.connections to keep the
-                # consume-or-fail check happy.
-                for _ in context.connections:
-                    pass
-            """
-        )
-    )
-    write_default_profile(
-        pytester,
-        textwrap.dedent(
-            """
-            steps:
-              test_rails:
-                characteristics: [rail_3v3, idle_current]
-                limits:
-                  v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
-                  i_idle: {characteristic: idle_current, tolerance_pct: 20}
-            """
-        ),
-    )
-    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
-    result.assert_outcomes(passed=1)
-
-
 def test_per_function_matching_routes_to_correct_connection(
     pytester: pytest.Pytester,
 ) -> None:

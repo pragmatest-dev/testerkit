@@ -37,7 +37,14 @@ Without the input, the result says that the rail was at 3.31 V, but not at which
 
 Record the value you set as the input, and the value you read back as an output. On real hardware a read-back varies a little, and as an input it would split those groups.
 
-**The last value replaces earlier ones,** also for measurements already taken, when a test calls `configure` again with the same name. For several values, use a [sweep](sweeps.md), which runs the test under each condition.
+**Set inputs before the readings.** Before the first reading, a second `configure` of a name replaces the value. After a `verify`, `measure` or `observe` in the same step or vector, every `configure` there is an error, also with the same value:
+
+```text
+ConfiguredAfterReading: vin was 5.0 when v_rail was measured, so it can't change to 5.5 in the same place.
+Use a sweep to measure at several values.
+```
+
+Each pass of a [vector loop](sweeps.md) is a new place. A number that a [prompt](prompts.md) with a `limit:` saves as a measurement is a reading; any other answer isn't, and neither is what TesterKit records from an instrument call. For several values, use a [sweep](sweeps.md), which runs the test under each condition.
 
 ## Outputs
 
@@ -59,6 +66,8 @@ Each condition of a [sweep](sweeps.md) keeps its own value, and so does the test
 When a line stops the test, such as a failed `verify`, only the inputs and outputs recorded before it are saved, so call `observe` before `verify`.
 
 `show` leaves out the units of inputs and outputs. The saved run has them.
+
+A test reads them back from [`context.inputs`](../reference/python-context.md#contextinputs) and [`context.outputs`](../reference/python-context.md#contextoutputs), or from the fixtures `inputs` and `outputs`.
 
 ## Automatic inputs
 

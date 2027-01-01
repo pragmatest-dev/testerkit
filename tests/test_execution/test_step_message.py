@@ -163,7 +163,7 @@ def test_results_client_keeps_an_explicit_fail_text(tmp_path: Path) -> None:
     with run.step("sweep") as sweep, sweep.vector(v=1) as vec:
         vec.fail("vector sagged")
     with run.step("fine") as fine:
-        fine.measure("vcc", 3.3, unit="V", low=3.0, high=3.6)
+        fine.verify("vcc", 3.3, unit="V", low=3.0, high=3.6)
     test_run = run.finish()
 
     assert [s.message for s in test_run.steps] == ["rail sagged", None, None]

@@ -33,9 +33,9 @@ CONFTEST = textwrap.dedent(
 TESTS = textwrap.dedent(
     """
     def test_rail(context, verify):
+        context.configure("vin", 5.0)
         context.observe("vin_seen", 5.0)
         context.observe("humidity", 40.0, level="run")
-        context.configure("vin", 5.0)
         verify("v_rail", 3.3)
     """
 )

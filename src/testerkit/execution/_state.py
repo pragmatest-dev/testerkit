@@ -42,6 +42,7 @@ from testerkit.models.test_config import FixtureConnection, MeasurementLimitConf
 if TYPE_CHECKING:
     from testerkit.execution.run_scope import RunScope
     from testerkit.models.station import StationDefinition
+    from testerkit.models.test_config import FixtureDefinition
 
 
 class SessionInput(NamedTuple):
@@ -58,6 +59,7 @@ _current_vector_var: ContextVar[Any] = ContextVar("current_vector", default=None
 # Pushed by the harness around vector execution; consumed by ``observer.read`` to
 # stamp channel URIs onto the active vector's outputs (item 5).
 _current_context_var: ContextVar[Any] = ContextVar("current_context", default=None)
+_in_test_var: ContextVar[bool] = ContextVar("in_test", default=False)
 # How the values recorded right now were captured (``operator``, ``auto_answer``); ``None`` is a
 # value the test's own code wrote (``code``). Set by TesterKit around the values IT records
 # for a person (a prompt's answer); never an argument a test passes (decision 30).
@@ -120,6 +122,7 @@ _current_step_aliases_var: ContextVar[dict[str, str]] = ContextVar("_current_ste
 _current_step_config_var: ContextVar[dict[str, Any]] = ContextVar("_current_step_config")
 _active_part_context_var: ContextVar[Any] = ContextVar("_active_part_context")
 _active_station_config_var: ContextVar[Any] = ContextVar("_active_station_config")
+_active_fixture_definition_var: ContextVar[Any] = ContextVar("_active_fixture_definition")
 _test_node_aliases_var: ContextVar[dict[str, dict[str, str]]] = ContextVar("_test_node_aliases")
 _test_node_configs_var: ContextVar[dict[str, dict[str, Any]]] = ContextVar("_test_node_configs")
 _channel_store_var: ContextVar[tuple[Any, ...]] = ContextVar("_channel_store")
@@ -238,6 +241,14 @@ def get_active_station_config() -> StationDefinition | None:
         return None
 
 
+def get_active_fixture_definition() -> FixtureDefinition | None:
+    """The run's test fixture at this site; None when there is none."""
+    try:
+        return _active_fixture_definition_var.get()
+    except LookupError:
+        return None
+
+
 # --- Stack-like (push/pop) accessors ---
 
 
@@ -254,6 +265,21 @@ def push_current_step(step: Any) -> Token[Any]:
 def reset_current_step(token: Token[Any]) -> None:
     """Restore the prior active step using a token from :func:`push_current_step`."""
     _current_step_var.reset(token)
+
+
+def in_test() -> bool:
+    """Whether a pytest test is running, where ``verify`` judges by the test's limits."""
+    return _in_test_var.get()
+
+
+def push_in_test(value: bool) -> Token[bool]:
+    """Set :func:`in_test`; returns a token for :func:`reset_in_test`."""
+    return _in_test_var.set(value)
+
+
+def reset_in_test(token: Token[bool]) -> None:
+    """Restore :func:`in_test` using a token from :func:`push_in_test`."""
+    _in_test_var.reset(token)
 
 
 def get_current_vector() -> Any:
@@ -337,6 +363,11 @@ def set_active_part_context(value: Any) -> None:
 def set_active_station_config(value: StationDefinition | None) -> None:
     """Set value. Returns None."""
     _active_station_config_var.set(value)
+
+
+def set_active_fixture_definition(value: FixtureDefinition | None) -> None:
+    """Set value. Returns None."""
+    _active_fixture_definition_var.set(value)
 
 
 def set_test_node_aliases(value: dict[str, dict[str, str]]) -> None:

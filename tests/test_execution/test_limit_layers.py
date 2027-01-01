@@ -325,7 +325,7 @@ def _by_harness(
     harness._current_vector = vector
     # A test of one characteristic is at it throughout; of several, only inside a loop.
     with pushed_active_characteristic(chars[0] if len(chars) == 1 else None):
-        harness.measure(name, value)
+        harness.verify(name, value)
 
 
 @pytest.mark.parametrize("path", ["verify", "measure", "harness"])
@@ -427,7 +427,7 @@ def test_a_tolerance_around_a_band_of_a_characteristic_without_a_unit() -> None:
     assert limit is not None and (limit.low, limit.high, limit.unit) == (36, 44, "mV")
 
 
-# --- TestHarness.measure ---
+# --- TestHarness.verify ---
 
 
 @pytest.mark.parametrize(
@@ -439,11 +439,11 @@ def test_a_tolerance_around_a_band_of_a_characteristic_without_a_unit() -> None:
 )
 def test_the_harness_refuses_a_limit_that_cannot_judge(value, unit, limit) -> None:
     with pytest.raises(ConfigError):
-        TestHarness().measure("v", value, unit=unit, limit=limit)
+        TestHarness().verify("v", value, unit=unit, limit=limit)
 
 
 def test_the_harness_converts_a_limit_to_the_unit_of_the_reading() -> None:
-    reading = TestHarness().measure("v", 0.06, unit="V", limit=Limit(high=50, unit="mV"))
+    reading = TestHarness().verify("v", 0.06, unit="V", limit=Limit(high=50, unit="mV"))
     assert (reading.outcome, reading.limit_high) == (Outcome.FAILED, 0.05)
 
 
