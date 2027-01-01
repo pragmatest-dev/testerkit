@@ -1,7 +1,7 @@
 """Files catalog daemon — warm DuckDB index over FileStore sidecars.
 
 Spawned by ``FilesCatalogManager.acquire()`` as a detached process.
-Owns an in-memory DuckDB catalog rebuilt from sidecars on start, served
+Owns a DuckDB catalog brought up to date from the sidecars on start, served
 over Arrow Flight (SQL ``do_get`` for resolve/list; ``do_put`` of
 ``files\\0file_catalog`` rows for live upserts from ``FileStore.write``).
 Blobs + sidecars are the durable truth; the catalog is a derived cache.
@@ -16,6 +16,7 @@ from __future__ import annotations
 import functools
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pyarrow as pa
@@ -26,17 +27,27 @@ from testerkit.data._duckdb_flight_server import (
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
 )
+from testerkit.data.files._backend import BlobBackend, files_place
 from testerkit.data.files.catalog import (
     CATALOG_ARROW_SCHEMA,
     FRAME_ARROW_SCHEMA,
     FRAMES_DB,
     _open_index,
-    _projection_fingerprint,
+    index_fingerprint,
     scan_sidecars,
     upsert_rows,
 )
 from testerkit.data.files.catalog_manager import FilesCatalogManager
 from testerkit.data.index_wait import INDEX_STATUS_ACTION, IndexBuild, build_until_done
+
+_PLACE_POLL_SECONDS = 5.0
+
+
+def _is_there(backend: BlobBackend) -> bool:
+    try:
+        return backend.root_exists()
+    except OSError:  # a server that cannot be reached: asked again
+        return False
 
 
 def daemon_run(files_dir: Path) -> None:
@@ -50,7 +61,7 @@ def daemon_run(files_dir: Path) -> None:
     # truth. A schema/read-path change forks a NEW fingerprinted file instead
     # of mutating this one in place; scan_sidecars below repopulates it from
     # the sidecars.
-    fingerprint = _projection_fingerprint()
+    fingerprint = index_fingerprint(files_dir)
     index_path = files_dir / _index_epoch.index_file_name(fingerprint)
     conn, _ = _open_index(index_path)
     _index_epoch.stamp_epochs_ledger(files_dir, fingerprint, _installed_version())
@@ -96,9 +107,20 @@ def daemon_run(files_dir: Path) -> None:
 
     # Scanned once the service answers, so that a large folder is waited for and not timed out.
     scan = functools.partial(scan_sidecars, conn.cursor(), files_dir, build=build, lock=write_lock)
+
+    def _scan_and_wait_for_the_place() -> None:
+        build_until_done(scan, build, "files")
+        # A configured backend with no folder yet, or with a share not mounted yet: search
+        # it once it is there.
+        backend = BlobBackend.from_uri(files_place(files_dir))
+        if files_place(files_dir) == files_dir.resolve().as_uri() or backend.root_exists():
+            return
+        while not _is_there(backend):
+            time.sleep(_PLACE_POLL_SECONDS)
+        build_until_done(scan, build, "files")
+
     threading.Thread(
-        target=build_until_done,
-        args=(scan, build, "files"),
+        target=_scan_and_wait_for_the_place,
         daemon=True,
         name="files-catalog-scan",
     ).start()

@@ -25,7 +25,10 @@ from testerkit.data._run_refusals import RefusalReason, unreadable_run
 from testerkit.data._runs_prune import prune_runs_index
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.channels.models import SEGMENT_STEM_RE
+from testerkit.data.data_dir import channels_folder, events_folder, files_folder, runs_folder
+from testerkit.data.duckdb_manager import DuckDBDaemonManager
 from testerkit.data.index_wait import PYTHON, current_policy, using
+from testerkit.data.runs_duckdb_manager import RunsDuckDBManager
 
 _DURATION_RE = re.compile(r"^(\d+)d$")
 
@@ -55,7 +58,13 @@ _FORWARD_CONFLICTS_NAME = "_forward_conflicts.jsonl"
 # advances a mark only if it is unchanged, so a full check requested meanwhile is not undone.
 FORWARD_WATERMARKS_NAME = _FORWARD_WATERMARKS_NAME
 FORWARD_TOKEN_KEY = "check_token"
-FORWARD_STORES = ("events", "channels", "files", "runs")
+# The watermark of the runs pass covers every run folder. TesterKit 0.7 kept one under "runs"
+# for the old folder alone, so a pass without this one reads every date folder once.
+FORWARD_RUNS_MARK = "run_files"
+# TesterKit 0.7 searched only the local folder for files and recorded that under "files", so a
+# configured files backend is searched in full once under a name of its own.
+FORWARD_FILES_MARK = "stored_files"
+FORWARD_STORES = ("events", "channels", "files", "runs", FORWARD_RUNS_MARK, FORWARD_FILES_MARK)
 FORWARD_LOCK_SUFFIX = ".lock"
 FORWARD_TEMP_PREFIX = "._fwd-"
 # Every file the uploader keeps inside a data folder, by name; a copy of a data folder leaves
@@ -84,7 +93,7 @@ def request_full_forward_check(data_dir: Path) -> None:
     watermarks gets only the token, which does not make it an uploading bench. The sent lists
     are untouched, so the check sends only what is not listed.
     """
-    marks_path = data_dir / "events" / _FORWARD_WATERMARKS_NAME
+    marks_path = events_folder(data_dir) / _FORWARD_WATERMARKS_NAME
     marks_path.parent.mkdir(parents=True, exist_ok=True)
     with FileLock(str(marks_path) + FORWARD_LOCK_SUFFIX):
         marks = _read_json(marks_path)
@@ -105,7 +114,6 @@ def request_full_forward_check(data_dir: Path) -> None:
 # Why `data prune` keeps a run older than the cutoff.
 KEPT_WAITING = "not on the upload list"
 KEPT_SET_ASIDE = "set aside by the server"
-KEPT_CLIENT = "saved through the Python client, which never uploads"
 KEPT_DAMAGED = "damaged, cannot be read"
 
 # Why `data prune` keeps an event date folder older than the cutoff.
@@ -297,7 +305,7 @@ def prune_date_dirs(
     if skip_unforwarded:
         cursor = _load_forward_cursor(base_dir)
         # The uploader's set-aside log lives beside the runs, for runs and events alike.
-        rejected = set_aside_ids(base_dir.parent / "runs" / _FORWARD_CONFLICTS_NAME, "event_id")
+        rejected = set_aside_ids(runs_folder(base_dir.parent) / _FORWARD_CONFLICTS_NAME, "event_id")
     for child in sorted(base_dir.iterdir()):
         if not child.is_dir():
             continue
@@ -370,7 +378,7 @@ def _scan_run_refs(data_dir: Path) -> _RunRefs:
     builds and has no row for a run it refused). It is a periodic maintenance op, off the hot
     path, so the O(runs) parquet scan is fine."""
     refs = _RunRefs(set(), set(), [])
-    for pq_file in sorted(all_run_files(data_dir / "runs", strict=True)):
+    for pq_file in sorted(all_run_files(runs_folder(data_dir), strict=True)):
         try:
             channels, files = extract_refs(pq_file)
         except RunFileUnreadable:
@@ -414,7 +422,7 @@ def _prune_channels_ref_aware(
     read makes what it references unknown, so nothing is deleted: the files are listed in
     ``notes`` and the result is empty.
     """
-    channels_dir = data_dir / "channels"
+    channels_dir = channels_folder(data_dir)
     if not _is_project_owned(channels_dir):
         raise PermissionError(
             f"Refusing to prune: {channels_dir}\n"
@@ -499,7 +507,7 @@ def _prune_files_ref_aware(
     A run file that cannot be read makes what it references unknown, so nothing is deleted:
     the unreadable files are listed in ``notes`` and the result is empty.
     """
-    files_dir = data_dir / "files"
+    files_dir = files_folder(data_dir)
     if not _is_project_owned(files_dir):
         raise PermissionError(
             f"Refusing to prune: {files_dir}\n"
@@ -588,13 +596,13 @@ def _upload_state(data_dir: Path) -> _UploadState | None:
     A run is known to have reached the server only when its ``(run_id, hash)`` is in the sent
     list; no date folder is assumed finished.
     """
-    cursor_path = data_dir / "runs" / _FORWARD_CURSOR_NAME
-    marks_path = data_dir / "events" / _FORWARD_WATERMARKS_NAME
-    conflicts_path = data_dir / "runs" / _FORWARD_CONFLICTS_NAME
+    cursor_path = runs_folder(data_dir) / _FORWARD_CURSOR_NAME
+    marks_path = events_folder(data_dir) / _FORWARD_WATERMARKS_NAME
+    conflicts_path = runs_folder(data_dir) / _FORWARD_CONFLICTS_NAME
     uploader_files = [
         *(
-            data_dir / store / _FORWARD_CURSOR_NAME
-            for store in ("runs", "events", "channels", "files")
+            folder(data_dir) / _FORWARD_CURSOR_NAME
+            for folder in (runs_folder, events_folder, channels_folder, files_folder)
         ),
         conflicts_path,
     ]
@@ -605,10 +613,8 @@ def _upload_state(data_dir: Path) -> _UploadState | None:
     return _UploadState(sent, set_aside_ids(conflicts_path, "run_id"))
 
 
-def _why_kept(run_file: Path, *, client_root: bool, state: _UploadState) -> str | None:
+def _why_kept(run_file: Path, *, state: _UploadState) -> str | None:
     """Why an uploading bench must keep *run_file*, or ``None`` when it is safe to delete."""
-    if client_root:
-        return KEPT_CLIENT  # only runs in the daemon's folder are ever uploaded
     try:
         data = run_file.read_bytes()
         run_ids = pq.read_table(io.BytesIO(data), columns=["run_id"]).column("run_id").to_pylist()
@@ -640,6 +646,28 @@ def _refused_in_index(data_dir: Path) -> dict[Path, RefusalReason]:
         }
 
 
+def _run_id_in(run_file: Path) -> str | None:
+    try:
+        ids = pq.read_table(run_file, columns=["run_id"]).column("run_id").to_pylist()
+    except (OSError, pa.ArrowException):
+        return None
+    return next((str(v) for v in ids if v), None)
+
+
+def _remove_run_file(run_file: Path, date_folder: Path, *, dry_run: bool) -> None:
+    if not dry_run:
+        run_file.unlink(missing_ok=True)
+        _remove_empty_subfolders(run_file, date_folder)
+
+
+def _remove_empty_date_folder(folder: Path, *, dry_run: bool) -> None:
+    if not dry_run and folder.is_dir() and not any(folder.iterdir()):
+        if folder.is_symlink():
+            folder.unlink()  # left, the emptied link would stop the next prune
+        else:
+            folder.rmdir()
+
+
 def _remove_empty_subfolders(removed: Path, date_folder: Path) -> None:
     """Remove the folders between a removed run file and its date folder that are now empty."""
     for folder in removed.parents:
@@ -656,8 +684,8 @@ def _prune_runs(
     notes: PruneNotes | None = None,
     refused: bool = False,
 ) -> list[Path]:
-    """Prune run files in date folders older than *cutoff*, from both run roots
-    (``runs/<date>`` saved by the Python client and ``runs/runs/<date>`` written for pytest).
+    """Prune run files in date folders older than *cutoff*, from every run folder
+    (:func:`runs_scan_roots`).
 
     A run this version can't show is kept and listed in ``notes``; with ``refused``, only
     those runs are deleted. A bench that never uploads prunes by age. A bench that uploads
@@ -665,7 +693,7 @@ def _prune_runs(
     what it keeps is listed by reason in ``notes``. Removed runs also leave the runs index.
     Returns the run files removed.
     """
-    runs_dir = data_dir / "runs"
+    runs_dir = runs_folder(data_dir)
     if not _is_project_owned(runs_dir):
         raise PermissionError(
             f"Refusing to prune: {runs_dir}\n"
@@ -675,6 +703,9 @@ def _prune_runs(
     state = _upload_state(data_dir)
     in_index: dict[Path, RefusalReason] | None = None  # read once, before anything goes
     removed: list[Path] = []
+    # Files refused as "not added": one may be a second copy of a run that is removed here.
+    not_added: list[tuple[Path, Path]] = []
+    removed_runs: set[str] = set()
     failed = False
     try:
         for root in runs_scan_roots(runs_dir):
@@ -687,7 +718,7 @@ def _prune_runs(
                     if date.fromisoformat(folder.name) >= cutoff:
                         continue
                 except ValueError:
-                    continue  # not a date folder (the daemon's own "runs" folder, for one)
+                    continue  # not a date folder
                 for run_file in sorted(run_files(folder, strict=True)):
                     if in_index is None:
                         in_index = _refused_in_index(data_dir)
@@ -697,29 +728,38 @@ def _prune_runs(
                     if refused and run_file.resolve() not in in_index:
                         # Not in the list of refused runs: it may only be unreadable right now.
                         continue
+                    if refusal is RefusalReason.NOT_STORED and not refused:
+                        not_added.append((run_file, folder))
+                        continue
                     if refusal is not None and not refused:
                         if notes is not None:
                             notes.refused_runs.setdefault(refusal, []).append(run_file)
                         continue
-                    reason = (
-                        None
-                        if state is None
-                        else _why_kept(run_file, client_root=root == runs_dir, state=state)
-                    )
+                    reason = None if state is None else _why_kept(run_file, state=state)
                     if reason is not None:
                         if notes is not None:
                             notes.kept_runs.setdefault(reason, []).append(run_file)
                         continue
-                    if not dry_run:
-                        run_file.unlink(missing_ok=True)
+                    if RefusalReason.NOT_STORED in in_index.values():
+                        removed_runs.add(_run_id_in(run_file) or "")
+                    _remove_run_file(run_file, folder, dry_run=dry_run)
                     removed.append(run_file)
-                    if not dry_run:
-                        _remove_empty_subfolders(run_file, folder)
-                if not dry_run and folder.is_dir() and not any(folder.iterdir()):
-                    if folder.is_symlink():
-                        folder.unlink()  # left, the emptied link would stop the next prune
-                    else:
-                        folder.rmdir()
+                _remove_empty_date_folder(folder, dry_run=dry_run)
+        # The second copy of a removed run goes with it, by the same upload rule.
+        for run_file, folder in not_added:
+            run_id = _run_id_in(run_file)
+            if run_id is None or run_id not in removed_runs:
+                if notes is not None:
+                    notes.refused_runs.setdefault(RefusalReason.NOT_STORED, []).append(run_file)
+                continue
+            reason = None if state is None else _why_kept(run_file, state=state)
+            if reason is not None:
+                if notes is not None:
+                    notes.kept_runs.setdefault(reason, []).append(run_file)
+                continue
+            _remove_run_file(run_file, folder, dry_run=dry_run)
+            removed.append(run_file)
+            _remove_empty_date_folder(folder, dry_run=dry_run)
     except BaseException:
         failed = True
         raise
@@ -788,7 +828,12 @@ def prune_all(
     cutoff = datetime.now(UTC).date() - parse_duration(older_than)
     if {"channels", "files", "runs"} & set(data_types):
         # Before anything is deleted: every run folder can be read.
-        all_run_files(data_dir / "runs", strict=True)
+        all_run_files(runs_folder(data_dir), strict=True)
+    if not dry_run:  # an older program deletes nothing that a newer service lists
+        if "events" in data_types:
+            DuckDBDaemonManager(events_folder(data_dir)).refuse_newer_running()
+        if "runs" in data_types:
+            RunsDuckDBManager(runs_folder(data_dir)).refuse_newer_running()
     result: dict[str, list[Path]] = {}
     scan = _RunRefsScan(data_dir)  # channels and files share one read of the run files
     for subdir in sorted(data_types, key=lambda name: name == "runs"):
@@ -809,7 +854,7 @@ def prune_all(
             failed = False
             try:
                 result["events"] = prune_date_dirs(
-                    data_dir / subdir,
+                    events_folder(data_dir),
                     cutoff,
                     dry_run=dry_run,
                     skip_unforwarded=True,
@@ -824,7 +869,7 @@ def prune_all(
                 # left at rest keep their rows.
                 if not dry_run:
                     try:
-                        prune_events_index(data_dir / subdir, event_files)
+                        prune_events_index(events_folder(data_dir), event_files)
                     except Exception as exc:
                         if not failed:
                             raise

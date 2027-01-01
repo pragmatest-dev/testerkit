@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version
+from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, _version_tuple
 from testerkit.data._flight_query import probe_sql
 from testerkit.data.channels.models import CHANNEL_SCHEMA_VERSION
 
@@ -38,6 +38,14 @@ class FlightDaemonManager(DaemonManager):
         """The testerkit version plus the channels schema stamp, so a daemon
         started under another schema epoch is not reused."""
         return {"testerkit_version": _installed_version(), "schema_version": CHANNEL_SCHEMA_VERSION}
+
+    def _is_newer(self, running_state: dict[str, Any]) -> bool:
+        """The version decides; at the same version number, the higher schema stamp."""
+        theirs = _version_tuple(running_state.get("testerkit_version", "0.0.0"))
+        if theirs != _version_tuple(_installed_version()):
+            return theirs > _version_tuple(_installed_version())
+        stamp = running_state.get("schema_version", "0")
+        return _version_tuple(stamp) > _version_tuple(CHANNEL_SCHEMA_VERSION)
 
     def _can_reuse(self, running_state: dict[str, Any]) -> bool:
         """The version ratchet, and the running daemon's schema stamp must equal

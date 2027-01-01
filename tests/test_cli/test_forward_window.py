@@ -190,7 +190,7 @@ def test_files_list_is_saved_once_per_pass_and_when_the_second_of_three_posts_fa
     monkeypatch.setattr(
         forward_cmd,
         "_save_files_cursor",
-        lambda path, sent: (saves.append(len(sent)), real_save(path, sent)),
+        lambda path, sent, *checked: (saves.append(len(sent)), real_save(path, sent, *checked)),
     )
     posts: list[str] = []
 

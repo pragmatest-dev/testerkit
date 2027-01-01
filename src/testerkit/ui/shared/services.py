@@ -30,8 +30,9 @@ from testerkit.data.channels.models import (
     SessionStream,
     WiringFilter,
 )
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import channels_folder, files_folder, resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.files._backend import files_place
 from testerkit.data.measurement_text import last_attempts, step_status
 from testerkit.data.models import RunSummary, station_label
 from testerkit.data.ref import LinkNotice
@@ -1632,7 +1633,7 @@ def load_artifact_ref(run_id: str, uri: str):
         # Resolve channel refs through the daemon's warm index, not an
         # ephemeral globbing store (req 2). ChannelClient.query matches
         # the channel_store.query() shape load_ref calls.
-        with channel_query_client(backend.data_dir / "channels") as client:
+        with channel_query_client(channels_folder(backend.data_dir)) as client:
             return load_ref(uri, channel_store=client)
     if not uri.removeprefix("file://").startswith(REF_PATH_PREFIX):
         return load_ref(uri)
@@ -1646,7 +1647,7 @@ def resolve_link_notice(uri: str) -> LinkNotice | None:
     """The notice a ``channel://`` link resolves to (it names several streams), or ``None``:
     from the stream list alone, without loading the channel's samples."""
     backend = _results_backend()
-    with channel_query_client(backend.data_dir / "channels") as client:
+    with channel_query_client(channels_folder(backend.data_dir)) as client:
         return link_notice(uri, client)
 
 
@@ -2028,15 +2029,19 @@ def query_channel(
 
 
 def files_dir_exists() -> bool:
-    """Return True if the FileStore on-disk directory exists.
+    """Whether the files folder of this data folder is there to be listed.
 
     Lets the operator UI distinguish "no artifacts written yet"
     (directory exists, empty walk) from "files directory not found"
     (directory missing — possible data wipe, misconfigured data_dir,
     or fresh project that has never written a FileStore artifact).
     The two surfaces want different empty-state copy.
+
+    A configured files backend is not asked: a page must not wait for a share or a
+    server. The files service searches it, and answers with what it found.
     """
-    return (resolve_data_dir() / "files").exists()
+    files_dir = files_folder(resolve_data_dir())
+    return files_place(files_dir) != files_dir.resolve().as_uri() or files_dir.exists()
 
 
 def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
@@ -2053,8 +2058,8 @@ def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
 
     from testerkit.data.files.catalog_manager import list_recent
 
-    files_dir = resolve_data_dir() / "files"
-    if not files_dir.exists():
+    files_dir = files_folder(resolve_data_dir())
+    if not files_dir_exists():
         return []
     return [
         {

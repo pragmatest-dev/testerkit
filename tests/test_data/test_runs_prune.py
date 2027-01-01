@@ -33,7 +33,6 @@ from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
 from testerkit.data.event_log import EventLog, event_file_may_be_written
 from testerkit.data.events import SessionEnded, SessionStarted
 from testerkit.data.retention import (
-    KEPT_CLIENT,
     KEPT_DAMAGED,
     KEPT_SET_ASIDE,
     KEPT_WAITING,
@@ -59,12 +58,12 @@ def _old() -> datetime:
 
 
 def _daemon_run(data: Path, started: datetime | None = None) -> Path:
-    """A run where the daemon writes it: ``<data>/runs/runs/<date>``."""
+    """A run of pytest as 0.7 saved it: ``<data>/runs/runs/<date>``."""
     return write_run(data / "runs", {}, started=started or _old())
 
 
 def _client_run(data: Path, started: datetime | None = None) -> Path:
-    """A run where ``TesterKitClient`` writes it: ``<data>/runs/<date>``."""
+    """A run where new runs are saved: ``<data>/runs/<date>``."""
     return write_run(data, {}, started=started or _old())
 
 
@@ -199,13 +198,16 @@ def test_a_set_aside_run_is_kept_in_a_finished_folder_too(data: Path) -> None:
     assert aside.exists() and notes.kept_runs == {KEPT_SET_ASIDE: [aside]}
 
 
-def test_uploading_bench_keeps_runs_saved_through_the_python_client(data: Path) -> None:
-    client = _client_run(data)
-    _uploader_sent(data)
+@pytest.mark.parametrize("saved", [_client_run, _daemon_run], ids=["new folder", "old folder"])
+def test_uploading_bench_deletes_an_uploaded_client_run_and_keeps_a_waiting_one(
+    data: Path, saved: Callable[[Path], Path]
+) -> None:
+    sent, waiting = saved(data), saved(data)  # written without events, as TesterKitClient does
+    _uploader_sent(data, sent)
     _watermark(data, date.today())
     result, notes = _prune(data)
-    assert result["runs"] == [] and client.exists()
-    assert notes.kept_runs == {KEPT_CLIENT: [client]}
+    assert result["runs"] == [sent] and waiting.exists()
+    assert notes.kept_runs == {KEPT_WAITING: [waiting]}
 
 
 def test_uploading_bench_keeps_a_damaged_run_file(data: Path) -> None:
@@ -270,8 +272,7 @@ def test_cli_prints_what_it_kept_and_names_unreadable_runs(data: Path) -> None:
     )
 
     assert result.exit_code == 0, result.output
-    assert f"Kept 1 run(s) older than 30d: {KEPT_WAITING}." in result.output
-    assert f"Kept 1 run(s) older than 30d: {KEPT_CLIENT}." in result.output
+    assert f"Kept 2 run(s) older than 30d: {KEPT_WAITING}." in result.output
     assert "Files and channels were not pruned: 1 run file(s) cannot be read" in result.output
     assert str(damaged) in result.output
     assert waiting.exists() and client.exists() and orphan.exists()
@@ -893,18 +894,13 @@ def _old_runs_of_every_kind(data: Path) -> tuple[Path, dict[RefusalReason, Path]
     _restamp(older, "0.0")
     _restamp(newer, "99.0")
     damaged.write_bytes(b"not a parquet file")
-    # A second file with the run id of a stored one is "not added".
-    duplicate = data / "runs" / good.parent.name / good.name
-    duplicate.parent.mkdir(parents=True, exist_ok=True)
-    duplicate.write_bytes(good.read_bytes())
-    index_path = _index_runs(data)
-    conn = duckdb.connect(str(index_path), read_only=True)
-    try:
-        stored = conn.execute("SELECT file_path FROM runs_materialized").fetchall()
-    finally:
-        conn.close()
-    if Path(stored[0][0]) == duplicate.resolve():
-        good, duplicate = duplicate, good
+    # A second file with the run id of a stored one is "not added". The stored one is new, so
+    # prune keeps it; a second copy of a run that prune deletes would go with it.
+    stored = _client_run(data, datetime.now(UTC))
+    _index_runs(data)
+    duplicate = data / "runs" / "runs" / good.parent.name / stored.name
+    duplicate.write_bytes(stored.read_bytes())
+    _index_runs(data)
     return good, {
         RefusalReason.OLDER_FORMAT: older,
         RefusalReason.NEWER_FORMAT: newer,
@@ -1201,3 +1197,19 @@ def test_a_repair_read_while_it_is_being_copied_loses_nothing(
 
     assert bench.missing() == []
     bench.assert_removed()
+
+
+@pytest.mark.parametrize("uploads", [False, True])
+def test_a_run_with_a_file_in_both_folders_goes_in_one_prune(data: Path, uploads: bool) -> None:
+    new = _client_run(data)
+    old = data / "runs" / "runs" / new.parent.name / new.name
+    old.parent.mkdir(parents=True)
+    old.write_bytes(new.read_bytes())
+    if uploads:
+        _uploader_sent(data, new)
+
+    result, notes = _prune(data)
+
+    assert sorted(result["runs"]) == sorted([new, old])
+    assert notes.refused_runs == {}
+    assert not new.exists() and not old.exists()

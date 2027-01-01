@@ -10,7 +10,7 @@ The [`10-artifacts-and-byte-streams` example](https://github.com/pragmatest-dev/
 
 ```text
 data/
-├── runs/runs/2026-12-26/        one file: the finished run
+├── runs/2026-12-26/             one file: the finished run
 ├── events/2026-12-26/           what happened, in order
 ├── channels/2026-12-26/         psu.voltage and psu.current
 └── files/2026-12-26/<session>/  uut_photo.png, burn_log.jsonl and the other files

@@ -9,6 +9,7 @@ import click
 from testerkit import __version__
 from testerkit.cli._common import add_import_folders
 from testerkit.config_errors import ConfigError
+from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
 from testerkit.data.index_wait import COMMAND, IndexNotReadyError, using
 
 
@@ -21,7 +22,7 @@ class _ConfigAwareGroup(click.Group):
         try:
             with using(COMMAND):
                 return super().invoke(ctx)
-        except (ConfigError, IndexNotReadyError) as exc:
+        except (ConfigError, IndexNotReadyError, TesterKitUpdatedError) as exc:
             click.echo(str(exc), err=True)
             raise SystemExit(1) from exc
 

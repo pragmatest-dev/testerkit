@@ -83,7 +83,7 @@ def test_index_prune_store_leaves_other_stores_alone(tmp_path: Path) -> None:
     events_dir, _cur = _events_fixture(tmp_path)
     channels_dir, _ccur = _store_epochs_fixture(tmp_path, "channels")
     result = _run(
-        "index", "prune", "--store", "channels", "--keep-last", "0", "--data-dir", str(tmp_path)
+        "index", "clean", "--store", "channels", "--keep-last", "0", "--data-dir", str(tmp_path)
     )
     assert result.exit_code == 0, result.output
     assert not (channels_dir / f"_index.{_OTHER_FP12}.duckdb").exists()

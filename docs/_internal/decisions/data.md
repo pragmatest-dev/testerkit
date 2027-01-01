@@ -299,3 +299,22 @@ page is easy to change. "Waiting" stays the word for an operator's answer or an 
 
 **Y401 – The names `step_retry` and `vector_retry` stay, counted from 0 (2026-12-30).** 0 is the first try and 1
 the first retry. Decided earlier in conversation and confirmed by the owner on 2026-12-30 (#237, closed).
+
+**Y411 – `testerkit data prune` deletes uploaded runs of `TesterKitClient` like any other run (2026-12-31).** On a
+computer that uploads, a run is deleted once it is on the server's upload list, and kept until then, whatever
+saved it. Deleting can't be undone, and the help and the docs say so. *Why:* they were kept only because they
+were never uploaded, and now they are. *Replaces the part of Y218 (179) that keeps them.*
+
+**Y421 – The highest version wins: an older program never stops a newer service (2026-12-31).** It says that
+TesterKit was updated and which program to restart, and stops asking; a newer program replaces an older
+service; a test that already runs in the older version finishes and saves its results. The same for runs,
+events, channels and files. An older program uses a newer service when both expect the same index. Two
+development builds with one version number need a stored fact to tell which is newer, never a guess. *Why:*
+the old and the new program stopped each other's services again and again.
+
+**Y422 – One shared search finds the stored files wherever `files.backend` points (2026-12-31).** A local
+folder, a shared drive or `s3://`. The files service builds its list with it, in full only when the list
+has to be built, otherwise files are added as they are saved. `testerkit forward` uses the same search and
+not the files service, so it works with no service running, and looks at the recent date folders each time.
+A files service of one place is not used for another. *Why:* files saved while no service ran were missing
+from the list, and none was uploaded.

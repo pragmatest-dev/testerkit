@@ -33,7 +33,7 @@ from pydantic import AwareDatetime, BaseModel, StrictInt, field_serializer
 
 from testerkit.config_errors import warn
 from testerkit.data._append_file import AppendWriter, open_exclusive, read_append, utc_today
-from testerkit.data._daemon_lifecycle import _pid_alive
+from testerkit.data._daemon_lifecycle import TesterKitUpdatedError, _pid_alive
 from testerkit.data._event_filters import event_matches_role
 from testerkit.data._event_json import read_event_json, write_event_json
 from testerkit.data._ipc_writer import (
@@ -347,6 +347,9 @@ class _EventIPCWriter(BufferedIPCWriter):
         if self._on_flush_cb is not None:
             try:
                 self._on_flush_cb(batch)
+            except TesterKitUpdatedError as exc:
+                # Logged, not a warning: a ``filterwarnings = error`` project keeps its run.
+                logger.warning("%s", exc)
             except Exception as exc:
                 warn(f"on_flush callback failed: {exc}", stacklevel=2)
         # Rotate when the current file hits the row limit.

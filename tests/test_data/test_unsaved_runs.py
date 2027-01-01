@@ -175,7 +175,7 @@ class _Bench:
         return row[0]
 
     def files(self) -> list[Path]:
-        return sorted(self.runs_dir.glob("runs/*/*.parquet"))
+        return sorted(self.runs_dir.glob("*/*.parquet"))
 
 
 @pytest.fixture

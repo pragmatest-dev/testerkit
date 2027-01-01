@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from testerkit.data._catalog_keys import FILE_URI_SCHEME, file_name_part
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import files_folder, resolve_data_dir
 from testerkit.data.files._backend import BlobBackend, resolve_files_backend
 from testerkit.data.files.catalog import catalog_row
 from testerkit.data.files.catalog_manager import (
@@ -82,17 +82,19 @@ class FileStore:
         self, *, _data_dir: Path | str | None = None, backend_uri: str | None = None
     ) -> None:
         self._data_dir = resolve_data_dir(_data_dir)
-        self._files_dir = self._data_dir / "files"
+        self._files_dir = files_folder(self._data_dir)
         # Blob bytes flow through this backend (local disk by default; an
         # object store by config — the only thing that changes for a swap).
         # Default root is self._files_dir so it tracks whatever resolved the
         # data dir (incl. test monkeypatches); env/config override only when
         # no explicit _data_dir was given.
-        self._backend = BlobBackend.from_uri(
-            resolve_files_backend(
-                self._files_dir, allow_override=_data_dir is None, backend_uri=backend_uri
-            )
+        # Resolved as files_place() does, so that a linked data folder is one place.
+        self._place = resolve_files_backend(
+            self._files_dir.resolve(),
+            allow_override=_data_dir is None,
+            backend_uri=backend_uri,
         )
+        self._backend = BlobBackend.from_uri(self._place)
 
     @renamed_keywords({"resource": "instrument_resource_name"})
     def write(
@@ -214,6 +216,7 @@ class FileStore:
                         meta=metadata,
                         created_at=datetime.now(UTC),
                     ),
+                    self._place,
                 )
                 return uri
         finally:
@@ -309,6 +312,7 @@ class FileStore:
                     meta=metadata,
                     created_at=datetime.now(UTC),
                 ),
+                self._place,
             )
 
         common: dict[str, Any] = {

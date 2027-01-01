@@ -8,11 +8,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi.responses import Response, StreamingResponse
-from nicegui import app, ui
+from nicegui import app, run, ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.index_wait import IndexStatus, indexes_being_built
 from testerkit.ui.shared.components import (
     data_table,
     filter_row,
@@ -265,6 +266,32 @@ def files_page(
         )
         empty_state = ui.column().classes("testerkit-holder w-full")
 
+        waiting = [False]  # no rows, because the files service has not read the files
+
+        def _show_catalog_state(status: IndexStatus) -> None:
+            empty_state.clear()
+            render_no_data_card(
+                empty_state,
+                title="The files can't be listed now."
+                if status.error
+                else "The files index is still being built.",
+                reason=status.error or f"{status.counts().capitalize()}.",
+                icon="folder_off" if status.error else "hourglass_empty",
+                emphasis="warning" if status.error else "default",
+            )
+
+        async def _wait_for_catalog() -> None:
+            if not waiting[0]:
+                return
+            status = await run.io_bound(_catalog_status)
+            if status is None:
+                waiting[0] = False
+                refresh()
+            else:
+                _show_catalog_state(status)
+
+        ui.timer(2.0, _wait_for_catalog)
+
         def refresh() -> None:
             # Re-walk in case new artifacts landed since the last render;
             # rebuild option dropdowns so newly-seen mimes become
@@ -312,7 +339,12 @@ def files_page(
 
             table_holder.clear()
             empty_state.clear()
+            waiting[0] = False
             if not rows:
+                if not all_entries and (status := _catalog_status()) is not None:
+                    waiting[0] = True
+                    _show_catalog_state(status)
+                    return
                 _show_empty_state(
                     empty_state,
                     has_data=bool(all_entries),
@@ -332,6 +364,11 @@ def files_page(
                 refresh()
 
         ui.timer(0.5, _live_tick)
+
+
+def _catalog_status() -> IndexStatus | None:
+    """The files service's status while it has not read the files; ``None`` once it has."""
+    return indexes_being_built(resolve_data_dir()).get("files")
 
 
 def _build_table(rows: list[dict[str, Any]]) -> ui.table:

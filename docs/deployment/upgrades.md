@@ -169,6 +169,7 @@ An old name is an error, mostly one that gives the new name. Change your scripts
 | `TESTERKIT_USE_AUTO_ANSWERS=cancel` | `stop` |
 | `testerkit data prune --type` | `testerkit data prune --store`, now required |
 | `testerkit data index build --rebuild` | add `--store` |
+| `testerkit data index prune` | `testerkit data index clean`. `prune` now means only deleting data |
 | `testerkit data promote --with-events` | drop it: events are always carried |
 
 `TESTERKIT_AUTO_CONFIRM` is no longer read and gives no message, so rename it. `TESTERKIT_USE_AUTO_ANSWERS` takes only `1`, `true`, `yes`, `on`, `0`, `false`, `no`, `off` or `stop`.
@@ -383,6 +384,18 @@ A sequence param declared without a value, such as `supply:`, has to be given on
 ### Time limits
 
 `timeout_seconds` on a step or sequence is new in 0.8.0, so no file from 0.7.0 changes its meaning. It [limits what it is written on](../sequences/timeouts.md#time-limit): at the top of a sequence or profile it is the time for the whole sequence, not for each step.
+
+### Run files
+
+Every run file is now saved in `data/runs/<date>/`. The runs of `pytest` that 0.7 saved stay in `data/runs/runs/`. They are still listed, pruned, promoted and uploaded, but scripts that look there have to change.
+
+On a computer that sends its data to a server, restart `testerkit forward`. It now also uploads the runs saved through `TesterKitClient`, including those that 0.7 never sent. Once they are on the server, `testerkit data prune` deletes the old ones like any other run, where 0.7 always kept them. A deletion can't be undone, so run it with `--dry-run` first.
+
+If `files.backend` is set, `testerkit forward` now uploads the files saved there. 0.7 sent none of them: the first pass reads every date folder of that place.
+
+### Running programs
+
+Stop every program that runs TesterKit 0.7 before you use 0.8: `testerkit serve`, `testerkit mcp serve` (also the one your editor or AI assistant started), `testerkit forward` and long test scripts. A 0.7 program stops the services of 0.8 and starts its own, and lists of runs can then come back empty. From 0.8 on, an older program leaves a newer service running and says which program to restart.
 
 ### Saved names
 

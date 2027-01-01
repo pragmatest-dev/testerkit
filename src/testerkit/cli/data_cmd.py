@@ -19,7 +19,13 @@ import click
 from testerkit.cli._common import _get_data_dir, argument
 from testerkit.cli.root import main
 from testerkit.data._index_epoch import all_run_files
-from testerkit.data.data_dir import global_data_dir
+from testerkit.data.data_dir import (
+    channels_folder,
+    events_folder,
+    files_folder,
+    global_data_dir,
+    runs_folder,
+)
 from testerkit.data.retention import is_forward_record, request_full_forward_check
 
 if TYPE_CHECKING:
@@ -32,6 +38,14 @@ def data():
     pass
 
 
+_FOLDERS = {
+    "runs": runs_folder,
+    "events": events_folder,
+    "channels": channels_folder,
+    "files": files_folder,
+}
+
+
 @dataclass(frozen=True)
 class _IndexStore:
     """One derived-index store whose epochs ``testerkit data index`` manages."""
@@ -42,9 +56,9 @@ class _IndexStore:
     sql_prefix: str = ""  # verb prefix that store's daemon wants in front of a SQL statement
 
     def directory(self, data_dir: str | None) -> Path:
-        return Path(_get_data_dir(data_dir)) / self.name
+        return _FOLDERS[self.name](Path(_get_data_dir(data_dir)))
 
-    def current_fp12(self) -> str:
+    def current_fp12(self, data_dir: str | None) -> str:
         """12-char prefix of the fingerprint that store's daemon currently serves."""
         if self.name == "runs":
             from testerkit.data._runs_duckdb_daemon import _projection_fingerprint
@@ -53,7 +67,9 @@ class _IndexStore:
         elif self.name == "channels":
             from testerkit.data.channels.index import _projection_fingerprint
         else:
-            from testerkit.data.files.catalog import _projection_fingerprint
+            from testerkit.data.files.catalog import index_fingerprint
+
+            return index_fingerprint(self.directory(data_dir))[:12]
         return _projection_fingerprint()[:12]
 
     def force_restart(self, store_dir: Path) -> None:
@@ -78,7 +94,8 @@ class _IndexStore:
     def start_daemon(self, store_dir: Path) -> bool:
         """Start that store's daemon (its index builds in the background); ``False`` when the
         store's folder doesn't exist yet (nothing to index)."""
-        if not store_dir.is_dir():
+        # Stored files can be kept outside the data folder, so their folder says nothing.
+        if self.name != "files" and not store_dir.is_dir():
             return False
         self._acquire()(store_dir)
         return True
@@ -155,7 +172,7 @@ def data_prune(
     exts: tuple[str, ...],
     refused: bool,
 ) -> None:
-    """Delete date-partitioned data older than the specified period.
+    """Delete date-partitioned data older than the specified period. Deleting can't be undone.
 
     ``--store`` is required and names what to prune; ``all`` covers every store.
 
@@ -168,8 +185,10 @@ def data_prune(
 
     Runs are pruned from both run folders and leave the runs index. A bench that never
     uploads prunes runs by age. A bench that uploads keeps every run older than the cutoff
-    unless it is known to have reached the server, and prints what it kept and why. A run that
-    this version can't show (older or newer format, damaged, not added) is kept and counted;
+    unless it is known to have reached the server, and prints what it kept and why. That rule
+    holds for every run, also one saved with TesterKitClient: once uploaded, it is deleted. A
+    run that this version can't show (older or newer format, damaged, not added) is kept and
+    counted;
     ``--refused`` deletes those runs instead, and no other. If any
     run file cannot be read, files and channels pruning delete nothing and name that run,
     because the data it uses is unknown.
@@ -414,7 +433,7 @@ def _plan_data_copy(
         if sid is not None and sid[:8] in skip_sessions:
             continue
         _add("events", ev)
-    files_root = src_data / "files"
+    files_root = files_folder(src_data)
     for f in _dated("files", "*/**/*"):
         key = f.relative_to(files_root).as_posix().removesuffix(".meta.json")
         if key in skip_files:
@@ -494,7 +513,7 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
             f"Project data_dir resolves to the global store ({src_data}); nothing to promote."
         )
 
-    src_runs = src_data / "runs"
+    src_runs = runs_folder(src_data)
     parquets = sorted(all_run_files(src_runs))
 
     to_copy: list[tuple[Path, Path]] = []
@@ -523,8 +542,8 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
             skipped_refs.append(refs)
             continue
         kept_refs.append(refs)
-        # dst keeps the run folder layout: runs/<date>/ (client) or runs/runs/<date>/ (pytest).
-        dst = dst_data / "runs" / src.relative_to(src_runs)
+        # The same place under the destination's runs folder.
+        dst = runs_folder(dst_data) / src.relative_to(src_runs)
         if dst.exists():
             if _same_file(src, dst):
                 skipped_collision += 1
@@ -719,22 +738,22 @@ def _resolve_runs_dir(data_dir: str | None) -> Path:
     The single place the runs-index location is derived — the seam a future
     XDG runtime-dir move (see derived-index-versioning.md §11.1) would touch.
     """
-    return Path(_get_data_dir(data_dir)) / "runs"
+    return runs_folder(Path(_get_data_dir(data_dir)))
 
 
 def _store_file_counts(data_dir: str | None) -> dict[str, tuple[int, str]]:
     """``{store: (count, unit)}`` of the durable files each store's index is built from."""
     root = Path(_get_data_dir(data_dir))
-    runs = all_run_files(root / "runs")
+    runs = all_run_files(runs_folder(root))
     files = [
         p
-        for p in (root / "files").glob("*/**/*")
+        for p in (files_folder(root)).glob("*/**/*")
         if p.is_file() and not p.name.endswith(".meta.json")
     ]
     return {
         "runs": (len(runs), "parquet file"),
-        "events": (len(list((root / "events").glob("*/*.arrow"))), "event file"),
-        "channels": (len(list((root / "channels").glob("*/*.arrow"))), "channel segment"),
+        "events": (len(list((events_folder(root)).glob("*/*.arrow"))), "event file"),
+        "channels": (len(list((channels_folder(root)).glob("*/*.arrow"))), "channel segment"),
         "files": (len(files), "stored file"),
     }
 
@@ -847,7 +866,7 @@ def old_epoch_hint(data_dir: str | None = None, *, min_bytes: int = _HINT_MIN_BY
     Deliberately identifies epochs by *fingerprint* (not the current code's), not
     by ledger *last-access* — it's a cheap post-upgrade nudge, so it may include an
     older version's epoch that's still occasionally used. That's fine: it only
-    *suggests* ``testerkit data index prune``, which is the ledger-aware actor that
+    *suggests* ``testerkit data index clean``, which is the ledger-aware actor that
     actually keeps recently-seen epochs and removes only the truly dormant.
 
     Gated on *size* (``min_bytes``, default 1 GiB): older epochs are inert files
@@ -863,7 +882,7 @@ def old_epoch_hint(data_dir: str | None = None, *, min_bytes: int = _HINT_MIN_BY
             p
             for store in _INDEX_STORES
             for p in _store_epoch_files(store, data_dir)
-            if _fp12_from_index_path(p) != store.current_fp12()
+            if _fp12_from_index_path(p) != store.current_fp12(data_dir)
         ]
         if not others:
             return None
@@ -872,7 +891,7 @@ def old_epoch_hint(data_dir: str | None = None, *, min_bytes: int = _HINT_MIN_BY
             return None
         return (
             f"{len(others)} older index epoch(s) present ({_format_bytes(total)}). "
-            "Reclaim unused ones: testerkit data index prune"
+            "Reclaim unused ones: testerkit data index clean"
         )
     except Exception:  # noqa: BLE001 — best-effort hint, never break the caller
         return None
@@ -987,7 +1006,7 @@ def data_index_list(stores: tuple[str, ...], data_dir: str | None) -> None:
     rows: list[_EpochRow] = []
     for store, epoch_files in store_files:
         store_dir = store.directory(data_dir)
-        current_fp12 = store.current_fp12()
+        current_fp12 = store.current_fp12(data_dir)
         ledger = read_epochs_ledger(store_dir) if epoch_files else {}
         for path in epoch_files:
             fp12 = _fp12_from_index_path(path)
@@ -1051,12 +1070,12 @@ def data_index_list(stores: tuple[str, ...], data_dir: str | None) -> None:
     total_size = sum(r.size_bytes for r in rows)
     chosen = [store for store, _files in store_files]
     current_parts = (
-        [f"current = {_RUNS_STORE.current_fp12()} ({_installed_version()})"]
+        [f"current = {_RUNS_STORE.current_fp12(data_dir)} ({_installed_version()})"]
         if _RUNS_STORE in chosen
         else []
     )
     current_parts += [
-        f"{store.name} current = {store.current_fp12()}"
+        f"{store.name} current = {store.current_fp12(data_dir)}"
         for store in chosen
         if store is not _RUNS_STORE and any(r.store == store.name for r in rows)
     ]
@@ -1142,7 +1161,7 @@ def data_index_build(
             if not store_dir.is_dir():
                 continue
             store.force_restart(store_dir)
-            store_fp12 = store.current_fp12()
+            store_fp12 = store.current_fp12(data_dir)
             _unlink_epoch_file(store_dir / f"_index.{store_fp12}.duckdb")
             click.echo(
                 f"Discarded current {store.name} epoch {store_fp12} for a full rebuild (--rebuild)."
@@ -1153,7 +1172,7 @@ def data_index_build(
             if store.start_daemon(store.directory(data_dir)):
                 click.echo(
                     f"{store.name.capitalize()} index: "
-                    f"service started (fp {store.current_fp12()}); "
+                    f"service started (fp {store.current_fp12(data_dir)}); "
                     f"it ingests {store.ingests} in the background."
                 )
 
@@ -1262,7 +1281,7 @@ def data_index_rm(fingerprint: str, data_dir: str | None, force: bool) -> None:
     store, path = matches[0]
     store_dir = store.directory(data_dir)
     fp12 = _fp12_from_index_path(path)
-    is_current = fp12 == store.current_fp12()
+    is_current = fp12 == store.current_fp12(data_dir)
 
     if is_current and not force:
         raise click.ClickException(
@@ -1283,8 +1302,23 @@ _DEFAULT_PRUNE_OLDER_THAN = "30d"
 _DEFAULT_PRUNE_KEEP_LAST = 3
 
 
-@data_index.command("prune")
-@_store_option(required=False, what="Stores whose stale epochs to prune")
+@data_index.command(
+    "prune",
+    hidden=True,
+    add_help_option=False,
+    context_settings={"ignore_unknown_options": True},
+)
+@click.argument("_args", nargs=-1, type=click.UNPROCESSED)
+def data_index_prune_renamed(_args: tuple[str, ...]) -> None:
+    """The old name of ``data index clean``: ``prune`` means only deleting data."""
+    raise click.UsageError(
+        "'testerkit data index prune' is now 'testerkit data index clean'. "
+        "('testerkit data prune' deletes data.)"
+    )
+
+
+@data_index.command("clean")
+@_store_option(required=False, what="Stores whose stale epochs to remove")
 @click.option("--data-dir", default=None, help="Results directory")
 @click.option(
     "--keep-last",
@@ -1299,7 +1333,7 @@ _DEFAULT_PRUNE_KEEP_LAST = 3
     help="Never remove an epoch last seen more recently than this (e.g. 30d).",
 )
 @click.option("--dry-run", is_flag=True, help="Show what would be removed; delete nothing.")
-def data_index_prune(
+def data_index_clean(
     stores: tuple[str, ...], data_dir: str | None, keep_last: int, older_than: str, dry_run: bool
 ) -> None:
     """Remove stale index epochs by last-access (never the current epoch), in all four stores
@@ -1307,8 +1341,7 @@ def data_index_prune(
 
     Removal is never a data-loss risk: a removed epoch simply rebuilds from
     the durable files if that version runs again (the derived index is a pure
-    cache). ``--keep-last`` and the current epoch apply per store. Mirrors
-    ``testerkit data prune`` (durable data) — same verb, index layer.
+    cache). ``--keep-last`` and the current epoch apply per store.
     """
     from testerkit.data._index_epoch import read_epochs_ledger, remove_epochs_ledger_entries
     from testerkit.data.retention import parse_duration
@@ -1317,7 +1350,7 @@ def data_index_prune(
         (store, _store_epoch_files(store, data_dir)) for store in _selected_stores(stores)
     ]
     if not any(files for _store, files in store_files):
-        click.echo("No index epochs to prune.")
+        click.echo("No index epochs to remove.")
         return
 
     try:
@@ -1332,7 +1365,7 @@ def data_index_prune(
     for store, epoch_files in store_files:
         if not epoch_files:
             continue
-        current_fp12 = store.current_fp12()
+        current_fp12 = store.current_fp12(data_dir)
         ledger = read_epochs_ledger(store.directory(data_dir))
 
         entries: list[tuple[str, Path, datetime | None]] = []
@@ -1376,7 +1409,7 @@ def data_index_prune(
         for line in keep_lines:
             click.echo(line)
     if not to_reap:
-        click.echo("\nNothing to prune.")
+        click.echo("\nNothing to remove.")
         return
 
     reap_size = sum(_epoch_size_bytes(path) for _store, _fp12, path in to_reap)
@@ -1411,8 +1444,8 @@ def _merge_data_dir(src: Path, dst: Path, differing: list[Path] | None = None) -
     the source bench's uploads, not the destination's.
     """
     copied = 0
-    for sub in ("runs", "events", "channels", "files"):
-        s = src / sub
+    for folder in _FOLDERS.values():
+        s = folder(src)
         if not s.is_dir():
             continue
         for item in s.rglob("*"):

@@ -14,7 +14,7 @@ import shutil
 from pathlib import Path
 
 from testerkit.config_errors import ConfigError
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import files_folder, resolve_data_dir
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CODE_STEPS, SequenceConfig, SequenceLimit, SequenceStepConfig
 from testerkit.store import dump_yaml, load_profile, load_sequence, sparse_dump
@@ -29,7 +29,7 @@ INLINE_PROFILE_ENV = "_TESTERKIT_INLINE_PROFILE"
 
 def inline_dir(run_id: str, data_dir: Path | None = None) -> Path:
     """The run-scoped folder of a run's inline files: ``<data_dir>/files/_inline/<run_id>``."""
-    return resolve_data_dir(data_dir) / "files" / "_inline" / run_id
+    return files_folder(resolve_data_dir(data_dir)) / "_inline" / run_id
 
 
 def check_inline_sequence(sequence: SequenceConfig) -> None:

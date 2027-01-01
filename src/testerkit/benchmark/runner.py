@@ -42,6 +42,7 @@ from testerkit.benchmark.system import (
     have_psutil,
 )
 from testerkit.benchmark.workloads import build_cases
+from testerkit.data.data_dir import channels_folder, events_folder, files_folder, runs_folder
 
 
 @dataclass
@@ -94,7 +95,7 @@ def _prewarm(data_dir: Path) -> None:
         ch = ChannelStore(data_dir, uuid4(), serve=True)
         ch.open()
         ch.close()
-        files_dir = data_dir / "files"
+        files_dir = files_folder(data_dir)
         acquire(files_dir)
         release(files_dir)
     except Exception:  # noqa: BLE001 — best-effort warmup
@@ -118,7 +119,7 @@ def _measure_storage(data_dir: Path) -> StorageFootprint | None:
     from testerkit.data.run_store import RunStore
 
     try:
-        ev = data_dir / "events"
+        ev = events_folder(data_dir)
         b0 = _dir_bytes(ev)
         es = EventStore(_data_dir=data_dir)
         sid = uuid4()
@@ -129,7 +130,7 @@ def _measure_storage(data_dir: Path) -> StorageFootprint | None:
         es.close()
         measurement_bytes = max(0, _dir_bytes(ev) - b0) / 2000
 
-        ch_dir = data_dir / "channels"
+        ch_dir = channels_folder(data_dir)
         b0 = _dir_bytes(ch_dir)
         ch = ChannelStore(data_dir, uuid4(), flush_threshold=100, serve=True)
         ch.open()
@@ -138,7 +139,7 @@ def _measure_storage(data_dir: Path) -> StorageFootprint | None:
         ch.close()
         point_bytes = max(0, _dir_bytes(ch_dir) - b0) / 100_000
 
-        runs_dir = data_dir / "runs"
+        runs_dir = runs_folder(data_dir)
         b0 = _dir_bytes(runs_dir)
         backend = ParquetBackend(data_dir=data_dir)
         rs = RunStore(_data_dir=data_dir)
@@ -147,7 +148,7 @@ def _measure_storage(data_dir: Path) -> StorageFootprint | None:
         rs.close()
         run_bytes = max(0, _dir_bytes(runs_dir) - b0) / 10
 
-        f_dir = data_dir / "files"
+        f_dir = files_folder(data_dir)
         b0 = _dir_bytes(f_dir)
         fs = FileStore(_data_dir=data_dir)
         size = 1024 * 1024

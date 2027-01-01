@@ -23,6 +23,10 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** `testerkit data index prune` is now `testerkit data index clean`; the old name is an error that says so. `prune` now means only deleting data: before, leaving out the word `index` deleted runs ([#447](https://github.com/pragmatest-dev/testerkit/issues/447)).
+- **Breaking:** every run file is now saved in `<data folder>/runs/<date>/` ([#82](https://github.com/pragmatest-dev/testerkit/issues/82)). Before, the runs of `pytest` went into `runs/runs/<date>/`. Change your scripts that look there. No file is moved: results saved by 0.7 stay where they are and are still listed, pruned, promoted and uploaded.
+- `testerkit forward` uploads the runs saved through `TesterKitClient` too. Before, it left them on the computer, and its first pass after the upgrade sends the ones already saved.
+- **Breaking:** on a computer that uploads, `testerkit data prune` deletes runs saved through `TesterKitClient` once they are on the server, like any other run. Before, it always kept them. Deleting can't be undone: run it with `--dry-run` first.
 - Event files are named `{session_id}-{writer8}_{n}.arrow` in place of `{session_id}-{pid}.arrow`: one set of files for each writer, so a writer never overwrites another's. A file now also ends at the UTC date change, and its header entry `testerkit.process` names the writing process. Files saved by 0.7 are still read ([#356](https://github.com/pragmatest-dev/testerkit/issues/356), Y360, Y361, Y362).
 - The operator UI, messages, the VS Code extension and the documentation call a mock instrument "mock", no longer "simulated" or "stand-in" ([#238](https://github.com/pragmatest-dev/testerkit/issues/238), Y279).
 - The `testerkit.ontology` module, a list of concepts that nothing in TesterKit used, is removed ([#238](https://github.com/pragmatest-dev/testerkit/issues/238), Y279).
@@ -348,6 +352,11 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 ### Fixed
 
 - A run saved with `TesterKitClient` has the name of the computer in `station_hostname`, as every other run has. Before, it was empty, and the metrics showed all these runs under the station `unknown`.
+- With `files.backend` set, the list of files has every file and `testerkit forward` uploads them. Before, a file saved while no service was running was missing from the list, and none was uploaded. The files service is restarted when the place changes. A folder of `files.backend` that is not there, such as an unmounted share, is an error and not an empty list, and `forward` still sends the runs. A page of a file no longer stops the other pages while a slow place answers ([#194](https://github.com/pragmatest-dev/testerkit/issues/194)).
+- A program that was started before TesterKit was updated no longer stops the services of the new version. It says that TesterKit was updated and which program to restart, and a run that is going keeps saving its data. Before, the old and the new program stopped each other's services again and again, and lists of runs came back empty or failed ([#207](https://github.com/pragmatest-dev/testerkit/issues/207)).
+- `testerkit forward` uploads a run that lasted for days: it is filed under the day it started, which the upload no longer read.
+- `testerkit data prune` deletes both files of a run that is in both run folders. Before, the first prune kept the second and reported a run this version can't show.
+- Reading or forwarding a streamed record with a list named `value` and a `sample_interval_seconds` field keeps every field ([#405](https://github.com/pragmatest-dev/testerkit/issues/405)).
 - Checking whether a process is running on Windows no longer risks sending it Ctrl+C ([#421](https://github.com/pragmatest-dev/testerkit/issues/421)).
 - The runs index keeps inputs and outputs with names such as `switch_channel` and `heater_resource`. Reading vectors from Parquet also keeps those inputs ([#412](https://github.com/pragmatest-dev/testerkit/issues/412)).
 - A chart's axis no longer starts or ends with a number of 16 digits, such as `3.1073973343483576` on **Measurements** ([#414](https://github.com/pragmatest-dev/testerkit/issues/414)). An end worked out from the data has no label.

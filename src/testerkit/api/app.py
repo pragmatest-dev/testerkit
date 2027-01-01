@@ -168,7 +168,14 @@ from testerkit.api.schemas import (
 from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
-from testerkit.data.data_dir import project_data_dir, resolve_data_dir
+from testerkit.data.data_dir import (
+    channels_folder,
+    events_folder,
+    files_folder,
+    project_data_dir,
+    resolve_data_dir,
+    runs_folder,
+)
 from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
 from testerkit.data.models import Waveform
 from testerkit.data.page_cursor import CursorError
@@ -247,10 +254,10 @@ def warm_data_daemons() -> None:
     logger = logging.getLogger("testerkit.api.app")
 
     results = Path(resolve_data_dir())
-    runs_dir = results / "runs"
-    events_dir = results / "events"
-    channels_dir = results / "channels"
-    files_dir = results / "files"
+    runs_dir = runs_folder(results)
+    events_dir = events_folder(results)
+    channels_dir = channels_folder(results)
+    files_dir = files_folder(results)
     runs_dir.mkdir(parents=True, exist_ok=True)
     events_dir.mkdir(parents=True, exist_ok=True)
     channels_dir.mkdir(parents=True, exist_ok=True)
@@ -799,7 +806,7 @@ def create_api_router() -> APIRouter:
                 # not an ephemeral globbing store (req 2).
                 from testerkit.data.channels.client import channel_query_client
 
-                with channel_query_client(parent / "channels") as client:
+                with channel_query_client(channels_folder(parent)) as client:
                     result = load_ref(uri, parquet_path=parquet_path, channel_store=client)
             else:
                 result = load_ref(uri, parquet_path=parquet_path, channel_store=None)

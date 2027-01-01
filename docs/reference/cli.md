@@ -552,6 +552,18 @@ Eagerly build the CURRENT index epoch of every store (or those named by --store)
 | `--rebuild` | `flag` | Discard the current epoch of each --store first, so it rebuilds fresh from the files. |
 | `--background` | `flag` | Start the services and return immediately; don't block until the runs index is warm. |
 
+##### `testerkit data index clean`
+
+Remove stale index epochs by last-access (never the current epoch), in all four stores unless --store names some.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--store` | `{runs, events, channels, files, all}` | Stores whose stale epochs to remove: runs, events, channels, files or all (repeatable). |
+| `--data-dir` | `text` | Results directory |
+| `--keep-last` | `integer` | Always keep at least this many most-recently-seen epochs.  *(default: `3`)* |
+| `--older-than` | `text` | Never remove an epoch last seen more recently than this (e.g. 30d).  *(default: `30d`)* |
+| `--dry-run` | `flag` | Show what would be removed; delete nothing. |
+
 ##### `testerkit data index list`
 
 List every index epoch (all four stores unless --store names some): fingerprint, versions, rows, size, last seen.
@@ -560,18 +572,6 @@ List every index epoch (all four stores unless --store names some): fingerprint,
 |---|---|---|
 | `--store` | `{runs, events, channels, files, all}` | Stores to list: runs, events, channels, files or all (repeatable). |
 | `--data-dir` | `text` | Results directory |
-
-##### `testerkit data index prune`
-
-Remove stale index epochs by last-access (never the current epoch), in all four stores unless --store names some.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `--store` | `{runs, events, channels, files, all}` | Stores whose stale epochs to prune: runs, events, channels, files or all (repeatable). |
-| `--data-dir` | `text` | Results directory |
-| `--keep-last` | `integer` | Always keep at least this many most-recently-seen epochs.  *(default: `3`)* |
-| `--older-than` | `text` | Never remove an epoch last seen more recently than this (e.g. 30d).  *(default: `30d`)* |
-| `--dry-run` | `flag` | Show what would be removed; delete nothing. |
 
 ##### `testerkit data index rm`
 

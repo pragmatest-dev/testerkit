@@ -46,7 +46,9 @@ from testerkit.config_errors import (
 )
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._collection_indices import StepKey, assign_indices
+from testerkit.data._daemon_lifecycle import TesterKitUpdatedError, note_update, update_notice
 from testerkit.data._json_safe import is_simple, json_safe, keeps_value, value_key
+from testerkit.data.data_dir import runs_folder
 from testerkit.data.models import (
     CollectedItem,
     Outcome,
@@ -684,6 +686,7 @@ _TERMINAL_KEY = pytest.StashKey["_Terminal"]()
 _INPUTS_PENDING_KEY = pytest.StashKey[bool]()
 _COLLECTION_FAILURES_KEY = pytest.StashKey["_CollectionFailures"]()
 _REFUSED_OUTPUT = "testerkit_refused"
+_UPDATE_OUTPUT = "testerkit_updated"
 # Where an xdist worker tells its controller why the launch was refused.
 
 
@@ -1219,7 +1222,7 @@ def _open_session_for_pytest(session) -> None:
     # per-(dir) refcounted singleton, so every site worker acquiring the same
     # canonical dir is safe as long as each acquire is matched by a release
     # (see pytest_sessionfinish).
-    runs_dir = data_dir / "runs"
+    runs_dir = runs_folder(data_dir)
     runs_dir.mkdir(parents=True, exist_ok=True)
     runs_duckdb_manager.acquire(runs_dir)
 
@@ -1250,6 +1253,9 @@ def pytest_sessionstart(session):
             _open_session_for_pytest(session)
             if os.environ.get("_TESTERKIT_SESSION_ID") and not hasattr(config, "workerinput"):
                 config.stash[_CONTROLLER_KEY] = session  # its xdist workers, if any, attach
+        except TesterKitUpdatedError as exc:
+            _disconnect_unit(config)
+            raise pytest.UsageError(str(exc)) from exc
         except BaseException:
             # pytest never calls sessionfinish when sessionstart raises.
             _disconnect_unit(config)
@@ -1284,6 +1290,8 @@ def pytest_testnodedown(node, error) -> None:  # noqa: ARG001
     signals = session.stash.get(STOP_SIGNALS_KEY, None) if session is not None else None
     if signals is not None and signals.quit_pressed:
         threading.Event().wait()
+    if notice := getattr(node, "workeroutput", {}).get(_UPDATE_OUTPUT):
+        note_update(notice)
     if refused := getattr(node, "workeroutput", {}).get(_REFUSED_OUTPUT):
         # Without this xdist only reports that no worker is left.
         raise pytest.UsageError(refused)
@@ -2023,6 +2031,8 @@ class _CollectionFailures:
 
 def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
     """End with the phase the run was saved in, also under ``-q``."""
+    if notice := update_notice():  # a plain line: it fails no run that errors on warnings
+        terminalreporter.write_line(f"testerkit: {notice}")
     if is_worker_mode() or config.option.collectonly:
         return
     # An xdist controller opens no run of its own; its workers' runs are this launch's.
@@ -2876,7 +2886,12 @@ def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001
     ``showwarning`` back, and around all that this one does.
     """
     with saved_warnings.capturing(saved_warnings.run_warnings_of(session.config)), in_fixtures():
-        return (yield from _finish_session(session, exitstatus))
+        try:
+            return (yield from _finish_session(session, exitstatus))
+        finally:
+            output = getattr(session.config, "workeroutput", None)
+            if output is not None and (notice := update_notice()):
+                output[_UPDATE_OUTPUT] = notice  # the controller writes the closing lines
 
 
 def _finish_session(session: pytest.Session, exitstatus: int) -> Generator[None, Any, Any]:

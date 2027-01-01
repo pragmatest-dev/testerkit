@@ -52,7 +52,7 @@ from testerkit.data._sql_helpers import (
     sql_escape,
 )
 from testerkit.data.backends._row_helpers import int_value, is_json_kind
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import resolve_data_dir, runs_folder
 from testerkit.data.measurement_projection import identity_target_expr
 from testerkit.data.models import Outcome, ensure_utc
 from testerkit.data.read_models import (
@@ -1161,7 +1161,7 @@ class MeasurementsQuery:
 
     def __init__(self, *, _data_dir: Path | str | None = None) -> None:
         data_dir = resolve_data_dir(_data_dir)
-        self._runs_dir = data_dir / "runs"
+        self._runs_dir = runs_folder(data_dir)
         self._runs_dir.mkdir(parents=True, exist_ok=True)
 
         location = runs_duckdb_manager.acquire(self._runs_dir)

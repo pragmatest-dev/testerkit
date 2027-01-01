@@ -35,7 +35,7 @@ from testerkit.data._sql_helpers import (
     sql_escape,
 )
 from testerkit.data.backends._event_accumulator import fold_instrument_events
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import resolve_data_dir, runs_folder
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import InstrumentConnected
 from testerkit.data.index_wait import IndexNotReadyError
@@ -506,7 +506,7 @@ class RunsQuery:
     def __init__(self, *, _data_dir: Path | str | None = None) -> None:
         data_dir = resolve_data_dir(_data_dir)
         self._data_dir = data_dir
-        self._runs_dir = data_dir / "runs"
+        self._runs_dir = runs_folder(data_dir)
         self._runs_dir.mkdir(parents=True, exist_ok=True)
 
         location = runs_duckdb_manager.acquire(self._runs_dir)

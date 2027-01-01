@@ -21,6 +21,7 @@ from testerkit.config_errors import warn
 from testerkit.data._daemon_lifecycle import (
     DaemonManager,
     _installed_version,
+    _version_tuple,
 )
 from testerkit.data._flight_query import (
     FlightQueryClient,
@@ -32,6 +33,7 @@ from testerkit.data._flight_query import (
 from testerkit.data._flight_subscribe import subscribe
 from testerkit.data._push_relay import PushRelay
 from testerkit.data._sql_helpers import older_than
+from testerkit.data.files._backend import files_place, place_id
 from testerkit.data.files.catalog import (
     CATALOG_ARROW_SCHEMA,
     FRAME_ARROW_SCHEMA,
@@ -56,20 +58,38 @@ class FilesCatalogManager(DaemonManager):
     _daemon_module = "testerkit.data.files._catalog_daemon"
     _port_file = "_files_catalog_flight_port"
 
+    def __init__(self, daemon_dir: Path, place: str | None = None) -> None:
+        super().__init__(daemon_dir)
+        self._place = place_id(place or files_place(self._dir))
+
     def _daemon_identity(self) -> dict[str, Any]:
-        """The testerkit version plus the files schema stamp, so a daemon
-        started under another schema epoch is not reused."""
+        """The testerkit version, the files schema stamp and the place whose files the
+        service lists, so a service of another schema epoch or place is not reused."""
         return {
             "testerkit_version": _installed_version(),
             "schema_version": FILE_METADATA_SCHEMA_VERSION,
+            "files_place": self._place,
         }
 
+    def serves_place(self, running_state: dict[str, Any]) -> bool:
+        return running_state.get("files_place") == self._place
+
+    def _is_newer(self, running_state: dict[str, Any]) -> bool:
+        """The version decides; at the same version number, the higher schema stamp."""
+        theirs = _version_tuple(running_state.get("testerkit_version", "0.0.0"))
+        if theirs != _version_tuple(_installed_version()):
+            return theirs > _version_tuple(_installed_version())
+        stamp = running_state.get("schema_version", "0")
+        return _version_tuple(stamp) > _version_tuple(FILE_METADATA_SCHEMA_VERSION)
+
     def _can_reuse(self, running_state: dict[str, Any]) -> bool:
-        """The version ratchet, and the running daemon's schema stamp must equal
-        ours. A daemon without a stamp predates the epoch and is replaced."""
-        return running_state.get(
-            "schema_version"
-        ) == FILE_METADATA_SCHEMA_VERSION and super()._can_reuse(running_state)
+        """The version ratchet, and the running daemon's schema stamp and place must equal
+        ours. A daemon without them predates them and is replaced."""
+        return (
+            running_state.get("schema_version") == FILE_METADATA_SCHEMA_VERSION
+            and self.serves_place(running_state)
+            and super()._can_reuse(running_state)
+        )
 
 
 def acquire(files_dir: Path) -> str:
@@ -89,15 +109,23 @@ def release(files_dir: Path) -> None:
     FilesCatalogManager(files_dir).release()
 
 
-def is_running(files_dir: Path) -> bool:
-    """Return True iff a live catalog daemon is serving ``files_dir``.
+def is_running(files_dir: Path, place: str | None = None) -> bool:
+    """Return True iff a live catalog daemon is serving ``files_dir`` and *place* (by
+    default the place where this data folder keeps its files), and this program may
+    send it what it writes: never one of a newer TesterKit that it cannot use.
 
     Inspection only — never spawns. Consumers use this to prefer the
     warm catalog when a daemon is up, and fall back to the local walk
     otherwise (so unit tests with throwaway data dirs don't spawn a
     per-test daemon). Phase E removes the walk fallback entirely.
     """
-    return FilesCatalogManager(files_dir).running() is not None
+    manager = FilesCatalogManager(files_dir, place)
+    if manager.running() is None:
+        return False
+    state = manager.read_state()
+    return manager.serves_place(state) and (
+        manager._can_reuse(state) or not manager._is_newer(state)
+    )
 
 
 def _sql_str(value: str) -> str:
@@ -201,16 +229,17 @@ def _artifact_clauses(uri: str | None, session_id: str | None, run_id: str | Non
     return clauses
 
 
-def push_artifact(files_dir: Path, row: dict[str, Any]) -> None:
+def push_artifact(files_dir: Path, row: dict[str, Any], place: str) -> None:
     """Push one catalog row to the daemon (best-effort, non-fatal).
 
     Called by ``FileStore.write`` after the blob + sidecar land durably.
     Non-fatal: the sidecar is the durable truth, so a failed push just
     means the artifact isn't in the warm catalog until the next daemon
     restart rescans it. Skips silently when no daemon is running, so
-    plain writes never spawn one.
+    plain writes never spawn one, and when the daemon lists the files of another
+    place than *place*, where this one was written.
     """
-    if not is_running(files_dir):
+    if not is_running(files_dir, place):
         return
     location = acquire(files_dir)
     try:

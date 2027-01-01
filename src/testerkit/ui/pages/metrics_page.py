@@ -14,7 +14,7 @@ from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import events_folder, resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.measurement_text import statistic_text
 from testerkit.data.models import ensure_utc
@@ -1098,7 +1098,7 @@ def _compute_instrument_utilization(
     from datetime import datetime as _dt
 
     base = resolve_data_dir(data_dir)
-    if not (base / "events").exists():
+    if not (events_folder(base)).exists():
         return []
     since_dt = _local_midnight(since) if since else None
     until_end = _local_midnight(until, days_later=1) if until else None

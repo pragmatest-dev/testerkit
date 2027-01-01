@@ -27,7 +27,7 @@ from testerkit.data._run_refusals import UNSAVED_PREFIX
 from testerkit.data._sql_helpers import io_map_select
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._row_helpers import _decode_io_maps
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import resolve_data_dir, runs_folder
 from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import RunSummary
 from testerkit.data.old_names import upgrade_run_table
@@ -63,7 +63,7 @@ class RunStore:
     def __init__(self, *, _data_dir: Path | str | None = None) -> None:
         data_dir = resolve_data_dir(_data_dir)
 
-        self._runs_dir = data_dir / "runs"
+        self._runs_dir = runs_folder(data_dir)
         self._runs_dir.mkdir(parents=True, exist_ok=True)
 
         # Start daemon and get gRPC location
@@ -399,7 +399,7 @@ def announce_run_file(data_dir: Path, parquet_path: Path) -> None:
     does not answer is left as it is, after a short wait. The run is saved by now, so a failure
     here is a warning.
     """
-    location = runs_duckdb_manager.running_location(data_dir / "runs")
+    location = runs_duckdb_manager.running_location(runs_folder(data_dir))
     if location is None:
         return
     try:

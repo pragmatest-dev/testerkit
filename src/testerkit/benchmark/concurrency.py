@@ -22,6 +22,8 @@ from multiprocessing import get_context
 from pathlib import Path
 from uuid import uuid4
 
+from testerkit.data.data_dir import files_folder
+
 # Cross-process-comparable clock (same reference for every process on Linux).
 _clock = time.CLOCK_MONOTONIC
 
@@ -160,7 +162,7 @@ def _raw_io_worker(data_dir: str, scale: int, seed: int) -> tuple[float, float]:
     """Raw ``open(...,'wb').write()`` of the same chunks — the file-I/O ceiling
     the stream is measured against (no sink, no frame relay, no sidecar)."""
     chunk = b"a" * (64 * 1024)
-    p = Path(data_dir) / "files" / f"rawio_{seed}_{uuid4().hex}.bin"
+    p = files_folder(Path(data_dir)) / f"rawio_{seed}_{uuid4().hex}.bin"
     p.parent.mkdir(parents=True, exist_ok=True)
     t0 = _now()
     with open(p, "wb") as f:

@@ -9,11 +9,11 @@ Each finished [run](../runs/runs.md) is one [Parquet](https://parquet.apache.org
 They are in the project's [data directory](../data/data-directory.md), in a folder for each day, in UTC:
 
 ```text
-data/runs/runs/2026-12-26/20261226T080859Z_b33bb724_SN005.parquet    from pytest
-data/runs/2026-12-26/20261226T080745Z_da1a1d56_SN001.parquet         from the results client
+data/runs/2026-12-26/20261226T080745Z_da1a1d56_SN001.parquet
+data/runs/2026-12-26/20261226T080859Z_b33bb724_SN005.parquet
 ```
 
-The name has the start time, the start of the run ID, and the serial number if there is one. Search `data/runs` with all its subfolders to get both.
+The name has the start time, the start of the run ID, and the serial number if there is one. Search `data/runs` with all its subfolders: TesterKit 0.7 and earlier saved the runs of `pytest` in `data/runs/runs`.
 
 ## File layout
 

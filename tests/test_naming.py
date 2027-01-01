@@ -66,7 +66,7 @@ _KEPT_FOR_NOW = {
     # "--dry-run" previews what a command would delete or move. It is not a rehearsal (#238).
     ("dry run", "testerkit data prune"),
     ("dry run", "testerkit data promote"),
-    ("dry run", "testerkit data index prune"),
+    ("dry run", "testerkit data index clean"),
     ("dry run", "cli/data_cmd.py"),
     # The answer of discovery has a list of resource names under this field (#238).
     ("resource", "HTTP schema DiscoverResponse.resources"),

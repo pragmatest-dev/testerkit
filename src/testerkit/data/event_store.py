@@ -37,6 +37,7 @@ import pyarrow.flight as flight
 
 from testerkit.config_errors import warn
 from testerkit.data import duckdb_manager
+from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
 from testerkit.data._duckdb_flight_server import FlightPutStream
 from testerkit.data._event_filters import event_matches_role
 from testerkit.data._event_json import read_event_json, write_event_json
@@ -47,7 +48,7 @@ from testerkit.data._flight_query import (
     call_options,
 )
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import events_folder, resolve_data_dir
 from testerkit.data.event_log import EventLog
 from testerkit.data.events import KEEPS_RUN_OPEN, EventBase
 from testerkit.data.index_wait import (
@@ -224,7 +225,7 @@ class EventStore:
 
     def __init__(self, *, _data_dir: Path | str | None = None, _start_daemon: bool = True) -> None:
         self._data_dir = resolve_data_dir(_data_dir)
-        self._events_dir = self._data_dir / "events"
+        self._events_dir = events_folder(self._data_dir)
         self._events_dir.mkdir(parents=True, exist_ok=True)
 
         # Start daemon and get gRPC location for Flight queries. The runs daemon passes
@@ -332,6 +333,9 @@ class EventStore:
         """
         try:
             self._put_stream.write(batch)
+        except TesterKitUpdatedError as exc:
+            # Logged, not a warning: a project with ``filterwarnings = error`` keeps its run.
+            logger.warning("%s", exc)
         except Exception as exc:
             # Non-fatal: data is in IPC file, daemon will rebuild on restart
             warn(f"Flight put failed (non-fatal): {exc}", stacklevel=2)
@@ -1044,6 +1048,9 @@ class EventStore:
                 logger.debug("Event subscription dropped (will reconnect): %s", exc)
                 try:
                     location = self._acquire(self._events_dir)
+                except TesterKitUpdatedError as updated:
+                    logger.warning("%s", updated)
+                    break  # asking again cannot work until this program is restarted
                 except Exception as racq:  # noqa: BLE001 — keep old location, retry
                     logger.debug("Re-acquire events service failed: %s", racq)
                 self._watcher_stop.wait(timeout=backoff)

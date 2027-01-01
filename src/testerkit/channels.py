@@ -51,7 +51,7 @@ from testerkit.data.channels.models import (
     stream_key,
 )
 from testerkit.data.channels.window import decode_value_column
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import channels_folder, resolve_data_dir
 from testerkit.data.ref import stream_uri
 from testerkit.execution._state import (
     get_channel_store,
@@ -330,7 +330,7 @@ class _ChannelSink:
 
 def _channels_dir() -> Path:
     """The project's channels directory (where the daemon serves from)."""
-    return resolve_data_dir() / "channels"
+    return channels_folder(resolve_data_dir())
 
 
 @renamed_keywords({"site": "site_index"})

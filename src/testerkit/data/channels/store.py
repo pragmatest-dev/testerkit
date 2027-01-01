@@ -8,6 +8,7 @@ Supports live in-process subscriptions via on_channel().
 from __future__ import annotations
 
 import itertools
+import logging
 import socket
 import threading
 import weakref
@@ -27,6 +28,7 @@ import pyarrow.flight as flight
 import pyarrow.ipc as ipc
 
 from testerkit.config_errors import warn
+from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
 from testerkit.data._ipc_writer import BufferedIPCWriter
 from testerkit.data._push_relay import PushRelay
 from testerkit.data.channels import flight_manager
@@ -59,6 +61,7 @@ from testerkit.data.channels.models import (
     stream_key,
 )
 from testerkit.data.channels.window import m4_table
+from testerkit.data.data_dir import channels_folder
 from testerkit.data.events import ChannelCheckpointed, ChannelEnded, ChannelStarted
 from testerkit.data.models import Waveform
 from testerkit.data.ref import classify_value, stream_uri
@@ -66,6 +69,8 @@ from testerkit.env_vars import read_yes_or_no
 from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.models.data_options import ChannelOptions
 from testerkit.utils.renamed_keywords import renamed_keywords
+
+logger = logging.getLogger(__name__)
 
 _WRITE_ERRORS = (OSError, pa.ArrowException)  # type: ignore[attr-defined]
 _OLD_WRITE_KEYWORDS = {
@@ -295,7 +300,7 @@ class ChannelStore:
         # (containing ``runs/``, ``channels/``, ``events/`` …); the
         # store owns its ``channels/`` subdir. Mirrors RunStore /
         # StepsQuery / MeasurementsQuery / EventStore.
-        self._channels_dir = data_dir / "channels"
+        self._channels_dir = channels_folder(data_dir)
         self._session_id = session_id
         # The store runs in the producer process, so its own host IS the channel's
         # host — resolve it here rather than depending on a station config (which
@@ -1051,7 +1056,7 @@ class ChannelStore:
                     schema = self._schema_for(writer, value_type)
                 else:
                     prototype = {name: _prototype(c) for name, c in columns.items()}
-                    if "sample_interval_seconds" in prototype:
+                    if value_type != "dict" and "sample_interval_seconds" in prototype:
                         prototype["sample_interval_seconds"] = 0.0
                     schema = (
                         _with_record_fields(writer.schema, prototype)
@@ -1258,14 +1263,10 @@ class ChannelStore:
 
         if isinstance(normalized, dict):
             row: dict = {**common, **normalized}
-            # A normalized dict with a ``value`` list is an array
-            # write (the result of ``_normalize_value`` folding an
-            # array / tuple / numpy ndarray into ``{value,
-            # sample_interval_seconds}``). Tag it with the typed array form
-            # (build item 14: ``"list[<leaf>]"``); ``"dict"`` is kept
-            # for arbitrary structured records (the dict shape).
+            # Only arrays that we normalized into a dict carry waveform metadata.
+            # In a record supplied by the caller, even these two names are fields.
             payload = normalized.get("value")
-            if isinstance(payload, list) and "sample_interval_seconds" in normalized:
+            if not isinstance(value, dict) and isinstance(payload, list):
                 value_type = _value_type_for(payload)
                 # The live sample carries the list and its spacing apart, as a query
                 # reads them back.
@@ -1637,11 +1638,17 @@ class ChannelStore:
         On ``close()``, the ref is released.  The daemon exits after an
         idle timeout once all refs are gone.
         """
-        location = flight_manager.acquire(
-            self._channels_dir,
-            self._flight_host,
-            self._flight_port,
-        )
+        try:
+            location = flight_manager.acquire(
+                self._channels_dir,
+                self._flight_host,
+                self._flight_port,
+            )
+        except TesterKitUpdatedError as exc:
+            # A run that is going keeps saving its samples: they are in the segment files.
+            # Logged, not a warning: a project with ``filterwarnings = error`` keeps its run.
+            logger.warning("Live channels are off. %s", exc)
+            return
         self._flight_location = location
 
     def _flight_release(self) -> None:
@@ -1685,7 +1692,7 @@ class ChannelStore:
             # the sample immediately — the stream stays open, not closed.
             writer.write_batch(batch)
         except (OSError, RuntimeError, pa.ArrowException) as exc:
-            warn(f"Channel Flight push failed (non-fatal): {exc}", stacklevel=2)
+            logger.warning("Channel Flight push failed (non-fatal): %s", exc)
             self._reset_flight()
 
     def _push_flush(self, key: StreamKey, items: list[tuple[str, pa.RecordBatch]]) -> None:

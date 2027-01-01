@@ -88,7 +88,7 @@ from testerkit.data.channels.models import (
     WiringFilter,
     parse_channel_kind,
 )
-from testerkit.data.data_dir import project_data_dir
+from testerkit.data.data_dir import channels_folder, files_folder, project_data_dir
 from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import Outcome, ensure_utc
 from testerkit.data.page_cursor import decode_cursor, encode_cursor
@@ -1791,14 +1791,14 @@ def query_channel_streams(
 
     chosen = parse_channel_kind(kind)
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return ChannelQueryResult(channel_id=channel_id, data=[])
 
     since_dt = _parse_utc_timestamp(since) if since else None
     until_dt = _parse_utc_timestamp(until) if until else None
     wiring = wiring or WiringFilter()
 
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         streams = _matching_streams(client, channel_id, session_id, wiring, chosen)
         common: dict[str, Any] = {
             "session_id": session_id,
@@ -1838,9 +1838,9 @@ def list_stream_keys(
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return []
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         return _matching_streams(client, channel_id, session_id, wiring or WiringFilter())
 
 
@@ -1871,9 +1871,9 @@ def list_stream_kinds(channel_id: str, *, data_dir: Path | None = None) -> list[
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return []
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         return [row for row in client.stream_kinds() if row.stream.channel_id == channel_id]
 
 
@@ -1969,9 +1969,7 @@ def files_query(
 
     base = data_dir if data_dir else _resolve_data_dir(None)
     given = {"uri": uri, "session_id": session_id, "run_id": run_id}
-    files_dir = base / "files"
-    if not files_dir.exists():
-        return {"files": [], **({"total": 0} if with_total else {})}
+    files_dir = files_folder(base)  # need not exist: the files can be kept elsewhere
     rows = catalog_manager.list_artifacts(
         files_dir,
         uri=uri,
@@ -1996,9 +1994,9 @@ def list_channel_streams(*, data_dir: Path | None = None) -> list[ChannelDescrip
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return []
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         return client.channels()
 
 
@@ -2026,11 +2024,11 @@ def recent_channel_streams(
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return []
 
     out: list[ChannelWithRecent] = []
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         streams = client.channels()
         if session_id:
             wrote = {
@@ -2136,10 +2134,10 @@ def channels_liveness_query(
     from testerkit.data.event_store import EventStore
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return {"channels": []}
 
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         registry = client.channel_registry().to_pylist()
 
     # Terminal lifecycle signals (augmentation). If the event store is

@@ -436,8 +436,13 @@ def record_columns(schema: pa.Schema, envelope: frozenset[str]) -> RecordColumns
     a segment of the current format, which tells the fields of any record but one of 0.7."""
     saved = (schema.metadata or {}).get(_RECORD_FIELDS)
     if saved is None:
-        fields = [name for name in schema.names if name not in envelope]
-        return RecordColumns(fields, "driver_method", "sample_interval_seconds")
+        # Spacing belongs to the envelope of an array, but is user data in a record.
+        fields = [
+            name
+            for name in schema.names
+            if name not in envelope or name == "sample_interval_seconds"
+        ]
+        return RecordColumns(fields, "driver_method", None)
     fields = json.loads(saved)
     return RecordColumns(
         fields,

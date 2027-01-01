@@ -15,7 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import files_folder, resolve_data_dir
 from testerkit.data.files import write_run_file
 from testerkit.environment import PackageList, installed_packages
 from testerkit.execution._git import file_source_kinds
@@ -74,7 +74,7 @@ def content_hash(content: BaseModel) -> str:
 def section_path(digest: str, data_dir: Path | None = None) -> Path:
     """Where the content with SHA-256 *digest* lives:
     ``<data_dir>/files/_sections/<digest[:2]>/<digest>.json``."""
-    return resolve_data_dir(data_dir) / "files" / "_sections" / digest[:2] / f"{digest}.json"
+    return files_folder(resolve_data_dir(data_dir)) / "_sections" / digest[:2] / f"{digest}.json"
 
 
 def store_section(content: BaseModel, data_dir: Path | None = None) -> str:

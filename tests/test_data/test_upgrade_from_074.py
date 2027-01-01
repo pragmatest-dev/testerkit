@@ -254,11 +254,7 @@ def test_the_forwarders_readers_read_everything(data_dir: Path) -> None:
     records = read_new_file_records(data_dir / "files", set())
     assert len(records) == 9 and all(r.data for r in records)
 
-    artifacts = [
-        artifact
-        for root in (data_dir / "runs", data_dir / "runs" / "runs")
-        for artifact in read_new_run_artifacts(root, set())
-    ]
+    artifacts = read_new_run_artifacts(data_dir / "runs", set())
     assert sorted(a.path.stem.rsplit("_", 1)[1] for a in artifacts) == sorted(_RUNS)
 
 
