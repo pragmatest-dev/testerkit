@@ -109,3 +109,15 @@ async def test_the_page_says_what_cannot_be_read_or_told(monkeypatch: pytest.Mon
             "A hidden value (password or token) can't be compared",
         ):
             await user.should_see(text, retries=50)
+
+
+async def test_a_project_no_run_can_be_found_for_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(versions, "is_observed", lambda kind, name: True)
+    empty = History(kind="station", name="gone_bench", runs_not_findable=True)
+    monkeypatch.setattr(versions, "load_history", lambda *a, **k: empty)
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/stations/gone_bench")
+        await user.should_see("No runs can be shown.", retries=50)
+        await user.should_see("This project has no name and no git remote address")
+        await user.should_see("Set `name:` in testerkit.yaml.")
+        await user.should_not_see("No versions yet.")

@@ -580,9 +580,12 @@ def test_the_two_forms_of_a_repository_address_are_the_same() -> None:
         )
         for remote in ("https://u:token@Host.example/team/bench/", None, "git@other:x/y")
     ]
-    assert of_repository(groups, ssh) == groups[:2]
-    assert of_repository(groups, "git@host.example:/team/bench") == groups[:2]
-    assert of_repository(groups, "http://[bad/x") == groups[1:2]
+    assert of_repository(groups, ssh, named=True) == groups[:2]
+    assert of_repository(groups, "git@host.example:/team/bench", named=True) == groups[:2]
+    assert of_repository(groups, "http://[bad/x", named=True) == groups[1:2]
+    # Without a project name, only a run that saved the address counts.
+    assert of_repository(groups, ssh, named=False) == groups[:1]
+    assert of_repository(groups, None, named=False) == []
 
 
 def test_an_outside_definition_with_a_base_and_an_inline_sequence_are_read(
@@ -693,3 +696,36 @@ def test_an_outside_file_is_not_filed_under_a_project_file_with_its_settings(
     history = _load(project, data, "gone")
 
     assert {(v.source, len(v.units)) for v in history.versions if v.units} == {("saved", 1)}
+
+
+def test_a_project_without_a_name_lists_the_runs_of_its_repository_alone(
+    project: Path, data: Path, runs: list[ConfigurationRuns]
+) -> None:
+    (project / "testerkit.yaml").write_text("default_station: copied\n")
+    with (project / ".git" / "config").open("a") as config:
+        config.write('[remote "origin"]\n\turl = git@host.example:team/bench-a.git\n')
+    run = _saved(project, data, "station")
+    for serial, remote in (
+        ("A", "https://host.example/team/bench-a"),
+        ("B", "git@host.example:team/bench-b.git"),
+        ("NO-ADDRESS", None),
+    ):
+        runs.append(run.model_copy(update={"uut_serial_number": serial, "git_remote": remote}))
+
+    history = _history(project, data, "station")
+
+    assert not history.runs_not_findable
+    assert [u.serial_number for v in history.versions for u in v.units] == ["A"]
+
+
+def test_a_project_without_a_name_or_a_repository_lists_no_runs(
+    project: Path, data: Path, runs: list[ConfigurationRuns]
+) -> None:
+    (project / "testerkit.yaml").write_text("default_station: copied\n")
+    shutil.rmtree(project / ".git")
+    runs.append(_saved(project, data, "station"))
+
+    history = _history(project, data, "station")
+
+    assert history.runs_not_findable
+    assert [v.runs for v in history.versions] == [0]

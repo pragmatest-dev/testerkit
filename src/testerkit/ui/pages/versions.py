@@ -166,11 +166,10 @@ def observed_or(kind: SectionKind, name: str, back: str, missing: Callable[[], N
 def is_observed(kind: SectionKind, name: str) -> bool:
     """Whether runs of this project name a definition of *kind* called *name*."""
     root = served_project_root()
+    project = get_project_name(root)
     with RunsQuery(_data_dir=resolve_data_dir()) as runs:
-        found = runs.configuration_runs(
-            project=get_project_name(root), kind=kind, definitions=(name,)
-        )
-    return bool(of_repository(found, get_git_remote(root)))
+        found = runs.configuration_runs(project=project, kind=kind, definitions=(name,))
+    return bool(of_repository(found, get_git_remote(root), named=project is not None))
 
 
 def observed_view(kind: SectionKind, name: str, back: str) -> None:
@@ -240,8 +239,18 @@ class _View:
 
     def _draw(self) -> None:
         history = self.history
+        if history.runs_not_findable:
+            render_no_data_card(
+                ui.column().classes("w-full"),
+                title="No runs can be shown.",
+                reason=(
+                    "This project has no name and no git remote address to find its runs by. "
+                    "Set `name:` in testerkit.yaml."
+                ),
+            )
         if not history.versions:
-            self._empty()
+            if not history.runs_not_findable:
+                self._empty()
             return
         self._summary()
         frame = el("div", "tk-config tk-versions")
