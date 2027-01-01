@@ -89,6 +89,8 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
             kwargs["session_id"] = params["session_id"][0]
         if params.get("keep_wiring") == ["1"]:
             kwargs["keep_wiring"] = True
+        if "writer_key" in params:
+            kwargs["writer_key"] = params["writer_key"][0]
         if "max_points" in params:
             kwargs["max_points"] = int(params["max_points"][0])
         if "last_n" in params:

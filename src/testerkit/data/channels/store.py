@@ -1558,6 +1558,7 @@ class ChannelStore:
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
         kind: str | None = None,
+        writer_key: str | None = None,
     ) -> pa.Table:
         """Query channel data, merging flushed files + in-memory buffer.
 
@@ -1583,8 +1584,10 @@ class ChannelStore:
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`. Several matching streams are merged in
                 time order.
-            keep_wiring: Keep each row's ``wiring`` tag column (indexed service
-                only; the live/history seam keys by it).
+            keep_wiring: Keep each row's ``wiring`` tag and ``writer_key`` columns
+                (indexed service only; the live/history seam keys by them).
+            writer_key: Read only what one writer (one producing process) stored,
+                named by the first 8 characters of its id; ``None`` reads every writer.
             kind: Read only the samples of the sessions that wrote this kind
                 (see :class:`ChannelKind`); ``None`` reads every kind.
         """
@@ -1602,13 +1605,16 @@ class ChannelStore:
                 wiring=wiring,
                 keep_wiring=keep_wiring,
                 kind=chosen,
+                writer_key=writer_key,
             )
 
         session_short = session_id[:8] if session_id else None
         wiring = wiring or WiringFilter()
+        # An unindexed store holds only its own writer's samples.
+        own = not writer_key or writer_key[:8] == self._writer_key[:8]
 
         def _matches(key: StreamKey) -> bool:
-            if key.channel_id != channel_id or not wiring.matches(key):
+            if not own or key.channel_id != channel_id or not wiring.matches(key):
                 return False
             desc = self._registry.get(key)
             return chosen is None or (desc is not None and desc.kind is chosen)

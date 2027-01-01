@@ -276,6 +276,7 @@ class ChannelClient:
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
         kind: str | None = None,
+        writer_key: str | None = None,
     ) -> pa.Table:
         """Historical query via do_get with query params in ticket.
 
@@ -292,8 +293,10 @@ class ChannelClient:
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`.
             keep_wiring: Keep each row's ``wiring`` tag column (the stream it
-                belongs to) — what a reader that stitches history to a live tail
-                keys its seam by. Off, the column is dropped.
+                belongs to) and ``writer_key`` — what a reader that stitches history
+                to a live tail keys its seam by. Off, the columns are dropped.
+            writer_key: Read only what one writer (one producing process) stored,
+                named by the first 8 characters of its id; ``None`` reads every writer.
             kind: Read only the samples of the sessions that wrote this kind
                 (see :class:`ChannelKind`); ``None`` reads every kind.
         """
@@ -321,6 +324,8 @@ class ChannelClient:
             )
         if keep_wiring:
             params.append("keep_wiring=1")
+        if writer_key is not None:
+            params.append(f"writer_key={quote(writer_key)}")
         # ``channels\0<channel_id>?params`` routes to the query-hook verb.
         payload = channel_id + "?" + "&".join(params)
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())

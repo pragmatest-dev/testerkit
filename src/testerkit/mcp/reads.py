@@ -20,6 +20,7 @@ from testerkit.api.params import (
     ChannelRole,
     ChannelSession,
     ChannelSiteIndex,
+    ChannelWriter,
     ComparatorText,
     DaySince,
     DayUntil,
@@ -208,6 +209,7 @@ def channels(
     uut_pin: ChannelPin = None,
     site_index: ChannelSiteIndex = None,
     kind: ChannelKind = None,
+    writer_key: ChannelWriter = None,
 ) -> dict[str, Any]:
     """Query channel data from the streaming channel store."""
     return _tools().channels_tool(
@@ -221,6 +223,7 @@ def channels(
         uut_pin,
         site_index,
         kind,
+        writer_key,
     )
 
 

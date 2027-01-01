@@ -1786,6 +1786,7 @@ def query_channel_streams(
     max_points: int | None = None,
     wiring: WiringFilter | None = None,
     kind: str | None = None,
+    writer_key: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> ChannelQueryResult:
@@ -1818,10 +1819,12 @@ def query_channel_streams(
             "last_n": last_n,
             "max_points": max_points,
             "kind": chosen,
+            "writer_key": writer_key,
+            "keep_wiring": True,
         }
         if len(streams) <= 1:
             table = client.query(channel_id, **common, wiring=wiring)
-            return ChannelQueryResult(channel_id=channel_id, data=table.to_pylist())
+            return ChannelQueryResult(channel_id=channel_id, data=_sample_rows(table))
         out: list[ChannelStreamData] = []
         for key in streams:
             table = client.query(channel_id, **common, wiring=WiringFilter.from_key(key))
@@ -1832,10 +1835,21 @@ def query_channel_streams(
                     uut_pin=key.uut_pin,
                     site_index=key.site_index,
                     site=key.site,
-                    data=table.to_pylist(),
+                    data=_sample_rows(table),
                 )
             )
     return ChannelQueryResult(channel_id=channel_id, streams=out)
+
+
+def _sample_rows(table: Any) -> list[dict[str, Any]]:
+    """The rows of a ``keep_wiring`` query as served: without the stream's ``wiring`` tag,
+    and ``writer_key`` as its first 8 characters."""
+    rows = table.to_pylist()
+    for row in rows:
+        row.pop("wiring", None)
+        if "writer_key" in row:
+            row["writer_key"] = row["writer_key"][:8]
+    return rows
 
 
 def list_stream_keys(
@@ -1900,6 +1914,7 @@ def channels_query(
     uut_pin: str | None = None,
     site_index: int | Literal[""] | None = None,
     kind: str | None = None,
+    writer_key: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -1908,6 +1923,9 @@ def channels_query(
     Shared implementation for HTTP API and MCP tool. Each row carries its
     ``sample_offset`` — the sample's per-session position. That's part of the
     channel ticket (``channel://…&sample_offset=N``), so it travels with the data.
+    Each writer (one producing process) counts its own positions, so a row also carries
+    ``writer_key``: the first 8 characters of the writer id stored in the file (``""``
+    for data written by TesterKit 0.7), as the ticket's ``writer_key``.
 
     A name read through several wirings is several streams. When one stream
     matches, the result is ``{"channel_id": name, "data": [...]}``; when more
@@ -1931,6 +1949,7 @@ def channels_query(
             launch; ``""`` for streams outside one.
         kind: Only the samples of one kind: ``number``, ``bool``, ``text``, ``list`` or
             ``dict``.
+        writer_key: Only the samples of one writer, named as in each row's ``writer_key``.
         data_dir: Explicit results directory (takes precedence).
     """
     try:
@@ -1952,6 +1971,7 @@ def channels_query(
                 site_index=site_index,
             ),
             kind,
+            writer_key,
             data_dir=data_dir,
         )
     except ChannelTypeError as exc:
@@ -2321,6 +2341,7 @@ def channels_tool(
     uut_pin: str | None = None,
     site_index: int | Literal[""] | None = None,
     kind: str | None = None,
+    writer_key: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -2335,6 +2356,7 @@ def channels_tool(
         uut_pin=uut_pin,
         site_index=site_index,
         kind=kind,
+        writer_key=writer_key,
         data_dir=data_dir or _resolve_data_dir(project),
     )
 

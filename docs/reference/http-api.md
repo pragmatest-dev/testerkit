@@ -485,6 +485,7 @@ Query channel data.
 | <a id="uut_pin"></a>`uut_pin` | query | string |  |  | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
 | <a id="site_index"></a>`site_index` | query | integer or string |  |  | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
 | <a id="kind"></a>`kind` | query | string |  | `number`, `bool`, `text`, `list`, `dict` | Only samples of one kind of value. |
+| <a id="writer_key"></a>`writer_key` | query | string |  |  | Only samples of one writer (one producing process): the first 8 characters of the writer id stored in the file, as in each sample's `writer_key`. |
 
 Returns: an object with `channel_id`, `data` or an object with `channel_id`, `streams`.
 

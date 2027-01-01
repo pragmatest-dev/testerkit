@@ -143,6 +143,7 @@ class TestRuntimeReadableLog:
             value=7.0,
             session_id=sid,
             sample_offset=0,
+            writer_key=producer.writer_key,
         )
         index.ingest_batch(StreamKey("ch"), sample_to_batch(s))
         assert index._index is not None

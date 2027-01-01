@@ -25,6 +25,7 @@ from testerkit.data._catalog_keys import (
     SAMPLE_OFFSET_COL,
     SAMPLE_SESSION_COL,
     SAMPLE_WIRING_COL,
+    SAMPLE_WRITER_COL,
 )
 from testerkit.data.channels.models import (
     ChannelKind,
@@ -121,10 +122,10 @@ def dedup_on_sample_offset(table: pa.Table) -> pa.Table:
     `channel_id` is not read here — every caller already scopes its input to
     one channel before calling (a `WHERE channel_id = ?` / a `channel_id`-
     filtered segment set), so the columns actually compared are the
-    remainder of the grain: `(wiring, session_id, sample_offset)` — each stream
-    counts its own offsets, so two wirings of one name never collide. A table with
-    no `wiring` column (the cloud's segments, one stream each) compares
-    `(session_id, sample_offset)`. Keeps the FIRST
+    remainder of the grain: `(wiring, session_id, writer_key, sample_offset)` — each
+    writer counts its own offsets on each stream, so neither two wirings of one name nor
+    two writers of one stream collide. A table without a `wiring` or `writer_key` column
+    compares the columns it has. Keeps the FIRST
     occurrence of each key — the table must
     already be ordered the way the caller wants ties broken (both callers
     order by `received_at` ascending before calling this). Rows with an
@@ -142,11 +143,16 @@ def dedup_on_sample_offset(table: pa.Table) -> pa.Table:
         if SAMPLE_WIRING_COL in table.column_names
         else [None] * table.num_rows
     )
-    seen: set[tuple[Any, Any, int]] = set()
+    writers = (
+        table.column(SAMPLE_WRITER_COL).to_pylist()
+        if SAMPLE_WRITER_COL in table.column_names
+        else [None] * table.num_rows
+    )
+    seen: set[tuple[Any, Any, Any, int]] = set()
     keep: list[int] = []
-    for i, (w, s, o) in enumerate(zip(wirings, sessions, offsets, strict=True)):
+    for i, (w, s, k, o) in enumerate(zip(wirings, sessions, writers, offsets, strict=True)):
         if o is not None and o >= 0:
-            key = (w, s, o)
+            key = (w, s, k, o)
             if key in seen:
                 continue
             seen.add(key)

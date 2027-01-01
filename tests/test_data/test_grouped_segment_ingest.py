@@ -88,7 +88,8 @@ def _old_index_segment(
         recv = [t for t in table.column("received_at").to_pylist() if t is not None]
         if recv:
             index.bump_last_updated(desc.stream_key, desc.session_id, max(recv))
-    rows = index._segment_rows_to_index(name, table, wiring)
+    named = (table.schema.metadata or {}).get(index_module.WRITER_KEY_METADATA, b"")
+    rows = index._segment_rows_to_index(name, table, wiring, named.decode())
     _old_insert_index_rows(index, rows, "channel_index", ledger_path=path_str)
     return True
 

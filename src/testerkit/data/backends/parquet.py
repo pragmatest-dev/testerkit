@@ -1024,6 +1024,7 @@ def load_ref(
                 sample_offset=ticket.sample_offset,
                 sample_count=ticket.sample_count,
                 wiring=ticket.wiring,
+                writer_key=ticket.writer_key,
             )
             return table
         except IndexNotReadyError:

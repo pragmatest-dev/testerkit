@@ -32,6 +32,7 @@ from typing import Any
 
 import duckdb
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.ipc as ipc
 
 from testerkit.config_errors import warn
@@ -39,10 +40,12 @@ from testerkit.data import _index_epoch
 from testerkit.data._catalog_keys import (
     CHANNEL_SAMPLE_KEY,
     SAMPLE_WIRING_COL,
+    SAMPLE_WRITER_COL,
 )
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data.channels.models import (
     SEGMENT_STEM_RE,
+    WRITER_KEY_METADATA,
     ChannelDescriptor,
     ChannelKind,
     ChannelSample,
@@ -259,6 +262,8 @@ class ChannelIndex:
             # The sample's stream tag (``""`` = unwired) — internal to the derived
             # cache, never returned by ``query``.
             ("wiring", pa.utf8()),
+            # The id of the writer that produced the sample (``""`` = TesterKit 0.7).
+            ("writer_key", pa.utf8()),
         ]
     )
 
@@ -275,6 +280,7 @@ class ChannelIndex:
         ("value", "VARCHAR"),
         ("sample_offset", "BIGINT"),
         ("wiring", "VARCHAR"),
+        ("writer_key", "VARCHAR"),
     )
     # Comma-joined column names, in schema order — used to make every
     # channel_index / live.channel_live insert column-explicit (never
@@ -554,12 +560,15 @@ class ChannelIndex:
             # existing role-only file ``{name}_{session8}.arrow`` thereby gets the same
             # tag as new files of that wiring.
             wiring = desc.stream_key.tag if desc is not None else (m["wiring"] or "")
+            named = (table.schema.metadata or {}).get(WRITER_KEY_METADATA)
+            writer_key = named.decode() if named else (m["writer"] or "")
             newest = None
             if desc is not None and "received_at" in table.column_names:
                 received = table.column("received_at").to_pylist()
                 newest = max((t for t in received if t is not None), default=None)
             rows = pa.Table.from_pylist(
-                self._segment_rows_to_index(name, table, wiring), schema=self._INDEX_ARROW_SCHEMA
+                self._segment_rows_to_index(name, table, wiring, writer_key),
+                schema=self._INDEX_ARROW_SCHEMA,
             )
         except Exception as exc:  # noqa: BLE001 - one bad segment must not stop the scan
             if not _is_the_files(exc):
@@ -948,7 +957,7 @@ class ChannelIndex:
 
     @classmethod
     def _segment_rows_to_index(
-        cls, channel_id: str, table: pa.Table, wiring: str
+        cls, channel_id: str, table: pa.Table, wiring: str, writer_key: str
     ) -> list[dict[str, Any]]:
         """Convert a typed segment table to index rows (``value`` JSON-encoded).
 
@@ -978,6 +987,7 @@ class ChannelIndex:
                     # runtime fold would double-count it with a null sample_offset).
                     "sample_offset": r.get("sample_offset", -1),
                     "wiring": wiring,
+                    "writer_key": writer_key,
                 }
             )
         return out
@@ -1006,7 +1016,8 @@ class ChannelIndex:
     def insert_live_columnar(self, src_batch: pa.RecordBatch, wiring: str) -> None:
         """Columnar index insert for the scalar fast path: project the wire batch's
         columns straight into the index schema and INSERT…SELECT — no per-row
-        dict build. The wire ``value`` (JSON utf8) is already the index encoding."""
+        dict build. The wire ``value`` (JSON utf8) is already the index encoding; the
+        writer is the batch's ``writer_key`` column."""
         if self._index_db is None or src_batch.num_rows == 0:
             return
         idx = pa.record_batch(
@@ -1014,6 +1025,8 @@ class ChannelIndex:
                 name: (
                     pa.repeat(wiring, src_batch.num_rows).cast(pa.utf8())
                     if name == SAMPLE_WIRING_COL
+                    else pc.fill_null(src_batch.column(name), "")
+                    if name == SAMPLE_WRITER_COL
                     else src_batch.column(name)
                 )
                 for name in self._INDEX_ARROW_SCHEMA.names
@@ -1041,6 +1054,7 @@ class ChannelIndex:
             "value": encode_value(sample.value),
             "sample_offset": sample.sample_offset,
             SAMPLE_WIRING_COL: wiring,
+            SAMPLE_WRITER_COL: sample.writer_key,
         }
 
     def extend_pending(self, rows: list[dict[str, Any]]) -> None:
@@ -1081,12 +1095,14 @@ class ChannelIndex:
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
         kind: str | None = None,
+        writer_key: str | None = None,
     ) -> pa.Table:
         """At-rest query served from the warm index (∪ pending buffer).
 
-        ``wiring`` narrows a name to some of its streams (see :class:`WiringFilter`).
-        ``keep_wiring`` keeps the per-row ``wiring`` tag column the dedup keys by; it
-        is dropped otherwise. ``kind`` keeps the samples of the sessions whose registry
+        ``wiring`` narrows a name to some of its streams (see :class:`WiringFilter`),
+        ``writer_key`` to one writer (its first 8 characters). ``keep_wiring`` keeps the
+        per-row ``wiring`` and ``writer_key`` columns the dedup keys by; they are dropped
+        otherwise. ``kind`` keeps the samples of the sessions whose registry
         row has that kind.
         """
         chosen = parse_channel_kind(kind)
@@ -1123,7 +1139,8 @@ class ChannelIndex:
                 empty = cur.sql(
                     "SELECT received_at, sampled_at, value, driver_method, "
                     "session_id, sample_interval_seconds, sample_offset"
-                    f"{', ' + SAMPLE_WIRING_COL if keep_wiring else ''} FROM channel_index LIMIT 0"
+                    f"{', ' + SAMPLE_WRITER_COL + ', ' + SAMPLE_WIRING_COL if keep_wiring else ''}"
+                    " FROM channel_index LIMIT 0"
                 )
                 return decode_value_column(empty.to_arrow_reader().read_all())
         # Union the durable index with the live overlay (same columns). A sample
@@ -1131,7 +1148,8 @@ class ChannelIndex:
         # runtime fold can put it in both (deduped at the call site below).
         sql = [
             "SELECT received_at, sampled_at, value, driver_method, "
-            f"session_id, sample_interval_seconds, sample_offset, {SAMPLE_WIRING_COL} FROM ("
+            "session_id, sample_interval_seconds, sample_offset, "
+            f"{SAMPLE_WRITER_COL}, {SAMPLE_WIRING_COL} FROM ("
             "SELECT * FROM channel_index UNION ALL SELECT * FROM live.channel_live"
             ") WHERE channel_id = ?"
         ]
@@ -1142,6 +1160,10 @@ class ChannelIndex:
         if session_id:
             sql.append("AND left(session_id, 8) = left(?, 8)")
             params.append(session_id)
+        writer_sql = f"AND left({SAMPLE_WRITER_COL}, 8) = left(?, 8)"
+        if writer_key:
+            sql.append(writer_sql)
+            params.append(writer_key)
         start_utc = _to_utc(start)
         end_utc = _to_utc(end)
         if start_utc is not None:
@@ -1167,6 +1189,9 @@ class ChannelIndex:
             if stream_sql:
                 overlay_sql += f" {stream_sql}"
                 overlay_params.extend(stream_params)
+            if writer_key:
+                overlay_sql += f" {writer_sql}"
+                overlay_params.append(writer_key)
             overlay = cur.execute(overlay_sql, overlay_params).fetchall()
             take = last_n + (int(overlay[0][0]) if overlay else 0)
             sql.append("ORDER BY received_at DESC, sample_offset DESC LIMIT ?")
@@ -1189,7 +1214,7 @@ class ChannelIndex:
                 break
             take *= 2
         if not keep_wiring:
-            table = table.drop_columns([SAMPLE_WIRING_COL])
+            table = table.drop_columns([SAMPLE_WRITER_COL, SAMPLE_WIRING_COL])
 
         if last_n is not None and table.num_rows > last_n:
             table = table.slice(table.num_rows - last_n)

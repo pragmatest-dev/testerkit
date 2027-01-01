@@ -600,7 +600,9 @@ def test_a_float_after_integers_starts_a_new_file(tmp_path: Path):
     assert before_flush.column("sample_offset").to_pylist() == [0, 1, 2, 3]
     store.close()
 
-    files = sorted((tmp_path / "channels").glob("*/*.arrow"), key=lambda f: len(f.name))
+    files = sorted(
+        (tmp_path / "channels").glob("*/*.arrow"), key=lambda f: int(f.stem.rsplit("_", 1)[1])
+    )
     tables = [ipc.open_stream(pa.OSFile(str(f), "rb")).read_all() for f in files]
     assert [(str(t["value"].type), t["value"].to_pylist()) for t in tables] == [
         ("int64", [9, 10]),

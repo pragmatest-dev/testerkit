@@ -520,6 +520,7 @@ Query channel data from the streaming channel store.
 | `--uut-pin` | `text` | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
 | `--site-index` | `text` | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
 | `--kind` | `text` | Only samples of one kind of value; one of number, bool, text, list, dict. |
+| `--writer-key` | `text` | Only samples of one writer (one producing process): the first 8 characters of the writer id stored in the file, as in each sample's writer_key. |
 | `--json` | `flag` | Output as JSON |
 
 See [Read channel data](../data/read-channel-data.md).

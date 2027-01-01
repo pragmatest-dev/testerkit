@@ -309,6 +309,15 @@ ChannelSiteIndex = Annotated[
         )
     ),
 ]
+ChannelWriter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only samples of one writer (one producing process): the first 8 characters of the "
+            "writer id stored in the file, as in each sample's `writer_key`."
+        )
+    ),
+]
 ChannelKind = Annotated[
     Annotated[str, one_of(SampleKind)] | None,
     Field(description="Only samples of one kind of value."),

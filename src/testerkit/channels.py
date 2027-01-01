@@ -38,6 +38,7 @@ from testerkit.data._catalog_keys import (
     SAMPLE_OFFSET_COL,
     SAMPLE_SESSION_COL,
     SAMPLE_WIRING_COL,
+    SAMPLE_WRITER_COL,
 )
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient, channel_query_client
@@ -640,23 +641,24 @@ def _history_to_wire_batch(
 
 
 def _dedup_against_history(
-    batch: pa.RecordBatch, high_water: dict[tuple[str, str], int]
+    batch: pa.RecordBatch, high_water: dict[tuple[str, str, str], int]
 ) -> pa.RecordBatch | None:
     """Drop live rows already covered by the history prefill.
 
     A live row duplicates a history row iff its ``sample_offset`` is at or below the
-    high-water mark seen in history for its stream, keyed by ``(session_id, wiring)``:
-    each stream counts its own offsets, so two wirings of one name never shadow each
-    other. Returns the survivors (or ``None`` if every row is a duplicate).
+    high-water mark seen in history for its stream and writer, keyed by
+    ``(session_id, wiring, writer_key)``: each writer counts its own offsets on each
+    stream, so none shadows another. Returns the survivors (``None`` if every row is a duplicate).
     """
     if not high_water:
         return batch
     sessions = batch.column(SAMPLE_SESSION_COL).to_pylist()
     wirings = batch.column(SAMPLE_WIRING_COL).to_pylist()
+    writers = batch.column(SAMPLE_WRITER_COL).to_pylist()
     seqs = batch.column(SAMPLE_OFFSET_COL).to_pylist()
     mask = [
-        s is None or q > high_water.get((s, w or ""), -1)
-        for s, w, q in zip(sessions, wirings, seqs, strict=True)
+        s is None or q > high_water.get((s, w or "", k or ""), -1)
+        for s, w, k, q in zip(sessions, wirings, writers, seqs, strict=True)
     ]
     if all(mask):
         return batch
@@ -687,8 +689,8 @@ def window(
     the same batch shape (both carry the ``wiring`` column naming each row's stream)
     and are joined at the seam with no gap (subscribe runs before the history read)
     and no double-counted sample: a live row is dropped only when its stream
-    ``(session, wiring)`` already has that ``sample_offset`` in history, so a name
-    read through several wirings loses no row. ``value`` is typed as for
+    and writer already have that ``sample_offset`` in history, so a name read through
+    several wirings, or written by several processes, loses no row. ``value`` is typed as for
     :func:`live`. ``max_hz`` throttles the live tail. Returns an unsubscribe callable.
 
     The wiring fields and ``kind`` narrow the samples (history and live) as they do for
@@ -708,7 +710,7 @@ def window(
 
     lock = threading.Lock()
     live_buffer: list[pa.RecordBatch] = []
-    high_water: dict[tuple[str, str], int] = {}
+    high_water: dict[tuple[str, str, str], int] = {}
     buffering = [True]
     forward, stop_throttle = _batch_delivery(full_name, callback, max_hz)
 
@@ -740,14 +742,15 @@ def window(
         kind=kind,
     )
     if SAMPLE_OFFSET_COL in history.column_names and history.num_rows:
-        for s, w, q in zip(
+        for s, w, k, q in zip(
             history.column(SAMPLE_SESSION_COL).to_pylist(),
             history.column(SAMPLE_WIRING_COL).to_pylist(),
+            history.column(SAMPLE_WRITER_COL).to_pylist(),
             history.column(SAMPLE_OFFSET_COL).to_pylist(),
             strict=True,
         ):
-            if s is not None and q > high_water.get((s, w or ""), -1):
-                high_water[(s, w or "")] = q
+            if s is not None and q > high_water.get((s, w or "", k or ""), -1):
+                high_water[(s, w or "", k or "")] = q
 
     site_of_wiring = {
         d.stream_key.tag: d.site_index for d in client.channels() if d.channel_id == full_name

@@ -54,6 +54,7 @@ from testerkit.api.params import (
     ChannelRole,
     ChannelSession,
     ChannelSiteIndex,
+    ChannelWriter,
     DaySince,
     DayUntil,
     EventRole,
@@ -1100,6 +1101,7 @@ def create_api_router() -> APIRouter:
         uut_pin: ChannelPin = None,
         site_index: ChannelSiteIndex = None,
         kind: ChannelKind = None,
+        writer_key: ChannelWriter = None,
     ):
         """Query channel data.
 
@@ -1108,6 +1110,7 @@ def create_api_router() -> APIRouter:
         (the producing site of a multi-site launch) narrow it (``uut_pin=`` empty selects
         the stream with no pin, ``site_index=`` empty the streams outside a multi-site launch).
         ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``list`` or ``dict``.
+        ``writer_key`` reads one writer (one producing process).
         """
         from testerkit.mcp.tools import channels_query
 
@@ -1124,6 +1127,7 @@ def create_api_router() -> APIRouter:
                 uut_pin=uut_pin,
                 site_index=site_index,
                 kind=kind,
+                writer_key=writer_key,
                 data_dir=data_dir,
             )
         )
