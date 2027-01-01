@@ -33,12 +33,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from testerkit.analysis.runs_query import ConfigurationRuns, RunRow
 from testerkit.config_errors import ConfigError
-from testerkit.data.files import read_run_file
+from testerkit.data.files import run_file_store
 from testerkit.execution._git import git_output
 from testerkit.execution.inline import INLINE_FOLDER
 from testerkit.execution.phase_policy import policy_for
 from testerkit.execution.redaction import redact_section
-from testerkit.execution.run_config import OUTSIDE_FOLDER, RUN_CONFIG_NAME, key_place
+from testerkit.execution.run_config import OUTSIDE_FOLDER, key_place
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.models.part import PartDefinition
@@ -97,6 +97,7 @@ _KIND_ORDER: tuple[SectionKind, ...] = (
 SectionState = Literal["committed", "modified", "same_settings", "unknown", "inline"]
 
 Problem = Literal[
+    "no_commit",
     "no_git",
     "commit_not_found",
     "submodule_commit_unknown",
@@ -185,8 +186,8 @@ class SectionVersion(BaseModel):
 class RunConfiguration(BaseModel):
     """The configuration of one run.
 
-    ``saved`` is ``never_saved`` for a run that wrote none, ``no_longer_saved`` when
-    pruning removed it and ``unreadable`` when this release cannot read it.
+    ``saved`` is ``never_saved`` for a run that names none, ``no_longer_saved`` when the
+    file it names is not there and ``unreadable`` when this release cannot read it.
     """
 
     saved: Literal["saved", "never_saved", "no_longer_saved", "unreadable"]
@@ -1116,21 +1117,15 @@ class RunConfigUnreadable(Exception):
 
 
 def read_run_config(run: RunRow, data_dir: Path) -> dict[str, str] | None:
-    """The files of the run's ``run_config.yaml``, or ``None`` when it is not there.
+    """The files of the ``run_config.yaml`` at the run's ``run_config_uri``, or ``None`` when
+    the run names none or the file is not there.
 
     Raises:
         RunConfigUnreadable: this release cannot read it.
     """
-    if not run.session_id or run.started_at is None:
+    if not run.run_config_uri:
         return None
-    raw = read_run_file(
-        data_dir,
-        RUN_CONFIG_NAME,
-        session_id=run.session_id,
-        run_id=run.run_id,
-        started_at=run.started_at,
-        extension=".yaml",
-    )
+    raw = run_file_store(data_dir).read(run.run_config_uri)
     if raw is None:
         return None
     try:
@@ -1260,7 +1255,7 @@ def load_run_configuration(run: RunRow, *, project_dir: Path, data_dir: Path) ->
         result.saved = "unreadable"
         return result
     if files is None:
-        result.saved = "no_longer_saved" if run.config_hash else "never_saved"
+        result.saved = "no_longer_saved" if run.run_config_uri else "never_saved"
         return result
     result.other_release = _other_release(run, data_dir)
     sections = sections_of(files, definition_ids(run))
@@ -1274,10 +1269,12 @@ def load_run_configuration(run: RunRow, *, project_dir: Path, data_dir: Path) ->
             ]
 
         if not commit:
-            versions(None, "no_git")
+            versions(None, "no_commit")
         else:
             try:
-                paths = [s.path for s in sections if not _outside(s.path)]
+                # Every saved file, not only the sections': a base can lie outside the
+                # definition folders.
+                paths = [key for key in files if not _outside(key)]
                 with commit_snapshot(project_dir, commit, dirty=dirty, paths=paths) as snapshot:
                     result.git = "found"
                     versions(snapshot, None)

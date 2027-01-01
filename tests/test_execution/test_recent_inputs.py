@@ -386,6 +386,14 @@ def test_git_state_and_serial_numbers_do_not_change_the_hash(
     )
     (project / "pytest.ini").write_text(INI)
     (project / "test_x.py").write_text("def test_ok(context):\n    pass\n")
+    # A second phase that lets the same launch run.
+    policies = (
+        "require_limits require_uut_serial_number require_inputs require_committed_files "
+        "require_all_steps require_real_hardware require_operator_answers"
+    ).split()
+    (project / "testerkit.yaml").write_text(
+        "name: demo\nphases:\n  burnin:\n" + "".join(f"    {p}: false\n" for p in policies)
+    )
     # The serial number names an asset, which is not part of the saved configuration.
     (project / "assets").mkdir()
     (project / "assets" / "a1.yaml").write_text("station: a\nserial_number: S-1\n")
@@ -399,7 +407,8 @@ def test_git_state_and_serial_numbers_do_not_change_the_hash(
     )
     monkeypatch.setenv("TESTERKIT_FIXTURE_SERIAL_NUMBER", "F-2")
     *_, variable = saved_run(pytester, *args)
-    assert no_repository == committed == serials == variable
+    *_, phased = saved_run(pytester, *args, "--test-phase=burnin")
+    assert no_repository == committed == serials == variable == phased
 
     (project / "stations" / "a.yaml").write_text("name: Bench A\n")
     *_, edited = saved_run(pytester, *args)

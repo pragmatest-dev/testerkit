@@ -42,7 +42,7 @@ A click on a line shows its details beside the list, or over it on a phone: the 
 
 The files are compared in the git repository of the folder that `testerkit serve` was started in. A symlinked file is followed inside that repository. In a shallow clone, a last commit that the history doesn't reach is left out. When TesterKit can't read something, the line or its details say what: for example **Commit not found here**, or **This version cannot be read by this release**.
 
-A run that saved no configuration, or whose configuration [pruning](../data/manage-data.md#pruning) has removed, says so on the tab. A run that is still going shows its configuration as soon as it is saved. If loading fails, **Try again** loads it once more.
+A run that saved no configuration, or whose `run_config.yaml` is no longer in the files store, says so on the tab. A run that is still going shows its configuration as soon as it is saved. If loading fails, **Try again** loads it once more.
 
 ## Actions
 

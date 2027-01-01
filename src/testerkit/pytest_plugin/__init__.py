@@ -422,7 +422,7 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
             data_dir = str(resolve_data_dir())
         meta["data_dir"] = data_dir
     with _config_errors_as_usage():
-        run_config = _build_run_config(session.config, get)
+        run_config = _build_run_config(session.config, get)  # checked at collection
     meta["config_hash"] = config_hash(run_config)
 
     # Session_id is minted by _open_session_for_pytest at sessionstart and stashed.

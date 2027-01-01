@@ -260,6 +260,7 @@ class ConfigurationRuns(BaseModel):
     """
 
     config_hash: str | None = None
+    run_config_uri: str | None = None
     git_commit: str | None = None
     uut_part_number: str | None = None
     uut_serial_number: str | None = None
@@ -772,6 +773,7 @@ class RunsQuery:
             "part_definition",
             "sequence_id",
             "profile_id",
+            "run_config_uri",
         )
         columns = ", ".join(f"arg_max({c}, started_at) AS {c}" for c in newest)
         key = "config_hash, git_commit, git_remote, uut_part_number, uut_serial_number, outcome"

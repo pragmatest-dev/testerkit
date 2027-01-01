@@ -81,9 +81,22 @@ def inline_key(kind: SectionKind) -> str:
     return f"{kind}s/{INLINE_FOLDER}/{INLINE_NAME}.yaml"
 
 
+class RunConfigNotSaved(ConfigError):
+    """A file the run used cannot go into its ``run_config.yaml``, so the run does not start."""
+
+
 def file_text(file: Path) -> str:
-    """A file's text exactly as written, line ends included."""
-    return file.read_bytes().decode("utf-8")
+    """A file's text exactly as written, line ends included.
+
+    Raises:
+        RunConfigNotSaved: the file is not UTF-8.
+    """
+    try:
+        return file.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise RunConfigNotSaved(
+            file=file, problem=f"the file is not UTF-8: {exc}", fix="save it as UTF-8"
+        ) from exc
 
 
 def config_files(
@@ -93,14 +106,15 @@ def config_files(
     outside the project.
 
     Raises:
-        ConfigError: two files outside the project have the same kind and file name.
+        RunConfigNotSaved: two files outside the project have the same kind and file name,
+            or a file is not UTF-8.
     """
     saved: dict[str, Path] = {}
     for file in files:
         key = project_key(file, project_dir, kind)
         other = saved.setdefault(key, file)
         if other.resolve() != file.resolve():
-            raise ConfigError(
+            raise RunConfigNotSaved(
                 file=file,
                 problem=(
                     f"the run cannot save its configuration: {other} and {file} are both "

@@ -64,6 +64,7 @@ from testerkit.execution._git import (
     git_output,
     repository_address,
 )
+from testerkit.execution.inline import INLINE_FOLDER
 from testerkit.execution.redaction import redact_section
 from testerkit.execution.run_config import OUTSIDE_FOLDER
 from testerkit.models.names_and_units import reset_project_root, set_project_root
@@ -508,7 +509,7 @@ def _saved_configs(
     for config_hash, of_it in by_hash.items():
         found[config_hash] = None
         for group in sorted(of_it, key=lambda g: g.last, reverse=True)[:_TRIES]:
-            row = RunRow(run_id=group.run_id, session_id=group.session_id, started_at=group.last)
+            row = RunRow(run_id=group.run_id, run_config_uri=group.run_config_uri)
             try:
                 files = read_run_config(row, data_dir)
             except RunConfigUnreadable:
@@ -867,7 +868,11 @@ class _Contents:
         kind, name = self.history.kind, self.history.name
         try:
             if version.source == "saved":
-                with saved_project(version.saved_files) as root, _project(root):
+                with (
+                    saved_project(version.saved_files) as root,
+                    _project(root),
+                    store.reading_saved_config(),
+                ):
                     section = _section(kind, version.path, name)
                     return self._of_root(root, section_model(root, section))
             if version.removed or version.path is None:
@@ -1103,7 +1108,9 @@ def _base_changed(history: History, version: Version, root: Path) -> bool:
     """Whether a base of the version's file is no longer on disk as the version has it."""
     if version.source == "saved":
         for key, saved in version.saved_files.items():
-            if key == version.path:
+            # An outside or inline file is not one of the project's files.
+            parts = PurePosixPath(key).parts
+            if key == version.path or OUTSIDE_FOLDER in parts or INLINE_FOLDER in parts:
                 continue
             data = store.read_definition_bytes(root / key)
             if data is None or data.decode("utf-8", errors="replace") != saved:

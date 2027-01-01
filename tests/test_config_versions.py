@@ -100,6 +100,9 @@ def committed(tmp_path_factory: pytest.TempPathFactory) -> Path:
     _write_project(folder)
     _write_project(folder / "benches")
     _write_the_rest(folder)
+    (folder / "config").mkdir(exist_ok=True)
+    (folder / "config" / "rig_base.yaml").write_text(_BASE)
+    (folder / "config" / "rig.yaml").write_text("base: rig_base\nname: Rig\n")
     for args in (
         ("init", "-q", "-b", "main"),
         ("add", "-A"),
@@ -128,8 +131,9 @@ def _write(project: Path, data: Path, files: list[Path], **row: Any) -> RunRow:
     """A run that used *files*: its row, and its saved ``run_config.yaml``."""
     saved = config_files(files, project)
     run_id, session_id = uuid4(), uuid4()
+    uri = f"file://2026-01-01/{session_id}/run_config.yaml"  # no such file
     if row.pop("save", True):
-        write_run_config(saved, run_id=run_id, session_id=session_id, data_dir=data)
+        uri = write_run_config(saved, run_id=run_id, session_id=session_id, data_dir=data)
     commit = row.pop("commit", None) or get_git_commit(project)
     return RunRow(
         run_id=str(run_id),
@@ -138,6 +142,7 @@ def _write(project: Path, data: Path, files: list[Path], **row: Any) -> RunRow:
         git_commit=commit,
         git_branch="main",
         config_hash=config_hash(saved),
+        run_config_uri=uri,
         **row,
     )
 
@@ -215,13 +220,14 @@ def test_a_file_from_outside_the_project_is_not_compared(
     saved = config_files([rig], project, "station")
     assert list(saved) == ["stations/_outside/rig.yaml"]
     run_id, session_id = uuid4(), uuid4()
-    write_run_config(saved, run_id=run_id, session_id=session_id, data_dir=data)
+    uri = write_run_config(saved, run_id=run_id, session_id=session_id, data_dir=data)
     run = RunRow(
         run_id=str(run_id),
         session_id=str(session_id),
         started_at=datetime.now(UTC),
         git_commit=get_git_commit(project),
         station_definition="rig",
+        run_config_uri=uri,
     )
     section = _station(_load(run, project, data))
     assert (section.name, section.state, section.problem) == ("rig", "unknown", "outside_project")
@@ -293,7 +299,8 @@ def test_no_git(tmp_path: Path, data: Path) -> None:
     (folder / "stations" / "base_bench.yaml").write_text(_BASE)
     (folder / "stations" / "bench.yaml").write_text(_STATION)
     found = _load(_run(folder, data), folder, data)
-    assert (found.commit, found.git, _station(found).state) == (None, "no_git", "unknown")
+    section = _station(found)
+    assert (found.commit, section.state, section.problem) == (None, "unknown", "no_commit")
     assert _station(found).settings
 
 
@@ -400,9 +407,9 @@ def test_a_saved_file_that_does_not_load_is_said(project: Path, data: Path) -> N
 
 
 def test_a_config_that_is_gone_or_cannot_be_read(project: Path, data: Path) -> None:
-    pruned = _run(project, data, save=False)
-    assert _load(pruned, project, data).saved == "no_longer_saved"
-    assert _load(pruned.model_copy(update={"config_hash": None}), project, data).saved == (
+    gone = _run(project, data, save=False)
+    assert _load(gone, project, data).saved == "no_longer_saved"
+    assert _load(gone.model_copy(update={"run_config_uri": None}), project, data).saved == (
         "never_saved"
     )
     run = _run(project, data)
@@ -514,3 +521,11 @@ def test_a_file_in_a_submodule_elsewhere_is_not_called_missing(
     )
     assert config_versions._in_submodule(snapshot, "vendor/lab/bench.yaml")
     assert asked[0][-3:] == ("benches/vendor/lab", "benches/vendor", "benches")
+
+
+def test_a_base_outside_the_definition_folders_is_compared_too(project: Path, data: Path) -> None:
+    files = [project / "config" / "rig.yaml", project / "config" / "rig_base.yaml"]
+
+    section = _station(_load(_write(project, data, files, station_definition="rig"), project, data))
+
+    assert (section.name, section.state, section.problem) == ("rig", "committed", None)

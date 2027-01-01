@@ -36,13 +36,13 @@ The saved file does not say whether a file was committed. It is worked out when 
 
 ## Configuration comparison
 
-Each run also saves `config_hash`, the SHA-256 of its `run_config.yaml`. Two runs with the same `config_hash` used the same files with the same text. A changed comment gives another one. The phase, the serial numbers, the options of the `pytest` command and the git state don't change it.
+Each run also saves `config_hash`, the SHA-256 of its `run_config.yaml`. Two runs with the same `config_hash` used the same files with the same text. A changed comment gives another one. The phase, the serial numbers and the git state don't change it. An option of the `pytest` command that doesn't change which files are used doesn't change it either. `--station-definition`, `--fixture-definition`, `--sequence`, `--test-profile` and `--uut-part-number` choose files, so they can.
 
 ## The address in the run
 
 Each run also saves `run_config_uri`, the address of its `run_config.yaml`, such as `file://2026-12-30/3f2a1b0c-…/run_config.yaml`. The part after `file://` is the path under `files/` in the [data directory](data-directory.md). Like the other run columns, it is on every row of the [run file](../reference/run-file.md), and `RunsQuery` returns it with the run.
 
-[Pruning old files](manage-data.md#pruning) keeps `run_config.yaml` as long as the run is there, and `testerkit data promote` copies it with the run. A run saved without `run_config_uri` doesn't keep its file in this way.
+[Pruning old files](manage-data.md#pruning) keeps `run_config.yaml` as long as the run is there, and `testerkit data promote` copies it with the run. A run without `run_config_uri` shows no configuration.
 
 ## Related pages
 

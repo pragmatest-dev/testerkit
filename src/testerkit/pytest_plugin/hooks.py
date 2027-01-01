@@ -141,6 +141,7 @@ from testerkit.execution.profiles import (
     validate_phase_wiring,
 )
 from testerkit.execution.role_clashes import role_clash
+from testerkit.execution.run_config import RunConfigNotSaved
 from testerkit.execution.sequence import (
     NameLevel,
     SkipChoice,
@@ -377,6 +378,7 @@ from testerkit.pytest_plugin.retry import (
     new_attempt,
     retry_config_to_flaky_kwargs,
 )
+from testerkit.pytest_plugin.run_config import build_run_config
 from testerkit.pytest_plugin.run_instruments import (
     RunRoles,
     connect_before_step_one,
@@ -1749,6 +1751,7 @@ def _start_after_collection(session: pytest.Session) -> None:
     _check_limit_names(session)
     _check_limit_characteristics(session)
     _check_launch(session)
+    _check_run_config(session)
     _ask_run_inputs(config)
     _resolve_serials(config)
     _refuse_opposite_nesting(session)
@@ -1782,6 +1785,34 @@ def _refuse_masked_instruments(session: pytest.Session) -> None:
                 break
     if clashes:
         raise pytest.UsageError("\n".join(clashes))
+
+
+def _check_run_config(session: pytest.Session) -> None:
+    """Refuse a launch whose configuration files cannot be saved in ``run_config.yaml``.
+
+    The run saves them when it opens, inside a session fixture, where a refusal would be an
+    error on every test; so they are gathered here too, before anything connects.
+    """
+    config = session.config
+    station = load_run_station(config)
+    try:
+        part = select_part(config)
+        build_run_config(
+            config,
+            project_dir=run_folder(config),
+            station_config=station,
+            fixture_config=load_chosen_fixture(config),
+            part=load_part(part[0]) if part else None,
+            instrument_definitions=[
+                i.definition for i in station.instruments.values() if i.definition
+            ]
+            if station
+            else [],
+        )
+    except RunConfigNotSaved as exc:
+        raise pytest.UsageError(str(exc)) from exc
+    except (ConfigError, LookupError, OSError):
+        return  # another check or the run itself reports it
 
 
 def _all_skipped_by_config(session: pytest.Session) -> bool:

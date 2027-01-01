@@ -55,7 +55,7 @@ It is not offered when a file the version is built on has changed since, when th
 
 ## Runs that are not listed
 
-A run is found by the project's name, its git repository, and the file's path. The SSH and HTTPS addresses of one repository are the same repository. Runs that are still going are not listed. A run whose saved configuration [pruning](../data/manage-data.md#pruning) has removed can't be placed under a version, and the page says how many there are. Only `pytest` runs save a configuration. The list needs `testerkit serve` to be started in the project's folder.
+A run is found by the project's name, its git repository, and the file's path. The SSH and HTTPS addresses of one repository are the same repository. Runs that are still going are not listed. A run that saved no configuration, or whose `run_config.yaml` is gone or can't be read, can't be placed under a version, and the page says how many there are. Only `pytest` runs save a configuration. The list needs `testerkit serve` to be started in the project's folder.
 
 ## Related pages
 

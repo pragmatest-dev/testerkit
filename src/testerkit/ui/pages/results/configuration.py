@@ -51,6 +51,7 @@ _STATES = {
 
 def _problem_text(problem: Problem, commit: str) -> str:
     return {
+        "no_commit": "The run named no git commit",
         "no_git": "Git cannot be read in this project folder",
         "commit_not_found": "Commit not found here",
         "submodule_commit_unknown": "The submodule's commit for this run is not known",
@@ -166,9 +167,9 @@ def _empty_card(found: RunConfiguration | None, live: bool) -> None:
         title = "This run's configuration is not saved yet."
         reason = "It appears here when the run has written it."
     elif found is not None and found.saved == "no_longer_saved":
-        title = "The run's configuration is no longer saved."
+        title = "The run's configuration file is gone."
         reason = (
-            "Pruning old files removes it, also when the run is kept. "
+            "The files store no longer has the run_config.yaml that the run names. "
             "Run the test again to see the configuration of a new run."
         )
     elif found is not None and found.saved == "unreadable":

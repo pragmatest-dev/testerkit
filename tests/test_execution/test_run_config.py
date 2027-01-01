@@ -14,10 +14,11 @@ import pyarrow.parquet as pq
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
+from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.events import RunStarted
 from testerkit.data.schemas import ADDITIVE_RUN_COLUMNS, RUN_ROW_SCHEMA
-from testerkit.execution.run_config import inline_key, key_place, project_key
+from testerkit.execution.run_config import config_files, inline_key, key_place, project_key
 from testerkit.execution.run_scope import RunScope
 from testerkit.models.run_config import sha256_hex
 from testerkit.pytest_plugin import run_config as run_config_plugin
@@ -182,6 +183,9 @@ def test_two_outside_files_of_one_name_stop_the_launch(
         file.write_text("steps:\n  - name: ok\n    test: test_x.py::test_ok\n")
     (project / "sequences").mkdir()
     shutil.copy(one, project / "sequences" / "main.yaml")
+    (project / "test_x.py").write_text(
+        "def test_ok(context):\n    pass\n\n\ndef test_too(context):\n    pass\n"
+    )
     # No launch can name two such files today, so the sequence's files are given here.
     monkeypatch.setattr(run_config_plugin, "sequence_files", lambda *_: [one, other])
     session_id = str(uuid.uuid4())
@@ -189,7 +193,33 @@ def test_two_outside_files_of_one_name_stop_the_launch(
 
     proc = run_pytest(pytester, "--uut-serial-number=SN-CLASH", "--sequence=main")
 
-    assert proc.ret != 0
+    # One usage error before any test, not a setup error on each.
+    assert proc.ret == pytest.ExitCode.USAGE_ERROR
     said = proc.stdout.str() + proc.stderr.str()
+    assert said.count("both be saved as") == 1
     assert str(one) in said and str(other) in said and "sequences/_outside/main.yaml" in said
     assert not list((resolve_data_dir() / "files").glob(f"*/{session_id}/run_config*"))
+
+
+def test_the_sequences_a_sequence_calls_are_saved(pytester: pytest.Pytester) -> None:
+    project = _project(pytester)
+    (project / "sequences").mkdir()
+    (project / "sequences" / "main.yaml").write_text(
+        "steps:\n  - name: power\n    sequence: rail\n"
+    )
+    (project / "sequences" / "rail.yaml").write_text(
+        "steps:\n  - name: ok\n    test: test_x.py::test_ok\n"
+    )
+    _, files, _ = saved_run(pytester, "--sequence=main")
+    assert {k for k in files if k.startswith("sequences/")} == {
+        "sequences/main.yaml",
+        "sequences/rail.yaml",
+    }
+
+
+def test_a_file_that_is_not_utf8_is_named(tmp_path: Path) -> None:
+    file = tmp_path / "bench.yaml"
+    file.write_bytes("name: Pr\u00fcfplatz\n".encode("latin-1"))
+    with pytest.raises(ConfigError, match="not UTF-8") as refused:
+        config_files([file], tmp_path)
+    assert "bench.yaml" in str(refused.value)

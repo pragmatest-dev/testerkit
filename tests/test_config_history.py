@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import pytest
 
-from testerkit import config_history
+from testerkit import config_history, config_versions
 from testerkit.analysis.runs_query import ConfigurationRuns, RunRow, RunsQuery
 from testerkit.config_history import (
     History,
@@ -126,6 +126,7 @@ def _group(
     assert row.started_at is not None and row.run_id is not None
     group = ConfigurationRuns(
         config_hash=row.config_hash,
+        run_config_uri=row.run_config_uri,
         git_commit=row.git_commit,
         uut_serial_number=serial,
         outcome=outcome,
@@ -402,10 +403,11 @@ def _saved(project: Path, data: Path, kind: SectionKind) -> ConfigurationRuns:
     path = project / _KINDS[kind][0]
     files = run_config.config_files([path], project)
     run_id, session_id = uuid4(), uuid4()
-    run_config.write_run_config(files, run_id=run_id, session_id=session_id, data_dir=data)
+    uri = run_config.write_run_config(files, run_id=run_id, session_id=session_id, data_dir=data)
     now = datetime.now(UTC)
     return ConfigurationRuns(
         config_hash=run_config.config_hash(files),
+        run_config_uri=uri,
         git_commit=get_git_commit(project),
         uut_serial_number="SN1",
         outcome="passed",
@@ -581,3 +583,56 @@ def test_the_two_forms_of_a_repository_address_are_the_same() -> None:
     assert of_repository(groups, ssh) == groups[:2]
     assert of_repository(groups, "git@host.example:/team/bench") == groups[:2]
     assert of_repository(groups, "http://[bad/x") == groups[1:2]
+
+
+def test_an_outside_definition_with_a_base_and_an_inline_sequence_are_read(
+    project: Path, data: Path, tmp_path: Path, runs: list[ConfigurationRuns]
+) -> None:
+    folder = tmp_path / "elsewhere" / "stations"
+    folder.mkdir(parents=True)
+    (folder / "rig_base.yaml").write_text(_BASE)
+    (folder / "rig.yaml").write_text("base: rig_base\nname: Rig\n")
+    saved = run_config.config_files(
+        [folder / "rig.yaml", folder / "rig_base.yaml"], project, "station"
+    )
+    saved[run_config.inline_key("sequence")] = "steps:\n  - name: a\n    test: test_a.py::test_a\n"
+    run_id, session_id = uuid4(), uuid4()
+    uri = run_config.write_run_config(saved, run_id=run_id, session_id=session_id, data_dir=data)
+    row = RunRow(
+        run_id=str(run_id),
+        session_id=str(session_id),
+        started_at=datetime.now(UTC),
+        git_commit=get_git_commit(project),
+        config_hash=run_config.config_hash(saved),
+        run_config_uri=uri,
+        station_definition="rig",
+        sequence_id="inline",
+    )
+
+    found = config_versions.load_run_configuration(row, project_dir=project, data_dir=data)
+    sections = {s.kind: s for s in found.sections}
+    assert (sections["station"].problem, sections["station"].summary) == (
+        "outside_project",
+        "1 instrument",
+    )
+    assert (sections["sequence"].state, sections["sequence"].problem) == ("inline", None)
+
+    # A run with no commit is listed by its saved files alone.
+    runs.append(_group(row.model_copy(update={"git_commit": None}), station_definition="rig"))
+    history = _load(project, data, "rig")
+    [version] = history.versions
+    detail = describe_versions(history, [version.key], project_dir=project)[version.key]
+    assert (detail.problem, version.runs) == (None, 1)
+    assert "instruments.dmm.driver" in [s.setting for s in detail.settings]
+
+
+def test_an_outside_base_is_not_looked_for_in_the_project(project: Path) -> None:
+    station = (project / "stations" / "solo.yaml").read_bytes().decode()
+    version = config_history.Version(
+        key="saved",
+        source="saved",
+        path="stations/solo.yaml",
+        saved_files={"stations/solo.yaml": station, "stations/_outside/base.yaml": "name: B\n"},
+    )
+    history = History(kind="station", name="solo", path="stations/solo.yaml")
+    assert not config_history._base_changed(history, version, project)
