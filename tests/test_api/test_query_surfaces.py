@@ -302,7 +302,9 @@ def test_a_parameter_of_a_list_is_described_the_same_everywhere(
         assert description, name
         assert _plain(mcp[tool][name][1]) == _plain(description), name
         if name not in _OWN_HELP:
-            assert _plain(cli[name][1]) == _plain(description), name
+            # A command also lists the values, which the others have in their schema.
+            shown = _plain(cli[name][1]).split("; one of ")[0].removesuffix(".")
+            assert shown == _plain(description).removesuffix("."), name
 
 
 def _runs(serial: str, *starts: datetime) -> None:

@@ -35,13 +35,16 @@ from pydantic import (
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
+from pydantic_core import ErrorDetails
 
 from testerkit.config_errors import (
     USEFIXTURES_FIX,
     USEFIXTURES_PROBLEM,
     ConfigError,
     did_you_mean,
+    raise_all,
 )
+from testerkit.models.config_problem import distinct_errors
 from testerkit.models.test_config import (
     MeasurementLimitConfig,
     MockEntry,
@@ -131,13 +134,13 @@ TimeoutSeconds = Annotated[float | None, BeforeValidator(_check_timeout_seconds)
 def _reject_old_keys(data: Any, replacements: dict[str, str]) -> None:
     if not isinstance(data, dict):
         return
-    for old, new in replacements.items():
-        if old in data:
-            raise ConfigError(
-                field=old,
-                problem=f"`{old}` is no longer a key here",
-                fix=f"use {new}",
-            )
+    raise_all(
+        [
+            ConfigError(field=old, problem=f"`{old}` is no longer a key here", fix=f"use {new}")
+            for old, new in replacements.items()
+            if old in data
+        ]
+    )
 
 
 def _contains_param_ref(value: Any) -> bool:
@@ -853,30 +856,57 @@ def _unknown_key_fix(root: type[BaseModel], what: str, path: list[str]) -> str:
 
 
 def unknown_key_error(exc: ValidationError, root: type[BaseModel], what: str) -> ConfigError | None:
-    """The error for an unknown key in a file's own entries, with the keys that are allowed
-    there; ``None`` when *exc* opens with something else, or a validator says more."""
+    """The errors for unknown keys in a file's own entries, with the keys that are allowed
+    there, the first carrying the others; ``None`` when *exc* opens with something else, or a
+    validator says more."""
     errors = exc.errors()
     if errors[0]["type"] != "extra_forbidden" or any(
         isinstance(e.get("ctx", {}).get("error"), ConfigError) for e in errors
     ):
         return None
-    loc = [str(part) for part in errors[0]["loc"]]
-    more = len(errors) - 1
-    return ConfigError(
-        problem=errors[0]["msg"] + (f" (and {more} more)" if more else ""),
-        field=".".join(loc),
-        fix=_unknown_key_fix(root, what, loc),
-    )
+    found: list[ConfigError] = []
+    for error in distinct_errors(errors):
+        loc = [str(part) for part in error["loc"]]
+        unknown = error["type"] == "extra_forbidden"
+        found.append(
+            ConfigError(
+                problem=error["msg"],
+                field=".".join(loc),
+                fix=_unknown_key_fix(root, what, loc) if unknown else None,
+            )
+        )
+    first, *rest = found
+    if rest:
+        first = ConfigError(
+            problem=f"{first.problem} (and {len(rest)} more)", field=first.field, fix=first.fix
+        )
+    first.also = tuple(rest)
+    first.listed = (found[0], *rest)
+    return first
 
 
 def _step_error(exc: ValidationError, steps: Any) -> ConfigError:
-    """The first error of a step as a ``ConfigError`` on a field that names the step, not its
-    place in the list or its kind."""
-    errors = exc.errors()
+    """The errors of a list of steps as ``ConfigError``s, the first carrying the others."""
     # A ConfigError raised inside a validator says more than a union branch's type error.
-    error = next(
-        (e for e in errors if isinstance(e.get("ctx", {}).get("error"), ConfigError)), errors[0]
+    errors = sorted(
+        distinct_errors(exc.errors(), _as_located(steps)),
+        key=lambda e: not isinstance(e.get("ctx", {}).get("error"), ConfigError),
     )
+    first, *rest = [found for error in errors for found in _one_step_error(error, steps)]
+    first.also = tuple(rest)
+    return first
+
+
+def _as_located(steps: Any) -> dict[int, Any] | None:
+    """*steps* as Pydantic names a place in them: the step's place, then its kind."""
+    if not isinstance(steps, list):
+        return None
+    return {place: dict.fromkeys(_STEP_CLASSES, step) for place, step in enumerate(steps)}
+
+
+def _one_step_error(error: ErrorDetails, steps: Any) -> list[ConfigError]:
+    """One error of a step, on a field that names the step, not its place in the list or its
+    kind."""
     loc = [str(part) for part in error["loc"]]
     kind = loc[1] if len(loc) > 1 and loc[1] in _STEP_CLASSES else None
     if kind is not None:
@@ -886,16 +916,19 @@ def _step_error(exc: ValidationError, steps: Any) -> ConfigError:
         loc[0] = name
     inner = error.get("ctx", {}).get("error")
     if isinstance(inner, ConfigError):
-        own = inner.field
-        if name is not None and own is not None:
-            listed = f"{_LIST_WORD.get()}.{name}"  # a validator that names the step itself
-            if own == listed or own.startswith(f"{listed}."):
-                own = own.removeprefix(listed).removeprefix(".")
-        # A field validator's location already ends with the field it names.
-        if not own or (loc and loc[-1] == own):
-            own = None
-        field = ".".join([*loc, own] if own else loc)
-        return ConfigError(problem=inner.problem, field=field, fix=inner.fix, line=inner.line)
+        found = []
+        for one in (inner, *inner.also):
+            own = one.field
+            if name is not None and own is not None:
+                listed = f"{_LIST_WORD.get()}.{name}"  # a validator that names the step itself
+                if own == listed or own.startswith(f"{listed}."):
+                    own = own.removeprefix(listed).removeprefix(".")
+            # A field validator's location already ends with the field it names.
+            if not own or (loc and loc[-1] == own):
+                own = None
+            field = ".".join([*loc, own] if own else loc)
+            found.append(ConfigError(problem=one.problem, field=field, fix=one.fix, line=one.line))
+        return found
     problem = error["msg"].removeprefix("Value error, ")
     fix = "correct the value"
     if error["type"] == "extra_forbidden" and kind is not None:
@@ -903,7 +936,7 @@ def _step_error(exc: ValidationError, steps: Any) -> ConfigError:
         fix = _unknown_key_fix(_STEP_CLASSES[kind], f"{article} {kind} step", loc[1:])
     elif error["type"] == "missing":
         fix = f"add `{loc[-1]}:`"
-    return ConfigError(problem=problem, field=".".join(loc), fix=fix)
+    return [ConfigError(problem=problem, field=".".join(loc), fix=fix)]
 
 
 CLEANUP_REQUIRES_FIX = (

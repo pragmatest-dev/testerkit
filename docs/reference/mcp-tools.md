@@ -18,7 +18,7 @@ Get URL to view an entity in the browser UI.
 | <a id="base_url"></a>`base_url` | string |  |  | Address of the operator interface; left out, the running `testerkit serve` of this project, or `http://localhost:8000` when none runs; over HTTP, the address of the request. |
 | <a id="id"></a>`id` | string | required |  | Id of the run, or the name of the file without `.yaml`. |
 | <a id="project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
-| <a id="type"></a>`type` | string | required |  | What to open: `part`, `station`, `run` or `fixture`. |
+| <a id="type"></a>`type` | string | required | `part`, `station`, `run`, `fixture` | What to open. |
 
 ### `testerkit_project`
 
@@ -26,7 +26,7 @@ Unified TesterKit operations: init, list, get, save, read, new, validate.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="action"></a>`action` | string | required |  | What to do: `init`, `list`, `get`, `save`, `read`, `new`, `validate`, `lookup_enum` or `enum_reference`. |
+| <a id="action"></a>`action` | string | required | `init`, `list`, `get`, `save`, `read`, `new`, `validate`, `lookup_enum`, `enum_reference` | What to do with the project or a file in it. |
 | <a id="content"></a>`content` | object |  |  | For `save`: the keys to change with their new values. |
 | <a id="create"></a>`create` | boolean | `true` |  | For `init`: `true` creates the folder when it is missing. |
 | <a id="testerkit_project-id"></a>`id` | string |  |  | Name of the file without `.yaml`, id of the run, or the abbreviation for `lookup_enum`. |
@@ -38,7 +38,7 @@ Unified TesterKit operations: init, list, get, save, read, new, validate.
 | <a id="sequence"></a>`sequence` | string |  |  | For `list` of `profile`: only profiles for this sequence. |
 | <a id="template"></a>`template` | string |  |  | For `new`: the shipped definition to copy, such as `generic_dmm`. |
 | <a id="test_phase"></a>`test_phase` | string |  |  | For `list` of `profile`: only profiles of this phase. |
-| <a id="testerkit_project-type"></a>`type` | string |  |  | Kind of file or entry: `part`, `station`, `sequence`, `profile`, `fixture`, `instrument`, `asset`, `run` or `test`. |
+| <a id="testerkit_project-type"></a>`type` | string |  | `station`, `part`, `sequence`, `fixture`, `instrument`, `asset`, `profile`, `run`, `test` | Kind of file or entry; a `run` can't be saved, and a `test` can only be saved. |
 | <a id="version"></a>`version` | string |  |  | For `save` over an existing file: the version that `get` returned. |
 
 ### `testerkit_schema`
@@ -47,7 +47,7 @@ Get JSON Schema for a TesterKit YAML file type.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="yaml_type"></a>`yaml_type` | string |  |  | Kind of file, such as `station`, `part`, `sequence` or `project`; left out, the kinds are listed. |
+| <a id="yaml_type"></a>`yaml_type` | string |  | `instrument`, `part`, `station`, `fixture`, `asset`, `project`, `profile`, `sequence` | Kind of file; left out, the kinds are listed. |
 
 ### `datasheet-to-test` (prompt)
 
@@ -153,7 +153,7 @@ Query channel data from the streaming channel store.
 | <a id="channel_id"></a>`channel_id` | string | required |  | Name of the channel, such as `scope.ch1_waveform`. |
 | <a id="instrument_channel"></a>`instrument_channel` | string |  |  | Only samples from this channel of the instrument. |
 | <a id="instrument_role"></a>`instrument_role` | string |  |  | Only samples that the instrument with this role read. |
-| <a id="kind"></a>`kind` | string |  |  | Only samples of one kind: `number`, `bool`, `text`, `list` or `dict`. |
+| <a id="kind"></a>`kind` | string |  | `number`, `bool`, `text`, `list`, `dict` | Only samples of one kind of value. |
 | <a id="last_n"></a>`last_n` | integer |  |  | Only the newest samples, at most this many. |
 | <a id="max_points"></a>`max_points` | integer |  |  | Reduce the answer to at most this many samples that keep the shape of the curve. |
 | <a id="testerkit_channels-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
@@ -168,7 +168,7 @@ Query events from the event store.
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="cursor"></a>`cursor` | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
-| <a id="event_type"></a>`event_type` | string |  |  | Only events of this type, such as `session.started`. |
+| <a id="event_type"></a>`event_type` | string |  | `channel.checkpointed`, `channel.ended`, `channel.started`, `file.checkpointed`, `file.ended`, `file.started`, `instrument.configured`, `instrument.connected`, `instrument.disconnected`, `instrument.identity_verified`, `instrument.released`, `instrument.reserved`, `instrument.set`, `measurement.recorded`, `output.recorded`, `prompt.answer_offered`, `prompt.answered`, `prompt.opened`, `route.closed`, `route.opened`, `run.ended`, `run.materialized`, `run.started`, `session.ended`, `session.started`, `site.ended`, `site.started`, `step.ended`, `step.started`, `steps.discovered`, `sync.arrived`, `sync.released`, `vector.ended`, `vector.started`, `warning.raised` | Only events of this type, such as `session.started`. |
 | <a id="limit"></a>`limit` | integer | `100` |  | How many entries the answer has at most; the newest ones are given. |
 | <a id="testerkit_events-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="role"></a>`role` | string |  |  | Only events of the instrument with this role. |
@@ -205,7 +205,7 @@ Query the runs table — denormalized run-level summaries, newest first.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="testerkit_runs-action"></a>`action` | string | `list` |  | What to do: `list` the runs, `get` one, or list the `refused` ones that could not be shown. |
+| <a id="testerkit_runs-action"></a>`action` | string | `list` | `list`, `get`, `refused` | What to do; `refused` lists the runs that could not be shown. |
 | <a id="testerkit_runs-cursor"></a>`cursor` | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 | <a id="testerkit_runs-include_incomplete"></a>`include_incomplete` | boolean | `false` |  | Also gives the steps that are running or have not started. |
 | <a id="testerkit_runs-limit"></a>`limit` | integer | `50` |  | How many entries the answer has at most; the newest ones are given. |
@@ -239,7 +239,7 @@ Query the steps table for one run.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="testerkit_steps-action"></a>`action` | string | `list` |  | `list` for the steps in order, `tree` for the steps below the ones they belong to. |
+| <a id="testerkit_steps-action"></a>`action` | string | `list` | `list`, `tree` | `list` for the steps in order, `tree` for the steps below the ones they belong to. |
 | <a id="testerkit_steps-include_incomplete"></a>`include_incomplete` | boolean | `false` |  | Also gives the steps that are running or have not started. |
 | <a id="testerkit_steps-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_steps-run_id"></a>`run_id` | string | required |  | The run's id, or a start of it that only one run has. |
@@ -254,7 +254,7 @@ Query manufacturing-test analytics.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
-| <a id="testerkit_metrics-action"></a>`action` | string | required |  | What to compute: `yield`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`. |
+| <a id="testerkit_metrics-action"></a>`action` | string | required | `yield`, `pareto`, `ppk`, `trend`, `retest`, `time_loss` | What to compute. |
 | <a id="min_samples"></a>`min_samples` | integer | `10` |  | How many readings a measurement must have to be listed. |
 | <a id="period"></a>`period` | string | `day` | `day`, `week`, `month` | Length of time that one row of the answer covers. |
 | <a id="testerkit_metrics-profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |
@@ -327,11 +327,11 @@ Raw measurement rows of one cell, from a `testerkit_input_set_cells` row.
 | <a id="include"></a>`include` | list of object |  |  | Inputs and outputs to add to each reading, as `{"role": "input" \| "output", "name": ...}` objects. |
 | <a id="testerkit_input_set_values-include_retried"></a>`include_retried` | boolean | `false` |  | Also gives the attempts that a retry replaced. |
 | <a id="input_set_code"></a>`input_set_code` | string | required |  | Input set whose readings are wanted, by its `input_set_code` from `testerkit_input_set_cells`. |
-| <a id="limit_comparator"></a>`limit_comparator` | string |  |  | Only readings that were judged with this comparator. |
+| <a id="limit_comparator"></a>`limit_comparator` | string |  | `EQ`, `NE`, `LT`, `LE`, `GT`, `GE`, `GELE`, `GELT`, `GTLE`, `GTLT` | Only readings that were judged with this comparator. |
 | <a id="limit_high"></a>`limit_high` | number |  |  | Only readings that were judged with this upper limit. |
 | <a id="limit_low"></a>`limit_low` | number |  |  | Only readings that were judged with this lower limit. |
 | <a id="testerkit_input_set_values-measurement_name"></a>`measurement_name` | string | required |  | Name of the measurement. |
-| <a id="measurement_outcome"></a>`measurement_outcome` | string |  |  | Only readings with this result, such as `failed`. |
+| <a id="measurement_outcome"></a>`measurement_outcome` | string |  | `passed`, `failed`, `skipped`, `errored`, `terminated`, `aborted`, `done` | Only readings with this result. |
 | <a id="testerkit_input_set_values-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_input_set_values-sequence_id"></a>`sequence_id` | string |  |  | Only this sequence. |
 | <a id="testerkit_input_set_values-since"></a>`since` | string | required |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |

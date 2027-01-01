@@ -32,6 +32,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pyarrow.flight as flight
 import pytest
 
@@ -62,9 +63,7 @@ def _kill_daemon(runs_dir: Path) -> None:
             os.kill(pid, signal.SIGTERM)
             for _ in range(40):  # up to 2s
                 time.sleep(0.05)
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
+                if not psutil.pid_exists(pid):
                     break
         if location:
             _drop_pooled_client(location)

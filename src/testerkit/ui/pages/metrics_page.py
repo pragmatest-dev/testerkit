@@ -3,7 +3,7 @@
 import logging
 import traceback
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, TypedDict
+from typing import Any, TypedDict
 
 from fastapi import Request
 from nicegui import run, ui
@@ -19,7 +19,7 @@ from testerkit.data.event_store import EventStore
 from testerkit.data.measurement_text import statistic_text
 from testerkit.data.models import ensure_utc
 from testerkit.data.step_names import with_files
-from testerkit.models.project import DEVELOPMENT
+from testerkit.ui.pages.explore_model import DevelopmentView
 from testerkit.ui.shared.components import (
     data_table,
     filter_row,
@@ -36,7 +36,7 @@ from testerkit.ui.shared.components import (
     subscribe_with_refresh,
 )
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import get_runs_filter_options
+from testerkit.ui.shared.services import get_runs_filter_options, phase_options
 from testerkit.ui.shared.theme import colour
 
 logger = logging.getLogger(__name__)
@@ -99,14 +99,13 @@ async def metrics_page(
     stations = filter_options.get("station_hostname", [])
     profiles = filter_options.get("profile_id", [])
     sequences = filter_options.get("sequence_id", [])
-    phase_options = _phase_options(filter_options.get("test_phase", []))
+    asked_phases = request.query_params.getlist("phase")
+    phase_choices = _phase_options(filter_options.get("test_phase", []), asked_phases)
 
     # With no phase picked the query hides development only when the data in
     # view holds another phase (development is mock/dirty-git data). Default to
     # a recent window rather than all of history; overridable via filters/URL.
-    initial_phase, since = _initial_filter_state(
-        request.query_params.getlist("phase"), since, phase_options
-    )
+    initial_phase, since = _initial_filter_state(asked_phases, since)
 
     # ---------------------------------------------------------------------------
     # Forward-declare ALL mutable state first. Python 3.13 raises
@@ -557,7 +556,7 @@ async def metrics_page(
         with filter_row().props('data-testid="metrics-filters"'):
             phase_filter = multi_select_filter(
                 "Phase",
-                phase_options,
+                phase_choices,
                 initial_phase,
                 on_change=_on_filter_change,
                 classes="w-56",
@@ -734,25 +733,20 @@ _PHASE_ALL = "all"
 _DEVELOPMENT_HIDDEN_LABEL = "development hidden"
 _DEVELOPMENT_ONLY_NOTE = "Showing development runs. None are production or validation yet."
 
-DevelopmentView = Literal["hidden", "only", "none"]
-"""What the development rule does for the current filters: ``hidden`` (development runs are
-left out), ``only`` (development is all the view holds, so it is shown) or ``none`` (a phase
-is picked, or the view is empty)."""
 
-
-def _phase_options(found: list[str]) -> list[str]:
-    """The Phase filter's choices: every phase, ``development`` and the phases in the data."""
-    return list(dict.fromkeys((_PHASE_ALL, DEVELOPMENT, *found)))
+def _phase_options(found: list[str], asked: list[str] | None = None) -> list[str]:
+    """The Phase filter's choices: every phase, then :func:`phase_options`."""
+    return list(dict.fromkeys((_PHASE_ALL, *phase_options(found, asked or ()))))
 
 
 def _initial_filter_state(
-    phases: list[str], since: str, options: list[str], now: datetime | None = None
+    phases: list[str], since: str, now: datetime | None = None
 ) -> tuple[list[str], str]:
-    """The Phase and Since the page opens with: the URL's phases (those among ``options``; none
-    is forced, so the development rule decides) and its Since, defaulting to 30 days ago."""
+    """The Phase and Since the page opens with: the URL's phases (none is forced, so the
+    development rule decides) and its Since, defaulting to 30 days ago."""
     if not since:
         since = ((now or datetime.now(UTC)) - timedelta(days=30)).date().isoformat()
-    return [p for p in phases if p in options], since
+    return list(phases), since
 
 
 def _include_development() -> list[str]:

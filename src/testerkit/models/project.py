@@ -18,7 +18,12 @@ from pydantic import (
     model_validator,
 )
 
-from testerkit.config_errors import ConfigError, did_you_mean
+from testerkit.config_errors import (
+    ConfigError,
+    did_you_mean,
+    raise_all,
+)
+from testerkit.models.config_problem import check_beside
 from testerkit.models.data_options import ChannelOptions, FileOptions, SessionOptions, StreamTuning
 from testerkit.models.names_and_units import (
     ConditionName,
@@ -457,48 +462,59 @@ class PhasePolicy(BaseModel):
         description="The instruments must state their accuracy for all conditions of the part.",
     )
 
-    @model_validator(mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def _check_raw(cls, data: Any) -> Any:
+    def _check_raw(cls, data: Any, handler: ModelWrapValidatorHandler[PhasePolicy]) -> PhasePolicy:
         if data is None:
-            return {}
+            return handler({})
         if not isinstance(data, dict):
-            return data
+            return handler(data)
         known = get_args(PolicyName)
+        found: list[ConfigError] = []
         for key, value in data.items():
             if key in known and value is None:
-                raise ConfigError(
-                    field=str(key),
-                    problem=f"`{key}:` has no value",
-                    fix=f"write `{key}: true` or `{key}: false`, or leave it out",
+                found.append(
+                    ConfigError(
+                        field=str(key),
+                        problem=f"`{key}:` has no value",
+                        fix=f"write `{key}: true` or `{key}: false`, or leave it out",
+                    )
                 )
-            if key in POLICIES:
+            elif key in POLICIES:
                 new = POLICIES[key]
                 more = (
                     ". A pin alone no longer meets it: each reading names a characteristic"
                     if new == "require_characteristics"
                     else ""
                 )
-                raise ConfigError(
-                    field=key,
-                    problem=f"`{key}` is now `{new}`{more}",
-                    fix=f"write `{new}: true` or `{new}: false` in its place",
+                found.append(
+                    ConfigError(
+                        field=key,
+                        problem=f"`{key}` is now `{new}`{more}",
+                        fix=f"write `{new}: true` or `{new}: false` in its place",
+                    )
                 )
-            if key in _RETIRED_PHASE_KEYS:
-                raise ConfigError(
-                    field=key,
-                    problem=f"`{key}:` is no longer a phase key",
-                    fix="turn each policy on or off: `<policy>: true`",
+            elif key in _RETIRED_PHASE_KEYS:
+                found.append(
+                    ConfigError(
+                        field=key,
+                        problem=f"`{key}:` is no longer a phase key",
+                        fix="turn each policy on or off: `<policy>: true`",
+                    )
                 )
-            if key not in known and key != "require":
+            elif key not in known and key != "require":
                 hint = did_you_mean(str(key), known)
-                raise ConfigError(
-                    field=str(key),
-                    problem=f"unknown policy {key!r}",
-                    fix=(f"did you mean {hint!r}? " if hint else "")
-                    + f"choose from: {', '.join(known)}",
+                found.append(
+                    ConfigError(
+                        field=str(key),
+                        problem=f"unknown policy {key!r}",
+                        fix=(f"did you mean {hint!r}? " if hint else "")
+                        + f"choose from: {', '.join(known)}",
+                    )
                 )
-        return data
+        refused = {error.field for error in found}
+        rest = {key: value for key, value in data.items() if str(key) not in refused}
+        return check_beside(data, handler, found, rest)
 
     def setting(self, name: PolicyName, phase: str) -> bool:
         """Whether *phase* with these settings requires *name*."""
@@ -746,72 +762,111 @@ class ProjectConfig(BaseModel):
         description="Phases besides `development`, by name, each with what it asks of a run.",
     )
 
-    @model_validator(mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def _check_retired_keys(cls, data: Any) -> Any:
-        if isinstance(data, dict):
-            if "dimensions" in data:
-                raise ConfigError(
+    def _check_retired_keys(
+        cls, data: Any, handler: ModelWrapValidatorHandler[ProjectConfig]
+    ) -> ProjectConfig:
+        if not isinstance(data, dict):
+            return handler(data)
+        refused: list[ConfigError] = []
+        rest = dict(data)  # without what is refused, to find the other problems too
+        if "dimensions" in data:
+            del rest["dimensions"]
+            refused.append(
+                ConfigError(
                     field="dimensions",
                     problem="`dimensions:` is no longer a key",
                     fix="rename it to `condition_names:`",
                 )
-            phases = data.get("phases")
-            if isinstance(phases, dict):
-                for phase, policy in phases.items():
-                    if not str(phase or "").strip():
-                        raise ConfigError(
+            )
+        phases = data.get("phases")
+        if isinstance(phases, dict):
+            rest["phases"] = dict(phases)
+            for phase, policy in phases.items():
+                if not str(phase or "").strip():
+                    del rest["phases"][phase]
+                    refused.append(
+                        ConfigError(
                             field="phases",
                             problem="a phase has an empty name",
                             fix="name the phase, or remove the entry",
                         )
-                    if isinstance(policy, dict) and "require" in policy:
-                        raise _require_conversion(str(phase), policy["require"])
-            profiles = data.get("profiles")
-            # Built in code from loaded ProfileConfig objects is fine; written in YAML is not.
-            if "profiles" in data and not (
-                isinstance(profiles, dict)
-                and all(isinstance(p, ProfileConfig) for p in profiles.values())
-            ):
-                raise ConfigError(
+                    )
+                elif isinstance(policy, dict) and "require" in policy:
+                    rest["phases"][phase] = {k: v for k, v in policy.items() if k != "require"}
+                    refused.append(_require_conversion(str(phase), policy["require"]))
+        profiles = data.get("profiles")
+        # Built in code from loaded ProfileConfig objects is fine; written in YAML is not.
+        if "profiles" in data and not (
+            isinstance(profiles, dict)
+            and all(isinstance(p, ProfileConfig) for p in profiles.values())
+        ):
+            del rest["profiles"]
+            refused.append(
+                ConfigError(
                     field="profiles",
                     problem="profiles are not declared in testerkit.yaml",
                     fix="write each one as profiles/<name>.yaml",
                 )
-            if "runner" in data:
-                raise ConfigError(
+            )
+        if "runner" in data:
+            del rest["runner"]
+            refused.append(
+                ConfigError(
                     field="runner",
                     problem="`runner:` is no longer a key",
                     fix="put pytest options in pytest.ini or pyproject.toml",
                 )
-        return data
-
-    @model_validator(mode="before")
-    @classmethod
-    def _check_required_input_keys(cls, data: Any) -> Any:
-        if isinstance(data, dict) and isinstance(data.get("required_inputs"), dict):
-            for key, prompt in data["required_inputs"].items():
+            )
+        inputs = data.get("required_inputs")
+        if isinstance(inputs, dict):
+            rest["required_inputs"] = dict(inputs)
+            for key, prompt in inputs.items():
                 if key in REFUSED_INPUT_KEYS:
-                    raise ConfigError(
-                        field=f"required_inputs.{key}",
-                        problem=f"{key} is a run value TesterKit sets itself",
-                        fix=_refused_fix(key),
+                    del rest["required_inputs"][key]
+                    refused.append(
+                        ConfigError(
+                            field=f"required_inputs.{key}",
+                            problem=f"{key} is a run value TesterKit sets itself",
+                            fix=_refused_fix(key),
+                        )
                     )
+                    continue
                 limit = prompt.get("limit") if isinstance(prompt, dict) else None
                 if limit is not None or getattr(prompt, "limit", None) is not None:  # Y327
-                    raise ConfigError(
-                        field=f"required_inputs.{key}.limit",
-                        problem="a required input is asked before the first step and not judged, "
-                        "so a limit has no effect",
-                        fix="remove `limit:`; to judge an answer, ask for it in a step with "
-                        "`prompt:`",
+                    if isinstance(prompt, dict):
+                        rest["required_inputs"][key] = {
+                            k: v for k, v in prompt.items() if k != "limit"
+                        }
+                    else:
+                        del rest["required_inputs"][key]
+                    refused.append(
+                        ConfigError(
+                            field=f"required_inputs.{key}.limit",
+                            problem="a required input is asked before the first step and not "
+                            "judged, so a limit has no effect",
+                            fix="remove `limit:`; to judge an answer, ask for it in a step with "
+                            "`prompt:`",
+                        )
                     )
-        return data
+        return check_beside(data, handler, refused, rest)
 
-    @model_validator(mode="after")
-    def _check_names_and_units(self) -> ProjectConfig:
-        merge_names_and_units(get_names_and_units(), self.units)
-        return self
+    @field_validator("units")
+    @classmethod
+    def _check_names_and_units(cls, units: dict[str, Unit]) -> dict[str, Unit]:
+        try:
+            merge_names_and_units(get_names_and_units(), units)
+        except ConfigError as exc:
+            # The field is named from the file's top; a field validator adds ``units`` itself.
+            found = [
+                ConfigError(
+                    field=(e.field or "").removeprefix("units."), problem=e.problem, fix=e.fix
+                )
+                for e in (exc, *exc.also)
+            ]
+            raise_all(found)
+        return units
 
 
 ProfileStep.model_rebuild()

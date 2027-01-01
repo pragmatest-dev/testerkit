@@ -8,7 +8,8 @@ Decisions: none
 Claims:
 - Versions tab, observed rows open: stations/detail.py, stations/list.py
 - Configured, Observed: services.py, stations_with_provenance
-- "Mocked", "Ready": stations/detail.py, instruments tab (status from inst.mock)
+- "Mocked" or empty: stations/detail.py, instruments tab (status from inst.mock)
+- the command that checks a station: src/testerkit/cli/station.py, station_check
 - "up to 20 runs ... newest 100": stations/detail.py, _render_runs_tab
 - New and Edit open the editor: stations/list.py, stations/detail.py
 Runs (copies of examples/07-profiles and examples/10-artifacts-and-byte-streams with their own data, simulated instruments, screens opened in a browser):

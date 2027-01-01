@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from testerkit.cli._common import argument
 from testerkit.cli.root import main
-from testerkit.config_errors import ConfigError, file_warnings_reported, with_file
+from testerkit.config_errors import ConfigError, file_warnings_reported, raise_all, with_file
 from testerkit.execution.sequence import StepVectors, StepWarning, swept_names
 from testerkit.models.config_problem import ConfigProblem, FileWarning
 from testerkit.models.enums import instrument_type_synonym
@@ -213,7 +213,7 @@ def _validate_project(
         scan_parts,
         scan_stations,
     )
-    from testerkit.validation import yaml_errors
+    from testerkit.validation import every_error, yaml_errors
 
     files: list[Path] = []
     paths = [root / p for p in paths]  # an absolute path stays itself
@@ -255,7 +255,11 @@ def _validate_project(
         # Nothing else is checked: the scans and every file's checks read ``testerkit.yaml``.
         return ValidationReport(
             files=[
-                FileResult.failure(_relative(project_yaml, root), project_yaml, [project_problem])
+                FileResult.failure(
+                    _relative(project_yaml, root),
+                    project_yaml,
+                    every_error(project_problem),
+                )
             ],
             failed=1,
             not_checked="fix testerkit.yaml first; other files were not checked",
@@ -355,7 +359,7 @@ def _validate_project(
                 others = _unused_param_warnings(str(rel), sequence, f, profile, profile_name)
                 previews += [w.line() for w in others]
             except ValueError as exc:
-                errors = [exc]
+                errors = every_error(exc)
         if not errors and kind == "profile":
             try:
                 profile = load_profile(f)
@@ -376,19 +380,21 @@ def _validate_project(
                 else:
                     failed = _sequence_failed(root, profile, sequences_failed)
                     of_profile = kept.answer(root, f, profile, failed, check)
-                errors = of_profile.errors
+                errors = [one for e in of_profile.errors for one in every_error(e)]
                 vectors, warnings = of_profile.vectors, of_profile.warnings
                 previews = of_profile.previews
                 others = [w.model_copy(update={"file": str(rel)}) for w in of_profile.file_warnings]
             except ConfigError as exc:
-                errors = [with_file(exc, f)]
+                errors = [
+                    with_file(e, f) if isinstance(e, ConfigError) else e for e in every_error(exc)
+                ]
             except ValueError as exc:
                 errors = [exc]
         if not errors and kind == "part":
             try:
                 _check_part(root, f)
             except ConfigError as exc:
-                errors = [exc]
+                errors = every_error(exc)
         if not errors and kind == "fixture":
             try:
                 _check_fixture_fits(root, f, stations)
@@ -398,7 +404,7 @@ def _validate_project(
             try:
                 _check_station_roles(f, root, find_driver)
             except ConfigError as exc:
-                errors = [exc]
+                errors = every_error(exc)
             else:
                 roles = load_station(f).instruments
                 errors = list(project_clashes(root, f, roles))
@@ -445,7 +451,7 @@ def _validate_project(
             )
             report.passed += 1
     report.files = [results[index] for index in range(len(files))]
-    return report
+    return _without_echoes(report, root)
 
 
 def _project_config(root: Path) -> ProjectConfig | None:
@@ -507,6 +513,48 @@ def _belongs_elsewhere(error: Exception, file: Path) -> bool:
     head, found, _ = str(error).partition(".yaml")
     named = Path(head + found)
     return bool(found) and named.is_absolute() and named.resolve() != file.resolve()
+
+
+def _without_echoes(report: ValidationReport, root: Path) -> ValidationReport:
+    """*report* without the errors that a file repeats from a file that failed with them.
+
+    An error that names another file is left out only when that file's own result holds it.
+    A file with no other error stays failed, since a run can't load it, and names that file.
+    """
+    from testerkit.validation import error_lines
+
+    def key(problem: ConfigProblem) -> tuple[Path, str | None, str]:
+        return Path(problem.file).resolve(), problem.field, problem.problem
+
+    own = {
+        key(p)
+        for result in report.files
+        for p in result.problems
+        if Path(p.file).resolve() == (root / result.file).resolve()
+    }
+    for index, result in enumerate(report.files):
+        here = (root / result.file).resolve()
+        kept = [
+            (line, problem)
+            for line, problem in zip(result.errors, result.problems, strict=False)
+            if Path(problem.file).resolve() == here or key(problem) not in own
+        ]
+        # An error that is not one line each, or has nothing to leave out, stays as it is.
+        if len(result.errors) != len(result.problems) or len(kept) == len(result.errors):
+            continue
+        if not kept:
+            named = sorted({_relative(Path(p.file), root).as_posix() for p in result.problems})
+            waits = ConfigError(
+                file=here, problem=f"fix {' and '.join(named)} first: this file needs it"
+            )
+            kept = [(line, ConfigProblem.from_error(waits, here)) for line in error_lines(waits)]
+        report.files[index] = result.model_copy(
+            update={
+                "errors": [line for line, _ in kept],
+                "problems": [problem for _, problem in kept],
+            }
+        )
+    return report
 
 
 def _check_duplicate_part_claims(root: Path, project_errors: dict[Path, list[Exception]]) -> None:
@@ -583,6 +631,7 @@ def _check_station_roles(path: Path, root: Path, find_driver: FindDriver | None)
     from testerkit.store import declaring_file, load_station, resolve_catalog_ref
 
     station = load_station(path)
+    found: list[ConfigError] = []
     with project_drivers(root) if find_driver is None else nullcontext():
         for role, entry in station.instruments.items():
             if entry.mock is True:
@@ -597,7 +646,8 @@ def _check_station_roles(path: Path, root: Path, find_driver: FindDriver | None)
                 if driver:
                     require_driver_class(role, driver, find_driver)
             except ConfigError as exc:
-                raise with_file(exc, declaring_file(path, role, kind="station")) from exc
+                found.append(with_file(exc, declaring_file(path, role, kind="station")))
+    raise_all(found)
 
 
 def _selectable_stations(root: Path) -> list[tuple[Path, StationDefinition, list[str]]]:

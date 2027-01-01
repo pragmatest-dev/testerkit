@@ -29,6 +29,7 @@ from testerkit.data._events_prune import (
     PRUNE_ACTION,
     compact_index,
     delete_sessions,
+    event_file_order,
     prune_events_index,
     run_prune_action,
     session_id_of,
@@ -142,6 +143,19 @@ def test_session_id_parsed_from_file_names() -> None:
     assert session_id_of(Path(f"2026-01-01/{KEPT}-4242.arrow")) == KEPT
     assert session_id_of(Path(f"2026-01-01/{KEPT}-4242_0003.arrow")) == KEPT
     assert session_id_of(Path("2026-01-01/seg-w1.arrow")) is None
+    # Named by writer; a writer whose 8 characters are all digits is no different (Y362).
+    assert session_id_of(Path(f"2026-01-01/{KEPT}-9c1b7e22_0.arrow")) == KEPT
+    assert session_id_of(Path(f"2026-01-01/{KEPT}-12345678_0.arrow")) == KEPT
+
+
+@pytest.mark.parametrize("writer", ["9c1b7e22", "12345678"])
+def test_a_writers_files_are_ordered_by_number(writer: str) -> None:
+    files = [Path(f"2026-01-01/{KEPT}-{writer}_{n}.arrow") for n in (10, 2, 0)]
+    assert [f.stem.rpartition("_")[2] for f in sorted(files, key=event_file_order)] == [
+        "0",
+        "2",
+        "10",
+    ]
 
 
 def test_delete_sessions_removes_rows_and_derived_state(index) -> None:

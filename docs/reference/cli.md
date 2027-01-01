@@ -517,7 +517,7 @@ Query channel data from the streaming channel store.
 | `--instrument-channel` | `text` | Only samples from this channel of the instrument. |
 | `--uut-pin` | `text` | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
 | `--site-index` | `text` | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
-| `--kind` | `text` | Only samples of one kind: number, bool, text, list or dict. |
+| `--kind` | `text` | Only samples of one kind of value; one of number, bool, text, list, dict. |
 | `--json` | `flag` | Output as JSON |
 
 See [Read channel data](../data/read-channel-data.md).
@@ -621,7 +621,7 @@ Query events from the event store.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--session-id` | `text` | Only events of this session, by its full id. |
-| `--event-type` | `text` | Only events of this type, such as session.started. |
+| `--event-type` | `text` | Only events of this type, such as session.started; one of channel.checkpointed, channel.ended, channel.started, file.checkpointed, file.ended, file.started, instrument.configured, instrument.connected, instrument.disconnected, instrument.identity_verified, instrument.released, instrument.reserved, instrument.set, measurement.recorded, output.recorded, prompt.answer_offered, prompt.answered, prompt.opened, route.closed, route.opened, run.ended, run.materialized, run.started, session.ended, session.started, site.ended, site.started, step.ended, step.started, steps.discovered, sync.arrived, sync.released, vector.ended, vector.started, warning.raised. |
 | `--role` | `text` | Only events of the instrument with this role. |
 | `--since` | `text` | Only events after this time. |
 | `--limit` | `integer` | How many entries the answer has at most; the newest ones are given.  *(default: `100`)* |
@@ -745,10 +745,10 @@ Raw measurement rows of one cell, from a testerkit_input_set_cells row.
 | `--sequence-id` | `text` | Only this sequence. |
 | `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
 | `--include` | `text` | Inputs and outputs to add to each reading, as {"role": "input" \| "output", "name": ...} objects. |
-| `--measurement-outcome` | `text` | Only readings with this result, such as failed. |
+| `--measurement-outcome` | `text` | Only readings with this result; one of passed, failed, skipped, errored, terminated, aborted, done. |
 | `--limit-low` | `float` | Only readings that were judged with this lower limit. |
 | `--limit-high` | `float` | Only readings that were judged with this upper limit. |
-| `--limit-comparator` | `text` | Only readings that were judged with this comparator. |
+| `--limit-comparator` | `text` | Only readings that were judged with this comparator; one of EQ, NE, LT, LE, GT, GE, GELE, GELT, GTLE, GTLT. |
 | `--cell` | `text` | One row of testerkit_input_set_cells exactly as returned, in place of the separate filters. |
 | `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
@@ -1027,7 +1027,7 @@ Get URL to view an entity in the browser UI.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `TYPE` | `text` | What to open: part, station, run or fixture. |
+| `TYPE` | `text` | What to open; one of part, station, run, fixture. |
 | `ID` | `text` | Id of the run, or the name of the file without .yaml. |
 | `--base-url` | `text` | Address of the operator interface; left out, the running testerkit serve of this project, or http://localhost:8000 when none runs; over HTTP, the address of the request. |
 | `--project` | `text` | Folder of the project; left out, the project of the working folder. |

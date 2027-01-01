@@ -47,7 +47,13 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.representer import RoundTripRepresenter
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from testerkit.config_errors import ConfigError, ImpossibleValue, did_you_mean, warn
+from testerkit.config_errors import (
+    ConfigError,
+    ImpossibleValue,
+    did_you_mean,
+    raise_all,
+    warn,
+)
 from testerkit.models.asset import (
     Asset,
     AssetKind,
@@ -156,11 +162,12 @@ def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: 
     _require_mapping(data, path)
     if "id" in data:
         raise id_key_error(path.stem, path)
+    given = {"id": path.stem} | data
     try:
         with project_root_for(path):
-            return model_cls.model_validate({"id": path.stem} | data)
+            return model_cls.model_validate(given)
     except ValidationError as exc:
-        raise config_error_from_validation(exc, path) from exc
+        raise config_error_from_validation(exc, path, given) from exc
 
 
 __all__ = [
@@ -595,18 +602,24 @@ def load_strict(loader: Callable[[Path], _L], path: Path) -> _L:
     except ConfigError:
         raise
     except ValidationError as exc:
-        raise config_error_from_validation(exc, path) from exc
+        try:
+            data = read_yaml(path)
+        except _YAML_LOAD_ERRORS:
+            data = None
+        raise config_error_from_validation(exc, path, data) from exc
     except _YAML_LOAD_ERRORS as exc:
         raise ConfigError(problem=str(exc), file=path) from exc
 
 
 def _validate_yaml_file(model_cls: type[_M], path: Path) -> _M:
     """Read *path* and validate it as *model_cls*; a schema or syntax error is a ``ConfigError``."""
+    data: object = None
     try:
         with project_root_for(path):
-            return model_cls.model_validate(read_yaml(path))
+            data = read_yaml(path)
+            return model_cls.model_validate(data)
     except ValidationError as exc:
-        raise config_error_from_validation(exc, path) from exc
+        raise config_error_from_validation(exc, path, data) from exc
     except yaml.YAMLError as exc:
         raise ConfigError(problem=str(exc), file=path) from exc
 
@@ -957,7 +970,10 @@ def load_station(path: Path) -> StationDefinition:
         _fill_role_types(data, path)
         return _validate_with_filename_id(StationDefinition, data, path)
     except ConfigError as exc:
-        raise _blame_base_file(path, exc, "stations", _STATION_KEYED_MAPS) from exc
+        blamed = _blame_base_file(path, exc, "stations", _STATION_KEYED_MAPS)
+        if blamed is exc:
+            raise
+        raise blamed from exc
 
 
 def _check_role_definitions(data: dict[str, Any], path: Path, folder_name: str) -> None:
@@ -1008,6 +1024,17 @@ def _fill_role_types(data: dict[str, Any], path: Path) -> None:
 
 
 def _blame_base_file(path: Path, exc: _E, folder_name: str, keyed_maps: tuple[str, ...]) -> _E:
+    """:func:`_blame_one` for *exc* and for every other problem it carries."""
+    found = _blame_one(path, exc, folder_name, keyed_maps)
+    also, listed = (
+        tuple(_blame_one(path, e, folder_name, keyed_maps) for e in kept)
+        for kept in (exc.also, exc.listed)
+    )
+    found.also, found.listed = also, listed
+    return found
+
+
+def _blame_one(path: Path, exc: _E, folder_name: str, keyed_maps: tuple[str, ...]) -> _E:
     """Re-point *exc* from the variant *path* to the nearest file in its chain that holds the field.
 
     The merged data is validated, so a mistake inherited from a base file surfaces against
@@ -1861,6 +1888,7 @@ def check_part_pins(part: PartDefinition, path: Path) -> None:
     list (Y233). A part that lists no pins at all is not checked."""
     if not part.pins:
         return
+    found: list[ConfigError] = []
     for name, characteristic in part.characteristics.items():
         for pin in characteristic.resolved_pins:
             if pin in part.pins:
@@ -1875,7 +1903,8 @@ def check_part_pins(part: PartDefinition, path: Path) -> None:
                 problem=f"pin {pin!r} is not under the part's `pins:`",
                 fix=f"{suggestion}write one of the part's pins ({listed}), or add it under `pins:`",
             )
-            raise _blame_base_file(path, error, "parts", _PART_KEYED_MAPS)
+            found.append(_blame_base_file(path, error, "parts", _PART_KEYED_MAPS))
+    raise_all(found)
 
 
 def part_base_chain(path: Path, *, files: list[Path] | None = None) -> list[str]:

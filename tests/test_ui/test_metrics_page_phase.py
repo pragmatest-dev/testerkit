@@ -25,20 +25,21 @@ from testerkit.ui.pages.metrics_page import (
 from tests.test_measurements_query.test_development_rule import _ingest
 
 _NOW = datetime(2026, 11, 19, 12, 0, tzinfo=UTC)
-_OPTIONS = _phase_options(["production", "validation"])
 
 
 def test_page_opens_with_no_phase_picked() -> None:
     """The initial Phase is empty: the forced ``production`` default is gone."""
-    phases, since = _initial_filter_state([], "", _OPTIONS, now=_NOW)
+    phases, since = _initial_filter_state([], "", now=_NOW)
     assert phases == []
     assert since == "2026-10-20"  # the 30-day window default stays
 
 
 def test_page_keeps_phases_and_since_from_the_url() -> None:
-    phases, since = _initial_filter_state(["validation", "bogus"], "2026-01-02", _OPTIONS, now=_NOW)
-    assert phases == ["validation"]  # phases not in the data are dropped
+    """A phase the address names is offered and kept, though no saved run has it."""
+    phases, since = _initial_filter_state(["validation", "bogus"], "2026-01-02", now=_NOW)
+    assert phases == ["validation", "bogus"]
     assert since == "2026-01-02"
+    assert "bogus" in _phase_options(["production"], ["validation", "bogus"])
 
 
 def test_no_phase_picked_reaches_the_query_as_none() -> None:
@@ -68,7 +69,7 @@ def test_clicking_the_chip_includes_development_and_lands_in_the_url() -> None:
     mixed = _ingest(f"TEST-PAGE-CLICK-{uuid4().hex[:8]}", ["production", "development"])
     picked = _include_development()
     assert picked == ["all"]
-    phases, _ = _initial_filter_state(picked, "2026-01-01", _OPTIONS, now=_NOW)
+    phases, _ = _initial_filter_state(picked, "2026-01-01", now=_NOW)
     assert phases == ["all"]  # a kept URL value, not dropped as unknown
     assert _phase_query_arg(picked) == ["all"]
     assert _view(mixed, picked) == "none"  # nothing hidden any more: no chip
@@ -92,5 +93,5 @@ def test_the_assets_tab_shows_neither_chip_nor_note() -> None:
 def test_the_phase_choices_are_development_and_the_phases_in_the_data() -> None:
     options = _phase_options(["burn-in", "development"])
     assert options == ["all", "development", "burn-in"]
-    phases, _ = _initial_filter_state(["burn-in"], "2026-01-01", options, now=_NOW)
+    phases, _ = _initial_filter_state(["burn-in"], "2026-01-01", now=_NOW)
     assert phases == ["burn-in"]  # a project's own phase in the URL is kept

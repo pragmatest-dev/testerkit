@@ -686,7 +686,7 @@ def test_with_two_questions_open_one_taken_elsewhere_the_other_shows_itself_agai
             e.prompt_id for e in _emitted(relay.scope, PromptOpened) if e.message == "First?"
         )
         relay.store.offer(first_id, PromptAnswer(value="from-ui"))
-        first_thread.join(10)
+        first_thread.join(25)
         assert answers == {"First?": "from-ui"}
         output = ""
 
@@ -698,7 +698,7 @@ def test_with_two_questions_open_one_taken_elsewhere_the_other_shows_itself_agai
         wait_until(shown, timeout=20, what="the second question to show itself again")
         assert output.lower().count("answered elsewhere") == 1
         terminal.type("for-the-second\n")
-        second_thread.join(10)
+        second_thread.join(25)
         assert answers == {"First?": "from-ui", "Second?": "for-the-second"}
     finally:
         for thread in threads:

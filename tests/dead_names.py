@@ -105,3 +105,15 @@ DEAD_NAMES: dict[str, re.Pattern[str]] = {
         r"\bdialog\.(?:opened|responded|answer_offered)\b|\bdialog_(?:id|type)\b"
     ),
 }
+
+
+#: The lines of the upgrade guide that may say an old name: a table row, which has the new
+#: one beside it, the sample output of ``validate``, and the variable that is no longer read.
+_GUIDE_LINES_WITH_OLD_NAMES = ("|", "testerkit.yaml: dimensions:", "`TESTERKIT_AUTO_CONFIRM` is")
+
+
+def without_guide_lines(text: str) -> str:
+    """The upgrade guide with those lines left empty, so that line numbers stay."""
+    return "\n".join(
+        "" if line.startswith(_GUIDE_LINES_WITH_OLD_NAMES) else line for line in text.split("\n")
+    )

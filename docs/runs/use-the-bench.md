@@ -2,7 +2,7 @@
 
 At the end you have a script that reads an instrument, and a live chart of the readings in your browser. You need a project with a [station file](../stations/set-up-a-station.md). [Bench sessions](bench-sessions.md) explains what a connection does.
 
-The steps use the [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming). Its `DMM` driver is a stand-in class that makes up readings and opens no connection, so the address in its station file reaches no instrument. With your own driver, check the address first: the script controls whatever instrument answers there.
+The steps use the [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming). Its `DMM` driver is a mock class that makes up readings and opens no connection, so the address in its station file reaches no instrument. With your own driver, check the address first: the script controls whatever instrument answers there.
 
 ## Connection
 

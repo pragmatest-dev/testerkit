@@ -99,6 +99,49 @@ def usage_stats_sql(by: str) -> str:
     """
 
 
+# What a list of runs can be sorted by: a name, and the value the list shows for it. The page
+# gives a name from here, never SQL. An empty value comes last in both directions.
+RUN_SORTS: dict[str, str] = {
+    # as ``display_status`` words it
+    "outcome": (
+        "CASE WHEN started_at IS NOT NULL AND ended_at IS NULL"
+        " AND outcome IS DISTINCT FROM 'aborted' THEN 'running'"
+        " ELSE COALESCE(NULLIF(outcome, ''), 'waiting') END"
+    ),
+    "uut_serial_number": "lower(NULLIF(uut_serial_number, ''))",
+    "uut_part_number": "lower(NULLIF(uut_part_number, ''))",
+    # as ``station_label`` words it
+    "station_label": (
+        "lower(NULLIF(concat_ws(' · ', COALESCE(NULLIF(station_name, ''),"
+        " NULLIF(station_definition, ''), NULLIF(station_hostname, '')),"
+        " NULLIF(station_serial_number, '')), ''))"
+    ),
+    "station_hostname": "lower(NULLIF(station_hostname, ''))",
+    "project_name": "lower(NULLIF(project_name, ''))",
+    # as ``phase_label`` words it
+    "test_phase": (
+        "lower(CASE WHEN run_rehearsal AND test_phase <> ''"
+        " THEN 'Rehearsal of ' || test_phase ELSE NULLIF(test_phase, '') END)"
+    ),
+    "started_at": "started_at",
+    "ended_at": "ended_at",
+    "num_measurements": "COALESCE(num_measurements, 0)",
+}
+_NEWEST_FIRST = "started_at DESC NULLS LAST, run_id DESC"
+
+
+def _run_order(sort: tuple[str, bool] | None) -> str:
+    """``ORDER BY`` for *sort*, a :data:`RUN_SORTS` name and whether descending; ties, and no
+    sort, are newest first."""
+    if sort is None:
+        return _NEWEST_FIRST
+    name, descending = sort
+    if name not in RUN_SORTS:
+        raise ValueError(f"cannot sort runs by {name!r}; use one of {sorted(RUN_SORTS)}")
+    direction = "DESC" if descending else "ASC"
+    return f"{RUN_SORTS[name]} {direction} NULLS LAST, {_NEWEST_FIRST}"
+
+
 class RunRow(BaseModel):
     """One row from the ``runs`` table — denormalized run-level summary.
 
@@ -505,6 +548,7 @@ class RunsQuery:
         until: str | None = None,
         without_part: bool = False,
         _after: CursorKey | None = None,
+        _sort: tuple[str, bool] | None = None,
     ) -> list[RunRow]:
         """Return one page of recent runs, most recent first.
 
@@ -543,6 +587,8 @@ class RunsQuery:
             since=since,
             until=until,
         )
+        if _after is not None and _sort is not None:
+            raise ValueError("a cursor follows the newest-first order; it takes no sort")
         if _after is not None:  # a page of an answer: the runs after this start and id
             clauses.append(older_than("started_at", "run_id", _after[0], str(_after[1])))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
@@ -550,7 +596,7 @@ class RunsQuery:
             SELECT *
             FROM runs
             {where}
-            ORDER BY started_at DESC NULLS LAST, run_id DESC
+            ORDER BY {_run_order(_sort)}
             LIMIT {int(limit)} OFFSET {int(offset)}
         """)
         return [RunRow(**r) for r in rows]

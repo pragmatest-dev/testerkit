@@ -6,7 +6,7 @@ NO direct YAML parsing or Path I/O here — all persistence goes through testerk
 import logging
 import os
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -54,7 +54,7 @@ from testerkit.matching.service import MatchBuckets
 from testerkit.models.asset import Asset, InstrumentAsset, asset_definition, kind_of_asset
 from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import ProfileEntry, ProjectConfig
+from testerkit.models.project import DEVELOPMENT, ProfileEntry, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import PromptUnavailableError
@@ -70,6 +70,7 @@ from testerkit.store import (
     list_parts,
     list_sequences,
     load_project_config,
+    load_project_file,
     load_station,
     scan_assets,
     scan_catalog_entries,
@@ -624,10 +625,23 @@ def count_uuts() -> int:
     return int(rows[0]["n"]) if rows else 0
 
 
-def uuts_from_runs(limit: int | None = None, offset: int = 0) -> list[UUTRow]:
+# What the UUT list can be sorted by. The page gives a name from here, never SQL.
+UUT_SORTS: dict[str, str] = {
+    "serial": "lower(serial)",
+    "part_number": "lower(NULLIF(part_number, ''))",
+    "lot_number": "lower(NULLIF(lot_number, ''))",
+    "runs": "runs",
+    "last_run": "last_run",
+}
+
+
+def uuts_from_runs(
+    limit: int | None = None, offset: int = 0, *, sort: tuple[str, bool] | None = None
+) -> list[UUTRow]:
     """Distinct UUTs observed in run history, newest-tested first, with per-UUT run counts.
 
-    ``limit`` / ``offset`` page the list in SQL (``None`` = every UUT).
+    ``limit`` / ``offset`` page the list in SQL (``None`` = every UUT). ``sort`` is a
+    :data:`UUT_SORTS` name and whether descending.
 
     Groups by ``uut_serial_number``; the part number and lot number are
     aggregated via ``MAX`` (expected constant per serial — taking ``MAX``
@@ -635,6 +649,10 @@ def uuts_from_runs(limit: int | None = None, offset: int = 0) -> list[UUTRow]:
     key uniquely determines the row).
     """
 
+    order = "last_run DESC NULLS LAST, serial"
+    if sort is not None:
+        direction = "DESC" if sort[1] else "ASC"
+        order = f"{UUT_SORTS[sort[0]]} {direction} NULLS LAST, {order}"
     sql = """
         SELECT
             uut_serial_number AS serial,
@@ -647,8 +665,9 @@ def uuts_from_runs(limit: int | None = None, offset: int = 0) -> list[UUTRow]:
         FROM runs
         WHERE uut_serial_number IS NOT NULL AND uut_serial_number <> ''
         GROUP BY uut_serial_number
-        ORDER BY last_run DESC NULLS LAST, serial
     """
+    # A sort names the columns above inside a function, which needs them one level down.
+    sql = f"SELECT * FROM ({sql}) ORDER BY {order} "
     if limit is not None:
         sql += f"LIMIT {int(limit)} OFFSET {int(offset)}"
     try:
@@ -1334,6 +1353,7 @@ def get_recent_runs(
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    sort: tuple[str, bool] | None = None,
 ) -> list[RunSummary]:
     """Return one page of recent runs as RunSummary rows.
 
@@ -1359,6 +1379,7 @@ def get_recent_runs(
         outcome=outcome,
         since=since,
         until=until,
+        sort=sort,
     )
 
 
@@ -1417,6 +1438,22 @@ def try_refused_runs_again() -> TryAddingAgainResult:
     """
 
     return try_adding_refused_runs_again()
+
+
+def phase_options(
+    found: Iterable[str], asked: Iterable[str] = (), project: ProjectConfig | None = None
+) -> list[str]:
+    """The phases a page offers: ``development``, the project's ``phases:``, then ``found``
+    (the phases in the saved results) and ``asked`` (what the address or file already names),
+    each once.
+
+    Raises:
+        ConfigError: ``testerkit.yaml`` does not load (only without ``project``).
+    """
+    if project is None:
+        project = load_project_file(served_project_root())
+    names = (DEVELOPMENT, *project.phases, *found, *asked)
+    return list(dict.fromkeys(name for name in names if name))
 
 
 def get_runs_filter_options() -> dict[str, list[str]]:
@@ -1756,6 +1793,7 @@ def list_all_runs(
     until: str | None = None,
     serial: str | list[str] | None = None,
     without_part: bool = False,
+    sort: tuple[str, bool] | None = None,
 ) -> list[RunSummary]:
     """List a page of runs for cross-run views (UUT history etc.).
 
@@ -1784,6 +1822,7 @@ def list_all_runs(
             until=until,
             uut_serial_number=serial,
             without_part=without_part,
+            _sort=sort,
         )
     return [_run_row_to_summary(r) for r in rows]
 

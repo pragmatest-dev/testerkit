@@ -19,7 +19,7 @@ limits from stage 5 still apply.
   plugin finds it by definition and serial at connect (``bench_psu``
   builds on ``generic_psu``); a mocked run never looks it up, so this
   chapter's mock run does not read it. ``testerkit validate`` checks the
-  file, and a test connects a stand-in driver that reports serial
+  file, and a test connects a mock driver that reports serial
   ``SIM-PSU-001`` to show the asset being found.
 - Added ``stations/bench_01.yaml`` — a specific bench, wiring driver
   class → catalog entry → mock values.

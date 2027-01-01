@@ -20,6 +20,7 @@ from testerkit.api.params import (
     ChannelRole,
     ChannelSession,
     ChannelSiteIndex,
+    ComparatorText,
     DaySince,
     DayUntil,
     EventRole,
@@ -42,10 +43,12 @@ from testerkit.api.params import (
     MaxPoints,
     OpenId,
     OpenType,
+    OutcomeText,
     PartNumbers,
     ProjectFolder,
     RunId,
     SessionsCursor,
+    StepsActionText,
 )
 
 
@@ -553,7 +556,7 @@ def input_set_values(
         ),
     ] = None,
     measurement_outcome: Annotated[
-        str | None, Field(description="Only readings with this result, such as `failed`.")
+        OutcomeText | None, Field(description="Only readings with this result.")
     ] = None,
     limit_low: Annotated[
         float | None,
@@ -569,7 +572,8 @@ def input_set_values(
         float | None, Field(description="Only readings that were judged with this upper limit.")
     ] = None,
     limit_comparator: Annotated[
-        str | None, Field(description="Only readings that were judged with this comparator.")
+        ComparatorText | None,
+        Field(description="Only readings that were judged with this comparator."),
     ] = None,
     cell: Annotated[
         dict[str, Any] | None,
@@ -632,7 +636,7 @@ def input_set_values(
 def steps(
     run_id: RunId,
     action: Annotated[
-        str,
+        StepsActionText,
         Field(
             description=(
                 "`list` for the steps in order, `tree` for the steps below the ones they belong to."

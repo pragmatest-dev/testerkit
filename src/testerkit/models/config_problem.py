@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from http import HTTPStatus
@@ -10,8 +10,9 @@ from pathlib import Path
 from typing import Any, Generic, TypeVar
 
 from pydantic import BaseModel, Field, ValidationError
+from pydantic_core import ErrorDetails
 
-from testerkit.config_errors import ConfigError, ImpossibleValue
+from testerkit.config_errors import ConfigError, ImpossibleValue, raise_all
 from testerkit.data.index_wait import IndexNotReadyError
 
 _T = TypeVar("_T")
@@ -19,13 +20,23 @@ _T = TypeVar("_T")
 _UNION_BRANCHES = frozenset({"FixtureConnection", "FixtureConnectionOverride"})
 
 
-def config_error_from_validation(exc: ValidationError, path: Path | None) -> ConfigError:
+def config_error_from_validation(
+    exc: ValidationError, path: Path | None, data: object = None
+) -> ConfigError:
     """The ``ConfigError`` for a schema error in *path* (``None``: not from a file): file,
     field and message.
 
     A ``ConfigError`` raised inside a model validator reaches here wrapped in
-    the ``ValidationError``; it is unwrapped and given the file and field.
+    the ``ValidationError``; it is unwrapped and given the file and field. Its ``listed``
+    holds every problem; *data* is what was checked.
     """
+    listed = tuple(config_errors_from_validation(exc, path, data))
+    found = _first_error(exc, path)
+    found.listed = listed
+    return found
+
+
+def _first_error(exc: ValidationError, path: Path | None) -> ConfigError:
     errors = exc.errors()
     impossible: dict[tuple[str | None, str], ImpossibleValue] = {}
     for error in errors:
@@ -48,31 +59,115 @@ def config_error_from_validation(exc: ValidationError, path: Path | None) -> Con
     for error in errors:
         inner = error.get("ctx", {}).get("error")
         if isinstance(inner, ConfigError):
-            if inner.file is not None:
-                return inner  # already located in another file: its own field is the field
-            loc = ".".join(str(part) for part in error["loc"]) or None
-            return ConfigError(
-                problem=inner.problem,
-                file=path,
-                line=inner.line,
-                field=_located(loc, inner.field, error.get("input")),
-                fix=inner.fix,
-            )
-    first = errors[0]
-    more = len(errors) - 1
-    given = first.get("input")
-    if first["type"] == "string_type" and isinstance(given, (int, float)):
+            return _at(inner, error, path)
+    return _schema_error(errors[0], path, more=len(errors) - 1)
+
+
+def config_errors_from_validation(
+    exc: ValidationError, path: Path | None, data: object = None
+) -> list[ConfigError]:
+    """Every problem of a schema error in *path*, one ``ConfigError`` each, as ``validate``
+    lists them; :func:`config_error_from_validation` gives the one that stops a load.
+    *data* is what was checked."""
+    found: dict[tuple[Path | None, str | None, str], ConfigError] = {}
+    for error in distinct_errors(exc.errors(), data):
+        inner = error.get("ctx", {}).get("error")
+        if isinstance(inner, ConfigError):
+            made = [_at(one, error, path) for one in inner.listed or (inner, *inner.also)]
+        else:
+            made = [_schema_error(error, path)]
+        for one in made:
+            found.setdefault((one.file, one.field, one.problem), one)
+    return list(found.values())
+
+
+def distinct_errors(errors: Sequence[ErrorDetails], data: object = None) -> list[ErrorDetails]:
+    """*errors* of *data*, one for each key that has a wrong type.
+
+    A value that may have one of several types has an error for each type: one of them
+    stands for the key.
+    """
+
+    def is_type_error(error: ErrorDetails) -> bool:
+        return error["type"].endswith("_type") or error["type"] == "literal_error"
+
+    said = {
+        _key_path(e, data) for e in errors if isinstance(e.get("ctx", {}).get("error"), ConfigError)
+    }
+    kept: list[ErrorDetails] = []
+    for error in errors:
+        if is_type_error(error):
+            key = _key_path(error, data)
+            if key in said:
+                continue
+            said.add(key)
+        kept.append(error)
+    return kept
+
+
+def _key_path(error: ErrorDetails, data: object) -> tuple[int | str, ...]:
+    """The keys of *data* that lead to the value of *error*: its place without the name of
+    the type that was tried, which Pydantic puts behind them."""
+    loc = tuple(error["loc"])
+    here = data
+    for index, part in enumerate(loc):
+        if isinstance(here, Mapping) and part in here:
+            here = here[part]
+        elif isinstance(here, list) and isinstance(part, int) and part < len(here):
+            here = here[part]
+        elif data is not None and index == len(loc) - 1 and here == error.get("input"):
+            return loc[:index]
+        else:
+            break
+    return loc
+
+
+def check_beside(
+    data: Any, handler: Callable[[Any], _T], refused: list[ConfigError], rest: Any
+) -> _T:
+    """For a validator that refuses keys: check *data* with *handler*, or, when keys are
+    *refused*, raise for them together with every other problem of *rest*, the data without
+    them. Nothing is built from *rest*."""
+    if not refused:
+        return handler(data)
+    try:
+        handler(rest)
+    except ValidationError as exc:
+        refused = [*refused, *config_errors_from_validation(exc, None, rest)]
+    raise_all(refused)
+    raise AssertionError("unreachable")
+
+
+def _at(inner: ConfigError, error: ErrorDetails, path: Path | None) -> ConfigError:
+    """*inner*, raised by a validator, naming the file and the place Pydantic checked."""
+    if inner.file is not None:
+        return inner  # already located in another file: its own field is the field
+    loc = ".".join(str(p) for p in error["loc"] if p not in _UNION_BRANCHES) or None
+    kind = type(inner) if isinstance(inner, ImpossibleValue) else ConfigError
+    return kind(
+        problem=inner.problem,
+        file=path,
+        line=inner.line,
+        field=_located(loc, inner.field, error.get("input")),
+        fix=inner.fix,
+    )
+
+
+def _schema_error(error: ErrorDetails, path: Path | None, *, more: int = 0) -> ConfigError:
+    """An error of Pydantic's own, with *more* others behind it."""
+    given = error.get("input")
+    if error["type"] == "string_type" and isinstance(given, (int, float)):
         return ConfigError(
             problem="this is read as a number, and a text goes here"
             + (f" (and {more} more)" if more else ""),
             file=path,
-            field=".".join(str(part) for part in first["loc"] if part != "[key]") or None,
+            field=".".join(str(part) for part in error["loc"] if part != "[key]") or None,
             fix="put it in quotes, exactly as you wrote it",
         )
     # Pydantic opens a validator's own message with "Value error, ", which says nothing.
-    said = first["msg"].removeprefix("Value error, ")
+    said = error["msg"].removeprefix("Value error, ")
     problem = said + (f" (and {more} more)" if more else "")
-    field = ".".join(str(part) for part in first["loc"]) or None
+    field = ".".join(str(part) for part in error["loc"]) or None
     return ConfigError(problem=problem, file=path, field=field)
 
 

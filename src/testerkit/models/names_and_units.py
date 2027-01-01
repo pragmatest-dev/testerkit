@@ -19,7 +19,7 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, BaseModel, Field, ValidationError, model_validator
 
-from testerkit.config_errors import ConfigError, did_you_mean, warn_of_file
+from testerkit.config_errors import ConfigError, did_you_mean, raise_all, warn_of_file
 from testerkit.models.config_problem import config_error_from_validation
 from testerkit.utils import pending
 
@@ -214,31 +214,47 @@ def merge_names_and_units(
         return ConfigError(file=file, field=field, problem=problem, fix=fix)
 
     merged_units = dict(shipped.units)
+    found: list[ConfigError] = []
     for symbol, unit in units.items():
         field = f"units.{symbol}"
         if symbol in shipped.units:
-            raise error(field, f"{symbol!r} is already a shipped unit", "remove it from `units:`")
+            found.append(
+                error(field, f"{symbol!r} is already a shipped unit", "remove it from `units:`")
+            )
+            continue
         try:
             resolve_unit(symbol, shipped)
         except ConfigError:
             pass
         else:
-            raise error(
-                field,
-                f"{symbol!r} reads as an SI prefix on a shipped unit",
-                "choose a symbol that is not prefix + shipped unit",
+            found.append(
+                error(
+                    field,
+                    f"{symbol!r} reads as an SI prefix on a shipped unit",
+                    "choose a symbol that is not prefix + shipped unit",
+                )
             )
+            continue
         if unit.quantity not in shipped.quantities:
-            raise error(
-                f"{field}.quantity",
-                f"unknown quantity {unit.quantity!r}",
-                f"use one of: {', '.join(shipped.quantities)}",
+            found.append(
+                error(
+                    f"{field}.quantity",
+                    f"unknown quantity {unit.quantity!r}",
+                    f"use one of: {', '.join(shipped.quantities)}",
+                )
             )
+            continue
         if unit.si_prefix:
-            raise error(
-                f"{field}.si_prefix", "a project unit takes no SI prefixes", "remove `si_prefix:`"
+            found.append(
+                error(
+                    f"{field}.si_prefix",
+                    "a project unit takes no SI prefixes",
+                    "remove `si_prefix:`",
+                )
             )
+            continue
         merged_units[symbol] = unit
+    raise_all(found)
 
     return NamesAndUnits(
         quantities=shipped.quantities,

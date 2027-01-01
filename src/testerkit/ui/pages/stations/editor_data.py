@@ -316,7 +316,7 @@ class Editor(FileEditor):
             else:
                 entry.pop("mock", None)
 
-        said = f"{role} is always simulated" if on else f"{role} is used for real"
+        said = f"{role} is always mocked" if on else f"{role} is used for real"
         stated = as_map(self.own.get("instruments"))
         own = as_map(stated.get(role))
         base = self.station.base_roles.get(role)

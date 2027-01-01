@@ -69,11 +69,13 @@ from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data._json_numbers import SPELLED, Number
+from testerkit.data.models import Outcome
 from testerkit.data.old_names import upgrade_run_table
 from testerkit.data.run_counts import counts_sql
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
 from testerkit.models.config_problem import RequestNotValidResponse
+from testerkit.models.enums import Comparator, one_of
 
 # A read-model column's declared type: either a scalar BigQuery type name
 # (e.g. "STRING", "INTEGER" — every column so far), or — for a nested
@@ -1578,8 +1580,8 @@ class InputSetValuesRequest(InputSetCellsRequest):
     include: list[FieldRef] | None = Field(
         default=None, description="Inputs and outputs that are added to each reading."
     )
-    measurement_outcome: str | None = Field(
-        default=None, description="Only readings with this result, such as `failed`."
+    measurement_outcome: Annotated[str, one_of(Outcome)] | None = Field(
+        default=None, description="Only readings with this result."
     )
     limit_low: float | None = Field(
         default=None,
@@ -1591,7 +1593,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
     limit_high: float | None = Field(
         default=None, description="Only readings that were judged with this upper limit."
     )
-    limit_comparator: str | None = Field(
+    limit_comparator: Annotated[str, one_of(Comparator)] | None = Field(
         default=None, description="Only readings that were judged with this comparator."
     )
     cell: InputSetCell | None = Field(

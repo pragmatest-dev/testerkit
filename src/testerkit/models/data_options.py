@@ -18,11 +18,13 @@ by scope (store or session) and by *who can change them*:
 from __future__ import annotations
 
 import os
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Self, TypeVar
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, ModelWrapValidatorHandler, model_validator
 
 from testerkit.config_errors import ConfigError, refuse_old_durations
+from testerkit.models.config_problem import check_beside
 
 # A run with no events for this long is force-closed by the runs daemon's orphan
 # sweep. A session outlives its runs, so a session's idle lease must never be
@@ -49,6 +51,23 @@ def resolve_orphan_timeout() -> float:
         return RUN_ORPHAN_TIMEOUT_SECONDS
 
 
+_M = TypeVar("_M")
+
+
+def _refuse_old_durations(
+    data: Any,
+    handler: ModelWrapValidatorHandler[_M],
+    renamed: Mapping[str, tuple[str, float]],
+) -> _M:
+    """:func:`refuse_old_durations` in a validator that says the other problems too."""
+    try:
+        refuse_old_durations(data, renamed)
+    except ConfigError as exc:
+        rest = {key: value for key, value in data.items() if key not in renamed}
+        return check_beside(data, handler, [exc, *exc.also], rest)
+    return handler(data)
+
+
 class ChannelOptions(BaseModel):
     """Channel-store data options (settable in ``testerkit.yaml`` under ``channels:``).
 
@@ -59,18 +78,18 @@ class ChannelOptions(BaseModel):
 
     model_config = {"extra": "forbid", "frozen": True}
 
-    @model_validator(mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def _old_keys(cls, data: Any) -> Any:
-        refuse_old_durations(
+    def _old_keys(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        return _refuse_old_durations(
             data,
+            handler,
             {
                 "sink_flush_interval": ("sink_flush_interval_seconds", 1),
                 "writer_flush_interval": ("writer_flush_interval_seconds", 1),
                 "push_max_wait": ("push_max_wait_seconds", 1),
             },
         )
-        return data
 
     sink_flush_rows: int = Field(
         default=1000,
@@ -209,11 +228,11 @@ class StreamTuning(BaseModel):
 
     model_config = {"extra": "forbid", "frozen": True}
 
-    @model_validator(mode="before")
+    @model_validator(mode="wrap")
     @classmethod
-    def _old_keys(cls, data: Any) -> Any:
-        refuse_old_durations(data, {"checkpoint_cadence": ("checkpoint_interval_seconds", 1)})
-        return data
+    def _old_keys(cls, data: Any, handler: ModelWrapValidatorHandler[Self]) -> Self:
+        renamed = {"checkpoint_cadence": ("checkpoint_interval_seconds", 1.0)}
+        return _refuse_old_durations(data, handler, renamed)
 
     checkpoint_interval_seconds: float | None = Field(
         default=None,

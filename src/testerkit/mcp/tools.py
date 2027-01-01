@@ -43,7 +43,16 @@ from testerkit.api.config_lists import (
     profile_detail,
 )
 from testerkit.api.models import LaunchRequest, PromptAnswerRequest
-from testerkit.api.params import IsoTime
+from testerkit.api.params import (
+    ENTITY_TYPES,
+    OPEN_PAGES,
+    PROJECT_ACTIONS,
+    SAVEABLE_TYPES,
+    IsoTime,
+    MetricsAction,
+    RunsAction,
+    StepsAction,
+)
 from testerkit.api.prompts.service import (
     PromptRefused,
     answer_prompt,
@@ -282,19 +291,8 @@ def testerkit_tool(
         version: With ``save`` over an existing file: the ``version`` that ``get`` returned.
         preview: With ``save``: return the diff and write nothing.
     """
-    valid_actions = [
-        "init",
-        "list",
-        "get",
-        "save",
-        "read",
-        "new",
-        "validate",
-        "lookup_enum",
-        "enum_reference",
-    ]
-    if action not in valid_actions:
-        return problem(400, f"Unknown action '{action}'. Valid: {valid_actions}")
+    if action not in PROJECT_ACTIONS:
+        return problem(400, f"Unknown action '{action}'. Valid: {list(PROJECT_ACTIONS)}")
 
     if action == "lookup_enum":
         return _lookup_enum(id or path or "")
@@ -479,28 +477,6 @@ def _init_project(
 # =============================================================================
 # List entities
 # =============================================================================
-
-ENTITY_TYPES = [
-    "station",
-    "part",
-    "sequence",
-    "fixture",
-    "instrument",
-    "asset",
-    "profile",
-    "run",
-]
-# Everything except "run" (read-only test results) can be saved.
-SAVEABLE_TYPES = [
-    "station",
-    "part",
-    "sequence",
-    "fixture",
-    "instrument",
-    "asset",
-    "profile",
-    "test",
-]
 
 
 def _request_not_valid(exc: ValidationError) -> dict[str, Any]:
@@ -1617,12 +1593,7 @@ def open_tool(
     """Get URL to open entity in browser UI: at *base_url*, else at the running
     ``testerkit serve`` of the entity's project, else at the default address. An entity the
     project does not have is "not found"; a definition with a problem gets its address."""
-    routes = {
-        "part": f"/parts/{id}",
-        "station": f"/stations/{id}",
-        "run": f"/results/{id}",
-        "fixture": f"/fixtures/{id}",
-    }
+    routes = {kind: f"/{page}/{id}" for kind, page in OPEN_PAGES.items()}
 
     if entity_type not in routes:
         return problem(400, f"Unknown type '{entity_type}'. Valid: {list(routes.keys())}")
@@ -2370,7 +2341,7 @@ def files_tool(
 
 def steps_tool(
     run_id: str,
-    action: Literal["list", "tree"] = "list",
+    action: StepsAction = "list",
     project: str | None = None,
     include_incomplete: bool = False,
     *,
@@ -2385,8 +2356,9 @@ def steps_tool(
         project: Project root path.
         include_incomplete: Also return the steps that are running or have not started.
     """
-    if action not in ("list", "tree"):
-        return problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']")
+    if action not in get_args(StepsAction):
+        valid = list(get_args(StepsAction))
+        return problem(400, f"Unknown action '{action}'. Valid: {valid}")
 
     from testerkit.api.schemas import load_run_steps
 
@@ -2406,7 +2378,7 @@ def steps_tool(
 
 
 def runs_tool(
-    action: Literal["list", "get", "refused"] = "list",
+    action: RunsAction = "list",
     run_id: str | None = None,
     limit: int = 50,
     project: str | None = None,
@@ -2582,16 +2554,6 @@ def schema_tool(yaml_type: str | None = None) -> dict[str, Any]:
 # Tool 10: testerkit_metrics — manufacturing-test analytics
 # ---------------------------------------------------------------------------
 
-MetricsAction = Literal["yield", "pareto", "ppk", "trend", "retest", "time_loss"]
-_METRICS_ACTIONS: tuple[MetricsAction, ...] = (
-    "yield",
-    "pareto",
-    "ppk",
-    "trend",
-    "retest",
-    "time_loss",
-)
-
 
 def metrics_tool(
     action: str,
@@ -2637,8 +2599,9 @@ def metrics_tool(
     """
     if new := METRICS_ACTIONS.get(action):
         return problem(400, f"action '{action}' is now '{new}'")
-    if action not in _METRICS_ACTIONS:
-        return problem(400, f"Unknown action '{action}'. Valid: {list(_METRICS_ACTIONS)}")
+    if action not in get_args(MetricsAction):
+        valid = list(get_args(MetricsAction))
+        return problem(400, f"Unknown action '{action}'. Valid: {valid}")
 
     from testerkit.analysis.measurements_query import MeasurementsQuery
 

@@ -1584,6 +1584,11 @@ ALL_EVENTS = (
     | PROMPT_EVENTS
 )
 
+# What an event filter accepts.
+EVENT_TYPE_NAMES: tuple[str, ...] = tuple(
+    sorted(cls.model_fields["event_type"].default for cls in ALL_EVENTS)
+)
+
 # Discriminated union type for deserialization
 Event = Annotated[
     SessionStarted

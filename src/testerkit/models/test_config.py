@@ -30,6 +30,7 @@ from testerkit.config_errors import (
     ConfigError,
     EmptyRoute,
     ImpossibleValue,
+    raise_all,
     refuse_old_durations,
 )
 from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
@@ -585,13 +586,13 @@ def _reject_old_fixture_keys(data: Any, replacements: dict[str, str]) -> None:
     """Raise a ``ConfigError`` naming the new key for each retired key in *data*."""
     if not isinstance(data, dict):
         return
-    for old, new in replacements.items():
-        if old in data:
-            raise ConfigError(
-                field=old,
-                problem=f"`{old}` is no longer a key here",
-                fix=f"use {new}",
-            )
+    raise_all(
+        [
+            ConfigError(field=old, problem=f"`{old}` is no longer a key here", fix=f"use {new}")
+            for old, new in replacements.items()
+            if old in data
+        ]
+    )
 
 
 def _reject_connection_names(connections: Any, where: str) -> None:

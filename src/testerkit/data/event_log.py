@@ -6,12 +6,17 @@ with ChannelStore's ``_ChannelWriter``.
 
 Subscribers are dispatched immediately on emit; IPC writes are batched.
 
-Storage: ``results/events/{date}/{session_id}-{pid}[_{segment}].arrow``
+Storage: ``results/events/{date}/{session_id}-{writer8}_{n}.arrow``, where ``writer8`` is the
+first 8 characters of the writer's key and ``n`` counts that writer's files from 0. A file
+ends when its log closes, when a write releases it, before the first write after the UTC
+date changes, and at 10,000 rows. Its header holds the writing process.
 """
 
 from __future__ import annotations
 
+import contextlib
 import itertools
+import logging
 import os
 import re
 import threading
@@ -23,8 +28,11 @@ from uuid import UUID, uuid4
 
 import psutil
 import pyarrow as pa
+import pyarrow.ipc as ipc
+from pydantic import AwareDatetime, BaseModel, StrictInt, field_serializer
 
 from testerkit.config_errors import warn
+from testerkit.data._append_file import AppendWriter, open_exclusive, read_append, utc_today
 from testerkit.data._daemon_lifecycle import _pid_alive
 from testerkit.data._event_filters import event_matches_role
 from testerkit.data._event_json import read_event_json, write_event_json
@@ -43,6 +51,8 @@ from testerkit.data.events import (
 from testerkit.data.old_names import check_event_type, upgrade_event_table
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.execution.step_timeout import held_step_timeout
+
+logger = logging.getLogger(__name__)
 
 # Event WAL IPC storage-ENVELOPE version — the first of events' two coordinates
 # (the second is the payload catalog, ``EVENT_CATALOG_VERSION`` in events.py).
@@ -106,7 +116,53 @@ _RETIRED_COLUMNS = frozenset(
 # The columns that place an event in its writer's order; files from 0.1 have neither.
 _ORDER_COLUMNS = frozenset({"writer_key", "event_offset"})
 
-# ``{session_id}-{pid}.arrow``, and ``..._0001.arrow`` for each later segment.
+# The header entry of an event file that names the process writing it, as JSON. A file
+# without it was written by 0.7, which put the process id in the file's name.
+PROCESS_KEY = b"testerkit.process"
+
+
+class WritingProcess(BaseModel):
+    """The value of the :data:`PROCESS_KEY` header entry."""
+
+    pid: StrictInt
+    started_at: AwareDatetime
+
+    @field_serializer("started_at")
+    def _utc_text(self, value: datetime) -> str:
+        return value.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def _process_header() -> dict[bytes, bytes]:
+    """The header entry for a file this process creates."""
+    started = datetime.fromtimestamp(psutil.Process().create_time(), UTC)
+    process = WritingProcess(pid=os.getpid(), started_at=started)
+    return {PROCESS_KEY: process.model_dump_json().encode()}
+
+
+# Files whose process entry could not be read and was reported, so each is reported once.
+_reported_processes: set[Path] = set()
+
+
+def _header_process(schema: pa.Schema, path: Path) -> WritingProcess | None:
+    """The writing process in the header of the event file ``path``; ``None`` for a file
+    without the entry.
+
+    Raises:
+        ValueError: the entry is there and cannot be read; logged once for each file.
+    """
+    raw = (schema.metadata or {}).get(PROCESS_KEY)
+    if raw is None:
+        return None
+    try:
+        return WritingProcess.model_validate_json(raw)
+    except ValueError as exc:
+        if path not in _reported_processes:
+            _reported_processes.add(path)
+            logger.warning("Unreadable writing process in the header of %s: %s", path, exc)
+        raise
+
+
+# A 0.7 name: ``{session_id}-{pid}.arrow``, and ``..._0001.arrow`` for each later segment.
 _EVENT_FILE_STEM = re.compile(r"(?P<stem>.+-(?P<pid>\d+?))(?:_(?P<segment>\d{4,}))?")
 
 
@@ -121,6 +177,8 @@ def read_event_file(path: Path) -> tuple[pa.Table | None, bool]:
     table, complete = read_ipc_salvaging(path)
     if table is None:
         return None, complete
+    with contextlib.suppress(ValueError):
+        _header_process(table.schema, path)  # reported; the rows are read all the same
     try:
         table = upgrade_event_table(table)
         names = set(table.schema.names)
@@ -146,67 +204,113 @@ def _is_event_column(column: pa.Field) -> bool:
 
 
 def event_file_may_be_written(path: Path) -> bool:
-    """Whether the writer of the event file ``path`` may still add to it: the process its
-    name carries is running, is not a later one given the same id, and has not started a
-    later segment."""
+    """Whether the writer of the event file ``path`` may still add to it.
+
+    Not when the file ended with its end marker, or when its writer has a later file.
+    Otherwise while the process its header names is running and is not a later one given
+    the same id. For a 0.7 file the name carries the process id, and a writer that has
+    started a later segment has moved on.
+    With a process entry that cannot be read, a file without its end marker may be written:
+    that costs another look, where the other answer could lose events. No id is guessed from
+    the name.
+    """
+    found = read_append(path)
+    if found is not None:
+        try:
+            process = _header_process(found.schema, path)
+        except ValueError:
+            return not found.closed and not _has_later_file(path)
+        if process is not None:
+            return (
+                not found.closed and not _has_later_file(path) and _may_be_writer(process.pid, path)
+            )
     match = _EVENT_FILE_STEM.fullmatch(path.stem)
-    if match is None or not _pid_alive(int(match["pid"])):
+    if match is None or not _may_be_writer(int(match["pid"]), path):
+        return False
+    later = int(match["segment"] or 0) + 1
+    return not path.with_name(f"{match['stem']}_{later:04d}.arrow").exists()
+
+
+def _has_later_file(path: Path) -> bool:
+    """Whether the writer of ``path``, a ``{stem}_{n}.arrow`` file, has started the next one,
+    in this date folder or a later one."""
+    stem, _, number = path.stem.rpartition("_")
+    if not stem or not number.isdigit():
+        return False
+    return any(path.parent.parent.glob(f"*/{stem}_{int(number) + 1}.arrow"))
+
+
+def _may_be_writer(pid: int, path: Path) -> bool:
+    """Whether the process ``pid`` is running and can be the one that wrote ``path``."""
+    if not _pid_alive(pid):
         return False
     try:
         # A writer starts before it writes: a process younger than the file is another one.
-        if psutil.Process(int(match["pid"])).create_time() > path.stat().st_mtime:
-            return False
+        return psutil.Process(pid).create_time() <= path.stat().st_mtime
     except (psutil.Error, OSError):
-        pass  # not known: take the process for the writer
-    later = int(match["segment"] or 0) + 1
-    return not path.with_name(f"{match['stem']}_{later:04d}.arrow").exists()
+        return True  # not known: take the process for the writer
 
 
 _DEFAULT_MAX_ROWS_PER_SEGMENT = 10_000
 
 
 class _EventIPCWriter(BufferedIPCWriter):
-    """IPC writer with segment rotation and an optional post-flush callback.
+    """IPC writer of one EventLog, with an optional post-flush callback.
 
-    Rotation: when a flush brings the cumulative row count for the current
-    segment to or above ``max_rows_per_segment``, the stream is closed
-    (writing a valid Arrow EOS) and the next flush opens a new segment file.
-    Crash loss is bounded to at most ``max_rows_per_segment + flush_threshold - 1``
-    rows (one flush batch beyond the threshold before rotation triggers).
-
-    Each process keeps its own writer (path includes PID) so concurrent
-    orchestrator + worker processes never clobber each other's streams.
+    Its files are ``{log_dir}/{date}/{stem}_{n}.arrow``, each created exclusively. A new one
+    starts after the current one is released, at the UTC date change, and after a flush that
+    brings it to ``max_rows_per_segment`` rows, which bounds what is read again when a file
+    changes.
     """
 
     def __init__(
         self,
-        path: Path,
+        log_dir: Path,
+        stem: str,
         schema: pa.Schema,
         flush_threshold: int = 50,
         max_rows_per_segment: int = _DEFAULT_MAX_ROWS_PER_SEGMENT,
         on_flush: Callable[[pa.RecordBatch], None] | None = None,
     ) -> None:
-        super().__init__(path, schema, flush_threshold=flush_threshold)
+        super().__init__(log_dir, schema, flush_threshold=flush_threshold)
         self._written = 0  # rows of the buffer already in the file
         self._on_flush_cb = on_flush
-        self._path_template = path
+        self._log_dir = log_dir
+        self._stem = stem
         self._segment = 0
+        self._date = utc_today()
         self._closed_paths: list[Path] = []
         self._max_rows_per_segment = max_rows_per_segment
         self._segment_rows = 0
 
     @property
     def path(self) -> Path:
-        """Current segment path."""
-        if self._segment == 0:
-            return self._path_template
-        stem = self._path_template.stem
-        return self._path_template.with_name(f"{stem}_{self._segment:04d}.arrow")
+        """The current file, or the next one to be written once it was released."""
+        return self._log_dir / self._date / f"{self._stem}_{self._segment}.arrow"
 
     @property
     def all_paths(self) -> list[Path]:
-        """Closed segment paths (each has a valid Arrow EOS and is fully readable)."""
+        """Released files (each has a valid Arrow EOS and is fully readable)."""
         return list(self._closed_paths)
+
+    def _ensure_writer(self) -> ipc.RecordBatchStreamWriter | AppendWriter:
+        if self._closed:
+            raise ValueError(f"the writer for {self.path} is closed")
+        today = utc_today()
+        if today > self._date:  # never back: a clock set back keeps the newest folder
+            self._end_segment()
+            self._date = today
+        if self._writer is None:
+            metadata = {**(self._schema.metadata or {}), **_process_header()}
+            schema = self._schema.with_metadata(metadata)
+            while self._writer is None:
+                try:
+                    self._writer = open_exclusive(self.path, schema)
+                except FileExistsError:
+                    if not self.path.exists():
+                        raise  # not the file's name: a file where the folder should be
+                    self._segment += 1  # taken: asking again for it would never end
+        return self._writer
 
     @held_step_timeout()
     def write_buffered(self) -> None:
@@ -245,13 +349,13 @@ class _EventIPCWriter(BufferedIPCWriter):
                 self._on_flush_cb(batch)
             except Exception as exc:
                 warn(f"on_flush callback failed: {exc}", stacklevel=2)
-        # Rotate when the current segment hits the row limit.
+        # Rotate when the current file hits the row limit.
         self._segment_rows += batch.num_rows
         if self._max_rows_per_segment > 0 and self._segment_rows >= self._max_rows_per_segment:
             self._end_segment()
 
     def _end_segment(self) -> None:
-        """Close the current segment file; the next flush opens the next one (lock held)."""
+        """Release the current file; the next write opens the next one (lock held)."""
         self._segment_rows = 0
         path = self.path
         if self._close_stream():
@@ -314,10 +418,9 @@ class EventSubscriber:
 class EventLog:
     """Buffers events, flushes as batched Arrow IPC writes.
 
-    Files are date-partitioned and scoped to the writing process:
-    ``{date}/{session_id}-{pid}.arrow``. Each process gets its own file,
+    Files are date-partitioned and scoped to the writer:
+    ``{date}/{session_id}-{writer8}_{n}.arrow``. Each writer creates its own files,
     so concurrent orchestrator + worker processes never clobber each other.
-    Large sessions rotate into numbered segments to bound crash loss.
     """
 
     def __init__(
@@ -333,11 +436,12 @@ class EventLog:
         self._on_emit = on_emit
         self._on_flush = on_flush
         # UTC date dir — disk is canonical UTC; only UIs localize.
-        date_dir = self.log_dir / datetime.now(UTC).date().isoformat()
-        date_dir.mkdir(parents=True, exist_ok=True)
+        (self.log_dir / utc_today()).mkdir(parents=True, exist_ok=True)
+        self._writer_key = str(uuid4())
         self._ipc = _EventIPCWriter(
-            path=date_dir / f"{session_id}-{os.getpid()}.arrow",
-            schema=_IPC_SCHEMA,
+            log_dir,
+            f"{session_id}-{self._writer_key[:8]}",
+            _IPC_SCHEMA,
             flush_threshold=flush_threshold,
             on_flush=on_flush,
         )
@@ -351,7 +455,6 @@ class EventLog:
         # rows reach the file in offset order, and a row that fails to build
         # never takes an offset. The forwarder's cursor and the server's
         # per-writer high-water mark both rely on that order.
-        self._writer_key = str(uuid4())
         self._offset_counter = itertools.count()
         self._append_lock = threading.Lock()
         # Item 1d: events no longer own a ref dir. Pre-Position-2 events
@@ -382,7 +485,7 @@ class EventLog:
     def emit_and_release(self, event: EventBase) -> None:
         """:meth:`emit`, with the event written and the file closed before returning.
 
-        This writer is kept: a later emit opens the next segment with the same
+        This writer is kept: a later emit opens its next file with the same
         ``writer_key`` and the next ``event_offset``.
         """
         self._emit(event, release_file=True)
@@ -471,8 +574,8 @@ class EventLog:
         check_event_type(event_type)
         events: list[dict] = []
 
-        # Read all closed segments (each has a valid Arrow EOS) plus the
-        # current (possibly still-open) segment.
+        # Read all released files (each has a valid Arrow EOS) plus the
+        # current (possibly still-open) one.
         seg_paths = self._ipc.all_paths + [self._ipc.path]
         seen: set[str] = set()
         for seg_path in seg_paths:

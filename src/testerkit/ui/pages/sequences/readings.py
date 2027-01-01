@@ -12,7 +12,9 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from testerkit.analysis.measurement_facets import FieldRef, FilterSet
 from testerkit.analysis.measurements_query import MeasurementsQuery
+from testerkit.analysis.runs_query import RunsQuery
 from testerkit.config_errors import ConfigError
+from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data._sql_helpers import has_wildcard
 from testerkit.execution.limits import limit_in_unit
 from testerkit.models.bounds import COMPARATOR_CHECKS
@@ -71,6 +73,15 @@ class Judged(BaseModel):
     not drawn or judged."""
     other_units: list[str] = []
     """The units those were recorded in."""
+
+
+def past_phases() -> list[str]:
+    """The phases of the saved runs; none when they cannot be read."""
+    try:
+        with RunsQuery() as q:
+            return q.distinct_filter_values()["test_phase"]
+    except (OSError, ValueError, RuntimeError, FlightQueryError):
+        return []
 
 
 def past_readings(step: str, sequence_id: str, names: Collection[str]) -> dict[str, History]:
