@@ -10,8 +10,12 @@ from __future__ import annotations
 
 import errno
 import json
+import logging
+import os
 import re
 import shutil
+import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -25,6 +29,7 @@ from testerkit.data.channels import index as index_module
 from testerkit.data.channels.index import ChannelIndex
 from testerkit.data.channels.models import ChannelDescriptor
 from testerkit.data.channels.store import ChannelStore
+from testerkit.data.index_wait import IndexNotReadyError
 
 # Every folder here holds a garbage and a torn segment, which each ingest names.
 pytestmark = pytest.mark.filterwarnings("ignore:Channel segment")
@@ -366,7 +371,7 @@ def test_a_missing_file_is_left_out(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("code", [errno.EACCES, errno.EIO, errno.EMFILE])
-def test_a_file_the_system_cannot_read_ends_the_scan(
+def test_a_file_the_system_cannot_read_is_passed_and_tried_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
 ) -> None:
     files = _channel_files(tmp_path)
@@ -382,18 +387,60 @@ def test_a_file_the_system_cannot_read_ends_the_scan(
 
     index = _open(channels_dir)
     try:
-        assert index._index_db is not None
         with monkeypatch.context() as patched:
             patched.setattr(pa, "OSFile", refuse)
-            with pytest.raises(OSError, match="refused"):
-                index._scan_disk()
-        assert index_module._index_epoch.get_scan_watermark(index._index_db) is None
-        before = {row[0] for row in _contents(index)["ledger"]}
-        assert before and str(locked) not in before  # the files before it are indexed
+            index._scan_disk()
+        assert index.build.status.built
+        assert str(locked) in index.build.status.unreadable
+        read = {row[0] for row in _contents(index)["ledger"]}
+        assert read == {row[0] for row in good["ledger"]} - {str(locked)}
         index._scan_disk()
+        assert index.build.status.unreadable == ""
         assert sorted(_contents(index)["ledger"]) == good["ledger"]
         assert len(_contents(index)["rows"]) == len(good["rows"])
     finally:
+        index.close()
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="needs a file its owner cannot read"
+)
+def test_an_unreadable_file_in_an_old_folder_holds_the_watermark_not_the_scan(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    files = _channel_files(tmp_path)
+    today = files[0].parent
+    old = today.with_name((datetime.now(UTC).date() - timedelta(days=3)).isoformat())
+    old.mkdir()
+    locked = next(f for f in files if f.stem.startswith("trace_"))
+    locked = locked.rename(old / locked.name)
+    locked.chmod(0)
+    index = _open(tmp_path / "channels")
+    try:
+        assert index._index_db is not None
+        with caplog.at_level(logging.WARNING, logger=index_module.__name__):
+            index._scan_disk()
+            index._scan_disk()
+        named = [r.getMessage() for r in caplog.records if str(locked) in r.getMessage()]
+        assert len(named) == 2
+        assert "Permission denied" in named[0]
+        later = {str(f) for f in today.glob("*.arrow") if not f.name.startswith(("bad_", "torn_"))}
+        assert later == {row[0] for row in _contents(index)["ledger"]}
+        assert index_module._index_epoch.get_scan_watermark(index._index_db) == old.name
+        status = index.build.status
+        assert status.built
+        assert str(locked) in status.unreadable and "Permission denied" in status.unreadable
+        message = str(IndexNotReadyError("channels", status._replace(built=False)))
+        assert str(locked) in message and "permissions" in message
+        assert "service stop" not in message
+
+        locked.chmod(0o644)
+        index._scan_disk()
+        assert index.build.status.unreadable == ""
+        assert str(locked) in {row[0] for row in _contents(index)["ledger"]}
+        assert index_module._index_epoch.get_scan_watermark(index._index_db) == today.name
+    finally:
+        locked.chmod(0o644)
         index.close()
 
 

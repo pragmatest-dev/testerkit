@@ -21,6 +21,8 @@ import contextlib
 import errno
 import hashlib
 import json
+import logging
+import os
 import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -70,6 +72,12 @@ from testerkit.data.schema_versions import (
     SchemaStore,
 )
 
+_logger = logging.getLogger(__name__)
+
+
+def _named(unreadable: dict[Path, str]) -> str:
+    return ", ".join(f"{path} ({why})" for path, why in unreadable.items())
+
 
 def _is_the_files(exc: Exception) -> bool:
     """Whether *exc*, raised while a segment already read is converted or written, is about
@@ -80,10 +88,11 @@ def _is_the_files(exc: Exception) -> bool:
     return not isinstance(exc, (OSError, MemoryError))
 
 
-# A catch-up's group of segments is also cut before the rows it holds pass this many bytes:
-# one full segment of 10,000-point waveforms (100 samples of about 200 KB), the most that
-# ingest one file at a time held for such data. Measured on waveform segments, a larger
-# group is not faster. Bytes, not rows: a sample is from a few bytes to megabytes.
+# A catch-up's group of segments is also cut before the rows it holds pass this many bytes,
+# which bounds its memory. It is what one full segment of 10,000-point waveforms holds at the
+# default writer_flush_threshold of 100 samples (measured: 20 MB), so a group of large
+# segments holds about what ingest one file at a time did. Bytes, not rows: a sample is from
+# a few bytes to megabytes.
 _GROUP_BYTES = 20_000_000
 
 
@@ -478,13 +487,19 @@ class ChannelIndex:
         segment = self._read_segment(arrow_file)
         return segment is not None and self._write_segments([segment])
 
-    def _ingest_segments(self, files: list[Path]) -> None:
-        """Ingest ``files`` in order, in groups, with the result of one at a time."""
+    def _ingest_segments(self, files: list[Path]) -> dict[Path, str]:
+        """Ingest ``files`` in order, in groups, with the result of one at a time. Returns
+        the files the system did not let it read, each with the system's reason."""
+        unreadable: dict[Path, str] = {}
         group: list[_Segment] = []
         held = 0
         for arrow_file in files:
             try:
                 segment = self._read_segment(arrow_file)
+            except OSError as exc:
+                unreadable[arrow_file] = os.strerror(exc.errno) if exc.errno else str(exc)
+                self.build.look()
+                continue
             except Exception:
                 self._write_segments(group)  # the files before it are indexed
                 raise
@@ -498,6 +513,7 @@ class ChannelIndex:
             group.append(segment)
             held += size
         self._write_segments(group)
+        return unreadable
 
     def _read_segment(self, arrow_file: Path) -> _Segment | None:
         """Read and convert one segment, writing nothing. ``None`` for a file that is
@@ -537,10 +553,7 @@ class ChannelIndex:
             newest = None
             if desc is not None and "received_at" in table.column_names:
                 received = table.column("received_at").to_pylist()
-                newest = max(
-                    (t.replace(tzinfo=t.tzinfo or UTC) for t in received if t is not None),
-                    default=None,
-                )
+                newest = max((t for t in received if t is not None), default=None)
             rows = pa.Table.from_pylist(
                 self._segment_rows_to_index(name, table, wiring), schema=self._INDEX_ARROW_SCHEMA
             )
@@ -666,6 +679,9 @@ class ChannelIndex:
         Reads the date folders from the scan watermark (one day back) forward — or
         every folder once for an index with no watermark — and ingests the segments
         the ledger does not hold. The ledger is probed per path, never loaded whole.
+
+        A segment the system cannot read is passed and logged, and the watermark does not
+        pass its folder, so every later scan tries it again.
         """
         if self._index_db is None:
             return
@@ -675,6 +691,7 @@ class ChannelIndex:
         self.build.listed(
             total=sum(1 for f in folders for _ in self.build.finding(f.glob("*.arrow")))
         )
+        unreadable: dict[Path, str] = {}
         for folder in folders:
             files = sorted(self.build.looking(folder.glob("*.arrow")))
             with self._index_lock:
@@ -684,8 +701,16 @@ class ChannelIndex:
             new = [f for f in files if str(f) not in seen]
             if len(files) > len(new):  # the segments the index already holds
                 self.build.advance(len(files) - len(new))
-            self._ingest_segments(new)
+            unreadable |= self._ingest_segments(new)
+            if unreadable:  # told to whoever waits for the rest of the build
+                self.build.cannot_read(_named(unreadable))
         self.trim_live()
+        self.build.cannot_read(_named(unreadable))
+        for path, why in unreadable.items():
+            _logger.warning("Channel segment not read, tried again: %s: %s", path, why)
+        if unreadable:
+            oldest = min(path.parent.name for path in unreadable)
+            folders = [folder for folder in folders if folder.name <= oldest]
         with self._index_lock:
             _index_epoch.bump_after_scan(self._index_db, folders)
         self.build.done()
