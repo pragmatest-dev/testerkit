@@ -13,7 +13,7 @@ class TreeItem { constructor(label, collapsibleState) { this.label = label; this
 class Task { constructor(definition, scope, name, source, execution) { Object.assign(this, { definition, name, source, execution }); } }
 class ProcessExecution { constructor(process, args, options) { Object.assign(this, { process, args, options }); } }
 
-const state = { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {}, started: new Emitter(), ended: new Emitter() };
+const state = { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], panels: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {}, started: new Emitter(), ended: new Emitter() };
 const say = (kind) => async (text, ...rest) => {
   state.shown.push({ kind, text, buttons: rest.filter((r) => typeof r === 'string'), options: rest.find((r) => typeof r === 'object') });
   return state.answers.shift();
@@ -21,7 +21,7 @@ const say = (kind) => async (text, ...rest) => {
 
 const vscode = {
   EventEmitter: Emitter, TreeItem, Task, ProcessExecution, ThemeIcon: Thing, ThemeColor: Thing, MarkdownString: Text, Range: Thing,
-  TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 }, StatusBarAlignment: { Left: 1 }, TaskScope: { Workspace: 2 },
+  TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 }, StatusBarAlignment: { Left: 1 }, ViewColumn: { Active: -1, Beside: -2 }, TaskScope: { Workspace: 2 },
   DecorationRangeBehavior: {}, TaskRevealKind: {}, TaskPanelKind: {}, ConfigurationTarget: { Workspace: 2, WorkspaceFolder: 3 },
   Uri: { file: (fsPath) => ({ fsPath }), parse: (text) => ({ text }) },
   commands: { registerCommand() {}, async executeCommand(name, ...args) { if (name === 'setContext') state.contexts[args[0]] = args[1]; } },
@@ -35,6 +35,7 @@ const vscode = {
   window: {
     visibleTextEditors: [], terminals: [],
     createOutputChannel: () => ({ appendLine() {}, show() {} }), onDidChangeVisibleTextEditors() {},
+    createWebviewPanel: (type, title, column) => { state.panels.push({ title, column }); return { webview: {}, dispose() {} }; },
     createTreeView: () => ({}), createTextEditorDecorationType: () => ({}), createStatusBarItem: () => ({ show() {} }),
     showInputBox: async (options) => { state.shown.push({ kind: 'input', options }); return state.answers.shift(); },
     showErrorMessage: say('error'), showInformationMessage: say('info'), showQuickPick: say('pick'),
@@ -57,4 +58,4 @@ const vscode = {
 const load = Module._load;
 Module._load = (request, ...rest) => (request === 'vscode' ? vscode : load(request, ...rest));
 
-module.exports = { state, reset() { Object.assign(state, { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {} }); vscode.window.terminals = []; delete vscode.debug.activeStackItem; }, window: vscode.window, debug: vscode.debug };
+module.exports = { state, reset() { Object.assign(state, { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], panels: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {} }); vscode.window.terminals = []; delete vscode.debug.activeStackItem; }, window: vscode.window, debug: vscode.debug };

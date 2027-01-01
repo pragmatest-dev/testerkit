@@ -398,6 +398,12 @@ test('the Step view shows what the paused step is working with', async () => {
   assert.equal(state.contexts['testerkit.paused'], false);
 });
 
+test('a page opens as a tab where the user is, never in a split', async () => {
+  project.server = async () => { throw new Error('no server in a test'); };
+  await project.openPage('Results', 'results');
+  assert.deepEqual(state.panels, [{ title: 'Results', column: -1 }]);
+});
+
 test('the Step view reads only what TesterKit answers', () => {
   const source = fs.readFileSync(path.join(__dirname, '../../../src/testerkit/execution/paused_step.py'), 'utf8');
   const answered = [...source.match(/class PausedStep\(BaseModel\):\n((?: {4}.*\n|\n(?! {0,3}\S))+)/)[1].matchAll(/^ {4}(\w+):/gm)].map((m) => m[1]);

@@ -903,9 +903,9 @@ class Project {
     return this.openPage(title, (run.ended_at ? 'results/' : 'live/') + run.run_id);
   }
 
-  /** One of TesterKit's own pages, in a tab beside the code. */
+  /** One of TesterKit's own pages, in a tab of its own. A click never splits the editor: that halves the width of both. */
   async openPage(title, where) {
-    const panel = vscode.window.createWebviewPanel('testerkit.page', title, vscode.ViewColumn.Beside, { enableScripts: true, retainContextWhenHidden: true });
+    const panel = vscode.window.createWebviewPanel('testerkit.page', title, vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
     panel.webview.html = '<body style="font-family:var(--vscode-font-family);padding:2em">Opening…</body>';
     try {
       const port = await this.server();
