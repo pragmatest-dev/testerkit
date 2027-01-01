@@ -42,7 +42,7 @@ from testerkit.execution.connections import (
     declared_connections,
     function_misfit,
 )
-from testerkit.execution.limits import band_gap_error
+from testerkit.execution.limits import band_gap_error, derive_limit
 from testerkit.execution.sidecar import (
     bare_tolerance,
     bare_tolerance_error,
@@ -1108,8 +1108,7 @@ def _check_part_gap(
     file: Path,
     where: str,
 ) -> None:
-    """No planned vector at which the limit reads *char_id* is outside its bands in every part
-    of *declaring*. A vector that does not say every value the bands ask for is left to the run."""
+    """At every known point, some candidate part must have a band the limit can read."""
     if not declaring or not all(part.characteristics[char_id].bands for part in declaring):
         return
     wanted = {
@@ -1122,22 +1121,37 @@ def _check_part_gap(
         values = {**params, **row}
         if not wanted <= values.keys() or any(is_output_ref(values[name]) for name in wanted):
             continue
-        if char_id not in characteristics_read(limit_name, cfg, values):
+        if not _reads(limit_name, cfg, char_id, values):
             continue
-        if any(
-            select_band(part.characteristics[char_id].bands, values) is not None
-            for part in declaring
-        ):
-            continue
-        part = declaring[0]
-        found = band_gap_error(
-            part.characteristics[char_id], values, char_id=char_id, part_id=part.id
-        )
-        error = ConfigError(
-            file=file, field=f"{where}.limits.{limit_name}", problem=found.problem, fix=found.fix
-        )
-        error.gap_names = frozenset(wanted)
-        raise error
+        entry = select_band(cfg.bands, values) or cfg
+        # A tolerance builds its own window around the nominal, so it does
+        # not read either edge of the part's band.
+        tolerance = entry.tolerance_abs is not None or entry.tolerance_pct is not None
+        mismatch = None
+        for part in declaring:
+            char = part.characteristics[char_id]
+            if char.get_spec_at(values) is None:
+                continue
+            if entry.comparator is not None and not tolerance:
+                try:
+                    derive_limit(char, values, comparator=entry.comparator, char_id=char_id)
+                except ConfigError as exc:
+                    mismatch = exc
+                    continue
+            break
+        else:
+            part = declaring[0]
+            found = mismatch or band_gap_error(
+                part.characteristics[char_id], values, char_id=char_id, part_id=part.id
+            )
+            error = ConfigError(
+                file=file,
+                field=f"{where}.limits.{limit_name}",
+                problem=found.problem,
+                fix=found.fix,
+            )
+            error.gap_names = frozenset(wanted)
+            raise error
 
 
 def plan_step(

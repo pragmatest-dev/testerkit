@@ -289,6 +289,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- `testerkit validate`, the sequence editor and the start of a run report a step whose comparator needs a value the part's band lacks at a planned condition ([#333](https://github.com/pragmatest-dev/testerkit/issues/333)).
 - Reading or forwarding a streamed record with a list named `value` and a `sample_interval_seconds` field keeps every field ([#405](https://github.com/pragmatest-dev/testerkit/issues/405)).
 - Checking whether a process is running on Windows no longer risks sending it Ctrl+C ([#421](https://github.com/pragmatest-dev/testerkit/issues/421)).
 - The runs index keeps inputs and outputs with names such as `switch_channel` and `heater_resource`. Reading vectors from Parquet also keeps those inputs ([#412](https://github.com/pragmatest-dev/testerkit/issues/412)).
