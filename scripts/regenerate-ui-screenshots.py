@@ -77,8 +77,9 @@ class Shot:
 
     ``viewport_width`` overrides the default capture width for shots
     where a wide element (e.g. a results table) would otherwise render
-    far beyond the docs content column. The shot's height tracks the
-    default. ``None`` (the default) uses :data:`VIEWPORT`'s width.
+    far beyond the docs content column. ``None`` (the default) uses
+    :data:`VIEWPORT`'s width. ``viewport_height`` does the same for the
+    height, for an element that is cut off in a window of the default height.
 
     All shots are captured at ``device_scale_factor=2``; the source PNG
     is twice the displayed dimensions so retina downsampling stays crisp.
@@ -88,6 +89,7 @@ class Shot:
     selector: str
     output_path: str
     viewport_width: int | None = None
+    viewport_height: int | None = None
     # Which example project to render against. ``None`` → the default
     # SCREENSHOT_PROJECT (07-profiles). Shots needing feature-specific
     # data (e.g. ``/files`` artifacts) point at another example.
@@ -111,9 +113,14 @@ MANIFEST: list[Shot] = [
 # that :func:`_build_page_project` puts together, so all of them show the same runs.
 PAGE_SHOTS: list[Shot] = [
     Shot("/", ".nicegui-content", "dashboard.png", 980),
-    Shot("/launch?test_profile=development", "[data-testid='launch-form']", "launch.png"),
+    Shot(
+        "/launch?test_profile=development",
+        "[data-testid='launch-form']",
+        "launch.png",
+        viewport_height=1500,
+    ),
     Shot("/results", ".nicegui-content", "results.png", 1640),
-    Shot("/results/{FAILED_RUN}?tab=Measurements", ".nicegui-content", "run-page.png", 1240),
+    Shot("/results/{FAILED_RUN}?tab=Measurements", ".nicegui-content", "run-page.png", 1360),
     Shot(
         "/metrics?tab=Pareto&phase=development&pareto_group=step",
         "[data-testid='metrics-pareto']",
@@ -229,7 +236,8 @@ def _capture(shots: list[Shot]) -> int:
                 width = (
                     shot.viewport_width if shot.viewport_width is not None else VIEWPORT["width"]
                 )
-                page.set_viewport_size({"width": width, "height": VIEWPORT["height"]})
+                height = shot.viewport_height or VIEWPORT["height"]
+                page.set_viewport_size({"width": width, "height": height})
                 page.goto(SERVE_URL + shot.url, wait_until="networkidle")
                 if shot.tab:
                     page.get_by_role("tab", name=shot.tab).click()

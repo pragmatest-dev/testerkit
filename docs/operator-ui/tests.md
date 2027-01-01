@@ -2,7 +2,7 @@
 
 The Tests screen lists the project's test files and shows their code. Open it at `/tests`.
 
-![The folder tests with test_rail.py, which has 4 tests in 1 class and one marker](../_assets/operator-ui/tests.png)
+![The folder tests with test_rail.py, with its number of tests, classes, runs and failures](../_assets/operator-ui/tests.png)
 
 ## Contents
 

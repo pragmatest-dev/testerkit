@@ -2,7 +2,7 @@
 
 The Results screen lists the project's runs, newest first. Open it at `/results`. Its title is **Test Results**.
 
-![The Results screen with the counts of runs above a table with outcome, serial number, part number, hostname, project, phase, start time, steps, measurements and end time](../_assets/operator-ui/results.png)
+![The Results screen with the counts of runs above a table with outcome, serial number, part number, station, hostname, project, phase, start time, steps, measurements and end time](../_assets/operator-ui/results.png)
 
 ## Contents
 

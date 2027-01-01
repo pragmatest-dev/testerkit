@@ -2,7 +2,7 @@
 
 The Measurements screen shows one measurement across runs and test conditions, so an engineer can see drift, spread and the distance to the limits. Open it at `/explore`.
 
-![The measurement v_rail at three input voltages, each with its spread, mean, limits and number of failures](../_assets/operator-ui/measurements.png)
+![The measurement rail_3v3 at three input voltages, each with its spread, mean, limits and number of failures](../_assets/operator-ui/measurements.png)
 
 ## Contents
 
