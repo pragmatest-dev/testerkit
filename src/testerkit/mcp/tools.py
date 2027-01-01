@@ -1142,27 +1142,32 @@ NOTES
 
 INSTRUMENT_TEMPLATE = '''"""{instrument_name} driver.
 
-Supports both real hardware (VISA) and mock mode (--mock-instruments).
+Name it in the station file, `driver: drivers.{class_name}`. TesterKit passes the role's
+`resource_name` as `resource`. A mocked role needs nothing here.
 """
 
-from typing import Any
-
-from testerkit.instruments.visa import VisaInstrument
+import pyvisa
 
 
-class {class_name}(VisaInstrument):
+class {class_name}:
     """{instrument_name} driver."""
 
-    def __init__(
-        self,
-        resource: str,
-        simulate: bool = False,
-        mock_config: dict[str, Any] | None = None,
-    ):
-        super().__init__(resource=resource, simulate=simulate, sim_config=mock_config)
+    def __init__(self, resource: str) -> None:
+        self.resource = resource
 
+    def connect(self) -> None:
+        self._visa = pyvisa.ResourceManager().open_resource(
+            self.resource, read_termination="\\n", write_termination="\\n", timeout=5000
+        )
+        self.query("*IDN?")  # raises an error here if the instrument doesn't answer
 
-    # Implement capability methods here
+    def disconnect(self) -> None:
+        self._visa.close()
+
+    def query(self, command: str) -> str:
+        return self._visa.query(command)
+
+    # Add the methods your tests call, with the commands of your instrument's manual:
     # def measure_voltage(self) -> float:
     #     return float(self.query("MEAS:VOLT:DC?"))
 '''

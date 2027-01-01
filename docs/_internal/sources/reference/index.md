@@ -26,7 +26,6 @@ Pages:
 - reference/python-client
 - reference/python-queries
 - reference/python-harness
-- reference/driver-libraries
 - reference/http-api
 - reference/mcp-tools
 - reference/data-models

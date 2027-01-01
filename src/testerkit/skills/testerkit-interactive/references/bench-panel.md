@@ -11,7 +11,7 @@ This file is all you need. TesterKit does the parts below; do not read its sourc
 | Connect, check identity, load drivers | `testerkit.connect(station)`, `station.instrument(role, reserve=False)` | building drivers yourself |
 | Share the bench with tests | `station.reservation(role)` around each short job | holding the bench while idle |
 | Run the bench | the class the tests use, in `drivers/` | a second copy of the power-up sequence |
-| Save the readings | nothing: every driver call through the station is saved as a channel | a file of your own |
+| Save the readings | `station.observe(name, value)`, as `read()` below does; a driver call saves nothing | a file of your own |
 | Limits, and in spec or not | `part.get_limit(...)`, then `value in limit` | typing a limit in, comparing `low` and `high` |
 | Header, menu, page width | `create_layout`, `page_layout`, `page_header` | your own |
 
@@ -99,7 +99,10 @@ def bench(timeout=0):
 
 def read():
     with bench() as b:
-        points.append((time.time(), b.read()))
+        now = b.read()
+        points.append((time.time(), now))
+        for name, value in now.items():
+            station.observe(f"buck.{name}", value)
 
 
 def apply(volts, amps):
@@ -257,9 +260,9 @@ def card(name, title, unit, factor=1):
   to `JUDGED`, and give it a card. Judged readings come first, and the headline names any that is
   out of spec, so nobody has to scroll to see a failure. Tell the user which ones the panel does not judge.
 - **Show what your own `read()` returned.** Readings taken together stay together and are surely
-  from this bench. `channel_data("dmm.dc_voltage")` hears every station that has a `dmm` role.
+  from this bench. `channel_data("buck.vout")` hears every program that saves that name.
 - **Read once a second, and only while a browser has the page open.** Every reading and reservation
-  is stored, 40 to 180 MB an hour in our trials. Keep the `viewers` check: without it a forgotten panel fills
+  is stored. Keep the `viewers` check: without it a forgotten panel fills
   the disk. Say so if the user hunts something shorter than a second.
 - **Drivers block.** Call them inside `run.io_bound`, never directly in a click.
 - **A test turns the outputs off when it ends.** Show it; do not turn them on again.

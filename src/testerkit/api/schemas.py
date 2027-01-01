@@ -100,7 +100,8 @@ class InstrumentView(BaseModel):
     connected: bool = Field(
         default=False,
         description=(
-            "True after the instrument was connected; false for the entry at the start of the run."
+            "True: the instrument was connected. Runs of 0.7 and earlier also hold `false`, "
+            "for an instrument of the station that nothing connected."
         ),
     )
     identity_source: str | None = Field(

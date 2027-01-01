@@ -64,8 +64,6 @@ class DMM:
 
 Keep the question in `connect()`. Some connections open without an answer from the instrument. The run would then start with the meter switched off, and fail at the first reading. Change no settings there, because [another run may be using the meter](reservation.md#waiting).
 
-Start the names of methods that read with `measure_` and of those that set with `set_`, so that TesterKit [records them](recorded-calls.md).
-
 ## Identity methods
 
 `query` lets TesterKit ask `*IDN?`. Write the model exactly as the meter reports it, the second of the four fields in its reply:

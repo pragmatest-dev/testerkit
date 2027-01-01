@@ -64,7 +64,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 
 import click
 import duckdb
@@ -83,6 +83,7 @@ from testerkit.data._index_epoch import (
     runs_folders_to_scan,
     runs_scan_roots,
     watermark_after,
+    written_date_folders,
     written_run_folders,
 )
 from testerkit.data._json_numbers import spell_non_finite
@@ -146,11 +147,18 @@ from testerkit.data.live_rows import (
 )
 from testerkit.data.old_names import record_columns, without_record_fields
 from testerkit.data.retention import (
+    FORWARD_CHANNELS_MARK,
     FORWARD_FILES_MARK,
+    FORWARD_LEFT_OUT_KEY,
     FORWARD_LOCK_SUFFIX,
+    FORWARD_PASSED_OVER_NAME,
     FORWARD_RUNS_MARK,
+    FORWARD_STORE_MARKS,
     FORWARD_TOKEN_KEY,
     FORWARD_UNREAD_PREFIX,
+    ChannelsPassedOver,
+    read_passed_over,
+    request_full_forward_check,
     set_aside_ids,
 )
 from testerkit.renamed import FORWARD_OPTIONS, FORWARD_VARIABLES, forward_note
@@ -189,6 +197,7 @@ _DEFAULT_CHANNEL_FLUSH_AGE_SECONDS = 60.0
 _DEFAULT_EVENT_FLUSH_BYTES = 1024 * 1024
 _DEFAULT_EVENT_FLUSH_AGE_SECONDS = 60.0
 # Streams forwarded in parallel (each stream stays strictly serial).
+_CURSOR_SAVE_INTERVAL_S = 60.0
 _CHANNEL_WORKERS = 4
 # A segment file unreadable for longer than this, with later files behind it, is a torn
 # crash remnant: skip it (loudly) rather than block its stream forever.
@@ -202,6 +211,24 @@ def _load_json(path: Path) -> dict:
         return json.loads(path.read_text())
     except (OSError, ValueError):
         return {}
+
+
+_Parsed = TypeVar("_Parsed")
+_PARSED: dict[tuple[Path, str], tuple[tuple[int, int, int], Any]] = {}
+
+
+def _load_parsed(path: Path, what: str, parse: Callable[[dict], _Parsed]) -> _Parsed:
+    """``parse`` of the JSON in *path*, kept between passes while the file is unchanged: a
+    sent list can hold hundreds of thousands of entries. The caller copies before changing."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return parse({})
+    signature = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    kept = _PARSED.get((path, what))
+    if kept is None or kept[0] != signature:
+        kept = _PARSED[(path, what)] = (signature, parse(_load_json(path)))
+    return kept[1]
 
 
 def _save_json(path: Path, obj: dict) -> None:
@@ -269,6 +296,44 @@ def _advance_window(
         _save_json(marks_path, marks)
 
 
+def _record_left_out(marks_path: Path, cursors: dict[str, Path], included: dict[str, bool]) -> None:
+    """Note, for ``data prune``, which stores uploading leaves out (see
+    ``FORWARD_LEFT_OUT_KEY``). One pass that includes a store settles it: where one scheduled
+    task leaves a store out and another sends it, it counts as sent from here. So does a store
+    the uploader's records show it has handled before."""
+    marks_path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(marks_path) + FORWARD_LOCK_SUFFIX):
+        marks = _load_json(marks_path)
+        before = marks.get(FORWARD_LEFT_OUT_KEY) or {}
+        record = dict(before)
+        for store, sent in included.items():
+            if sent:
+                record[store] = False
+            elif store not in record and not (
+                cursors[store].exists() or any(key in marks for key in FORWARD_STORE_MARKS[store])
+            ):
+                record[store] = True
+        if record != before:
+            _save_json(marks_path, marks | {FORWARD_LEFT_OUT_KEY: record})
+
+
+def _channels_window(
+    channels_dir: Path, marks_path: Path, cursor_path: Path, *, use_cursor: bool
+) -> _Window:
+    """:func:`_window`, plus the folders written since: a session that goes on for days keeps
+    writing into the folder of its first day. Reads folder times only, so it sends nothing
+    more."""
+    window = _window(channels_dir, marks_path, FORWARD_CHANNELS_MARK, use_cursor=use_cursor)
+    if window.folders is None:
+        return window
+    mark = str(_load_json(marks_path)[FORWARD_CHANNELS_MARK])
+    passed = read_passed_over(channels_dir.parent)
+    skipped = passed.skipped if passed else {}
+    waiting = (channels_dir / stream.split("/")[0] for stream in skipped)
+    written = written_date_folders([channels_dir], mark)
+    return _Window(sorted({*window.folders, *written, *(f for f in waiting if f.is_dir())}))
+
+
 def _runs_window(runs_dir: Path, marks_path: Path, *, use_cursor: bool) -> _Window:
     """:func:`_window` over every run folder."""
     mark = _load_json(marks_path).get(FORWARD_RUNS_MARK) if use_cursor else None
@@ -299,12 +364,14 @@ def _files_mark(files_dir: Path, marks_path: Path) -> str | None:
 
 def _files_window(files_dir: Path, marks_path: Path, *, use_cursor: bool) -> _Window:
     """:func:`_window` for stored files, which need not be on this disk: the folders are
-    named, and looked for where the files are kept."""
+    named, and looked for where the files are kept. Those this data folder says were written
+    since are read too (a recording that ran for days)."""
     mark = _files_mark(files_dir, marks_path) if use_cursor else None
     open_files_place(files_dir, found_before=mark is not None)
     if mark is None:
         return _Window(None)
-    return _Window([files_dir / day for day in recent_dates(mark)])
+    written = {folder.name for folder in written_date_folders([files_dir], mark)}
+    return _Window([files_dir / day for day in sorted({*recent_dates(mark), *written})])
 
 
 def _advance_files_window(
@@ -377,10 +444,7 @@ def _migrate_v1_channels_cursor(sent: list[str]) -> ChannelsCursor:
     return ChannelsCursor(streams=streams)
 
 
-def _load_channels_cursor(path: Path) -> ChannelsCursor:
-    """Load the channels cursor, migrating a v1 ``{"sent": [...]}`` file on the fly. A
-    missing or unreadable file is an empty cursor."""
-    raw = _load_json(path)
+def _parse_channels_cursor(raw: dict) -> ChannelsCursor:
     if "streams" in raw:
         try:
             return ChannelsCursor.model_validate(raw)
@@ -391,13 +455,23 @@ def _load_channels_cursor(path: Path) -> ChannelsCursor:
     return ChannelsCursor()
 
 
+def _load_channels_cursor(path: Path) -> ChannelsCursor:
+    """Load the channels cursor, migrating a v1 ``{"sent": [...]}`` file on the fly. A
+    missing or unreadable file is an empty cursor."""
+    kept = _load_parsed(path, "channels", _parse_channels_cursor)
+    return ChannelsCursor(streams=dict(kept.streams))
+
+
 def _save_channels_cursor(path: Path, cursor: ChannelsCursor) -> None:
     _save_json(path, cursor.model_dump(mode="json"))
 
 
+_UNREADABLE_NOTES_LOGGED: set[Path] = set()  # say it once, not every pass
+
+
 def _load_files_cursor(path: Path) -> set[str]:
     """The URIs already forwarded (never resent)."""
-    return set(_load_json(path).get("sent_uris", []))
+    return set(_load_parsed(path, "files", lambda raw: frozenset(raw.get("sent_uris", []))))
 
 
 def _save_files_cursor(path: Path, sent_uris: set[str], dates_checked: str | None = None) -> None:
@@ -434,8 +508,13 @@ def _load_runs_cursor(path: Path) -> set[tuple[str, str]]:
     it — nothing forwards against it anymore, and ``_save_runs_cursor`` no
     longer writes it back, so it drops out of the cursor file on the next
     save."""
-    raw = _load_json(path)
-    return {(str(r), str(h)) for r, h in raw.get("sent_runs", [])}
+    return set(
+        _load_parsed(
+            path,
+            "runs",
+            lambda raw: frozenset((str(r), str(h)) for r, h in raw.get("sent_runs", [])),
+        )
+    )
 
 
 def _load_run_dates(path: Path) -> dict[str, str]:
@@ -975,6 +1054,8 @@ class _ChannelBatch:
     tables: list[pa.Table] = field(default_factory=list)
     hi_seq: int | None = None
     legacy: bool = False
+    skipped: list[int] = field(default_factory=list)  # unreadable, passed over
+    blocked: int | None = None  # unreadable, waited for
 
 
 @dataclass
@@ -987,6 +1068,8 @@ class _StreamOutcome:
     posts: int = 0
     rows: int = 0
     error: Exception | None = None
+    skipped: set[int] = field(default_factory=set)
+    dropped: set[int] = field(default_factory=set)
 
 
 def _has_sample_offsets(table: pa.Table) -> bool:
@@ -1044,7 +1127,9 @@ def _assemble_channel_batch(
                     f.rel_path,
                     int(_UNREADABLE_SKIP_S),
                 )
+                batch.skipped.append(f.seq)
                 continue
+            batch.blocked = f.seq
             break
         if table.num_rows == 0:
             batch.hi_seq = f.seq
@@ -1087,6 +1172,37 @@ def _post_channel_batch(
     return disp, wire.num_rows
 
 
+def _send_skipped(
+    files: list[ChannelFile],
+    out: _StreamOutcome,
+    *,
+    url: str,
+    token: str,
+    timeout: float,
+    progress: Callable[[_StreamOutcome], None],
+) -> None:
+    """Send the files passed over earlier that can be read now, one at a time. The server
+    drops rows below those it has of the stream: such a file is noted and not sent again."""
+    for f in files:
+        if f.seq not in out.skipped or f.seq > out.hwm:
+            continue
+        table = read_channel_file(f)
+        if table is None:
+            continue
+        if table.num_rows:
+            legacy = not _has_sample_offsets(table)
+            batch = _ChannelBatch(files=[f], tables=[table], hi_seq=f.seq, legacy=legacy)
+            disp, _ = _post_channel_batch(batch, url=url, token=token, timeout=timeout)
+            out.posts += 1
+            out.files += 1
+            out.rows += disp.get("row_count") or 0
+            if disp.get("deduped"):
+                log.warning("the server did not take channel segment %s", f.rel_path)
+                out.dropped.add(f.seq)
+        out.skipped.discard(f.seq)
+        progress(out)
+
+
 def _forward_stream(
     files: list[ChannelFile],
     hwm: int,
@@ -1097,29 +1213,124 @@ def _forward_stream(
     policy: ForwardBatchPolicy,
     flush_all: bool,
     clock: Callable[[], float],
+    skipped: set[int],
+    dropped: set[int],
+    note_skipped: Callable[[set[int]], None],
+    progress: Callable[[_StreamOutcome], None],
 ) -> _StreamOutcome:
     """Send one stream's due batches strictly one after another, in ascending sequence
     order, until nothing is due or a file blocks it. Never raises: an error is returned
-    with the progress made so far, so the caller can save the cursor before surfacing it."""
-    out = _StreamOutcome(hwm=hwm)
+    with the progress made so far, so the caller can save the cursor before surfacing it.
+
+    A file passed over is noted (``note_skipped``) before the POST that passes it: a process
+    that ends before it hears the answer must still know of it."""
+    out = _StreamOutcome(hwm=hwm, skipped=set(skipped), dropped=set(dropped))
     try:
+        _send_skipped(files, out, url=url, token=token, timeout=timeout, progress=progress)
         while True:
             now = clock()
             pending = _pending_files(files, out.hwm)
             if not _stream_due(pending, policy=policy, now=now, flush_all=flush_all):
                 break
             batch = _assemble_channel_batch(pending, max_bytes=policy.channel_flush_bytes, now=now)
+            if batch.blocked is not None:
+                out.skipped.add(batch.blocked)  # its folder is read again until it is sent
             if batch.hi_seq is None:
                 break  # blocked at an unreadable first file; retry next pass
+            passed = {seq for seq in batch.skipped if seq < batch.hi_seq}
+            if passed - out.skipped:
+                out.skipped |= passed
+                note_skipped(passed)
             if batch.files:
                 disp, _ = _post_channel_batch(batch, url=url, token=token, timeout=timeout)
                 out.posts += 1
                 out.files += len(batch.files)
                 out.rows += disp.get("row_count") or 0
+                sent = {f.seq for f in batch.files}
+                # A noted file among them: the server does not say which rows it dropped.
+                noted = sent & (out.skipped | out.dropped)
+                out.skipped -= sent
+                if disp.get("deduped"):
+                    out.dropped |= noted
+                else:
+                    out.dropped -= noted
             out.hwm = batch.hi_seq
+            progress(out)
     except Exception as exc:  # noqa: BLE001 — returned, then re-raised after the cursor save
         out.error = exc
     return out
+
+
+class _ChannelsRecord:
+    """The signals list and what did not arrive, saved while a pass runs: the streams' workers
+    report to it. A long first pass saves about every ``_CURSOR_SAVE_INTERVAL_S``, so that a
+    bench switched off before it ends goes on from there."""
+
+    def __init__(self, cursor_path: Path, channels_dir: Path) -> None:
+        self._cursor_path = cursor_path
+        stored_cursor = _load_channels_cursor(cursor_path)
+        read = read_passed_over(channels_dir.parent)
+        # Notes that can't be read are never written over: ``data prune`` keeps all signals
+        # while they are so.
+        self._notes_path = cursor_path.with_name(FORWARD_PASSED_OVER_NAME)
+        self._write_notes = read is not None
+        if read is None and self._notes_path not in _UNREADABLE_NOTES_LOGGED:
+            _UNREADABLE_NOTES_LOGGED.add(self._notes_path)
+            log.warning("can't read %s; `data prune` keeps all signals", self._notes_path)
+        notes = read or ChannelsPassedOver(skipped={}, dropped={})
+        stored = stored_cursor, notes
+        self._stored_cursor = stored_cursor
+        # None until the file is there: the first pass writes it, also when it is empty.
+        self._stored_passed = notes if self._notes_path.exists() else None
+        # An entry stays while its date folder exists: a later file of a long session is sent
+        # from where it stopped, and ``data prune`` knows what was sent.
+        keys = [*stored[0].streams, *stored[1].skipped, *stored[1].dropped]
+        dates = _existing_dates(channels_dir, {k.split("/")[0] for k in keys})
+        self.cursor = ChannelsCursor(
+            streams={k: v for k, v in stored[0].streams.items() if k.split("/")[0] in dates}
+        )
+        self.passed = ChannelsPassedOver(
+            skipped={k: v for k, v in stored[1].skipped.items() if k.split("/")[0] in dates},
+            dropped={k: v for k, v in stored[1].dropped.items() if k.split("/")[0] in dates},
+        )
+        self._lock = threading.Lock()
+        self._saved_at = time.monotonic()
+
+    def note_skipped(self, stream: str, seqs: set[int]) -> None:
+        with self._lock:
+            self.passed.skipped[stream] = sorted(seqs | set(self.passed.skipped.get(stream, ())))
+            self._save_passed()
+
+    def progress(self, stream: str, out: _StreamOutcome) -> None:
+        with self._lock:
+            if out.hwm >= 0 or out.skipped:  # a blocked stream is listed too
+                self.cursor.streams[stream] = out.hwm
+            for record, seqs in (
+                (self.passed.skipped, out.skipped),
+                (self.passed.dropped, out.dropped),
+            ):
+                if seqs:
+                    record[stream] = sorted(seqs)
+                else:
+                    record.pop(stream, None)
+            if time.monotonic() - self._saved_at >= _CURSOR_SAVE_INTERVAL_S:
+                self._save()
+
+    def save(self) -> None:
+        with self._lock:
+            self._save()
+
+    def _save_passed(self) -> None:
+        if self._write_notes and self.passed != self._stored_passed:
+            _save_json(self._notes_path, self.passed.model_dump(mode="json"))
+            self._stored_passed = self.passed.model_copy(deep=True)
+
+    def _save(self) -> None:
+        self._save_passed()  # first: the list must never say more than this allows
+        if self.cursor != self._stored_cursor:
+            _save_channels_cursor(self._cursor_path, self.cursor)
+            self._stored_cursor = self.cursor.model_copy(deep=True)
+        self._saved_at = time.monotonic()
 
 
 def _forward_channels_once(  # noqa: PLR0913
@@ -1154,41 +1365,52 @@ def _forward_channels_once(  # noqa: PLR0913
     """
     policy = policy or ForwardBatchPolicy()
     scanner = scanner or ChannelScanner()
-    cursor = _load_channels_cursor(cursor_path) if use_cursor else ChannelsCursor()
+    record = _ChannelsRecord(cursor_path, channels_dir) if use_cursor else None
+    cursor = record.cursor if record else ChannelsCursor()
+    passed = record.passed if record else ChannelsPassedOver(skipped={}, dropped={})
+    # A pass that reads every folder (a full check) also tries again what the server did not
+    # take: it may take it now.
+    check = window is None or window.folders is None
     streams = scanner.streams(channels_dir, window.folders if window else None)
     now = clock()
-    work: list[tuple[str, list[ChannelFile], int]] = []
+    work: list[tuple[str, list[ChannelFile], int, set[int], set[int]]] = []
     for stream, files in streams.items():
         hwm = cursor.streams.get(stream, -1)
-        if _stream_due(_pending_files(files, hwm), policy=policy, now=now, flush_all=flush_all):
-            work.append((stream, files, hwm))
+        skipped = set(passed.skipped.get(stream, ()))
+        dropped = set(passed.dropped.get(stream, ()))
+        if check:
+            skipped, dropped = skipped | dropped, set()
+        again = any(seq <= hwm for seq in skipped)
+        pending = _pending_files(files, hwm)
+        if again or _stream_due(pending, policy=policy, now=now, flush_all=flush_all):
+            work.append((stream, files, hwm, skipped, dropped))
+
+    def send(item: tuple[str, list[ChannelFile], int, set[int], set[int]]) -> _StreamOutcome:
+        stream, files, hwm, skipped, dropped = item
+        return _forward_stream(
+            files,
+            hwm,
+            url=url,
+            token=token,
+            timeout=timeout,
+            policy=policy,
+            flush_all=flush_all,
+            clock=clock,
+            skipped=skipped,
+            dropped=dropped,
+            note_skipped=lambda seqs: record.note_skipped(stream, seqs) if record else None,
+            progress=lambda out: record.progress(stream, out) if record else None,
+        )
 
     outcomes: list[_StreamOutcome] = []
     if work:
         with ThreadPoolExecutor(max_workers=min(_CHANNEL_WORKERS, len(work))) as pool:
-            outcomes = list(
-                pool.map(
-                    lambda w: _forward_stream(
-                        w[1],
-                        w[2],
-                        url=url,
-                        token=token,
-                        timeout=timeout,
-                        policy=policy,
-                        flush_all=flush_all,
-                        clock=clock,
-                    ),
-                    work,
-                )
-            )
+            outcomes = list(pool.map(send, work))
 
-    if use_cursor:
-        new_streams = {k: v for k, v in cursor.streams.items() if k in streams}
-        for (stream, _, hwm), out in zip(work, outcomes, strict=True):
-            if out.hwm != hwm:
-                new_streams[stream] = out.hwm
-        if new_streams != cursor.streams:
-            _save_channels_cursor(cursor_path, ChannelsCursor(streams=new_streams))
+    if record:
+        for item, out in zip(work, outcomes, strict=True):
+            record.progress(item[0], out)  # also a stream that only blocked
+        record.save()
 
     for out in outcomes:
         if out.error is not None:
@@ -1509,9 +1731,18 @@ def _forward_all_once(  # noqa: PLR0913
     """
     result: dict[str, dict] = {}
     marks = events_cursor_path.parent / _WATERMARKS_FILE
-    stores = {"events": events_dir, "channels": channels_dir}
+    included = {"channels": channels, "files": files}
+    _record_left_out(
+        marks,
+        {"channels": channels_cursor_path, "files": files_cursor_path},
+        # --no-cursor says only what it sends.
+        {store: sent for store, sent in included.items() if use_cursor or sent},
+    )
     check_token = _check_token(marks)  # read before the windows: see _advance_window
-    win = {k: _window(d, marks, k, use_cursor=use_cursor) for k, d in stores.items()}
+    win = {"events": _window(events_dir, marks, "events", use_cursor=use_cursor)}
+    win["channels"] = _channels_window(
+        channels_dir, marks, channels_cursor_path, use_cursor=use_cursor
+    )
     win["runs"] = _runs_window(runs_dir, marks, use_cursor=use_cursor)
     disp = _forward_once(
         events_dir,
@@ -1546,7 +1777,9 @@ def _forward_all_once(  # noqa: PLR0913
             window=win["channels"],
         )
         if use_cursor:
-            _advance_window(marks, "channels", win["channels"], channels_dir, check_token)
+            _advance_window(
+                marks, FORWARD_CHANNELS_MARK, win["channels"], channels_dir, check_token
+            )
         if cdisp is not None:
             result["channels"] = cdisp
     files_error: OSError | None = None  # raised after the runs, which go all the same
@@ -3711,6 +3944,13 @@ def _refuse_old_variables() -> None:
     "cursor would otherwise skip.",
 )
 @click.option(
+    "--full-check",
+    is_flag=True,
+    default=False,
+    help="Look through every date folder once, and send what is not on the lists of what "
+    "was sent. For data that was missed, such as files saved on a share that was mounted late.",
+)
+@click.option(
     "--max-bytes",
     default=None,
     type=int,
@@ -3987,6 +4227,7 @@ def forward(  # noqa: PLR0913
     files: bool,
     runs: bool,
     no_cursor: bool,
+    full_check: bool,
     max_bytes: int | None,
     channel_flush_bytes: int | None,
     channel_flush_age_seconds: float | None,
@@ -4051,6 +4292,8 @@ def forward(  # noqa: PLR0913
         event_flush_age_seconds=event_flush_age_seconds,
     )
     use_cursor = not no_cursor
+    if full_check and no_cursor:
+        raise click.UsageError("--full-check uses the lists that --no-cursor ignores.")
     server = resolve_server_url(url)
     token = resolve_server_token(token)
     if not server:
@@ -4065,6 +4308,8 @@ def forward(  # noqa: PLR0913
         )
 
     resolved = resolve_data_dir(Path(data_dir) if data_dir else None)
+    if full_check:
+        request_full_forward_check(resolved)
     events_dir = events_folder(resolved)
     cursor_path = events_dir / "_forward_cursor.json"
     channels_dir = channels_folder(resolved)

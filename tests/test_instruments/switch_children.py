@@ -140,7 +140,7 @@ def route_child(spec: ChildSpec) -> None:
             if spec.armed_path:
                 Path(spec.armed_path).write_text("armed", encoding="utf-8")
             wait_for(spec.go_path)
-        manager.activate(spec.connection)
+        manager.close(spec.connection)
         result["error"] = None
     except Exception as exc:
         result["error"] = type(exc).__name__
@@ -151,12 +151,12 @@ def route_child(spec: ChildSpec) -> None:
     written.replace(spec.result_path)
     if result["error"] is None:
         if spec.deactivate_all_first:
-            manager.deactivate_all()
+            manager.open_all()
         if spec.ready_path:
             Path(spec.ready_path).write_text("ready", encoding="utf-8")
         if spec.release_path:
             wait_for(spec.release_path)
-        manager.deactivate_all()
+        manager.open_all()
     elif spec.ready_path:
         Path(spec.ready_path).write_text("failed", encoding="utf-8")
 

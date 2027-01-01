@@ -12,11 +12,13 @@ from uuid import UUID, uuid4
 import pytest
 
 from testerkit.execution import site_runner
+from testerkit.execution.site_runner import _recover_switch_orphans
 from testerkit.instruments.locks import (
     ResourceInUse,
     ResourceMeta,
     acquire_resource,
     clear_holder,
+    note_file,
     orphaned_keys,
     owned_keys,
     release_resource,
@@ -24,6 +26,7 @@ from testerkit.instruments.locks import (
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.instruments.server import InstrumentServer, RemoteInstrumentProxy
 from testerkit.instruments.switch import channel_key, reserve_key
+from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
 from testerkit.pytest_plugin import run_records
 from testerkit.pytest_plugin.nesting import Edge, Nesting, whole_node
@@ -211,10 +214,13 @@ def test_a_switch_connected_during_a_test_opens_every_relay_a_dead_run_left_clos
         """
         from pathlib import Path
 
-        def test_x(context):
-            context.connections["vout"].instrument.read()
-            log = Path("mux.log").read_text().splitlines()
-            assert log == ["open ['102']", "close ['101']"], log
+        def test_x(context, request):
+            meter = context.connections["vout"].instrument  # connects the meter only
+            assert not Path("mux.log").exists()  # the switch is not connected yet
+            with request.getfixturevalue("routes").for_pin("VOUT"):
+                meter.read()
+                log = Path("mux.log").read_text().splitlines()
+                assert log == ["open ['102']", "close ['101']"], log
         """,
     )
     try:
@@ -287,8 +293,8 @@ def test_a_switch_shared_by_two_sites_is_served_as_a_switch(
             instruments={"dmm": _Dmm(), "mux": proxy},
             pool=_ServedPool({"mux": proxy}),  # type: ignore[arg-type]
         )
-        routes.activate("vout")
-        routes.deactivate_all()
+        routes.close("vout")
+        routes.open_all()
     finally:
         proxy.disconnect()
         server.stop(force=True)
@@ -490,3 +496,46 @@ def test_a_test_that_waits_for_the_switch_leaves_its_address_free(
         timer.join()
 
     assert tries == ["free"]
+
+
+def test_a_channel_that_cannot_be_opened_stops_the_run_with_a_plain_message(
+    pytester: pytest.Pytester, resource: str
+) -> None:
+    key = channel_key(resource, "109")  # such as a typo in the fixture file of the killed run
+    dead = _other_runs_route(resource).model_copy(update={"channel": "109"})
+    release_resource(key, acquire_resource(key, dead), keep_holder=True)
+    write_bench(pytester, resource, "def test_x(pins):\n    pass\n")
+    drivers = pytester.path / "drivers.py"
+    drivers.write_text(
+        drivers.read_text()
+        + "\n\ndef _refuse(self, channels):\n    raise ValueError('no such channel')\n"
+        + "\n\nMux.open_channels = _refuse\n"
+    )
+    try:
+        result = _run(pytester)
+        assert result.ret == pytest.ExitCode.USAGE_ERROR
+        text = "\n".join(result.outlines + result.errlines)
+        assert "INTERNALERROR" not in text and "Traceback" not in text, text
+        for part in ("109", "`mux`", "check the relays by hand", str(note_file(key))):
+            assert part in text, text
+    finally:
+        clear_holder(key)
+
+
+def test_the_site_orchestrator_says_it_plainly_too(resource: str) -> None:
+    key = channel_key(resource, "109")
+    dead = _other_runs_route(resource).model_copy(update={"channel": "109"})
+    release_resource(key, acquire_resource(key, dead), keep_holder=True)
+
+    class _Stuck:
+        def close_channels(self, channels: list[str]) -> None: ...
+        def open_all(self) -> None: ...
+        def open_channels(self, channels: list[str]) -> None:
+            raise ValueError("no such channel")
+
+    config = StationInstrumentConfig(type="switch", driver="x.Y", resource_name=resource)
+    try:
+        with pytest.raises(pytest.UsageError, match="check the relays by hand"):
+            _recover_switch_orphans("mux", config, _Stuck(), uuid4(), "bench")
+    finally:
+        clear_holder(key)

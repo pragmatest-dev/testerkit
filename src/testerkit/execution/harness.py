@@ -69,9 +69,10 @@ from testerkit.execution._state import (
     reset_current_vector,
     resolve_session_id,
     set_current_run_scope,
+    unclosed_route,
 )
 from testerkit.execution.connections import Connection
-from testerkit.execution.fixture_phase import refuse_in_fixture
+from testerkit.execution.fixture_phase import a_fixture_runs, refuse_in_fixture
 from testerkit.execution.limits import check_limit_can_judge, limit_in_unit, refused_by_model
 from testerkit.execution.run_scope import (
     _auto_traceability,
@@ -720,6 +721,15 @@ class Context:
         if trace.get("uut_pin") is not None:
             self._observation_pins[full_key] = trace["uut_pin"]
 
+        unclosed = unclosed_route(full_key, trace.get("fixture_connection"), takes_connection=False)
+        self._save_observation(full_key, value, unit=unit, run_only=run_only)
+        if unclosed is not None:
+            raise unclosed
+
+    def _save_observation(
+        self, full_key: str, value: Any, *, unit: str | None, run_only: bool
+    ) -> None:
+        """Put the value of :meth:`observe` in the store that fits its shape."""
         if value is not None:
             # Reference latching (design doc §4): if the caller hands
             # us something that's already in a store — a URI string or
@@ -750,7 +760,7 @@ class Context:
                         "was called after the ``with`` block exited — "
                         "consider moving observe() inside the with-block.",
                         RuntimeWarning,
-                        stacklevel=2,
+                        stacklevel=3,
                     )
                 link = self._link_recording(full_key, value, run_only)
                 self._stamp_observation(full_key, link, run_only=run_only)
@@ -930,7 +940,8 @@ class Context:
                 )
                 return
         self._observations[key] = value
-        if not self._writes_run_record(None)[1]:  # before the first step it is the run's
+        # Before the first step it is the run's; in a fixture it is a note about the setup.
+        if not self._writes_run_record(None)[1] and not a_fixture_runs():
             self._note_reading(key, "observed")
         vec = get_current_vector()
         # Defensive ``getattr``: production paths always push TestVector

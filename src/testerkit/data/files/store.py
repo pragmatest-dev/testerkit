@@ -30,6 +30,8 @@ dirs lands in 1d.
 from __future__ import annotations
 
 import hashlib
+import logging
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -50,6 +52,8 @@ from testerkit.utils.renamed_keywords import renamed_keywords
 
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
+
+logger = logging.getLogger(__name__)
 
 _SIDECAR_SUFFIX = ".meta.json"
 
@@ -302,6 +306,7 @@ class FileStore:
             self._backend.write_bytes(
                 f"{key}{_SIDECAR_SUFFIX}", metadata.model_dump_json().encode()
             )
+            self._mark_date_written(key)
             _catalog_push(
                 self._files_dir,
                 catalog_row(
@@ -447,6 +452,28 @@ class FileStore:
         return key
 
     # ----- internals -------------------------------------------------
+
+    def _mark_date_written(self, key: str) -> None:
+        """Note that the date folder of *key* has a file that was finished on a later day.
+
+        A recording that runs for days is filed under the day it started, which the upload
+        has stopped reading. It also reads the date folders of this data folder that were
+        written since: setting the folder's time here says so, wherever the files are kept.
+        """
+        day = key.split("/", 1)[0]
+        if day != datetime.now(UTC).date().isoformat():
+            folder = self._files_dir / day
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                os.utime(folder)
+            except OSError as exc:  # a share that refuses it: the recording is saved
+                logger.warning(
+                    "The folder time of %s was not set, so `testerkit forward` may miss %s: %s. "
+                    "`testerkit forward --full-check` sends it.",
+                    folder,
+                    key,
+                    exc,
+                )
 
     def _claim_key(self, session_id: str, stem: str, ext: str) -> tuple[str, str]:
         """``(filename, backend key)`` that no artifact has and no open write holds.

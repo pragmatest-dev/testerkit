@@ -1,7 +1,7 @@
 """Runner-neutral instrument-event emission.
 
 Each runner emits ``InstrumentConnected`` events for the instruments
-its session resolved. The shape is the same across runners — only
+it connected before the run opened. The shape is the same across runners — only
 the source of the records differs (pytest reads
 ``get_instrument_records()`` from the active state; OpenHTF reads
 its own plug registry, etc.).
@@ -25,14 +25,16 @@ def emit_instrument_events(
     logger: RunScope,
     event_log: Any,
     records: dict[str, InstrumentRecord],
-    connected: Collection[str] = (),
+    connected: Collection[str],
 ) -> None:
-    """Emit one ``InstrumentConnected`` per resolved instrument.
+    """Emit ``InstrumentConnected`` for each instrument in *connected*.
 
-    ``connected`` is true for the roles in *connected* (connected before step 1) and false for
-    the rest (declared only).
+    These connected before the run opened; the pool reports one that connects later. An
+    instrument nothing connected gets no event (Y443).
     """
     for role, rec in records.items():
+        if role not in connected:
+            continue
         event = InstrumentConnected(
             session_id=logger._session_id,
             run_id=logger.test_run.run_id,
@@ -41,9 +43,9 @@ def emit_instrument_events(
             driver=rec.driver,
             resource_name=rec.resource_name,
             protocol=rec.protocol,
-            **instrument_info_fields(rec, connected=role in connected),
+            **instrument_info_fields(rec),
             **instrument_cal_fields(rec),
             mocked=rec.mocked,
-            connected=role in connected,
+            connected=True,
         )
         event_log.emit(event)

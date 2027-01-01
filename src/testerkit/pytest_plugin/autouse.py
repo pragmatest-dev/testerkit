@@ -29,7 +29,9 @@ from testerkit.execution._state import (
     get_active_part_context,
     get_current_context,
     push_active_characteristic,
+    push_route_manager,
     reset_active_characteristic,
+    reset_route_manager,
     set_active_limits,
     set_active_test_characteristics,
     set_active_vector_params,
@@ -71,7 +73,7 @@ from testerkit.pytest_plugin.markers import (
     mock_entries,
 )
 from testerkit.pytest_plugin.reservation import RESERVATION_FAILURE, requests_unguarded
-from testerkit.pytest_plugin.run_instruments import RunRoles
+from testerkit.pytest_plugin.run_instruments import RunRoles, item_roles
 from testerkit.pytest_plugin.step_code import marker_limit
 from testerkit.store import load_part
 
@@ -218,19 +220,26 @@ def _testerkit_reservation_failed(request: pytest.FixtureRequest, _run_scope: Ru
 
 @pytest.fixture(autouse=True)
 def _route_cleanup(request: pytest.FixtureRequest) -> Iterator[None]:
-    """Per-test cleanup for lazy-activated routes (pins[] pattern).
+    """Watch the routes of each test, and open the ones it left closed.
 
-    Ensures all routes activated via RoutedProxy during a test are
-    deactivated before the next test runs.
+    ``verify``, ``measure`` and ``observe`` ask the route manager set here whether the
+    route of a reading's connection is closed.
     """
     # Resolve the session route manager BEFORE the yield: requesting a
     # fixture during teardown is deprecated (PytestRemovedIn10Warning).
     # ``_route_manager`` is session-scoped, so this is a one-time create
     # and teardown reuses the same reference.
     rm = safe_get_session_fixture(request, "_route_manager")
-    yield
-    if rm is not None:
-        rm.deactivate_all()
+    if rm is None:
+        yield
+        return
+    rm.begin_test(item_roles(request.node))
+    token = push_route_manager(rm)
+    try:
+        yield
+    finally:
+        reset_route_manager(token)
+        rm.open_all()
 
 
 @pytest.fixture(autouse=True)

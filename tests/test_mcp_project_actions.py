@@ -382,3 +382,14 @@ def test_validate_over_mcp_lists_every_problem_of_the_project_file(tmp_path: Pat
     (only,) = report["files"]
     assert len(only["errors"]) == 2
     assert report["not_checked"] == "fix testerkit.yaml first; other files were not checked"
+
+
+@pytest.mark.parametrize("name", ["test", "instrument", "instrument_yaml", "capabilities"])
+def test_no_template_names_a_driver_base_class(name: str) -> None:
+    """The driver base classes are internal (Y425)."""
+    template = mcp_tools.read_template(f"template:{name}")
+    assert template is not None
+    assert "testerkit.instruments" not in template["content"]
+    assert "VisaInstrument" not in template["content"]
+    if name == "instrument":
+        compile(template["content"].replace("{class_name}", "Driver"), name, "exec")

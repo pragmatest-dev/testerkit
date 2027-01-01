@@ -329,7 +329,9 @@ def test_cursor_is_saved_once_per_pass_and_pruned(
     for seq in range(5):
         _write_seg(ch, "v", seq, [seq], mtime=T0)
     cursor = tmp_path / "c.json"
-    forward_cmd._save_channels_cursor(cursor, ChannelsCursor(streams={f"{DAY}/gone_0123abcd": 9}))
+    forward_cmd._save_channels_cursor(
+        cursor, ChannelsCursor(streams={"2026-01-01/gone_0123abcd": 9})
+    )
     saves: list[ChannelsCursor] = []
     real_save = forward_cmd._save_channels_cursor
     monkeypatch.setattr(
@@ -341,7 +343,7 @@ def test_cursor_is_saved_once_per_pass_and_pruned(
 
     assert len(server.objects) == 5  # five batches ...
     assert len(saves) == 1  # ... one save
-    assert saves[0].streams == {_stream("v"): 4}  # stream with no files left is pruned
+    assert saves[0].streams == {_stream("v"): 4}  # its date folder is gone: dropped
 
 
 def test_no_cursor_never_touches_the_cursor_file(tmp_path: Path, server: FakeServer) -> None:

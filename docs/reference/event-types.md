@@ -321,7 +321,7 @@ See [Instruments](../stations/instruments.md).
 
 ### `instrument.configured`
 
-Emitted when a driver configure method is called via proxy.
+Saved by TesterKit 0.7 and earlier when a driver's configure method was called.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -341,7 +341,7 @@ Emitted when an instrument is connected and identified.
 | <a id="cal_lab"></a>`cal_lab` | str or None |  | Laboratory that did the calibration. |
 | <a id="cal_last"></a>`cal_last` | str or None |  | Date of the last calibration. |
 | <a id="cal_source"></a>`cal_source` | `reported` or `config` or `none` or None |  | Where the calibration date came from: `reported` by the instrument, `config` or `none`. |
-| <a id="connected"></a>`connected` | bool | `false` | True after the instrument was connected; false for the entry at the start of the run. |
+| <a id="connected"></a>`connected` | bool | `false` | True: the instrument was connected. |
 | <a id="definition"></a>`definition` | str or None |  | Instrument definition of the role. |
 | <a id="driver"></a>`driver` | str or None |  | Import path of the driver. |
 | <a id="firmware"></a>`firmware` | str or None |  | Firmware version of the instrument. |
@@ -399,7 +399,7 @@ Emitted by the pool when an exclusive instrument reservation is acquired.
 
 ### `instrument.set`
 
-Emitted when a driver set method is called via proxy.
+Saved by TesterKit 0.7 and earlier when a driver's set method was called.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -412,7 +412,7 @@ Emitted when a driver set method is called via proxy.
 
 ### `route.closed`
 
-Emitted when switch channels are closed to activate a route.
+Emitted when the switch channels of a route are closed.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -422,7 +422,7 @@ Emitted when switch channels are closed to activate a route.
 
 ### `route.opened`
 
-Emitted when switch channels are opened to deactivate a route.
+Emitted when the switch channels of a route are opened.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|

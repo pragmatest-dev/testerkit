@@ -26,10 +26,11 @@ Four ContextVar getter patterns are used:
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 from uuid import UUID
 
@@ -664,6 +665,49 @@ def push_limit_failures(failures: list[Any] | None) -> Token[list[Any] | None]:
 def reset_limit_failures(token: Token[list[Any] | None]) -> None:
     """Restore what :func:`push_limit_failures` replaced."""
     _limit_failures_var.reset(token)
+
+
+# Refuses a mock role the run's phase doesn't allow; ``None`` outside a run.
+_mock_refusal: Callable[[str, Path | None], None] | None = None
+
+
+def set_mock_refusal(refuse: Callable[[str, Path | None], None] | None) -> None:
+    """Set what refuses a mock role in the current run; ``None`` when no run is open."""
+    global _mock_refusal
+    _mock_refusal = refuse
+
+
+def refuse_mock_in_run(role: str, station_file: Path | None) -> None:
+    """Raise the run's error for a mock of *role*; outside a run, do nothing."""
+    if _mock_refusal is not None:
+        _mock_refusal(role, station_file)
+
+
+# The route manager of the running test, asked when a reading is saved; ``None`` without routes.
+_route_manager_var: ContextVar[Any] = ContextVar("testerkit_route_manager", default=None)
+
+
+def push_route_manager(value: Any) -> Token[Any]:
+    """Set the route manager; returns a token for :func:`reset_route_manager`."""
+    return _route_manager_var.set(value)
+
+
+def reset_route_manager(token: Token[Any]) -> None:
+    """Restore what :func:`push_route_manager` replaced."""
+    _route_manager_var.reset(token)
+
+
+def unclosed_route(
+    name: str, connection_name: str | None, *, takes_connection: bool = True
+) -> Exception | None:
+    """The error for saving reading *name* for *connection_name* while its route is not
+    closed, else ``None``."""
+    route_manager = _route_manager_var.get()
+    if route_manager is None or connection_name is None:
+        return None
+    return route_manager.unclosed_for_reading(
+        name, connection_name, takes_connection=takes_connection
+    )
 
 
 def get_active_connection() -> FixtureConnection | None:

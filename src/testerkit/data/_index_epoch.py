@@ -124,7 +124,9 @@ def _stamp_folder(conn: duckdb.DuckDBPyConnection, folder: Path) -> None:
 # folder) and everything newer — a cost that follows the downtime, never the
 # history. A full folder reconcile happens only for an index with no watermark
 # (a fresh or rebuilt epoch) or on the explicit rebuild command; a file dropped
-# into an older folder is picked up only by that rebuild.
+# into an older folder is picked up only by that rebuild. The channels service also
+# reads older folders that were written since, by their folder times: a session that
+# goes on for days writes into the folder of its first day.
 
 _WATERMARK_KEY = "scan_watermark"
 # Present once an index has read every run file: readers wait for it rather than list too few.
@@ -751,11 +753,17 @@ def remove_epochs_ledger_entries(store_dir: Path, fp12s: set[str]) -> None:
 def written_run_folders(runs_dir: Path, mark: str) -> list[Path]:
     """The run date folders that got a file since the day before *mark*, however old their
     name: a run file goes under the day its run started, and a run can last for days."""
+    return written_date_folders(runs_scan_roots(runs_dir), mark)
+
+
+def written_date_folders(roots: list[Path], mark: str) -> list[Path]:
+    """The date folders under *roots* that got a file since the day before *mark*, however old
+    their name."""
     since = datetime.combine(
         date.fromisoformat(mark) - timedelta(days=1), time_of_day(), tzinfo=UTC
     )
     written: list[Path] = []
-    for root in runs_scan_roots(runs_dir):
+    for root in roots:
         try:
             folders = list(root.iterdir())
         except OSError:

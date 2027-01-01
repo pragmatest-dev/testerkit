@@ -6,7 +6,7 @@ The Channels screen lists the recorded signals, such as the voltage a multimeter
 
 ## Contents
 
-Each row is a [stream](../data/channels.md#stream-identity), one signal path. `dmm.dc_voltage · TP_VOUT @ left` is the multimeter's voltage at the pin `TP_VOUT`, for the site `left`. `@` is there only when several units were tested at once. Without a known pin, the instrument's role stands in its place, with the channel if it is known, as in `psu.voltage · psu`. A name alone is a signal that a test wrote itself. **Latest** is the last value, and **History** a small curve of the last samples. The list updates during a run.
+Each row is a [stream](../data/channels.md#stream-identity), one signal path. `dmm.dc_voltage · TP_VOUT @ left` is the multimeter's voltage at the pin `TP_VOUT`, for the site `left`. `@` is there only when several units were tested at once. Without a known pin, the instrument's role stands in its place, with the channel if it is known, as in `psu.voltage · psu`. A name alone is a signal written without its instrument. **Latest** is the last value, and **History** a small curve of the last samples. The list updates during a run.
 
 ## Actions
 

@@ -311,6 +311,16 @@ computer that uploads, a run is deleted once it is on the server's upload list, 
 saved it. Deleting can't be undone, and the help and the docs say so. *Why:* they were kept only because they
 were never uploaded, and now they are. *Replaces the part of Y218 (179) that keeps them.*
 
+**Y447 – Where uploading is set up, `testerkit data prune` keeps files and signals that were not uploaded (2027-01-01).**
+It says how many it kept and why. Where uploading is not set up, nothing changes. "Set up" is recognised as for
+runs and events, and also when no upload got through. Only what the uploader noted as sent may be deleted;
+nothing is inferred from folder names, times or watermarks. A file that was passed over or that the server did
+not take is not sent; `prune` names the latter apart, and `--full-check` sends them again. The uploader notes which of files and signals every pass was told to leave out, and
+`prune` deletes those by age; a sent list or a watermark of the store outweighs that note. One pass that sends a
+store settles that it is sent from here. No note means keep. `testerkit forward --full-check` looks through every
+date folder once and keeps the lists. *Why:* they were deleted by age alone, also if they were never uploaded,
+and deleting can't be undone. (#453)
+
 **Y421 – The highest version wins: an older program never stops a newer service (2026-12-31).** It says that
 TesterKit was updated and which program to restart, and stops asking; a newer program replaces an older
 service; a test that already runs in the older version finishes and saves its results. The same for runs,

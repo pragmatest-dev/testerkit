@@ -59,6 +59,7 @@ from testerkit.execution._state import (
     push_current_vector,
     reset_current_step,
     reset_current_vector,
+    unclosed_route,
 )
 from testerkit.execution.fixture_phase import refuse_in_fixture
 from testerkit.execution.limits import limit_in_unit
@@ -103,11 +104,8 @@ def mark_judged(step_id: str) -> None:
     mark_step_judgment_intent(step_id)
 
 
-def instrument_info_fields(rec: InstrumentRecord, *, connected: bool) -> dict[str, Any]:
-    """Return ``{manufacturer, model, serial_number, firmware}`` from a record.
-
-    The role's serial pin stands in only for a *connected* instrument that reports none: a role
-    that nothing connected did not use that unit.
+def instrument_info_fields(rec: InstrumentRecord) -> dict[str, Any]:
+    """Return ``{manufacturer, model, serial_number, firmware}`` of a connected instrument.
 
     Used by the plugin's ``InstrumentConnected`` event emitter — keeps the
     ``if rec.info else None`` dance in one place.
@@ -116,7 +114,7 @@ def instrument_info_fields(rec: InstrumentRecord, *, connected: bool) -> dict[st
     return {
         "manufacturer": info.manufacturer if info else None,
         "model": info.model if info else None,
-        "serial_number": rec.recorded_serial() if connected else info.serial,
+        "serial_number": rec.recorded_serial(),
         "firmware": info.firmware if info else None,
     }
 
@@ -1613,6 +1611,9 @@ class RunScope:
             meas_unit = unit
 
         trace = _auto_traceability()
+        unclosed = unclosed_route(name, trace.get("fixture_connection"))
+        if unclosed is not None:
+            outcome = Outcome.ERRORED
 
         measurement = Measurement(
             name=name,
@@ -1638,6 +1639,8 @@ class RunScope:
         self.log_measurement(measurement)
         if refused is not None:
             raise refused
+        if unclosed is not None:
+            raise unclosed
         return measurement
 
     def _guard_duplicate(self, name: str, allow_repeat: bool) -> None:

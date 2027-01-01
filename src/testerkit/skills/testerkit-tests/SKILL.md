@@ -106,6 +106,7 @@ stop too; a failed or errored setup step skips the rest of setup and `main:`; `o
 `requires:` on a cleanup step are load errors; Ctrl-C and SIGTERM never skip
 cleanup, however often they come. For one test or class, a `yield` fixture is the tool, not these lists.
 A supply that a setup step or class fixture leaves on must be wired directly: a `route:` opens after each step or test.
+TesterKit closes no route by itself: use a routed pin inside `with routes.for_pin("TP_VOUT"):`.
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or
 DONE counts as passed); `on_fail: stop` (step or top of file) ends the run after that
 step fails (a check that does not hold: a missed limit, a failed `assert`, `pytest.fail()`, or `pytest.raises` with nothing raised; a protection check that must stop needs it), `on_error: stop` (the default) ends it when

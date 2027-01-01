@@ -14,5 +14,5 @@ Claims:
 - "A role named station, fixture or limits takes the argument": tests/test_pytest_plugin/test_context_same_things.py
 - "A test that never starts the loop gets an error": src/testerkit/pytest_plugin/__init__.py, vectors
 - "the test never loops over them": src/testerkit/pytest_plugin/autouse.py, _testerkit_resolve_connections
-- "routes still closed at the end of the test are opened": src/testerkit/pytest_plugin/__init__.py, routes; src/testerkit/instruments/route_manager.py, deactivate_all
+- "routes still closed at the end of the test are opened": src/testerkit/pytest_plugin/__init__.py, routes; src/testerkit/instruments/route_manager.py, open_all
 - `inputs`, `outputs`, `configure`, `run` and the change detection (Y395, Y410): src/testerkit/pytest_plugin/__init__.py; src/testerkit/execution/harness.py, Context, _Values; tests/test_pytest_plugin/test_context_same_things.py, test_unknown_names.py

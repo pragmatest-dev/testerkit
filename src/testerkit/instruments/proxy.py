@@ -1,8 +1,8 @@
-"""Transparent instrument proxy that delegates to a DriverObserver.
+"""Transparent instrument proxy around a driver object.
 
-Wraps any driver object and intercepts attribute access. The proxy is
-a dumb membrane — it intercepts everything and lets the observer decide
-what to do with it. No policy decisions live here.
+Wraps any driver object and intercepts attribute access, for the wiring of a connection and
+the calls a switch is told to make. Driver calls are not recorded (Y438): the proxy holds an
+observer and hands it nothing.
 """
 
 from __future__ import annotations
@@ -24,13 +24,10 @@ from testerkit.models.test_config import FixtureConnection
 
 
 class InstrumentProxy:
-    """Transparent proxy that delegates event interpretation to an observer.
+    """Transparent proxy of a driver.
 
     Lifecycle methods (``connect``, ``disconnect``) flow through the
-    same ``__getattr__`` path as measurement methods. The observer
-    sees them via ``on_call`` and decides whether to record (the
-    observer's ``LIFECYCLE_METHODS`` set typically excludes them from
-    measurement event emission).
+    same ``__getattr__`` path as measurement methods.
     """
 
     def __init__(
@@ -49,30 +46,36 @@ class InstrumentProxy:
         object.__setattr__(self, "_driver", driver)
         object.__setattr__(self, "_role", role)
         object.__setattr__(self, "_observer", observer)
+        object.__setattr__(self, "_switch_records", None)  # set for a switch
 
     def __getattr__(self, name: str) -> Any:
         driver = object.__getattribute__(self, "_driver")
-        observer = object.__getattribute__(self, "_observer")
         wiring = object.__getattribute__(self, "_wiring")
         with _at(wiring):
             attr = getattr(driver, name)
             if not callable(attr):
-                return observer.on_getattr(name, attr)
+                return attr
 
         def wrapper(*args: Any, **kwargs: Any) -> Any:
+            records = object.__getattribute__(self, "_switch_records")
+            role = object.__getattribute__(self, "_role")
             with _at(wiring):
+                if records is not None:
+                    records.before_call(role, name, args, kwargs)
                 result = attr(*args, **kwargs)
+                if records is not None:
+                    records.after_call(role, name, args, kwargs)
                 _warn_other_channel(self, name, attr, args, kwargs)
-                observer.on_call(name, args, kwargs, result)
             return result
 
         return wrapper
 
     def __setattr__(self, name: str, value: Any) -> None:
         driver = object.__getattribute__(self, "_driver")
-        observer = object.__getattribute__(self, "_observer")
         with _at(object.__getattribute__(self, "_wiring")):
-            observer.on_setattr(name, value)
+            records = object.__getattribute__(self, "_switch_records")
+            if records is not None:
+                records.before_call(object.__getattribute__(self, "_role"), "")
             setattr(driver, name, value)
 
     def __delattr__(self, name: str) -> None:
@@ -87,8 +90,8 @@ class InstrumentProxy:
 
 @contextmanager
 def _at(connection: FixtureConnection | None) -> Iterator[None]:
-    """What a driver does through *connection*'s instrument is recorded at that connection,
-    whatever a loop is at."""
+    """*connection* is the active one while a driver works through its instrument, whatever a
+    loop is at."""
     if connection is None:
         yield
         return
@@ -100,7 +103,7 @@ def _at(connection: FixtureConnection | None) -> Iterator[None]:
 
 
 def wired(inst: Any, connection: FixtureConnection) -> Any:
-    """*inst* as reached through *connection*: its calls are recorded and checked there."""
+    """*inst* as reached through *connection*: its calls are checked against its wiring."""
     if type(inst) is not InstrumentProxy:
         return inst
     held = {

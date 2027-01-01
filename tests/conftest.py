@@ -367,6 +367,20 @@ def _keep_testerkit_packages() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _keep_import_path() -> Iterator[None]:
+    """A command run in this process (``validate`` of an example) makes its project importable
+    and leaves it so, as its own process would end there. A later test's ``drivers`` folder was
+    then hidden by the ``drivers/__init__.py`` of that example. Put the path back."""
+    path = sys.path[:]
+    drivers = {name for name in sys.modules if name.partition(".")[0] == "drivers"}
+    yield
+    sys.path[:] = path
+    for name in [n for n in sys.modules if n.partition(".")[0] == "drivers"]:
+        if name not in drivers:
+            del sys.modules[name]
+
+
+@pytest.fixture(autouse=True)
 def _reset_filestore_singleton():
     """Clear the process-wide ``get_filestore()`` singleton after each test.
 

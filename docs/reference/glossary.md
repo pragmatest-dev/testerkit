@@ -75,7 +75,6 @@ What each word means in TesterKit, and the page that explains it.
 | Prompt | a question or an instruction that a test run shows to the operator | [Prompts](../tests/prompts.md) |
 | pytest fixture | a function that prepares what a test needs, for example a connected multimeter | [Fixtures](../fixtures/fixtures.md) |
 | Reading | a value that was measured, before or after it is saved as a measurement | [Measurements](../tests/measurements.md) |
-| Recorded driver call | a reading or a setting that TesterKit saves by itself when a test calls the driver | [Recorded driver calls](../stations/recorded-calls.md) |
 | Refused run | a saved run that TesterKit can't add to its lists, for example because its file is damaged | [Refused runs](../data/refused-runs.md) |
 | Rehearsal | a run that is held to all the policies of a phase, but doesn't count | [Rehearsals](../profiles/rehearsals.md) |
 | Required input | a value your project asks for when a run starts, such as a work order | [Required inputs](../runs/required-inputs.md) |

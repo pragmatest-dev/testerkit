@@ -128,7 +128,7 @@ An instrument as connected during a test step.
 | <a id="cal_lab"></a>`cal_lab` | str or None |  | Laboratory that did the calibration. |
 | <a id="cal_last"></a>`cal_last` | str or None |  | Date of the last calibration. |
 | <a id="cal_source"></a>`cal_source` | str or None |  | Where the calibration date came from: `reported` by the instrument, `config` or `none`. |
-| <a id="connected"></a>`connected` | bool | `false` | True after the instrument was connected; false for the entry at the start of the run. |
+| <a id="connected"></a>`connected` | bool | `false` | True: the instrument was connected. |
 | <a id="definition"></a>`definition` | str or None |  | Instrument definition of the role. |
 | <a id="driver"></a>`driver` | str or None |  | Import path of the driver. |
 | <a id="firmware"></a>`firmware` | str or None |  | Firmware version of the instrument. |

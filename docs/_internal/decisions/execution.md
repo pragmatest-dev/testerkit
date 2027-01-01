@@ -127,6 +127,10 @@ an input after a reading in the same place stops the test. The place is one vect
 cause it: it is in the test's own code, so whoever writes the test sees it. Starting a new vector instead is
 #438, after 0.8.0. *Decides #125.*
 
+**Y446 – What a fixture observes is no reading (2027-01-01).** An `observe` in a fixture, such as noting the
+firmware version, leaves the test free to set its inputs. *Why:* the note is taken before the test has set
+anything. *Changes Y417.*
+
 **Y441 – `verify` judges, `measure` only records, everywhere (2026-12-31),** in a test, the results client and
 `TestHarness`. A limit given to `measure` is an error that names `verify`. *Why:* the same line was `done` in a
 test and `failed` in the client, so a bad unit could be saved as `done`. *Decides #446.*

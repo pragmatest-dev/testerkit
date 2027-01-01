@@ -60,6 +60,8 @@ When a screen says "Check the runs service", use `testerkit service stop runs` a
 
 A service that builds its index for the first time reads every file before it answers. Commands and Python [wait for it](manage-data.md#index-rebuild).
 
+After the channels service was stopped while signals were saved, the first answers of the new one can lack samples: it is still reading them. Repeat the query after a few seconds.
+
 The first `testerkit runs` after a stop can miss the newest runs, because the service is still reading them. Repeat the command after a few seconds.
 
 ## Related pages

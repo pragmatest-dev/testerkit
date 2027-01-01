@@ -495,6 +495,11 @@ def describe_holder(meta: ResourceMeta) -> str:
     return f"pid {meta.pid} ({', '.join(fact for fact in facts if fact)})"
 
 
+def note_file(key: str) -> Path:
+    """The file that holds the holder details of lock *key*."""
+    return _holder_path(key)
+
+
 def lock_holder(key: str) -> ResourceMeta | None:
     """Read the holder details of lock *key*. Returns None if absent or unreadable."""
     try:

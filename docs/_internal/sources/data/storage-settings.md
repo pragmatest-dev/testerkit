@@ -15,7 +15,7 @@ Code:
 - src/testerkit/ui/components/artifact_viewer.py
 Decisions: none; no recorded reason. The reason for the display limit is the comment on ChannelOptions.display_max_points
 Claims:
-- "mounted late": src/testerkit/cli/data_cmd.py, data index build; src/testerkit/cli/forward_cmd.py, --no-cursor; tests/test_cli/test_forward_files_place.py, test_a_full_check_uploads_what_a_late_mount_brought
+- "mounted late": src/testerkit/cli/data_cmd.py, data index build; src/testerkit/cli/forward_cmd.py, --full-check; tests/test_cli/test_forward_files_place.py, test_a_full_check_uploads_what_a_late_mount_brought
 - "The first saved file makes the folder", "say so with its address", "still sends the runs": src/testerkit/data/files/_backend.py, open_files_place; src/testerkit/cli/forward_cmd.py, _forward_all_once
 - "search the current place": src/testerkit/data/files/catalog.py, scan_sidecars; src/testerkit/replication.py, read_new_file_records
 - "Tests started with `pytest` use the defaults": src/testerkit/pytest_plugin/hooks.py, _open_session_for_pytest (ChannelStore without options); src/testerkit/connect.py passes options

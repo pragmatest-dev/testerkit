@@ -420,8 +420,8 @@ class TestFileLockPath:
                 switch_resource_names={"mux": resource},
                 lock_timeout=0.3,
             )
-            assert _finishes(lambda: manager.activate("vout"), within=0.25)
-            manager.deactivate_all()
+            assert _finishes(lambda: manager.close("vout"), within=0.25)
+            manager.open_all()
         finally:
             let_go()
 
@@ -446,8 +446,8 @@ class TestFileLockPath:
         )
         pool.reserve_all({"dmm"}, channels={("mux", "101")})
         # Another site would wait on the reservation; this one closes at once.
-        assert _finishes(lambda: manager.activate("vout"), within=0.25)
-        manager.deactivate_all()
+        assert _finishes(lambda: manager.close("vout"), within=0.25)
+        manager.open_all()
         assert switch.calls == [("close", ["101"]), ("open", ["101"])]
 
     def test_a_script_closing_a_channel_another_site_reserved_still_waits_then_errors(
@@ -474,7 +474,7 @@ class TestFileLockPath:
         )
         try:
             with pytest.raises(RouteConflictError, match="Waited 0.3 s"):
-                manager.activate("vout")
+                manager.close("vout")
         finally:
             let_go()
 

@@ -52,7 +52,7 @@ def main() -> None:
         dmm = station.instrument("dmm")
 
         n = int(RATE_HZ * DURATION_S)
-        with testerkit.channels.stream("dmm.voltage") as sink:
+        with testerkit.channels.stream("dmm.voltage", instrument_role="dmm") as sink:
             for i in range(n):
                 sink.write(dmm.measure_voltage())
                 if i % 50 == 0:

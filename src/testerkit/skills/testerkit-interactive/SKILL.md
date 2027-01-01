@@ -198,7 +198,6 @@ import testerkit
 with testerkit.connect("cell-7", mock=True) as station:
     dmm = station.instrument("dmm")                    # reserves, then connects
     v = dmm.measure_voltage()
-    station.configure("scope", "start_continuous", channel="CH1")  # log a UI-initiated action
     uri = station.observe("dmm.voltage", v, unit="V")   # -> channel:// URI
 ```
 
@@ -213,9 +212,8 @@ a value that differs from the run's is an error.
 `station.instrument(role, reserve=True, timeout=0)` locks and then connects by
 default (`reserve=False` for connect-only); `station.reserve(role)` /
 `.release_reservation(role)` manage the lock explicitly, and
-`station.reservation(role)` is the RAII form. `station.configure(role, method,
-**params)` logs a UI-driven action that isn't a driver call (e.g. changing
-scope display mode) — it does not call the driver itself.
+`station.reservation(role)` is the RAII form. To change something on an
+instrument, call its driver.
 
 Live monitoring outside a page uses the module-level `testerkit.channels`
 verbs, not a `StationConnection` method — `channels.latest(name, cb)` (newest

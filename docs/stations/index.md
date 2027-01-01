@@ -23,7 +23,7 @@ Read [Tests](../tests/tests.md) first. Tests that create their instruments in co
 - [Roles](roles.md): the names tests use.
 - [Drivers](drivers.md): the Python classes that talk to instruments.
   - [Bring a driver](bring-a-driver.md): your own or a library's.
-  - [Recorded driver calls](recorded-calls.md): what a run saves of each call.
+  - [What is recorded](recorded-calls.md): a driver call saves nothing by itself.
 - [Addresses](addresses.md): how an instrument is reached.
   - [Find instruments](find-instruments.md): what this computer can see.
 - [Identity checks](identity-checks.md): is it the right instrument?

@@ -17,7 +17,7 @@ from testerkit import connect
 
 with connect("bench_01") as station:
     dmm = station.instrument("dmm")
-    with testerkit.channels.stream("dmm.voltage") as sink:
+    with testerkit.channels.stream("dmm.voltage", instrument_role="dmm") as sink:
         for _ in range(3000):
             sink.write(dmm.measure_voltage())
 ```
@@ -28,14 +28,12 @@ with connect("bench_01") as station:
 
 A stream is one signal path within a channel name. The name and the wiring identify it. The wiring is the instrument role, the instrument channel and the pin of the unit under test, as far as they are known. When several units are tested at the same time, the [site](../fixtures/sites.md) is part of it too.
 
-The example's script makes two streams with the same name, which the Channels screen lists like this:
+The example's script says which instrument its samples come from, with `instrument_role`. A second script that writes `dmm.voltage` without it makes a second stream of the same name, which the Channels screen lists like this:
 
 | Channel | Latest | Type | Instrument |
 |---|---|---|---|
 | dmm.voltage | 3.34335 | number | |
 | dmm.voltage · dmm | 3.34335 | number | dmm |
-
-TesterKit records the readings of a station's instruments by itself. It names them after the role and the method, so `dmm.measure_voltage()` gives `dmm.voltage` with the instrument `dmm`. The script's own `sink.write` gives no wiring, and makes the other stream.
 
 A signal read at two pins through a switch gives two streams in the same way, so samples of different pins are never mixed. When you ask for a name, you get all its streams. To get one, [give its wiring as well](read-channel-data.md#saved-samples).
 
@@ -57,8 +55,6 @@ The first sample fixes the type of the stream for the [session](sessions.md). In
 ValueError: Channel 'dmm.voltage': type 'float' is fixed for this session; cannot change to 'str'
 ```
 
-For the recorded reading of an instrument, it is a warning, and your test still gets the value.
-
 Another session can use the same name for another kind. The Channels screen then lists the name once for each kind.
 
 ## Record fields
@@ -69,7 +65,7 @@ The fields of all records with one channel name are joined, so give each kind of
 
 ## Sample sources
 
-Samples come from the [recorded readings of instruments](../stations/recorded-calls.md), from [`stream`](../tests/stream-a-signal.md) and from [`observe`](../tests/waveforms.md). A whole waveform is one sample.
+Samples come from [`stream`](../tests/stream-a-signal.md) and from [`observe`](../tests/waveforms.md); a driver call [saves none](../stations/recorded-calls.md). A whole waveform is one sample.
 
 ## Links from readings
 

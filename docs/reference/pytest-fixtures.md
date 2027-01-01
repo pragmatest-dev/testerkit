@@ -222,7 +222,7 @@ What `pins[...]`, `connections[...]` and a loop give.
 
 | Member | Value |
 |---|---|
-| `instrument` | your driver for the instrument on the wire; a [route](../fixtures/routes.md) closes at its first use |
+| `instrument` | your driver for the instrument on the wire; with a [route](../fixtures/routes.md), use it only while the route is closed |
 | `instrument_channel` | the channel, as text, or `None` |
 | `name`, `uut_pin`, `net`, `instrument_role`, `instrument_terminal`, `function`, `route`, `description` | the [fields of the fixture file](fixture-file.md) |
 
@@ -230,16 +230,16 @@ It has none of the instrument's methods: calling one is an error. The test passe
 
 ### `routes`
 
-Closes the switch channels of a [route](../fixtures/routes.md). `None` when the fixture file has no routes. Scope: test; routes still closed at the end of the test are opened.
+Closes and opens the switch channels of a [route](../fixtures/routes.md); nothing else does. `None` when the fixture file has no routes. Scope: test; routes still closed at the end of the test are opened.
 
 | Call | What it does |
 |---|---|
 | `with routes.for_pin("TP_VOUT"):` | closes the route of that pin, waits its settling time, and opens it at the end of the block |
-| `routes.activate(name)`, `routes.deactivate(name)` | close or open the route of one connection |
-| `routes.deactivate_all()` | opens every route this test closed |
-| `routes.active_routes` | the closed routes, by connection name |
+| `routes.close(name)`, `routes.open(name)` | close or open the route of one connection |
+| `routes.open_all()` | opens every route this test closed |
+| `routes.closed_routes` | the closed routes, by connection name |
 
-For a pin or connection without a route, `for_pin` and `activate` raise `KeyError`.
+For a pin or connection without a route, `for_pin` and `close` raise `KeyError`.
 
 ### `fixture_manager`
 
@@ -251,7 +251,7 @@ Finds connections and instruments by more than the pin. Scope: session. Without 
 | `get_instrument_for_connection(name)`, `get_instrument_for_pin(pin)` | an instrument, not the connection |
 | `get_channel_for_connection(name)`, `get_channel_for_pin(pin)` | the instrument channel, or `None` |
 | `has_pin(pin)`, `list_pins()`, `list_connections()` | whether a pin is wired, and the names |
-| `route(role)` | the fixture file's entry for the active connection in a loop over `connections`, after closing its route, or `None` outside one. If the active connection belongs to another role, it raises `RuntimeError` |
+| `route(role)` | the fixture file's entry for the active connection in a loop over `connections`, or `None` outside one. It closes no route: with the [route not closed](../fixtures/routes.md#route-not-closed) it raises `RouteNotClosedError`. If the active connection belongs to another role, it raises `RuntimeError` |
 
 ### `fixture`
 

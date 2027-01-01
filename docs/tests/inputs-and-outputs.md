@@ -44,7 +44,7 @@ ConfiguredAfterReading: vin was 5.0 when v_rail was measured, so it can't change
 Use a sweep to measure at several values.
 ```
 
-Each pass of a [vector loop](sweeps.md) is a new place. A number that a [prompt](prompts.md) with a `limit:` saves as a measurement is a reading; any other answer isn't, and neither is what TesterKit records from an instrument call. For several values, use a [sweep](sweeps.md), which runs the test under each condition.
+Each pass of a [vector loop](sweeps.md) is a new place. A number that a [prompt](prompts.md) with a `limit:` saves as a measurement is a reading; any other answer isn't, and neither is what TesterKit records from an instrument call or what a fixture observes, such as a firmware version. For several values, use a [sweep](sweeps.md), which runs the test under each condition.
 
 ## Outputs
 
@@ -61,7 +61,7 @@ To keep both, use two names, or stream("temp", value) for many values.
 
 To keep both, use two names. For many values of one signal, use [`stream`](stream-a-signal.md). The same value twice gives no warning. For a list, a trace or a file, both are stored and the test links only to the second.
 
-Each condition of a [sweep](sweeps.md) keeps its own value, and so does the test around a loop over `vectors`. The same holds for a value saved on the run. Driver calls that TesterKit [records](../stations/recorded-calls.md) by itself give no warning.
+Each condition of a [sweep](sweeps.md) keeps its own value, and so does the test around a loop over `vectors`. The same holds for a value saved on the run.
 
 When a line stops the test, such as a failed `verify`, only the inputs and outputs recorded before it are saved, so call `observe` before `verify`.
 

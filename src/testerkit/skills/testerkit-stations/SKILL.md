@@ -188,12 +188,30 @@ channel with the reading; a loop does that by itself. Without either a reading h
 pin, also when its name is a characteristic of the part. Use `dmm` directly for setup,
 power and calls that read many channels at once.
 
+A connection with a `route:` goes through a switch, and TesterKit closes no route by
+itself. The test closes it around the use; using the instrument or saving a reading for
+the connection while it is open is an error:
+
+```python
+def test_output(pins, routes, verify):
+    with routes.for_pin("TP_VOUT"):
+        vout = pins["TP_VOUT"]
+        verify("v_rail", vout.instrument.measure_dc_voltage(), connection=vout)
+```
+
+Switch outputs off in a cleanup through the instrument itself (`psu`), which is not checked,
+never by closing the route again onto a live supply.
+
+Put the signals in a known state in a `setup:` step before testing starts (switch the supply
+off through the instrument itself, then call the switch's `open_all()`): a killed run can
+leave relays closed.
+
 Wire a supply directly to its pin, not through a `route:`, when it must stay on over
-several tests, steps or a class fixture. The route that `connection.instrument` closed
-opens at the end of each test, and each sequence step is a test: the relay opens under
-load, the next step measures an unpowered unit without a message, and `reserve:` doesn't
-prevent it. If the supply has to be switched, switch it on and off in one
-test, with the switch-off in a `finally:`.
+several tests, steps or a class fixture. A route opens at the end of its `with` block and
+at the latest at the end of each test, and each sequence step is a test: the relay opens
+under load, the next step measures an unpowered unit without a message, and `reserve:`
+doesn't prevent it. If the supply has to be switched, switch it on and off inside one
+`with` block, with the switch-off in a `finally:`.
 
 `uut_pin` references a pin key from the part spec — write the part
 (`testerkit-parts`) before the fixture. `parts: [..]` scopes the fixture to the

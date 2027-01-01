@@ -38,6 +38,15 @@ def test_each_verb_is_a_reading(context, verb, request):
     assert context.inputs["vin"] == 5.0 and "load" not in context.inputs
     context.configure("site_note", "x", level="run")
 
+@pytest.fixture
+def board(observe):
+    observe("firmware", "1.4.2")
+
+def test_a_note_of_a_fixture_is_no_reading(board, context, observe):
+    context.configure("vin", 5.0)
+    observe("temperature", 23.5)
+    assert "can't change to 5.5" in raises(context, 5.5)
+
 @pytest.mark.parametrize("vin", [5.0])
 def test_a_swept_name(context, measure, vin):
     measure("v_rail", 3.3)
@@ -82,7 +91,7 @@ def test_in_a_test(pytester: pytest.Pytester):
     with pytest.MonkeyPatch.context() as env:
         env.setenv("TESTERKIT_USE_AUTO_ANSWERS", "1")
         result = run_pytest(pytester, f"--uut-serial-number={uuid4().hex}")
-    result.assert_outcomes(passed=9)
+    result.assert_outcomes(passed=10)
 
 
 def test_in_the_harness_each_vector_is_a_place():

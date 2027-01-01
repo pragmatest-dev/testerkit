@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dis
+import functools
 import os
 import sys
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping
@@ -41,6 +42,7 @@ from testerkit.execution._state import (
     set_active_vector_params,
     set_current_run_scope,
     set_instrument_pool,
+    set_mock_refusal,
 )
 from testerkit.execution.accessors import InstrumentAccessor
 from testerkit.execution.connections import ConnectionIterator
@@ -177,7 +179,11 @@ from testerkit.pytest_plugin.pytest_internals import skip_reason_of
 # without exposing them via ``__all__`` (they are framework internals,
 # named with leading ``_``).
 from testerkit.pytest_plugin.run_config import build_run_config
-from testerkit.pytest_plugin.run_instruments import RunRoles, build_instrument_records
+from testerkit.pytest_plugin.run_instruments import (
+    RunRoles,
+    build_instrument_records,
+    refuse_mocked_role,
+)
 
 # A run another process started over a pipe (``testerkit serve``, the MCP server, an
 # orchestrator) takes that pipe off its standard input here, before pytest's capture starts.
@@ -472,6 +478,7 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
         saved_warnings.run_warnings_of(session.config).start(run_scope)
 
     set_current_run_scope(run_scope)
+    set_mock_refusal(functools.partial(refuse_mocked_role, session.config))
     return run_scope
 
 
@@ -557,6 +564,7 @@ def close_skipped_run(session: pytest.Session) -> None:
         _close_run(run_scope)
         run_scope.finalize()
         set_current_run_scope(None)
+        set_mock_refusal(None)
     finally:
         _release_pool(session.config.stash.get(RUN_POOL_KEY, None))
 
@@ -572,11 +580,11 @@ def _run_instruments(request, _run_scope) -> Generator[InstrumentPool | None, No
 
 
 def _emit_instrument_events(
-    run_scope: RunScope, event_log: Any, connected: Collection[str] = ()
+    run_scope: RunScope, event_log: Any, connected: Collection[str]
 ) -> None:
     """Pytest adapter — read ContextVar records, delegate to runner-neutral emitter.
 
-    The roles connected before step 1 are reported ``connected`` (Y174 (28a)).
+    Only the roles connected before step 1 are reported (Y443).
     """
     emit_instrument_events(run_scope, event_log, get_instrument_records(), connected)
 
@@ -861,7 +869,7 @@ def _route_manager(
         return
 
     yield rm
-    rm.deactivate_all()
+    rm.open_all()
 
 
 @pytest.fixture
@@ -881,7 +889,7 @@ def routes(request) -> Generator[RouteManager | None, None, None]:
     rm = _safe_get_session_fixture(request, "_route_manager")
     yield rm
     if rm is not None:
-        rm.deactivate_all()
+        rm.open_all()
 
 
 @pytest.fixture(scope="session")
@@ -889,7 +897,7 @@ def pins(request, _testerkit_fixture_config, _route_manager) -> PinAccessor:
     """The connections of UUT pins.
 
     ``pins["VOUT"]`` is the connection at that pin, with its ``instrument`` and
-    ``instrument_channel``. A switch route closes at the instrument's first use.
+    ``instrument_channel``. A routed one is used inside ``with routes.for_pin("VOUT"):``.
 
         def test_output(pins, verify):
             vout = pins["VOUT"]

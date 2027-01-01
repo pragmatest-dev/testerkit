@@ -209,6 +209,6 @@ def test_a_full_check_uploads_what_a_late_mount_brought(data: Path, monkeypatch)
     old = _write(data, "old", days_ago=30)  # saved before, and on a share mounted only now
     assert _forward(data, monkeypatch)[0] == []
 
-    posted, result = _forward(data, monkeypatch, "--no-cursor")
+    posted, result = _forward(data, monkeypatch, "--full-check")
     assert result.exit_code == 0, result.output
-    assert sorted(posted) == sorted([old, new])
+    assert posted == [old]

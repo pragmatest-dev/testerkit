@@ -1,108 +1,63 @@
-"""Tests for RoutedProxy transparent instrument wrapping."""
+"""RoutedProxy asks the route manager before a call reaches the instrument; it moves no relay."""
 
 from unittest.mock import MagicMock
+
+import pytest
 
 from testerkit.instruments.routed_proxy import RoutedProxy
 
 
-class TestRoutedProxy:
-    def _make_proxy(self):
-        instrument = MagicMock()
-        instrument.measure_voltage.return_value = 3.3
-        instrument.resource = "GPIB::16::INSTR"
-        route_manager = MagicMock()
-        proxy = RoutedProxy(instrument, "vout_measure", route_manager)
-        return proxy, instrument, route_manager
+class _Meter:
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+        self.range = 10
 
-    def test_first_access_activates_route(self):
-        proxy, instrument, rm = self._make_proxy()
-        result = proxy.measure_voltage()
+    def measure_voltage(self) -> float:
+        self.calls.append("measure")
+        return 3.3
 
-        rm.activate.assert_called_once_with("vout_measure")
-        instrument.measure_voltage.assert_called_once()
-        assert result == 3.3
-
-    def test_second_access_does_not_reactivate(self):
-        proxy, instrument, rm = self._make_proxy()
-        proxy.measure_voltage()
-        proxy.measure_voltage()
-
-        # activate called only once
-        rm.activate.assert_called_once_with("vout_measure")
-        assert instrument.measure_voltage.call_count == 2
-
-    def test_different_methods_share_activation(self):
-        proxy, instrument, rm = self._make_proxy()
-        instrument.measure_current.return_value = 0.001
-
-        proxy.measure_voltage()
-        proxy.measure_current()
-
-        rm.activate.assert_called_once_with("vout_measure")
-        instrument.measure_voltage.assert_called_once()
-        instrument.measure_current.assert_called_once()
-
-    def test_repr_pending(self):
-        proxy, instrument, _ = self._make_proxy()
-        r = repr(proxy)
-        assert "pending" in r
-        assert "vout_measure" in r
-
-    def test_repr_active(self):
-        proxy, _, _ = self._make_proxy()
-        proxy.measure_voltage()
-        r = repr(proxy)
-        assert "active" in r
-
-    def test_attribute_passthrough(self):
-        proxy, instrument, _ = self._make_proxy()
-        instrument.some_property = 42
-        assert proxy.some_property == 42
+    @property
+    def reading(self) -> float:
+        self.calls.append("reading")
+        return 1.0
 
 
-class TestRoutedProxyWithResolver:
-    """RoutedProxy with resolver callable for shared instruments."""
+def _make_proxy():
+    instrument, route_manager = _Meter(), MagicMock()
+    return RoutedProxy(instrument, "vout", route_manager), instrument, route_manager
 
-    def _make_proxy_with_resolver(self):
-        instrument = MagicMock()
-        instrument.measure_voltage.return_value = 5.5
-        route_manager = MagicMock()
-        resolver = MagicMock(return_value=instrument)
-        proxy = RoutedProxy(None, "vout_measure", route_manager, resolver=resolver)
-        return proxy, instrument, route_manager, resolver
 
-    def test_resolver_called_on_access(self):
-        proxy, instrument, rm, resolver = self._make_proxy_with_resolver()
-        result = proxy.measure_voltage()
+def test_a_refused_call_does_not_reach_the_instrument():
+    proxy, instrument, rm = _make_proxy()
+    rm.require_closed.side_effect = RuntimeError("open")
 
-        rm.activate.assert_called_once_with("vout_measure")
-        resolver.assert_called()
-        instrument.measure_voltage.assert_called_once()
-        assert result == 5.5
+    for use in (proxy.measure_voltage, lambda: proxy.reading, lambda: proxy.range):
+        with pytest.raises(RuntimeError, match="open"):
+            use()
+    with pytest.raises(RuntimeError, match="open"):
+        proxy.range = 1
 
-    def test_resolver_not_called_without_access(self):
-        _, _, _, resolver = self._make_proxy_with_resolver()
-        resolver.assert_not_called()
+    assert (instrument.calls, instrument.range) == ([], 10)
+    assert not rm.close.called
 
-    def test_resolver_used_instead_of_instrument(self):
-        """When resolver is set, _instrument is ignored."""
-        other_instrument = MagicMock()
-        other_instrument.measure_voltage.return_value = 9.9
-        route_manager = MagicMock()
-        resolver = MagicMock(return_value=other_instrument)
 
-        proxy = RoutedProxy(
-            MagicMock(),  # This should be ignored
-            "vout_measure",
-            route_manager,
-            resolver=resolver,
-        )
-        result = proxy.measure_voltage()
-        assert result == 9.9
-        other_instrument.measure_voltage.assert_called_once()
+def test_every_call_is_asked_also_of_a_method_kept_from_before():
+    proxy, _, rm = _make_proxy()
+    measure = proxy.measure_voltage
+    assert not rm.require_closed.called  # looking a method up does nothing to the instrument
 
-    def test_repr_with_resolver(self):
-        proxy, _, _, _ = self._make_proxy_with_resolver()
-        r = repr(proxy)
-        assert "pending" in r
-        assert "vout_measure" in r
+    assert (measure(), measure()) == (3.3, 3.3)
+    assert rm.require_closed.call_count == 2
+
+
+def test_a_property_is_written_through():
+    proxy, instrument, _ = _make_proxy()
+    proxy.range = 1
+    assert instrument.range == 1
+
+
+def test_a_shared_instrument_is_resolved_and_a_missing_one_is_said():
+    instrument, rm = _Meter(), MagicMock()
+    assert RoutedProxy(None, "vout", rm, resolver=lambda: instrument).measure_voltage() == 3.3
+    with pytest.raises(ValueError, match="could not resolve"):
+        RoutedProxy(None, "vout", rm).measure_voltage()

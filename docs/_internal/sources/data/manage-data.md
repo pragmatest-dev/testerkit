@@ -13,6 +13,7 @@ Claims:
 - "left out unless you add `--include-starter`": src/testerkit/cli/data_cmd.py, data_promote, _is_starter_parquet
 - the prune table: src/testerkit/data/retention.py, prune_all, _prune_runs, _prune_files_ref_aware, _prune_channels_ref_aware, _why_events_kept
 - "only when it is known to have arrived": src/testerkit/data/retention.py, _why_kept
+- "deleted only when `forward` has noted", "every `forward` leaves out", "Also kept are", "sends what is not noted", "reads every date folder and notes": src/testerkit/data/retention.py, _upload_state, _goes_to_server, _SentChannels, _prune_channels_ref_aware, _prune_files_ref_aware; src/testerkit/cli/forward_cmd.py, _record_left_out, _send_skipped, --full-check; tests/test_data/test_prune_unsent.py; Y447
 - "stops with `Refusing to prune`": src/testerkit/data/retention.py, _is_project_owned
 - "the import doesn't include it", "stops after ten files": src/testerkit/cli/data_cmd.py, _merge_data_dir, data_import
 Runs:

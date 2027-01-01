@@ -192,6 +192,9 @@ def data_prune(
     ``--refused`` deletes those runs instead, and no other. If any
     run file cannot be read, files and channels pruning delete nothing and name that run,
     because the data it uses is unknown.
+
+    A bench that uploads also keeps files and signals that ``testerkit forward`` has not sent,
+    and a signal file that cannot be read to its end, and prints how many and why.
     """
     from testerkit.data._flight_errors import FlightPermanentError
     from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, REASON_WORDS
@@ -253,6 +256,9 @@ def data_prune(
         for path in folders:
             name = f"{path.parent.name}/{path.name}" if path.suffix else f"{path.name}/"
             click.echo(f"  {name}")
+    for what, by_reason in (("file", notes.kept_files), ("signal file", notes.kept_channels)):
+        for reason, paths in by_reason.items():
+            click.echo(f"Kept {len(paths)} {what}(s) older than {older_than}: {reason}.")
     if notes.unreadable_runs:
         click.echo(
             f"Files and channels were not pruned: {len(notes.unreadable_runs)} run file(s) "
