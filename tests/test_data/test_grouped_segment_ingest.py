@@ -402,6 +402,27 @@ def test_a_file_the_system_cannot_read_is_passed_and_tried_again(
         index.close()
 
 
+def test_a_notify_for_a_file_the_system_cannot_read_does_not_raise(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = _channel_files(tmp_path)
+    locked = _volts(files)
+
+    def refuse(path: str, mode: str) -> Any:
+        raise OSError(errno.EACCES, "refused")
+
+    index = _open(tmp_path / "channels")
+    try:
+        with monkeypatch.context() as patched:
+            patched.setattr(pa, "OSFile", refuse)
+            index.ingest_segment(locked)
+        assert _contents(index)["ledger"] == []
+        index._scan_disk()
+        assert str(locked) in {row[0] for row in _contents(index)["ledger"]}
+    finally:
+        index.close()
+
+
 @pytest.mark.skipif(
     sys.platform == "win32" or os.geteuid() == 0, reason="needs a file its owner cannot read"
 )
@@ -419,11 +440,15 @@ def test_an_unreadable_file_in_an_old_folder_holds_the_watermark_not_the_scan(
     try:
         assert index._index_db is not None
         with caplog.at_level(logging.WARNING, logger=index_module.__name__):
+            index.ingest_segment(locked)  # the writer's notify does not raise
             index._scan_disk()
             index._scan_disk()
-        named = [r.getMessage() for r in caplog.records if str(locked) in r.getMessage()]
-        assert len(named) == 2
-        assert "Permission denied" in named[0]
+
+        def named() -> list[str]:
+            return [r.getMessage() for r in caplog.records if str(locked) in r.getMessage()]
+
+        assert len(named()) == 1  # when it first cannot be read, not at every scan
+        assert "Permission denied" in named()[0]
         later = {str(f) for f in today.glob("*.arrow") if not f.name.startswith(("bad_", "torn_"))}
         assert later == {row[0] for row in _contents(index)["ledger"]}
         assert index_module._index_epoch.get_scan_watermark(index._index_db) == old.name
@@ -435,7 +460,10 @@ def test_an_unreadable_file_in_an_old_folder_holds_the_watermark_not_the_scan(
         assert "service stop" not in message
 
         locked.chmod(0o644)
-        index._scan_disk()
+        with caplog.at_level(logging.WARNING, logger=index_module.__name__):
+            index._scan_disk()
+            index._scan_disk()
+        assert len(named()) == 2 and "read again" in named()[1]
         assert index.build.status.unreadable == ""
         assert str(locked) in {row[0] for row in _contents(index)["ledger"]}
         assert index_module._index_epoch.get_scan_watermark(index._index_db) == today.name

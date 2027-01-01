@@ -41,7 +41,7 @@ received_at               value       session_id
 
 - "No channels recorded yet." No test has saved a signal.
 - "No channels match the current filters."
-- An unknown name gives "Channel 'name' is not registered." While the [channels index is built](../data/manage-data.md#index-rebuild), a name that isn't read yet gives "The channels index is still being built." with the files read and the total, and the page loads again when the index is built. A file that TesterKit is not allowed to read is named there too, with the reason.
+- An unknown name gives "Channel 'name' is not registered." While the [channels index is built](../data/manage-data.md#index-rebuild), a name that isn't read yet gives "The channels index is still being built." with the files read and the total, and the page loads again when the index is built. A saved channel file that TesterKit is not allowed to read is named in the log of the channels service, and, only while the index is still being built, on that card and in `IndexNotReadyError`.
 
 ## Related pages
 

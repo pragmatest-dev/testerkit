@@ -312,6 +312,8 @@ class ChannelIndex:
         self._scan_stop = threading.Event()
         self._scan_thread: threading.Thread | None = None
         self.build = IndexBuild(built=False)
+        # The segments logged as ones the system cannot read, until they are read again.
+        self._unreadable: set[Path] = set()
 
     # ---- descriptor cache ----
 
@@ -638,15 +640,33 @@ class ChannelIndex:
     def ingest_segment(self, path: str | Path) -> None:
         """The writer's notify: a segment just closed. Fold it into the index at once
         and drop the live-overlay copies of its samples (the combined view never has
-        a gap: a live row is deleted only once the index holds the same sample)."""
+        a gap: a live row is deleted only once the index holds the same sample).
+
+        A segment the system cannot read is logged and left to the catch-up scan: raised
+        to the writer, it would close the writer's streams."""
         if self._index_db is None:
             return
         arrow_file = Path(path)
         with self._index_lock:
             seen = _index_epoch.known_paths(self._index_db, "_ingested", [str(arrow_file)])
-        if not seen and not self._ingest_segment(arrow_file):
-            return
+        if not seen:
+            try:
+                segment = self._read_segment(arrow_file)
+            except OSError as exc:
+                why = os.strerror(exc.errno) if exc.errno else str(exc)
+                self._report_unreadable(arrow_file, why)
+                return
+            if segment is None or not self._write_segments([segment]):
+                return
         self.trim_live()
+
+    def _report_unreadable(self, path: Path, why: str) -> None:
+        """Log *path* as not read by the system, once until it is read again."""
+        if path not in self._unreadable:
+            self._unreadable.add(path)
+            _logger.warning(
+                "Channel segment not read, tried again at every catch-up: %s: %s", path, why
+            )
 
     def trim_live(self) -> None:
         """Delete live-overlay rows the durable index already holds.
@@ -680,8 +700,11 @@ class ChannelIndex:
         every folder once for an index with no watermark — and ingests the segments
         the ledger does not hold. The ledger is probed per path, never loaded whole.
 
-        A segment the system cannot read is passed and logged, and the watermark does not
-        pass its folder, so every later scan tries it again.
+        A segment the system cannot read is passed, and the watermark does not pass its
+        folder, so every later scan tries it again. The service's log names it when it
+        first cannot be read and when it is read again; ``build.status.unreadable`` holds
+        it meanwhile, which is shown only while the index is still being built (the
+        building card and :class:`~testerkit.data.index_wait.IndexNotReadyError`).
         """
         if self._index_db is None:
             return
@@ -692,6 +715,7 @@ class ChannelIndex:
             total=sum(1 for f in folders for _ in self.build.finding(f.glob("*.arrow")))
         )
         unreadable: dict[Path, str] = {}
+        looked: list[Path] = []
         for folder in folders:
             files = sorted(self.build.looking(folder.glob("*.arrow")))
             with self._index_lock:
@@ -701,13 +725,18 @@ class ChannelIndex:
             new = [f for f in files if str(f) not in seen]
             if len(files) > len(new):  # the segments the index already holds
                 self.build.advance(len(files) - len(new))
+            looked += new
             unreadable |= self._ingest_segments(new)
             if unreadable:  # told to whoever waits for the rest of the build
                 self.build.cannot_read(_named(unreadable))
         self.trim_live()
         self.build.cannot_read(_named(unreadable))
         for path, why in unreadable.items():
-            _logger.warning("Channel segment not read, tried again: %s: %s", path, why)
+            self._report_unreadable(path, why)
+        for path in looked:
+            if path in self._unreadable and path not in unreadable:
+                self._unreadable.discard(path)
+                _logger.warning("Channel segment read again: %s", path)
         if unreadable:
             oldest = min(path.parent.name for path in unreadable)
             folders = [folder for folder in folders if folder.name <= oldest]
