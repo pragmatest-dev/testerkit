@@ -17,6 +17,7 @@ testerkit.config_errors
 testerkit.data
 testerkit.data._accumulator_pool
 testerkit.data._catalog_keys
+testerkit.data._index_epoch
 testerkit.data._input_sets
 testerkit.data._schema_keys
 testerkit.data._sql_helpers
