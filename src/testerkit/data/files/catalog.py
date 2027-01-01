@@ -148,22 +148,25 @@ FRAME_ARROW_SCHEMA = pa.schema(
 LISTING_DB = "file_listing"
 
 LISTING_ARROW_SCHEMA = pa.schema(
-    [*CATALOG_ARROW_SCHEMA, ("file_id", pa.utf8()), ("format", pa.utf8()), ("open", pa.bool_())]
+    [*CATALOG_ARROW_SCHEMA, ("file_id", pa.utf8()), ("format", pa.utf8()), ("state", pa.utf8())]
 )
+# Set in the schema metadata of a listing whose streams are not known, as opposed to none.
+STREAMS_UNKNOWN = b"streams_unknown"
 
 
 def listing_table(
     conn: duckdb.DuckDBPyConnection,
     query: ListingQuery,
-    events: list[dict[str, Any]],
+    events: list[dict[str, Any]] | None,
     uri_by_file_id: dict[str, str],
 ) -> pa.Table:
     """The newest ``query.limit`` saved files and the streams, read at one moment.
 
     ``events`` are the ``file.started`` / ``file.ended`` events asked for. A stream is
     matched to its saved file by address (``file.ended``, or before that what the writer
-    told this service), never by name or time. Without a session or run only the open
-    streams are given; with one, the saved streams are too.
+    told this service), never by name or time. Without a session or run only the streams
+    that are open or were not closed are given; with one, the done streams are too.
+    ``events`` of ``None`` says that the streams are not known.
     """
     rows: list[dict[str, Any]] = []
     if query.limit:
@@ -179,6 +182,8 @@ def listing_table(
         columns = [column[0] for column in newest.description or []]
         rows = [dict(zip(columns, row, strict=True)) for row in newest.fetchall()]
 
+    unknown = events is None
+    events = events or []
     ended = {e["file_id"]: e for e in events if e["event_type"] == "file.ended"}
     started = [e for e in events if e["event_type"] == "file.started"]
     uris = {
@@ -192,18 +197,18 @@ def listing_table(
         file_id = event["file_id"]
         uri = uris[file_id]
         end = ended.get(file_id)
-        # An open row is dropped here, once its file is in the catalog. One case shows
-        # both for up to about a second: the service starts (or restarts) between a
-        # stream's close and its ``file.ended`` reaching the events service, so it knows
-        # no address for the stream. It heals when ``file.ended`` arrives.
-        is_open = uri not in saved
-        if is_open and event["session_ended"]:
-            if end is None:
-                continue  # its writer can write no more: not live, and no file to show
-            is_open = False
-        if not is_open and not scoped:
+        # A row stops being open here, once its file is in the catalog or it was closed.
+        # One case shows both for up to about a second: the service starts (or restarts)
+        # between a stream's close and its ``file.ended`` reaching the events service, so
+        # it knows no address for the stream. It heals when ``file.ended`` arrives.
+        if end is not None or uri in saved:
+            state = "done"
+            size = saved[uri] if uri in saved else (end or {}).get("size_bytes")
+        else:
+            state = "not closed" if event["session_ended"] else "open"
+            uri, size = None, None
+        if state == "done" and not scoped:
             continue
-        size = saved.get(uri) if uri in saved else (end or {}).get("size_bytes")
         rows.append(
             {
                 "uri": uri,
@@ -214,10 +219,11 @@ def listing_table(
                 "created_at": datetime.fromisoformat(event["occurred_at"]),
                 "file_id": file_id,
                 "format": event.get("format") or "",
-                "open": is_open,
+                "state": state,
             }
         )
-    return pa.Table.from_pylist(rows, schema=LISTING_ARROW_SCHEMA)
+    table = pa.Table.from_pylist(rows, schema=LISTING_ARROW_SCHEMA)
+    return table.replace_schema_metadata({STREAMS_UNKNOWN: b"1"}) if unknown else table
 
 
 def _saved_sizes(

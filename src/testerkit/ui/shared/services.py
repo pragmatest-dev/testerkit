@@ -2180,9 +2180,12 @@ def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
     return list_files_and_streams(limit=limit)[0]
 
 
-def list_files_and_streams(*, limit: int = 200) -> tuple[list[dict[str, Any]], list[FileStream]]:
-    """The :func:`list_recent_files` descriptors and the files being written now, read from
-    the files service in one answer."""
+def list_files_and_streams(
+    *, limit: int = 200
+) -> tuple[list[dict[str, Any]], list[FileStream] | None]:
+    """The :func:`list_recent_files` descriptors and the streams that are open or were not
+    closed, read from the files service in one answer. The streams are ``None`` when they
+    are not known now."""
     files_dir = files_folder(resolve_data_dir())
     if not files_dir_exists():
         return [], []
@@ -2205,8 +2208,9 @@ def list_files_and_streams(*, limit: int = 200) -> tuple[list[dict[str, Any]], l
 
 def list_file_streams(
     *, session_id: str | None = None, run_id: str | None = None
-) -> list[FileStream]:
-    """The files that ``files.stream`` wrote or writes in a session or run."""
+) -> list[FileStream] | None:
+    """The files that ``files.stream`` wrote or writes in a session or run; ``None`` when
+    they are not known now."""
     files_dir = files_folder(resolve_data_dir())
     if not files_dir_exists():
         return []

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -13,16 +14,12 @@ import pytest
 from testerkit.data.data_dir import files_folder, resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.events import SessionEnded
-from testerkit.data.files import FileStore, streaming
-from testerkit.data.files.catalog import CATALOG_ARROW_SCHEMA
-from testerkit.data.files.catalog_manager import (
-    acquire,
-    list_with_streams,
-    release,
-    subscribe_frames,
-)
+from testerkit.data.files import FileStore, _catalog_daemon, store
+from testerkit.data.files.catalog import CATALOG_ARROW_SCHEMA, LISTING_DB, STREAMS_UNKNOWN
+from testerkit.data.files.catalog_manager import acquire, list_with_streams, release
 from testerkit.data.files.models import FileStream, ListingQuery
 from testerkit.data.files.streaming import StreamingSink
+from testerkit.data.index_wait import IndexStatus, wait_until_built
 from testerkit.mcp.tools import files_query
 
 
@@ -50,14 +47,28 @@ def _open(session_id: UUID) -> StreamingSink:
     return sink
 
 
+def _read(files_dir: Path, query: ListingQuery) -> tuple[list[dict[str, Any]], list[FileStream]]:
+    """The list, asked again while the events index is being built."""
+    answer: list[tuple[list[dict[str, Any]], list[FileStream]]] = []
+
+    def known() -> bool:
+        saved, streams = list_with_streams(files_dir, query)
+        if streams is not None:
+            answer.append((saved, streams))
+        return streams is not None
+
+    _wait_for(known)
+    return answer[0]
+
+
 def _listing(files_dir: Path, session_id: UUID) -> tuple[list[dict[str, Any]], list[FileStream]]:
-    return list_with_streams(files_dir, ListingQuery(session_id=str(session_id), limit=10))
+    return _read(files_dir, ListingQuery(session_id=str(session_id), limit=10))
 
 
-def _open_now(files_dir: Path, session_id: UUID) -> list[FileStream]:
-    """The open streams of the session in the list with no session or run asked for."""
-    streams = list_with_streams(files_dir, ListingQuery())[1]
-    return [s for s in streams if s.session_id == str(session_id)]
+def _unscoped(files_dir: Path, session_id: UUID) -> list[tuple[str, str]]:
+    """``(file_id, state)`` of the session's streams in the list asked for no session."""
+    streams = _read(files_dir, ListingQuery())[1]
+    return [(s.file_id, s.state) for s in streams if s.session_id == str(session_id)]
 
 
 def _wait_for(condition: Callable[[], bool]) -> None:
@@ -67,54 +78,105 @@ def _wait_for(condition: Callable[[], bool]) -> None:
         time.sleep(0.05)
 
 
-@pytest.mark.parametrize("service_saw_the_open", [True, False])
-def test_a_stream_is_listed_open_and_then_saved_once(
-    files_dir: Path, monkeypatch: pytest.MonkeyPatch, service_saw_the_open: bool
-) -> None:
-    if not service_saw_the_open:  # as for a stream opened while no files service ran
-        monkeypatch.setattr(streaming, "open_frame_relay", lambda _files_dir: None)
+def test_a_stream_is_listed_open_and_then_saved_once(files_dir: Path) -> None:
     sid = uuid4()
     sink = _open(sid)
 
     saved, streams = _listing(files_dir, sid)
     assert saved == []
-    assert [(s.name, s.format, s.open) for s in streams] == [("capture", "raw", True)]
-    assert [s.file_id for s in _open_now(files_dir, sid)] == [str(sink.file_id)]
+    assert [(s.name, s.format, s.state) for s in streams] == [("capture", "raw", "open")]
+    assert _unscoped(files_dir, sid) == [(str(sink.file_id), "open")]
     assert files_query(session_id=str(sid))["files"] == []
 
     uri = sink.close()  # file.ended is still in the writer's buffer
 
     saved, streams = _listing(files_dir, sid)
     assert [r["uri"] for r in saved] == [uri]
-    assert [(s.uri, s.open, s.size_bytes) for s in streams] == [(uri, False, 3)]
-    assert _open_now(files_dir, sid) == []
+    assert [(s.uri, s.state, s.size_bytes) for s in streams] == [(uri, "done", 3)]
+    assert _unscoped(files_dir, sid) == []
     [row] = files_query(session_id=str(sid))["files"]
     assert set(row) == set(CATALOG_ARROW_SCHEMA.names)
 
 
-def test_a_stream_of_an_ended_session_is_not_open(files_dir: Path) -> None:
+def test_a_closed_stream_whose_catalog_push_failed_is_done(
+    files_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(store, "_catalog_push", lambda *_: None)
     sid = uuid4()
     sink = _open(sid)
-    assert _open_now(files_dir, sid)
+    uri = sink.close()
+    EventStore.get_shared(resolve_data_dir()).flush()
+
+    saved, streams = _listing(files_dir, sid)
+    assert saved == []
+    assert [(s.uri, s.state, s.size_bytes) for s in streams] == [(uri, "done", 3)]
+    assert _unscoped(files_dir, sid) == []
+
+
+def test_a_stream_of_an_ended_session_was_not_closed(files_dir: Path) -> None:
+    sid = uuid4()
+    sink = _open(sid)
 
     events = EventStore.get_shared(resolve_data_dir())
     events.emit(SessionEnded(session_id=sid))
     events.flush()
 
-    assert _open_now(files_dir, sid) == []
-    assert _listing(files_dir, sid) == ([], [])
-    sink.close()
+    saved, streams = _listing(files_dir, sid)
+    assert saved == []
+    assert [(s.state, s.uri, s.size_bytes) for s in streams] == [("not closed", None, None)]
+    assert _unscoped(files_dir, sid) == [(str(sink.file_id), "not closed")]
 
 
-def test_the_opening_frame_is_not_passed_to_subscribers(files_dir: Path) -> None:
-    frames: list[dict[str, Any]] = []
-    unsubscribe = subscribe_frames(files_dir, frames.append)
-    try:
-        time.sleep(0.2)  # let the subscription attach: it carries only what follows
-        sid = uuid4()
-        sink = _open(sid)
-        sink.close()
-        _wait_for(lambda: any(f["uri"] == sink.uri for f in frames))
-        assert [f["length"] for f in frames if f["uri"] == sink.uri] == [3]
-    finally:
-        unsubscribe()
+def _listing_hook(monkeypatch: pytest.MonkeyPatch, files_dir: Path) -> Callable[[str], Any]:
+    """The listing handler of a files service run in this process, which serves nothing."""
+    hooks: dict[str, Callable[[str], Any]] = {}
+
+    def serve(**kwargs: Any) -> tuple[object, None, None]:
+        kwargs["extra_setup"](
+            SimpleNamespace(
+                register_put_hook=lambda *_: None,
+                register_query_hook=hooks.__setitem__,
+                register_subscribe_schema=lambda *_: None,
+                register_action=lambda *_: None,
+            )
+        )
+        return object(), None, None
+
+    manager = SimpleNamespace(monitor_refs=lambda: None, cleanup_state_files=lambda: None)
+    monkeypatch.setattr(_catalog_daemon, "FilesCatalogManager", lambda _folder: manager)
+    monkeypatch.setattr(_catalog_daemon, "start_flight_server_in_daemon", serve)
+    monkeypatch.setattr(_catalog_daemon, "shutdown_flight_server_in_daemon", lambda *_: None)
+    monkeypatch.setattr(_catalog_daemon, "build_until_done", lambda *_: None)
+    _catalog_daemon.daemon_run(files_dir)
+    return hooks[LISTING_DB]
+
+
+@pytest.mark.parametrize("says_built", [False, True])
+def test_the_list_does_not_wait_for_the_events_index(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, says_built: bool
+) -> None:
+    """``says_built`` is an index that starts to be built again between check and read."""
+    opened: list[bool] = []
+
+    class Building:
+        def __init__(self, *, _data_dir: Path, _start_daemon: bool) -> None:
+            opened.append(_start_daemon)
+
+        def index_built(self) -> bool:
+            return says_built
+
+        def _file_stream_events(self, **_: Any) -> list[dict[str, Any]]:
+            # As a query does: wait as the caller's policy says. No wait reads a part.
+            if wait_until_built(lambda: IndexStatus(False), "events"):
+                raise AssertionError("never built")
+            raise OSError("cannot be read")
+
+    monkeypatch.setattr(_catalog_daemon, "EventStore", Building)
+    hook = _listing_hook(monkeypatch, tmp_path)
+
+    started = time.monotonic()
+    answers = [hook(ListingQuery().model_dump_json()) for _ in range(2)]
+
+    assert time.monotonic() - started < 5
+    assert all(STREAMS_UNKNOWN in answer.schema.metadata for answer in answers)
+    assert opened == [False]  # once, and without starting the events service

@@ -654,20 +654,25 @@ class EventStore:
         self, *, session_id: str | None = None, run_id: str | None = None
     ) -> list[dict]:
         """The ``file.started`` / ``file.ended`` events of one session and/or run, each with
-        ``session_ended``. With neither given, only those of sessions that have not ended,
-        so the cost does not grow with the project's history. A pure reader: this
-        process's buffered events are not flushed first.
+        ``session_ended``. With neither given: those of sessions that have not ended, and
+        the ``file.started`` of each stream that never got a ``file.ended``. That answer
+        stays small, but the query reads every stream event to find it. A pure reader:
+        this process's buffered events are not flushed first.
         """
         conditions = ["event_type IN ('file.started', 'file.ended')"]
         if session_id:
             conditions.append(f"session_id = '{_sql_escape(session_id)}'")
         if run_id:
             conditions.append(f"run_id = '{_sql_escape(run_id)}'")
-        ended = "session_id IN (SELECT session_id FROM sealed_sessions)"
+        ended = "coalesce(session_id IN (SELECT session_id FROM sealed_sessions), false)"
         if not (session_id or run_id):
-            conditions.append(f"NOT coalesce({ended}, false)")
+            file_id = "json_extract_string(json, '$.file_id')"
+            conditions.append(
+                f"(NOT {ended} OR (event_type = 'file.started' AND {file_id} NOT IN "
+                f"(SELECT {file_id} FROM events WHERE event_type = 'file.ended')))"
+            )
         rows = self._flight_query(f"""
-            SELECT {_PROJECTION}, coalesce({ended}, false) AS session_ended
+            SELECT {_PROJECTION}, {ended} AS session_ended
             FROM events
             WHERE {" AND ".join(conditions)}
             ORDER BY received_at ASC, event_number ASC

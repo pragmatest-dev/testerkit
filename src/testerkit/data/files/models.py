@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -79,7 +79,7 @@ class FileStream(BaseModel):
     session_id: str
     run_id: str | None
     started_at: datetime
-    open: bool
-    """Still being written, as far as the catalog knows."""
+    state: Literal["open", "done", "not closed"]
+    """``not closed``: its session ended while it was being written."""
     uri: str | None = None
     size_bytes: int | None = None

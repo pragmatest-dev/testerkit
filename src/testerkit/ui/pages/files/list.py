@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
+import pyarrow as pa
 from fastapi.responses import Response, StreamingResponse
 from nicegui import app, run, ui
 
 from testerkit.config_errors import ConfigError
+from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.files.models import FileStream
+from testerkit.data.files.streaming import get_format
 from testerkit.data.index_wait import IndexStatus, indexes_being_built
 from testerkit.ui.shared.components import (
     data_table,
@@ -43,6 +47,11 @@ _LIST_LIMIT = 1000
 # screen of rows on a typical viewport.
 _PAGE_LIMIT = 200
 
+# How long until the list is read again after it, or its streams, could not be read.
+_RETRY_SECONDS = 2.0
+
+_LIST_ERRORS = (FlightQueryError, OSError, RuntimeError, pa.ArrowException)
+
 
 def _row_for_artifact(entry: dict[str, Any]) -> dict[str, Any]:
     return {
@@ -59,15 +68,32 @@ def _row_for_artifact(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _row_for_open_stream(stream: FileStream) -> dict[str, Any]:
-    """A still-open stream: live, not yet in the catalog (no uri until close)."""
+def _entry_for_stream(stream: FileStream) -> dict[str, Any]:
+    """A stream that is not saved, with what the filters read of a file."""
+    try:
+        fmt = get_format(stream.format)
+        mime, extension = fmt.mime, fmt.extension
+    except ValueError:  # a format only the writing program registered
+        mime, extension = stream.format, ""
     return {
-        "live": "● live",
+        "stream": stream,
+        "session_id": stream.session_id,
+        "filename": stream.name,
+        "mime": mime,
+        "extension": extension,
+        "created_at": stream.started_at,
+    }
+
+
+def _row_for_stream(stream: FileStream) -> dict[str, Any]:
+    """A stream that is not saved: live, or not closed. It has no file to link to."""
+    return {
+        "live": "● live" if stream.state == "open" else stream.state,
         "filename": stream.name or "(stream)",
         "mime": stream.format or "stream",
         "size": "—",
         "created_at": format_datetime(stream.started_at),
-        "uri": f"stream:{stream.file_id}",  # row key only — no link until close
+        "uri": f"stream:{stream.file_id}",  # row key only
         "detail_url": "",
         "download_url": "",
     }
@@ -198,12 +224,34 @@ def files_page(
     except (ConfigError, OSError, RuntimeError) as exc:
         logger.debug("Files live status unavailable: %s", exc)
 
+    all_entries: list[dict[str, Any]] = []
+    streams: list[FileStream] = []
+    failure = ""  # why the last read of the list failed
+    retry_at = [0.0]  # when to read again; 0 while nothing is missing
+
+    def _load() -> None:
+        nonlocal all_entries, streams, failure
+        retry_at[0] = 0.0
+        try:
+            all_entries, found = list_files_and_streams(limit=_LIST_LIMIT)
+        except _LIST_ERRORS as exc:
+            logger.debug("Files cannot be listed: %s", exc)
+            failure, found = str(exc), None
+        else:
+            failure = ""
+        if found is None:  # not known now: the rows that are there stay
+            retry_at[0] = time.monotonic() + _RETRY_SECONDS
+        else:
+            streams = found
+
     try:
-        all_entries, open_streams = list_files_and_streams(limit=_LIST_LIMIT)
+        _load()
     except ConfigError as exc:
         render_definition_error(exc)  # testerkit.yaml does not load: the card names why
         return
     mime_options = _mime_options_from_entries(all_entries)
+    if mime and failure:
+        mime_options[mime] = mime  # nothing was read to check it against
     initial_mime = mime if mime in mime_options else ""
 
     with page_layout():
@@ -281,8 +329,11 @@ def files_page(
             # Re-walk in case new artifacts landed since the last render;
             # rebuild option dropdowns so newly-seen mimes become
             # selectable.
-            nonlocal all_entries, mime_options, open_streams
-            all_entries, open_streams = list_files_and_streams(limit=_LIST_LIMIT)
+            _load()
+            _show_again()
+
+        def _show_again() -> None:
+            nonlocal mime_options
             mime_options = _mime_options_from_entries(all_entries)
             filters.mime_select.options = mime_options
             filters.mime_select.update()
@@ -301,23 +352,32 @@ def files_page(
                     "until": filters.until(),
                 },
             )
-            filtered = _apply_filters(
-                all_entries,
-                session_id=session_id,
-                mime=filters.mime(),
-                name=filters.name(),
-                since=filters.since(),
-                until=filters.until(),
-            )[:_PAGE_LIMIT]
+            filtered, unsaved = (
+                _apply_filters(
+                    entries,
+                    session_id=session_id,
+                    mime=filters.mime(),
+                    name=filters.name(),
+                    since=filters.since(),
+                    until=filters.until(),
+                )
+                for entries in (all_entries, [_entry_for_stream(s) for s in streams])
+            )
 
-            # Live (open) streams ride at the top — they have no catalog row
-            # yet. Closed/one-shot artifacts come from the filtered catalog.
-            live_rows = [_row_for_open_stream(stream) for stream in open_streams]
-            catalog_rows = [_row_for_artifact(e) for e in filtered]
-            rows = live_rows + catalog_rows
+            # Live streams ride at the top. One that was not closed is listed by its
+            # start time among the saved files.
+            live_rows = [
+                _row_for_stream(e["stream"]) for e in unsaved if e["stream"].state == "open"
+            ]
+            listed = [e for e in unsaved if e["stream"].state != "open"] + filtered
+            listed.sort(key=lambda e: e["created_at"], reverse=True)
+            rows = live_rows + [
+                _row_for_stream(e["stream"]) if "stream" in e else _row_for_artifact(e)
+                for e in listed[:_PAGE_LIMIT]
+            ]
 
             count_label.text = (
-                f"{len(catalog_rows)} of {len(all_entries)} file(s)"
+                f"{min(len(filtered), _PAGE_LIMIT)} of {len(all_entries)} file(s)"
                 + (f" (first {_LIST_LIMIT})" if len(all_entries) >= _LIST_LIMIT else "")
                 + (f" · {len(live_rows)} live" if live_rows else "")
             )
@@ -326,13 +386,22 @@ def files_page(
             empty_state.clear()
             waiting[0] = False
             if not rows:
+                if failure and not all_entries:
+                    render_no_data_card(
+                        empty_state,
+                        title="The files can't be listed now.",
+                        reason=failure,
+                        icon="folder_off",
+                        emphasis="warning",
+                    )
+                    return
                 if not all_entries and (status := _catalog_status()) is not None:
                     waiting[0] = True
                     _show_catalog_state(status)
                     return
                 _show_empty_state(
                     empty_state,
-                    has_data=bool(all_entries),
+                    has_data=bool(all_entries or streams),
                     dir_exists=files_dir_exists(),
                 )
                 return
@@ -342,10 +411,16 @@ def files_page(
         _apply_and_render()
 
         def _live_tick() -> None:
-            # Re-render only when a stream opened or closed, or a session ended.
-            if live_dirty[0]:
-                live_dirty[0] = False
-                refresh()
+            # Read again when a stream opened or closed or a session ended, and while
+            # something could not be read. Rebuild only on a change (no flicker).
+            due = retry_at[0] and time.monotonic() >= retry_at[0]
+            if not (live_dirty[0] or due):
+                return
+            live_dirty[0] = False
+            before = (all_entries, streams, failure)
+            _load()
+            if (all_entries, streams, failure) != before:
+                _show_again()
 
         ui.timer(0.5, _live_tick)
 
@@ -370,12 +445,13 @@ def _build_table(rows: list[dict[str, Any]]) -> ui.table:
         row_key="uri",
         time_columns=["created_at"],
     )
-    # Live cell: ``pass`` ● live for an open stream, muted ○ done for at-rest.
+    # Live cell: ``pass`` ● live for an open stream, ``warn`` not closed, muted ○ done.
     table.add_slot(
         "body-cell-live",
         '<q-td :props="props">'
         "<span :class=\"props.value === '● live' "
-        "? 'text-pass font-semibold text-xs' : 'text-muted text-xs'\">"
+        "? 'text-pass font-semibold text-xs' : props.value === 'not closed' "
+        "? 'text-warn font-semibold text-xs' : 'text-muted text-xs'\">"
         "{{ props.value }}</span>"
         "</q-td>",
     )
@@ -383,16 +459,17 @@ def _build_table(rows: list[dict[str, Any]]) -> ui.table:
     table.add_slot(
         "body-cell-filename",
         '<q-td :props="props">'
-        '<a :href="props.row.detail_url" '
+        '<a v-if="props.row.detail_url" :href="props.row.detail_url" '
         'class="text-accent hover:underline font-mono text-xs">'
         "{{ props.value }}</a>"
+        '<span v-else class="font-mono text-xs">{{ props.value }}</span>'
         "</q-td>",
     )
     # Actions cell offers a direct download link bypassing the viewer.
     table.add_slot(
         "body-cell-actions",
         '<q-td :props="props">'
-        '<a :href="props.row.download_url" '
+        '<a v-if="props.row.download_url" :href="props.row.download_url" '
         'class="text-accent hover:underline text-xs">Download</a>'
         "</q-td>",
     )

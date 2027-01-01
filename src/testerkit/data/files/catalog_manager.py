@@ -39,6 +39,7 @@ from testerkit.data.files.catalog import (
     FRAME_ARROW_SCHEMA,
     FRAMES_DB,
     LISTING_DB,
+    STREAMS_UNKNOWN,
 )
 from testerkit.data.files.models import (
     FILE_METADATA_SCHEMA_VERSION,
@@ -183,23 +184,29 @@ def list_recent(files_dir: Path, limit: int) -> list[dict[str, Any]]:
 
 def list_with_streams(
     files_dir: Path, query: ListingQuery
-) -> tuple[list[dict[str, Any]], list[FileStream]]:
+) -> tuple[list[dict[str, Any]], list[FileStream] | None]:
     """The newest ``query.limit`` catalog rows and the files being streamed, in one answer,
     so that a file is never in both or in neither (see
-    :func:`~testerkit.data.files.catalog.listing_table`)."""
+    :func:`~testerkit.data.files.catalog.listing_table`). The streams are ``None`` when they
+    are not known now."""
     location = acquire(files_dir)
     try:
         client = FlightQueryClient(
-            location, LISTING_DB, reacquire=lambda: acquire(files_dir), label="FileCatalog"
+            location,
+            LISTING_DB,
+            reacquire=lambda: acquire(files_dir),
+            label="FileCatalog",
+            store="files",
         )
-        rows = client.query(query.model_dump_json())
+        table = client.query_arrow(query.model_dump_json())
     finally:
         release(files_dir)
+    rows = table.to_pylist()
     saved = [r for r in rows if r["file_id"] is None]
     streams = [
         FileStream(started_at=r["created_at"], **r) for r in rows if r["file_id"] is not None
     ]
-    return saved, streams
+    return saved, None if STREAMS_UNKNOWN in (table.schema.metadata or {}) else streams
 
 
 def list_artifacts(

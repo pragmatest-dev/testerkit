@@ -251,17 +251,6 @@ class _BaseSink:
         # frame work. When a daemon is up, frames go to a non-blocking background
         # relay so the per-chunk do_put never blocks the writer.
         self._relay = open_frame_relay(files_dir)
-        if self._relay is not None:
-            # No bytes: tells the files service which address this file_id writes.
-            self._relay.publish(
-                {
-                    "file_id": str(self._file_id),
-                    "uri": uri,
-                    "byte_offset": 0,
-                    "length": 0,
-                    "payload": None,
-                }
-            )
         # Emit FileStarted at construction (NOT at first write) so
         # the ``.uri`` property — valid from construction onward — is
         # never returned for a stream that hasn't announced itself to

@@ -1,23 +1,25 @@
 """Live FileStore streams panel.
 
-Renders a row per file that ``files.stream`` writes: name / format / status (OPEN →
-DONE) / size / link to the artifact viewer once the file is saved.
+Renders a row per file that ``files.stream`` writes: name / format / status (OPEN, then
+DONE, or NOT CLOSED when the session ended first) / size / link to the artifact viewer
+once the file is saved.
 
-The list comes from the files service, which knows the streams that are open, also
-those opened before the page. The ``file.started`` / ``file.ended`` /
+The list comes from the files service, which knows the streams, also those opened
+before the page. The ``file.started`` / ``file.ended`` /
 ``session.ended`` events only say that the list changed.
 """
 
 from __future__ import annotations
 
 import logging
+import time
 import urllib.parse
 from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
 import pyarrow as pa
-from nicegui import ui
+from nicegui import run, ui
 
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
@@ -32,6 +34,10 @@ logger = logging.getLogger(__name__)
 
 _STATUS_OPEN_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-run-soft text-run"
 _STATUS_DONE_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-pass-soft text-pass"
+_STATUS_CUT_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-warn-soft text-warn"
+
+# How long until the list is asked for again after it could not be read.
+_RETRY_SECONDS = 2.0
 
 
 def create_file_streams_panel(
@@ -47,7 +53,7 @@ def create_file_streams_panel(
 
     A row appears when a stream opens; its status flips from
     OPEN → DONE and the size + artifact link populate once the file is
-    saved. A stream whose session ended before it was closed is removed.
+    saved, or to NOT CLOSED, with neither, when the session ended first.
 
     ``run_id`` keeps the streams of that run, used by ``/results/{run_id}``.
     ``None`` shows the open streams of every session (for
@@ -74,7 +80,7 @@ def create_file_streams_panel(
                 ui.label("Site").classes("w-10 text-xs font-semibold text-muted")
             ui.label("Name").classes("flex-1 min-w-0 text-xs font-semibold text-muted")
             ui.label("Format").classes("w-16 text-xs font-semibold text-muted gt-xs")
-            ui.label("Status").classes("w-14 text-xs font-semibold text-muted")
+            ui.label("Status").classes("w-24 text-xs font-semibold text-muted")
             ui.label("Size").classes("w-24 text-xs font-semibold text-muted")
             ui.label("Opened").classes("w-20 text-xs font-semibold text-muted gt-xs")
             ui.label("Artifact").classes("w-14 text-xs font-semibold text-muted")
@@ -109,7 +115,7 @@ def create_file_streams_panel(
                     "flex-1 min-w-0 truncate text-sm font-mono text-text"
                 )
                 ui.label(stream.format or "?").classes("w-16 text-xs text-muted font-mono gt-xs")
-                with ui.element("div").classes("w-14"):
+                with ui.element("div").classes("w-24"):
                     status_lbl = ui.label("OPEN").classes(_STATUS_OPEN_CLS)
                 size_lbl = ui.label("still being written").classes("w-24 text-xs text-muted")
                 ui.label(format_time_short(stream.started_at.isoformat())).classes(
@@ -122,9 +128,10 @@ def create_file_streams_panel(
 
     def _finish(stream: FileStream) -> None:
         status_lbl, size_lbl, link_container = open_rows.pop(stream.file_id)
-        status_lbl.set_text("DONE")
+        done = stream.state == "done"
+        status_lbl.set_text("DONE" if done else "NOT CLOSED")
         status_lbl.classes(remove=_STATUS_OPEN_CLS)
-        status_lbl.classes(add=_STATUS_DONE_CLS)
+        status_lbl.classes(add=_STATUS_DONE_CLS if done else _STATUS_CUT_CLS)
         size_lbl.set_text("" if stream.size_bytes is None else _format_size(stream.size_bytes))
         if stream.uri:
             with link_container:
@@ -136,15 +143,17 @@ def create_file_streams_panel(
                     "text-xs text-accent hover:underline"
                 )
 
-    def _sync() -> None:
+    def _read() -> list[FileStream] | None:
         try:
-            streams = list_file_streams(
+            return list_file_streams(
                 session_id=str(session_id) if session_id else None,
                 run_id=str(run_id) if run_id else None,
             )
         except (ConfigError, FlightQueryError, OSError, RuntimeError, pa.ArrowException) as exc:
             logger.debug("Files being written are not listed: %s", exc)
-            return
+            return None
+
+    def _show(streams: list[FileStream]) -> None:
         if only_runs is not None:
             streams = [s for s in streams if s.run_id in only_runs]
         listed = {s.file_id for s in streams}
@@ -154,7 +163,7 @@ def create_file_streams_panel(
         for stream in streams:
             if stream.file_id not in lines:
                 _add(stream)
-            if not stream.open and stream.file_id in open_rows:
+            if stream.state != "open" and stream.file_id in open_rows:
                 _finish(stream)
 
     def _apply_site_filter() -> None:
@@ -166,7 +175,8 @@ def create_file_streams_panel(
     if scope is not None:
         scope.on_change(_apply_site_filter)
 
-    dirty = [False]
+    dirty = [True]  # the first read, made off the page's build
+    not_before = [0.0]
 
     def _on_change(_event: dict) -> None:
         dirty[0] = True
@@ -177,18 +187,29 @@ def create_file_streams_panel(
             store,
             _on_change,
             event_type=kind,
-            run_id=None if kind == "session.ended" else run_id,
+            run_id=run_id,
             session_id=session_id,
             since=since,
         )
-        for kind in ("file.started", "file.ended", "session.ended")
+        for kind in ("file.started", "file.ended")
     ]
-    _sync()
+    if session_id:  # a session's end carries no run, and only this one's matters
+        unsubscribes.append(
+            ui_subscribe(
+                store, _on_change, event_type="session.ended", session_id=session_id, since=since
+            )
+        )
 
-    def _tick() -> None:
-        if dirty[0]:
-            dirty[0] = False
-            _sync()
+    async def _tick() -> None:
+        if not dirty[0] or time.monotonic() < not_before[0]:
+            return
+        dirty[0] = False
+        streams = await run.io_bound(_read)
+        if streams is None:  # not known now: the rows stay, and it is asked again
+            dirty[0] = True
+            not_before[0] = time.monotonic() + _RETRY_SECONDS
+        else:
+            _show(streams)
 
     with container:
         ui.timer(0.5, _tick)
