@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pyarrow as pa
 import pyarrow.compute as pc
@@ -30,6 +30,7 @@ import pyarrow.ipc as ipc
 from filelock import Timeout
 
 from testerkit.config_errors import warn
+from testerkit.data._append_file import AppendWriter, open_exclusive, utc_today
 from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
 from testerkit.data._ipc_writer import BufferedIPCWriter
 from testerkit.data._push_relay import PushRelay
@@ -41,6 +42,7 @@ from testerkit.data.channels.models import (
     SCALAR_SCHEMA,
     SEGMENT_NOTIFY_KEY,
     SEGMENT_PATH_COLUMN,
+    WRITER_KEY_METADATA,
     ChannelDescriptor,
     ChannelKind,
     ChannelSample,
@@ -107,7 +109,8 @@ class _ChannelWriter(BufferedIPCWriter):
 
     Extends ``BufferedIPCWriter`` with segment rotation: after each flush
     the current IPC file is closed (making it readable) and the next flush
-    writes to a new segment file.
+    writes to a new segment file, ``{date}/{stem}_{n}.arrow``. A file is created
+    exclusively: a taken name takes the next ``n``, so no file is ever overwritten.
     """
 
     def __init__(
@@ -115,13 +118,14 @@ class _ChannelWriter(BufferedIPCWriter):
         channel_id: str,
         value_type: str,
         schema: pa.Schema,
-        path: Path,
+        channels_dir: Path,
+        stem: str,
         flush_threshold: int = 100,
         flush_interval: float = 1.0,
         on_segment_closed: Callable[[Path], None] | None = None,
     ) -> None:
         super().__init__(
-            path=path,
+            path=channels_dir,
             schema=schema,
             flush_threshold=flush_threshold,
             flush_interval=flush_interval,
@@ -129,9 +133,12 @@ class _ChannelWriter(BufferedIPCWriter):
         self.channel_id = channel_id
         self.value_type = value_type
         self._on_segment_closed = on_segment_closed
-        # Template: /dir/channel_id_session.arrow → segments append _NNN
-        self._path_template = path
+        self._channels_dir = channels_dir
+        # One writer's files of one stream: ``{name}[~{wiring}]_{session8}-{writer8}``.
+        self._stem = stem
         self._segment = 0
+        # UTC date dir — disk is canonical UTC; only UIs localize.
+        self._date = utc_today()
         self._closed_paths: list[Path] = []
         # Channels buffer whole RecordBatches (the columnar write core builds
         # them) and flush+rotate once buffered rows reach the threshold — so
@@ -145,16 +152,29 @@ class _ChannelWriter(BufferedIPCWriter):
 
     @property
     def path(self) -> Path:
-        """Current segment path."""
-        if self._segment == 0:
-            return self._path_template
-        stem = self._path_template.stem
-        return self._path_template.with_name(f"{stem}_{self._segment:03d}.arrow")
+        """The current segment, or the next one to be written once it was closed."""
+        return self._channels_dir / self._date / f"{self._stem}_{self._segment}.arrow"
 
     @property
     def all_paths(self) -> list[Path]:
         """All closed segment paths (readable by ipc.open_stream)."""
         return list(self._closed_paths)
+
+    def _ensure_writer(self) -> ipc.RecordBatchStreamWriter | AppendWriter:
+        if self._closed:
+            raise ValueError(f"the writer for {self.path} is closed")
+        if self._writer is None:
+            today = utc_today()
+            if today > self._date:  # never back: a clock set back keeps the newest folder
+                self._date = today
+            while self._writer is None:
+                try:
+                    self._writer = open_exclusive(self.path, self._schema)
+                except FileExistsError:
+                    if not self.path.exists():
+                        raise  # not the file's name: a file where the folder should be
+                    self._segment += 1  # taken: asking again for it would never end
+        return self._writer
 
     def append_batch(self, batch: pa.RecordBatch) -> pa.RecordBatch:
         """Buffer a columnar batch; flush + rotate once buffered rows reach the
@@ -314,6 +334,10 @@ class ChannelStore:
         # other session. Every stream this store writes carries it as part of its identity:
         # a stream is its producer (session + site) plus its signal (Y218 (104)).
         self._site_index = site_index
+        # One process is one writer of its session: the id of its event log, or its own
+        # without a log. It is in every file name, sample and link the store writes, and
+        # each writer counts its own sample offsets.
+        self._writer_key = event_log.writer_key if event_log else str(uuid4())
         # Producer-local data options (testerkit.yaml ``channels:``). An explicit
         # ``flush_threshold`` overrides ``options.writer_flush_threshold`` — the
         # one knob with a direct shortcut, since it's the dominant test lever.
@@ -404,6 +428,11 @@ class ChannelStore:
         self._async_push = not read_yes_or_no("TESTERKIT_CHANNELS_SYNC_PUSH")
         self._push_relay: PushRelay | None = None
         self._finalizer: weakref.finalize | None = None
+
+    @property
+    def writer_key(self) -> str:
+        """The id of this writer (one producing process)."""
+        return self._writer_key
 
     def open(self, *, scan: bool = True) -> None:
         if self._opened:
@@ -514,22 +543,22 @@ class ChannelStore:
             {
                 b"testerkit.channel_descriptor": self._registry[key].metadata_bytes(),
                 b"schema_version": CHANNEL_SCHEMA_VERSION.encode(),
+                WRITER_KEY_METADATA: self._writer_key.encode(),
             }
         )
         if writer is not None:
             writer.continue_as(schema, value_type)
             return writer
         session_short = str(self._session_id)[:8]
-        # UTC date dir — disk is canonical UTC; only UIs localize.
-        today = datetime.now(UTC).date().isoformat()
         tag = key.tag
         wiring_part = f"~{tag}" if tag else ""
-        path = self._channels_dir / today / f"{channel_id}{wiring_part}_{session_short}.arrow"
+        stem = f"{channel_id}{wiring_part}_{session_short}-{self._writer_key[:8]}"
         writer = _ChannelWriter(
             channel_id,
             value_type,
             schema,
-            path,
+            self._channels_dir,
+            stem,
             self._flush_threshold,
             self._options.writer_flush_interval_seconds,
             on_segment_closed=self._announce_segment,
@@ -654,7 +683,7 @@ class ChannelStore:
             ChannelCheckpointed(
                 session_id=self._session_id,
                 run_id=run_id,
-                uri=stream_uri(key, str(self._session_id), offset),
+                uri=self.link(key, offset),
                 sample_offset=offset,
             )
         )
@@ -857,11 +886,10 @@ class ChannelStore:
         waiting: list[int] | None = None,
     ) -> str:
         if not samples:
-            return stream_uri(
+            return self.link(
                 stream_key(
                     channel_id, instrument_role, instrument_channel, uut_pin, self._site_index
-                ),
-                str(self._session_id),
+                )
             )
 
         # Accept bare values ``[v, ...]`` OR ``(value, sampled_at)`` pairs. Decide
@@ -934,11 +962,10 @@ class ChannelStore:
         index actually consumes them — never on the common capture path.
         """
         if not values:
-            return stream_uri(
+            return self.link(
                 stream_key(
                     channel_id, instrument_role, instrument_channel, uut_pin, self._site_index
-                ),
-                str(self._session_id),
+                )
             )
         if "/" in channel_id or "\\" in channel_id or ".." in channel_id or "~" in channel_id:
             raise ValueError(
@@ -1041,6 +1068,7 @@ class ChannelStore:
                         "sample_offset": pa.array(offsets, type=pa.int64()),
                         "wiring": pa.array([key.tag] * n, type=pa.utf8()),
                         "site_index": pa.array([key.site_index] * n, type=pa.int64()),
+                        "writer_key": pa.array([self._writer_key] * n, type=pa.utf8()),
                     },
                     schema=sample_schema(),
                 )
@@ -1058,6 +1086,7 @@ class ChannelStore:
                         sample_offset=offsets[i],
                         wiring=key.tag,
                         site_index=key.site_index,
+                        writer_key=self._writer_key,
                     )
                     for i in range(n)
                 ]
@@ -1066,7 +1095,7 @@ class ChannelStore:
             )
             self._publish(key, wire, samples)
             self._maybe_checkpoint(key, offsets[-1], run_id)
-            return stream_uri(key, sid, offsets[0] if n == 1 else None)
+            return self.link(key, offsets[0] if n == 1 else None)
 
         # ---- Array / struct / dict: per-row build (the envelope needs it) ----
         rows: list[dict] = []
@@ -1163,6 +1192,7 @@ class ChannelStore:
                 sample.sample_offset = offset
                 sample.wiring = key.tag
                 sample.site_index = key.site_index
+                sample.writer_key = self._writer_key
             writer.append_batch(
                 pa.record_batch(
                     # A field that a record left out is empty.
@@ -1179,7 +1209,7 @@ class ChannelStore:
         self._maybe_checkpoint(key, offsets[-1], run_id)
         # sample_offset pins single-sample writes (write/observe) to their one row;
         # the batch verb (write_many, N>1) stays un-pinned — that's the deferred range case.
-        return stream_uri(key, sid, offsets[0] if n == 1 else None)
+        return self.link(key, offsets[0] if n == 1 else None)
 
     @contextmanager
     def _storing(self, key: StreamKey) -> Iterator[list[ChannelStarted]]:
@@ -1247,13 +1277,26 @@ class ChannelStore:
         return offsets
 
     def stream_of(self, uri: str) -> StreamKey | None:
-        """The stream of this store that *uri* links to, or ``None``: another session's
-        link, or a name this store did not write."""
+        """The stream of this store that *uri* links to, or ``None``: another session's or
+        writer's link, or a name this store did not write."""
         ticket = parse_channel_uri(uri)
         for key in self.next_offsets():
-            if stream_uri(key, str(self._session_id), ticket.sample_offset) == uri:
+            if self.link(key, ticket.sample_offset) == uri:
                 return key
         return None
+
+    def link(
+        self, key: StreamKey, sample_offset: int | None = None, sample_count: int | None = None
+    ) -> str:
+        """The ``channel://`` link to what this writer stored on the stream *key*: all of
+        it, or ``sample_count`` samples (one without it) from ``sample_offset``."""
+        return stream_uri(
+            key,
+            str(self._session_id),
+            sample_offset,
+            sample_count,
+            writer_key=self._writer_key,
+        )
 
     def _publish(
         self,

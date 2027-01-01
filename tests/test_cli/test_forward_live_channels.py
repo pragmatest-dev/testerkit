@@ -587,6 +587,7 @@ def test_a_sample_without_a_session_is_skipped_never_sent_as_null(
             "sample_offset": [0, 1, 2],
             "wiring": [_WIRING] * 3,
             "site_index": [None] * 3,
+            "writer_key": ["w1"] * 3,
         },
         schema=sample_schema(),
     )

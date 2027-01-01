@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
+from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.flight as flight
@@ -125,6 +126,8 @@ class ChannelClient:
         # the same sample_offset the in-process ChannelStore does, so the daemon
         # carries it unchanged into both the relayed live batch and the index.
         self._channel_seq: dict[str, itertools.count] = {}
+        # This client is a writer of its own: its offsets count from 0.
+        self._writer_key = str(uuid4())
 
     def _wait_for_index(self) -> None:
         """Wait, as the caller's policy says, until the service's index is built."""
@@ -170,6 +173,7 @@ class ChannelClient:
                 "sample_offset": [seq],
                 "wiring": [""],  # a remote producer writes the unwired stream
                 "site_index": [None],
+                "writer_key": [self._writer_key],
             },
             schema=schema,
         )

@@ -92,7 +92,7 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
         "materialize_run_to_parquet",
     ),
     "testerkit.data.channels.index": ("ChannelIndex",),
-    "testerkit.data.channels.models": ("ChannelDescriptor",),
+    "testerkit.data.channels.models": ("ChannelDescriptor", "WRITER_KEY_METADATA"),
     "testerkit.data.channels.store": ("ChannelStore",),
     "testerkit.data.channels.window": (
         "decode_value_column",

@@ -650,6 +650,7 @@ class _LockedLog:
         self.lock = threading.RLock()
         self.subscriber: Callable[[], object] = lambda: None
         self.before_lock: Callable[[], object] = lambda: None
+        self.writer_key = str(uuid4())
 
     def emit(self, event: object) -> None:
         self.before_lock()

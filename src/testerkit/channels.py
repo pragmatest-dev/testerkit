@@ -54,7 +54,6 @@ from testerkit.data.channels.models import (
 from testerkit.data.channels.window import decode_value_column
 from testerkit.data.data_dir import channels_folder, resolve_data_dir
 from testerkit.data.models import as_time
-from testerkit.data.ref import stream_uri
 from testerkit.execution._state import (
     get_channel_store,
     get_current_run_scope,
@@ -287,7 +286,7 @@ class _ChannelSink:
                 sink.write(sample)
                 observe("capture", sink)   # the output is sink.uri
         """
-        return stream_uri(self._key, str(self._store.session_id))
+        return self._store.link(self._key)
 
     def write(self, sample: Any) -> str:
         """Buffer one sample; flush as a columnar batch at the size cap or the
@@ -307,7 +306,7 @@ class _ChannelSink:
                 self._timer = threading.Timer(opts.sink_flush_interval_seconds, self._timer_flush)
                 self._timer.daemon = True
                 self._timer.start()
-        return stream_uri(self._key, str(self._store.session_id))
+        return self._store.link(self._key)
 
     def _timer_flush(self) -> None:
         with self._lock:
@@ -634,6 +633,7 @@ def _history_to_wire_batch(
             "sample_offset": _col("sample_offset", -1),
             "wiring": wiring,
             "site_index": [(site_of_wiring or {}).get(tag or "") for tag in wiring],
+            "writer_key": [w or "" for w in _col("writer_key", "")],
         },
         schema=sample_schema(),
     )

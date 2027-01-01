@@ -236,6 +236,7 @@ class InstrumentEventBuilder:
                         if isinstance(first.wiring.site_index, int)
                         else None
                     ),
+                    writer_key=first.writer_key,
                 )
 
     def set(self, channel: str, value: Any, attr: str = "") -> None:

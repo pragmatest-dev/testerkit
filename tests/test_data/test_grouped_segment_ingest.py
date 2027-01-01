@@ -143,6 +143,11 @@ def _old_insert_index_rows(
             )
 
 
+def _numbered(segment: Path, number: int) -> str:
+    """The stem of ``segment`` with ``number`` in place of its own."""
+    return f"{segment.stem.rsplit('_', 1)[0]}_{number}"
+
+
 def _channel_files(data_dir: Path) -> list[Path]:
     """Real segments of two sessions, with integers that become floats, lists and dicts,
     plus a second copy of one segment (two rows of one sample within a group), a garbage
@@ -160,7 +165,7 @@ def _channel_files(data_dir: Path) -> list[Path]:
     files = sorted((data_dir / "channels").glob("*/*.arrow"))
     day = files[0].parent
     copied = next(f for f in files if f.stem.startswith("volts_"))
-    shutil.copy(copied, day / f"{copied.stem}_900.arrow")
+    shutil.copy(copied, day / f"{_numbered(copied, 900)}.arrow")
     (day / "bad_00000000.arrow").write_bytes(b"not an arrow file")
     (day / "torn_00000000.arrow").write_bytes(files[0].read_bytes()[:40])
     (day / "torn_00000001.arrow").write_bytes(files[0].read_bytes()[:-100])
@@ -311,7 +316,9 @@ def test_a_saved_time_without_an_offset_does_not_stop_the_scan(tmp_path: Path) -
     files = _channel_files(tmp_path)
     channels_dir = tmp_path / "channels"
     volts = _volts(files)
-    naive = _rewritten(volts, f"{volts.stem}_950.arrow", {"first_seen_at": "2999-01-01T00:00:00"})
+    naive = _rewritten(
+        volts, f"{_numbered(volts, 950)}.arrow", {"first_seen_at": "2999-01-01T00:00:00"}
+    )
     files = sorted([*files, naive])
     old = _one_at_a_time(channels_dir, files)
     assert _grouped(channels_dir, files) == old
@@ -326,7 +333,7 @@ def test_a_file_that_fails_inside_the_group_write_is_left_out_alone(
     channels_dir = tmp_path / "channels"
     good = _one_at_a_time(channels_dir, files)
     volts = _volts(files)
-    bad = _rewritten(volts, f"{volts.stem}_960.arrow", {"unit": "boom"})
+    bad = _rewritten(volts, f"{_numbered(volts, 960)}.arrow", {"unit": "boom"})
     real = ChannelIndex._list_descriptor
 
     def refuse(self: ChannelIndex, desc: ChannelDescriptor) -> None:

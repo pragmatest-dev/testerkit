@@ -207,7 +207,7 @@ def stream_uri(
     sample_offset: int | None = None,
     sample_count: int | None = None,
     *,
-    writer_key: str | None = None,
+    writer_key: str | None,
 ) -> str:
     """The ``channel://`` URI for the stream ``key`` names — :func:`make_channel_uri`
     from a :class:`~testerkit.data.channels.models.StreamKey`."""

@@ -858,12 +858,15 @@ def sample_schema() -> pa.Schema:
             pa.field("session_id", pa.utf8()),
             pa.field("sample_offset", pa.int64()),
             # The stream's wiring tag (``wiring_tag``; "" = unwired) — which of the
-            # name's streams the row belongs to. Each stream counts its own
-            # ``sample_offset``, so (session_id, wiring, sample_offset) identifies a row.
+            # name's streams the row belongs to. Each writer counts its own ``sample_offset``
+            # on each stream, so (session_id, wiring, writer_key, sample_offset)
+            # identifies a row.
             pa.field("wiring", pa.utf8()),
             # The producing site of a multi-site launch ("" = none), so a reader can select
             # by site without resolving the tag (Y218 (106)). Null outside a site.
             pa.field("site_index", pa.int64()),
+            # The full id of the writer (one producing process) of the row.
+            pa.field("writer_key", pa.utf8()),
         ]
     )
 
@@ -891,6 +894,7 @@ def samples_to_batch(
             "sample_offset": [s.sample_offset for s in samples],
             "wiring": [wiring] * len(samples),
             "site_index": [site_index] * len(samples),
+            "writer_key": [s.writer_key for s in samples],
         },
         schema=sample_schema(),
     )
@@ -915,6 +919,7 @@ def sample_to_batch(
             "sample_offset": [sample.sample_offset],
             "wiring": [wiring],
             "site_index": [site_index],
+            "writer_key": [sample.writer_key],
         },
         schema=sample_schema(),
     )
@@ -989,6 +994,10 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
 
     site_index = batch.column("site_index")[i].as_py() if "site_index" in columns else None
 
+    writer_key = ""
+    if "writer_key" in columns:
+        writer_key = batch.column("writer_key")[i].as_py() or ""
+
     return ChannelSample(
         channel_id=batch.column("channel_id")[i].as_py(),
         received_at=batch.column("received_at")[i].as_py(),
@@ -1001,4 +1010,5 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
         sample_offset=sample_offset,
         wiring=wiring,
         site_index=site_index,
+        writer_key=writer_key,
     )
