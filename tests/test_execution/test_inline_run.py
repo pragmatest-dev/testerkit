@@ -10,8 +10,8 @@ from testerkit.analysis.runs_query import RunsQuery
 from testerkit.api.models import InlineSequence
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.execution.inline import write_inline_files
+from testerkit.execution.run_config import config_hash
 from testerkit.models.project import ProfileConfig
-from testerkit.models.run_config import sha256_hex
 from testerkit.store import parse_file_map
 from tests.polling import wait_until
 from tests.test_execution.inner_run import run_pytest
@@ -69,4 +69,4 @@ def test_inline_bodies_run_with_no_station_part_fixture_or_instrument_files(
 
     row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")
     assert (row.sequence_id, row.profile_id) == ("inline", "inline")
-    assert row.config_hash == sha256_hex(text)
+    assert row.config_hash == config_hash(parse_file_map(text))

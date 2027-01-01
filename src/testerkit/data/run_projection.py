@@ -69,8 +69,8 @@ def runs_projection_select(source_sql: str) -> str:
 
 
 def runs_projection_with_config_select(source_sql: str) -> str:
-    """:func:`runs_projection_select` plus the run's ``config_hash`` (the SHA-256 of its
-    ``run_config.yaml``) and ``run_config_uri`` (that file's address) after ``machine_id``.
+    """:func:`runs_projection_select` plus the run's ``config_hash`` (a SHA-256 over the
+    saved files) and ``run_config_uri`` (that file's address) after ``machine_id``.
     Only the full ``runs`` model and the runs table the daemon fills select them: every other
     model nested on the plain projection keeps its SQL, so its fingerprint does not move."""
     return _projection(source_sql, config_hash=True)

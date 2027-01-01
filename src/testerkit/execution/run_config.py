@@ -8,6 +8,7 @@ is written the same way.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -17,7 +18,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data.files import write_run_file
 from testerkit.environment import PackageList, installed_packages
 from testerkit.execution.inline import INLINE_FOLDER, INLINE_NAME
-from testerkit.models.run_config import SectionKind, sha256_hex
+from testerkit.models.run_config import SectionKind
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.store import dump_file_map
 
@@ -140,8 +141,18 @@ class _RunConfigText:
 
 
 def config_hash(files: dict[str, str]) -> str:
-    """SHA-256 of the ``run_config.yaml`` that holds *files*."""
-    return sha256_hex(dump_file_map(files))
+    """SHA-256 over each file's path and text, independent of how ``run_config.yaml`` is written.
+
+    The files are taken sorted by path; for each, the path and then the text (CRLF counted
+    as LF) as UTF-8, each after its byte length as 8 big-endian bytes.
+    """
+    digest = hashlib.sha256()
+    for path, text in sorted(files.items()):
+        for part in (path, text.replace("\r\n", "\n")):
+            data = part.encode("utf-8")
+            digest.update(len(data).to_bytes(8, "big"))
+            digest.update(data)
+    return digest.hexdigest()
 
 
 def write_run_config(

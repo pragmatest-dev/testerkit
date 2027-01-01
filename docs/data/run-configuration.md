@@ -36,7 +36,7 @@ The saved file does not say whether a file was committed. It is worked out when 
 
 ## Configuration comparison
 
-Each run also saves `config_hash`, the SHA-256 of its `run_config.yaml`. Two runs with the same `config_hash` used the same files with the same text. A changed comment gives another one. The phase, the serial numbers and the git state don't change it. An option of the `pytest` command that doesn't change which files are used doesn't change it either. `--station-definition`, `--fixture-definition`, `--sequence`, `--test-profile` and `--uut-part-number` choose files, so they can.
+Each run also saves `config_hash`, a SHA-256 over the path and the text of each file in its `run_config.yaml`. Two runs with the same `config_hash` used the same files with the same text. A changed comment gives another one. Windows line ends (CRLF) count as LF, so one project gives the same `config_hash` on Windows and Linux; `run_config.yaml` keeps each file's text exactly as written. The phase, the serial numbers and the git state don't change it. An option of the `pytest` command that doesn't change which files are used doesn't change it either. `--station-definition`, `--fixture-definition`, `--sequence`, `--test-profile` and `--uut-part-number` choose files, so they can.
 
 ## The address in the run
 

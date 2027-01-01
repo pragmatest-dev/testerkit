@@ -19,8 +19,8 @@ from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.events import RunStarted
 from testerkit.data.schemas import ADDITIVE_RUN_COLUMNS, RUN_ROW_SCHEMA
 from testerkit.execution.run_config import config_files, inline_key, key_place, project_key
+from testerkit.execution.run_config import config_hash as hash_of
 from testerkit.execution.run_scope import RunScope
-from testerkit.models.run_config import sha256_hex
 from testerkit.pytest_plugin import run_config as run_config_plugin
 from testerkit.store import kind_yaml_files, parse_file_map
 from tests.polling import wait_until
@@ -133,7 +133,7 @@ def test_a_run_saves_the_files_it_used_as_written(pytester: pytest.Pytester) -> 
         "testerkit.yaml": "name: demo\n",
         "stations/bench_a.yaml": "# by the door\nname: Bench A\n",
     }
-    assert config_hash == sha256_hex(text)
+    assert config_hash == hash_of(files)
     assert set(sections.rglob("*.json")) == before
 
 
@@ -223,3 +223,13 @@ def test_a_file_that_is_not_utf8_is_named(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="not UTF-8") as refused:
         config_files([file], tmp_path)
     assert "bench.yaml" in str(refused.value)
+
+
+def test_the_hash_is_over_paths_and_texts_in_a_fixed_form() -> None:
+    files = {"testerkit.yaml": "name: demo\n", "stations/a.yaml": "name: a\n"}
+    assert hash_of(files) == ("8b7efa0474b7568763671066c2ff54145133e59c0a45c04c94642b3c5011a56f")
+    assert hash_of(dict(reversed(files.items()))) == hash_of(files)
+    crlf = {path: text.replace("\n", "\r\n") for path, text in files.items()}
+    assert hash_of(crlf) == hash_of(files)
+    assert hash_of({"a": "x\r"}) != hash_of({"a": "x\n"})
+    assert hash_of({"a": "bc"}) != hash_of({"ab": "c"})
