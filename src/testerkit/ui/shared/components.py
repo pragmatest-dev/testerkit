@@ -76,7 +76,8 @@ def render_index_building(store: str, status: IndexStatus) -> None:
         render_no_data_card(
             holder,
             title=f"The {store} index is still being built.",
-            reason=f"{now.counts().capitalize()}. This page loads again when the index is built.",
+            reason=f"{now.counts().capitalize()}. This page loads again when the index is built."
+            f"{now.unreadable_advice()}",
             icon="hourglass_empty",
         )
 

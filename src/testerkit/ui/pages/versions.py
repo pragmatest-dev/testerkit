@@ -149,16 +149,20 @@ def versions_tab(tabs: ui.tabs, kind: SectionKind, name: str) -> None:
 
 def observed_or(kind: SectionKind, name: str, back: str, missing: Callable[[], None]) -> None:
     """The page of a definition without a file: its versions when runs name it, else what
-    *missing* draws. The runs are asked off the event loop."""
+    *missing* draws, or the reason when no run can be known to be this project's. The runs are
+    asked off the event loop."""
     holder = ui.column().classes("testerkit-holder w-full")
 
     async def find() -> None:
         found = await run.io_bound(is_observed, kind, name)
+        findable = found or await run.io_bound(_runs_findable)
         with holder:
             if found:
                 observed_view(kind, name, back)
-            else:
+            elif findable:
                 missing()
+            else:
+                _no_runs_card()
 
     ui.timer(0, find, once=True)
 
@@ -166,11 +170,27 @@ def observed_or(kind: SectionKind, name: str, back: str, missing: Callable[[], N
 def is_observed(kind: SectionKind, name: str) -> bool:
     """Whether runs of this project name a definition of *kind* called *name*."""
     root = served_project_root()
+    project = get_project_name(root)
     with RunsQuery(_data_dir=resolve_data_dir()) as runs:
-        found = runs.configuration_runs(
-            project=get_project_name(root), kind=kind, definitions=(name,)
-        )
-    return bool(of_repository(found, get_git_remote(root)))
+        found = runs.configuration_runs(project=project, kind=kind, definitions=(name,))
+    return bool(of_repository(found, get_git_remote(root), named=project is not None))
+
+
+def _runs_findable() -> bool:
+    """Whether the project has a name or a git remote address to find its runs by."""
+    root = served_project_root()
+    return get_project_name(root) is not None or bool(get_git_remote(root))
+
+
+def _no_runs_card() -> None:
+    render_no_data_card(
+        ui.column().classes("w-full"),
+        title="No runs can be shown.",
+        reason=(
+            "This project has no name and no git remote address to find its runs by. "
+            "Set `name:` in testerkit.yaml."
+        ),
+    )
 
 
 def observed_view(kind: SectionKind, name: str, back: str) -> None:
@@ -240,8 +260,11 @@ class _View:
 
     def _draw(self) -> None:
         history = self.history
+        if history.runs_not_findable:
+            _no_runs_card()
         if not history.versions:
-            self._empty()
+            if not history.runs_not_findable:
+                self._empty()
             return
         self._summary()
         frame = el("div", "tk-config tk-versions")

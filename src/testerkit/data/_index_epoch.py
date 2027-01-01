@@ -181,6 +181,17 @@ INDEX_ERRORS = (
 NOT_THE_FILE = (OSError, *INDEX_ERRORS)
 
 
+# A catch-up reads files in groups, one row insert and one ledger write each. A group is all
+# in memory, so it is cut before a file that would take it past a limit (a file over a limit
+# by itself is a group of its own). Measured on small channel segments, each held file takes
+# about 10 KB, and the time per file falls from 24 ms alone to 0.45 ms at 500, no further at
+# 2,000.
+GROUP_FILES = 500
+# The events index's limit on the memory of a group of large files. The channels index limits
+# bytes instead (channels/index.py): its rows differ too much in size.
+GROUP_ROWS = 50_000
+
+
 def folders_to_scan(
     store_dir: Path, watermark: str | None, *, today: date | None = None
 ) -> tuple[list[Path], bool]:

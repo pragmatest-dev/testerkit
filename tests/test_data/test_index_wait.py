@@ -399,7 +399,7 @@ def test_a_run_is_not_recovered_from_a_half_built_events_index(
     index = duckdb.connect()
     events_daemon._ensure_schema(index)
     events_daemon._stamp_index_meta(index)
-    monkeypatch.setattr(events_daemon, "_GROUP_FILES", 1)
+    monkeypatch.setattr(events_daemon._index_epoch, "GROUP_FILES", 1)
     caught_up, build = threading.Event(), _HeldAfterAFile()
     live: list[object] = []
 

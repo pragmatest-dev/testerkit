@@ -161,6 +161,8 @@ class History(BaseModel):
     versions: list[Version] = Field(default_factory=list)
     # Runs whose saved configuration is not there or cannot be read.
     unsaved_runs: int = 0
+    # The project has no name and no git remote address, so no run is known to be its own.
+    runs_not_findable: bool = False
     # The clone's history is cut, so the oldest commit shown may not be the first.
     history_cut: bool = False
     # The index has not read every run file yet.
@@ -586,14 +588,20 @@ _UNLOADABLE = (ConfigError, ValueError, OSError, yaml.YAMLError)
 
 
 def of_repository(
-    groups: Sequence[ConfigurationRuns], remote: str | None
+    groups: Sequence[ConfigurationRuns], remote: str | None, *, named: bool
 ) -> list[ConfigurationRuns]:
-    """The groups of runs of the repository at *remote*; a run that saved no address, and
-    every run without a *remote*, is taken too."""
+    """The groups of runs of the repository at *remote*.
+
+    For a *named* project, a run that saved no address, and every run without a *remote*, is
+    taken too. A project without a name has only the address to find its runs by: a run
+    counts when it saved that address, and none does without a *remote*.
+    """
     if not remote:
-        return list(groups)
+        return list(groups) if named else []
     here = repository_address(remote)
-    return [g for g in groups if not g.git_remote or repository_address(g.git_remote) == here]
+    return [
+        g for g in groups if (repository_address(g.git_remote) == here if g.git_remote else named)
+    ]
 
 
 def _mtime(path: Path) -> datetime | None:
@@ -699,6 +707,7 @@ def load_history(kind: SectionKind, name: str, *, project_dir: Path, data_dir: P
             history.git = "submodule"
 
     project, remote = get_project_name(root), get_git_remote(root)
+    history.runs_not_findable = project is None and not remote
     query_kind = None if kind in ("instrument", "project") else kind
     git: _GitHistory | None = None
     with RunsQuery(_data_dir=data_dir) as runs:
@@ -706,7 +715,7 @@ def load_history(kind: SectionKind, name: str, *, project_dir: Path, data_dir: P
 
         def ask(*ids: str) -> list[ConfigurationRuns]:
             found = runs.configuration_runs(project=project, kind=query_kind, definitions=ids)
-            return of_repository(found, remote)
+            return of_repository(found, remote, named=project is not None)
 
         if history.git == "found" and repository is not None:
             top, prefix = repository
