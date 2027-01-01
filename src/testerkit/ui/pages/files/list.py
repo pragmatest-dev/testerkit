@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, NamedTuple
 
 import pyarrow as pa
 from fastapi.responses import Response, StreamingResponse
@@ -178,6 +179,28 @@ class _Filters:
         return (self.until_input.value or "").strip()
 
 
+class _Listing(NamedTuple):
+    """One read of what the page shows, made off the UI's event loop."""
+
+    entries: list[dict[str, Any]] | None  # None: the list could not be read
+    streams: list[FileStream] | None  # None: not known now
+    failure: str
+    status: IndexStatus | None  # with no files: how far the files service has read them
+    dir_exists: bool
+
+
+def _read_listing() -> _Listing:
+    entries, streams, failure, status = None, None, "", None
+    try:
+        entries, streams = list_files_and_streams(limit=_LIST_LIMIT)
+    except _LIST_ERRORS as exc:
+        logger.debug("Files cannot be listed: %s", exc)
+        failure = str(exc)
+    if entries == []:
+        status = _catalog_status()
+    return _Listing(entries, streams, failure, status, files_dir_exists())
+
+
 @ui.page("/files")
 def files_page(
     session_id: str = "",
@@ -199,9 +222,8 @@ def files_page(
     """
     create_layout("Files")
 
-    # Walk once; filters apply in-memory against this snapshot. A
-    # Refresh button re-walks the disk so newly-written artifacts
-    # appear without a page reload.
+    # Filters apply in memory to the last read of the list. Every read is made off the UI's
+    # event loop: the first once the page is built, later ones on a change or Refresh.
     # Live status: the files service lists the open streams with the saved files. The
     # events below only say that the list changed; a ui.timer then reads it again (no
     # per-tick rebuild → no flicker). Subscribed before the first read, so nothing is
@@ -227,32 +249,27 @@ def files_page(
     all_entries: list[dict[str, Any]] = []
     streams: list[FileStream] = []
     failure = ""  # why the last read of the list failed
+    status: IndexStatus | None = None
+    dir_exists = True
+    loaded = False
+    broken = False  # testerkit.yaml does not load
     retry_at = [0.0]  # when to read again; 0 while nothing is missing
+    one_read = asyncio.Lock()  # so that an older read never replaces a newer one
 
-    def _load() -> None:
-        nonlocal all_entries, streams, failure
+    async def _load() -> None:
+        nonlocal all_entries, streams, failure, status, dir_exists, loaded
         retry_at[0] = 0.0
-        try:
-            all_entries, found = list_files_and_streams(limit=_LIST_LIMIT)
-        except _LIST_ERRORS as exc:
-            logger.debug("Files cannot be listed: %s", exc)
-            failure, found = str(exc), None
-        else:
-            failure = ""
-        if found is None:  # not known now: the rows that are there stay
+        listing = await run.io_bound(_read_listing)
+        if listing is None:  # the server is stopping
+            return
+        loaded = True
+        failure, status, dir_exists = listing.failure, listing.status, listing.dir_exists
+        if listing.entries is not None:
+            all_entries = listing.entries
+        if listing.streams is None:  # not known now: the rows that are there stay
             retry_at[0] = time.monotonic() + _RETRY_SECONDS
         else:
-            streams = found
-
-    try:
-        _load()
-    except ConfigError as exc:
-        render_definition_error(exc)  # testerkit.yaml does not load: the card names why
-        return
-    mime_options = _mime_options_from_entries(all_entries)
-    if mime and failure:
-        mime_options[mime] = mime  # nothing was read to check it against
-    initial_mime = mime if mime in mime_options else ""
+            streams = listing.streams
 
     with page_layout():
         page_header("Files")
@@ -274,8 +291,8 @@ def files_page(
         with ui.card().classes("w-full").props('data-testid="files-filters"'):
             with filter_row("w-full p-2"):
                 filters.mime_select = ui.select(
-                    mime_options,
-                    value=initial_mime,
+                    {"": "(any)", mime: mime} if mime else {"": "(any)"},
+                    value=mime,
                     label="Type",
                     with_input=True,
                     on_change=lambda _: _apply_and_render(),
@@ -316,27 +333,44 @@ def files_page(
         async def _wait_for_catalog() -> None:
             if not waiting[0]:
                 return
-            status = await run.io_bound(_catalog_status)
-            if status is None:
+            found = await run.io_bound(_catalog_status)
+            if found is None:
                 waiting[0] = False
-                refresh()
+                await refresh()
             else:
-                _show_catalog_state(status)
+                _show_catalog_state(found)
 
         ui.timer(2.0, _wait_for_catalog)
 
-        def refresh() -> None:
-            # Re-walk in case new artifacts landed since the last render;
-            # rebuild option dropdowns so newly-seen mimes become
-            # selectable.
-            _load()
-            _show_again()
+        async def refresh(*, only_if_changed: bool = False) -> None:
+            # Read again in case new artifacts landed since the last render.
+            nonlocal broken
+            async with one_read:
+                before = (loaded, all_entries, streams, failure)
+                try:
+                    await _load()
+                except ConfigError as exc:  # testerkit.yaml does not load: the card names why
+                    broken = True
+                    empty_state.clear()
+                    with empty_state:
+                        render_definition_error(exc)
+                    return
+                if loaded and not (
+                    only_if_changed and (loaded, all_entries, streams, failure) == before
+                ):
+                    _show_again()
 
         def _show_again() -> None:
-            nonlocal mime_options
-            mime_options = _mime_options_from_entries(all_entries)
-            filters.mime_select.options = mime_options
-            filters.mime_select.update()
+            # Rebuild the option dropdown so newly-seen mimes become selectable. A type
+            # from the address that no file has is dropped, unless nothing could be read.
+            options = _mime_options_from_entries(all_entries)
+            chosen = filters.mime()
+            if chosen not in options:
+                if failure:
+                    options[chosen] = chosen
+                else:
+                    chosen = ""
+            filters.mime_select.set_options(options, value=chosen)
             _apply_and_render()
 
         def _apply_and_render() -> None:
@@ -352,6 +386,8 @@ def files_page(
                     "until": filters.until(),
                 },
             )
+            if not loaded:
+                return  # nothing has been read yet
             filtered, unsaved = (
                 _apply_filters(
                     entries,
@@ -395,32 +431,27 @@ def files_page(
                         emphasis="warning",
                     )
                     return
-                if not all_entries and (status := _catalog_status()) is not None:
+                if not all_entries and status is not None:
                     waiting[0] = True
                     _show_catalog_state(status)
                     return
                 _show_empty_state(
                     empty_state,
                     has_data=bool(all_entries or streams),
-                    dir_exists=files_dir_exists(),
+                    dir_exists=dir_exists,
                 )
                 return
             with table_holder:
                 _build_table(rows)
 
-        _apply_and_render()
-
-        def _live_tick() -> None:
-            # Read again when a stream opened or closed or a session ended, and while
-            # something could not be read. Rebuild only on a change (no flicker).
+        async def _live_tick() -> None:
+            # The first read, then again when a stream opened or closed or a session ended,
+            # and while something could not be read. Rebuild only on a change (no flicker).
             due = retry_at[0] and time.monotonic() >= retry_at[0]
-            if not (live_dirty[0] or due):
+            if broken or (loaded and not (live_dirty[0] or due)):
                 return
             live_dirty[0] = False
-            before = (all_entries, streams, failure)
-            _load()
-            if (all_entries, streams, failure) != before:
-                _show_again()
+            await refresh(only_if_changed=True)
 
         ui.timer(0.5, _live_tick)
 

@@ -25,9 +25,13 @@ _MAIN = Path(__file__).parent / "file_streams_main.py"
 
 
 def _rows(user: User, name: str) -> list[tuple[str, str]]:
+    try:
+        tables = user.find(ui.table).elements
+    except AssertionError:  # the list has not been read yet
+        return []
     return [
         (row["live"], row["filename"])
-        for table in user.find(ui.table).elements
+        for table in tables
         for row in table.rows
         if row["filename"].startswith(name)
     ]
@@ -58,7 +62,7 @@ async def test_the_pages_show_a_stream_opened_before_them_until_it_is_saved() ->
 
             sink.close()
             events.flush()
-            await user.should_see("DONE", retries=100)
+            await user.should_see("DONE", retries=50)
             await user.should_not_see("still being written")
             assert panel is user.client
 
@@ -142,7 +146,7 @@ async def test_the_pages_say_a_stream_of_an_ended_session_was_not_closed(
         await user.should_see("still being written", retries=50)
         events.emit(SessionEnded(session_id=sid))
         events.flush()
-        await user.should_see("NOT CLOSED", retries=100)
+        await user.should_see("NOT CLOSED", retries=50)
         await user.should_not_see("still being written")
 
         await user.open(f"/files?session_id={sid}")

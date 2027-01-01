@@ -16,7 +16,12 @@ from testerkit.data.event_store import EventStore
 from testerkit.data.events import SessionEnded
 from testerkit.data.files import FileStore, _catalog_daemon, store
 from testerkit.data.files.catalog import CATALOG_ARROW_SCHEMA, LISTING_DB, STREAMS_UNKNOWN
-from testerkit.data.files.catalog_manager import acquire, list_with_streams, release
+from testerkit.data.files.catalog_manager import (
+    acquire,
+    index_built,
+    list_with_streams,
+    release,
+)
 from testerkit.data.files.models import FileStream, ListingQuery
 from testerkit.data.files.streaming import StreamingSink
 from testerkit.data.index_wait import IndexStatus, wait_until_built
@@ -29,6 +34,8 @@ def files_dir() -> Iterator[Path]:
     folder.mkdir(parents=True, exist_ok=True)
     acquire(folder)
     try:
+        # A service that is still scanning would catalog a file by itself.
+        _wait_for(lambda: index_built(folder))
         yield folder
     finally:
         release(folder)
@@ -125,6 +132,22 @@ def test_a_stream_of_an_ended_session_was_not_closed(files_dir: Path) -> None:
     assert saved == []
     assert [(s.state, s.uri, s.size_bytes) for s in streams] == [("not closed", None, None)]
     assert _unscoped(files_dir, sid) == [(str(sink.file_id), "not closed")]
+
+
+def test_a_writer_killed_after_saving_leaves_no_not_closed_row(files_dir: Path) -> None:
+    sid = uuid4()
+    sink = _open(sid)
+    sink._event_log = None  # type: ignore[attr-defined]  # dies before file.ended
+    uri = sink.close()
+    events = EventStore.get_shared(resolve_data_dir())
+    events.emit(SessionEnded(session_id=sid))
+    events.flush()
+
+    for _ in range(2):  # the first read must not forget what the second needs
+        saved, streams = _listing(files_dir, sid)
+        assert [r["uri"] for r in saved] == [uri]
+        assert [(s.uri, s.state) for s in streams] == [(uri, "done")]
+        assert _unscoped(files_dir, sid) == []
 
 
 def _listing_hook(monkeypatch: pytest.MonkeyPatch, files_dir: Path) -> Callable[[str], Any]:

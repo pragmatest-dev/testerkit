@@ -121,10 +121,11 @@ def daemon_run(files_dir: Path) -> None:
         events = _stream_events(query)
         with write_lock:
             listing = listing_table(conn.cursor(), query, events, uri_by_file_id)
-            # A stream with a ``file.ended`` carries its address itself, and one of an
-            # ended session writes no more.
+            # A stream with a ``file.ended`` carries its address itself. Without one the
+            # address is kept, also past the session's end: a writer killed right after
+            # saving its file leaves no other record of which file that was.
             for event in events or []:
-                if event["event_type"] == "file.ended" or event["session_ended"]:
+                if event["event_type"] == "file.ended":
                     uri_by_file_id.pop(event["file_id"], None)
         return listing
 
