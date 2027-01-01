@@ -6,24 +6,10 @@ import json
 
 import click
 
-from testerkit.cli._common import _format_instrument
+from testerkit.cli._common import _echo_nothing_found, _echo_problem, _format_instrument
 from testerkit.cli._setup import known_protocols
 from testerkit.cli.root import main
 from testerkit.models.instrument import SearchProblem
-
-
-def _echo_problem(proto: str, problem: SearchProblem | None) -> None:
-    if problem:
-        click.echo(f"{proto.upper()}: {problem.message}")
-
-
-def _echo_nothing_found(proto: str, problem: SearchProblem | None) -> None:
-    """The lines of a source that lists nothing: "No instruments found" only after a search."""
-    if problem and not problem.searched:
-        click.echo(f"\n{proto.upper()}: {problem.message}")
-        return
-    click.echo(f"\n{proto.upper()}: No instruments found")
-    _echo_problem(proto, problem)
 
 
 @main.command()

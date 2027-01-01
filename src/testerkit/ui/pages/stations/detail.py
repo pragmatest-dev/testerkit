@@ -272,7 +272,7 @@ def _render_runs_tab(station_id: str):
             {
                 "full_run_id": r.run_id or "",
                 "uut": r.uut_serial_number or "",
-                "project": r.project_name or "",
+                "project": r.project_name or "—",
                 "started": format_datetime(r.started_at),
                 "phase": phase_label(r.test_phase, r.run_rehearsal),
                 "outcome": r.outcome or "",

@@ -65,7 +65,7 @@ The panel says which applies. A definition with no file now can't be used.
 
 ## Runs that are not listed
 
-A run is found by the project's name, its git repository, and the file's path. The SSH and HTTPS addresses of one repository are the same repository. Runs that are still going are not listed. A run whose saved configuration [pruning](../data/manage-data.md#pruning) has removed can't be placed under a version, and the page says how many there are. Only `pytest` runs save a configuration. The list needs `testerkit serve` to be started in the project's folder.
+A run is found by the project's name, its git repository, and the file's path. The SSH and HTTPS addresses of one repository are the same repository. The runs of a project without a name are found among the runs that have none. Runs that are still going are not listed. A run whose saved configuration [pruning](../data/manage-data.md#pruning) has removed can't be placed under a version, and the page says how many there are. Only `pytest` runs save a configuration. The list needs `testerkit serve` to be started in the project's folder.
 
 ## Related pages
 

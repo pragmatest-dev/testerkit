@@ -1131,7 +1131,9 @@ class FixtureDefinition(BaseModel):
             raise ConfigError(
                 field=f"fixture {self.id!r}",
                 problem=f"pin `{pin_id}` is served by more than one connection ({names})",
-                fix="add `function:` to the connections so each pin and function has one, "
+                fix=_ONE_FEEDS_THE_PIN
+                if exact
+                else "add `function:` to the connections so each pin and function has one, "
                 "or give the characteristic a `function:`",
             )
         return candidates[0] if candidates else None
@@ -1157,7 +1159,9 @@ class FixtureDefinition(BaseModel):
                         f"connections `{seen[slot]}` and `{key}` both wire pin `{pin}` with "
                         f"{function}{where}"
                     ),
-                    fix="add `function:` to tell them apart (for example dc_voltage and "
+                    fix=_ONE_FEEDS_THE_PIN
+                    if connection.function
+                    else "add `function:` to tell them apart (for example dc_voltage and "
                     "ac_voltage), or delete one",
                 )
             seen[slot] = key
@@ -1171,6 +1175,13 @@ class FixtureDefinition(BaseModel):
     def is_multi_site(self) -> bool:
         """True if this fixture has multiple UUT sites."""
         return len(self.sites) > 1
+
+
+# The advice for two connections that wire one pin with the same function.
+_ONE_FEEDS_THE_PIN = (
+    "if one of them only feeds the pin, leave out its `function:`; the connection with "
+    "`function:` is the one that measures. Otherwise delete one"
+)
 
 
 def _check_text(message: Any) -> None:

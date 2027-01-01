@@ -16,7 +16,7 @@ testerkit test new output_voltage
 Instruments to use in test, or Enter to skip: psu, dmm
 Created tests/test_output_voltage.py
 
-Next: pytest --mock-instruments
+Next: pytest tests/test_output_voltage.py
 ```
 
 The path is shortened here. The new file holds one test, with the instruments and TesterKit's `context` and `verify` as arguments. You replace its placeholder content below. An existing file is never overwritten.

@@ -36,7 +36,7 @@ from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import InstrumentConfigured
+from testerkit.data.events import InstrumentConfigured, InstrumentConnected
 from testerkit.data.models import Waveform
 from testerkit.env_vars import check_yes_no_variables
 from testerkit.execution._state import get_current_run_scope, get_current_step
@@ -98,6 +98,7 @@ class StationConnection:
         self._channel_store: ChannelStore | None = None
         self._instrument_server: Any = None
         self._started = False
+        self._mocks_told: set[tuple[UUID, str]] = set()  # (run, role) the run knows of
 
     def start(self) -> None:
         """Open the session (emit SessionStarted, wire ContextVars) + connect capabilities."""
@@ -332,6 +333,7 @@ class StationConnection:
                 self._pool.reserve(
                     role, timeout=timeout, step_index=step_index, step_retry=step_retry
                 )
+            self._tell_run_of_mock(role)
             return self._pool.active[role]
 
         inst_configs = self._config.instruments or {}
@@ -352,14 +354,43 @@ class StationConnection:
         )
 
         if not reserve:
-            return self._pool.connect(role, record, inst_config)
-        return self._pool.acquire(
-            role,
-            record,
-            inst_config,
-            timeout,
-            step_index=step_index,
-            step_retry=step_retry,
+            driver = self._pool.connect(role, record, inst_config)
+        else:
+            driver = self._pool.acquire(
+                role,
+                record,
+                inst_config,
+                timeout,
+                step_index=step_index,
+                step_retry=step_retry,
+            )
+        self._tell_run_of_mock(role)
+        return driver
+
+    def _tell_run_of_mock(self, role: str) -> None:
+        """A mock used through this connection during a run is a mock that run used: record it
+        in the run, whose own instruments this connection's session is no part of."""
+        run_scope = get_current_run_scope()
+        assert self._pool is not None
+        record = self._pool.records.get(role)
+        if run_scope is None or run_scope.event_log is None or record is None or not record.mocked:
+            return
+        run_id = run_scope.test_run.run_id
+        if (run_id, role) in self._mocks_told:
+            return
+        self._mocks_told.add((run_id, role))
+        run_scope.event_log.emit(
+            InstrumentConnected(
+                # The run's session: the run is not taken for one of this connection's.
+                session_id=run_scope.session_id,
+                run_id=run_id,
+                role=role,
+                # Empty: what the run recorded of the role stays.
+                resource_name="",
+                protocol="",
+                mocked=True,
+                connected=True,
+            )
         )
 
     def reserve(self, role: str, *, timeout: float = 0) -> None:

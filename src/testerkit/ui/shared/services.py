@@ -1561,6 +1561,12 @@ def get_run_vectors(run_id: str) -> list[StepRow]:
         return q.list_vectors_for_run(run_id, include_incomplete=True)
 
 
+def get_run_instruments(run_id: str) -> list[dict[str, Any]]:
+    """The instruments the run recorded, also while it is still going."""
+    with RunsQuery(_data_dir=resolve_data_dir()) as rq:
+        return [view.model_dump() for view in rq.instruments(run_id)]
+
+
 def get_launch_runs(run: RunSummary) -> list[RunSummary]:
     """The runs of the launch *run* belongs to (its session), in site order; *run* alone when
     it was launched alone."""

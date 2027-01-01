@@ -367,6 +367,19 @@ A step that names a method of a `unittest.TestCase` runs it [as pytest does](../
 - `setUp`, `tearDown` and `setUpClass` run, so code in them that switches equipment now switches it.
 - A step can end differently: an error in `setUp` is `errored`, and `@unittest.skip` is `skipped`.
 
+### Projects made with testerkit init
+
+- `testerkit init` of 0.7 wrote `filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]` into `pyproject.toml`, which hides pytest's warning about a test that returns a value. Such a value is not saved or checked. Delete the line to see the warning.
+- `testerkit init` with a `--tier` or `--starter` other than the project's own now refuses and changes nothing. Make the other kind of project in a new folder.
+
+### Project names
+
+A run's project name is the `name` in `testerkit.yaml`, and no longer a name taken from the git address or the folder. A run without a `testerkit.yaml` is saved without one, and lists show a dash. Runs saved before keep their name: filter for that name to see them, or write it into `testerkit.yaml`.
+
+### Sequence params without a value
+
+A sequence param declared without a value, such as `supply:`, has to be given one. Before, the test got `None`. Now a run stops before its first step if a step that is going to run refers to it. Give it a default, or [pass it from the calling sequence](../sequences/parameters.md#values-from-the-caller).
+
 ### Time limits
 
 `timeout_seconds` on a step or sequence is new in 0.8.0, so no file from 0.7.0 changes its meaning. It [limits what it is written on](../sequences/timeouts.md#time-limit): at the top of a sequence or profile it is the time for the whole sequence, not for each step.

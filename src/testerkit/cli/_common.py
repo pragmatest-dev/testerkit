@@ -15,6 +15,7 @@ import click
 from pydantic.fields import FieldInfo
 
 from testerkit.config_errors import ConfigError
+from testerkit.models.instrument import SearchProblem
 from testerkit.models.names_and_units import find_project_root, project_folder
 from testerkit.store import definition_snapshot
 from testerkit.utils.paths import make_importable
@@ -125,6 +126,20 @@ def _format_instrument(resource: str, info: object | None) -> str:
     return f"{resource} (could not identify)"
 
 
+def _echo_problem(proto: str, problem: SearchProblem | None) -> None:
+    if problem:
+        click.echo(f"{proto.upper()}: {problem.message}")
+
+
+def _echo_nothing_found(proto: str, problem: SearchProblem | None) -> None:
+    """The lines of a source that lists nothing: "No instruments found" only after a search."""
+    if problem and not problem.searched:
+        click.echo(f"\n{proto.upper()}: {problem.message}")
+        return
+    click.echo(f"\n{proto.upper()}: No instruments found")
+    _echo_problem(proto, problem)
+
+
 def _discover_instruments(interactive: bool = True) -> dict[str, dict[str, dict[str, str]]] | None:
     """Discover instruments and build station data.
 
@@ -137,8 +152,9 @@ def _discover_instruments(interactive: bool = True) -> dict[str, dict[str, dict[
     """
     from testerkit.instruments.discovery import discover_and_identify
 
-    click.echo("\nDiscovering instruments...")
-    results = discover_and_identify(["visa"])
+    click.echo("\nSearching for instruments over VISA...")
+    problems: dict[str, SearchProblem] = {}
+    results = discover_and_identify(["visa"], problems=problems)
 
     from testerkit.instruments.discovery import InstrumentInfo
 
@@ -148,8 +164,10 @@ def _discover_instruments(interactive: bool = True) -> dict[str, dict[str, dict[
         all_instruments.extend(items)
 
     if not all_instruments:
-        click.echo("  No instruments found.")
+        _echo_nothing_found("visa", problems.get("visa"))
         return None
+    click.echo(f"VISA: Found {len(all_instruments)} instrument(s)")
+    _echo_problem("visa", problems.get("visa"))
 
     # First pass: determine default role for each instrument
     pending: list[tuple[str, InstrumentInfo | None, str]] = []

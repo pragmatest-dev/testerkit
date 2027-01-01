@@ -978,3 +978,88 @@ def test_a_failed_file_says_what_it_writes_too(tmp_path, monkeypatch):
 
     assert code == 1, output
     assert "warning: type: instrument type 'eload' is a synonym" in output
+
+
+_BOARD = """
+pins:
+  J1: {designator: J1}
+  J2: {designator: J2}
+  J3: {designator: J3}
+characteristics:
+  output_voltage: {function: dc_voltage, direction: output, unit: V, pins: [J1, J2, J3]}
+"""
+
+
+def _bench(root: Path, *pins: str, extra: str = "") -> Path:
+    (root / "testerkit.yaml").write_text("name: demo\n")
+    for folder in ("parts", "fixtures"):
+        (root / folder).mkdir()
+    (root / "parts" / "board.yaml").write_text(_BOARD)
+    wired = "".join(f"  c{pin}: {{instrument_role: dmm, uut_pin: {pin}}}\n" for pin in pins)
+    connections = f"connections:\n{wired}" if pins else ""
+    (root / "fixtures" / "bench.yaml").write_text(connections + extra)
+    return root
+
+
+@pytest.mark.parametrize(
+    ("wired", "notes"),
+    [
+        (("J1", "J2", "J3"), []),
+        (
+            ("J1", "J2"),
+            [
+                'note: fixture "bench" connects output_voltage at J1 and J2, not at J3; if '
+                "that is not on purpose, connect J3 under `connections:`"
+            ],
+        ),
+        ((), []),
+    ],
+    ids=["all pins", "some pins", "no pins"],
+)
+def test_a_note_for_a_partly_connected_characteristic(
+    tmp_path: Path, wired: tuple[str, ...], notes: list[str]
+) -> None:
+    report = validate_project(_bench(tmp_path, *wired))
+
+    fixture = next(f for f in report.files if f.file == "fixtures/bench.yaml")
+    assert (report.failed, fixture.status) == (0, "passed")
+    assert [n.line() for n in fixture.notes] == notes
+    assert fixture.previews == notes
+    assert fixture.warnings == []
+
+
+def test_the_note_is_in_the_terminal_and_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(_bench(tmp_path, "J1"))
+
+    text = CliRunner().invoke(validate, [])
+    data = CliRunner().invoke(validate, ["--json"])
+
+    assert (text.exit_code, data.exit_code) == (0, 0)
+    assert '  note: fixture "bench" connects output_voltage at J1, not at J2 and J3;' in text.output
+    notes = {f["file"]: f["notes"] for f in json.loads(data.output)["files"]}
+    assert notes["fixtures/bench.yaml"][0]["field"] == "connections"
+    assert "not at J2 and J3" in notes["fixtures/bench.yaml"][0]["problem"]
+
+
+def test_the_note_names_the_site_it_holds_for(tmp_path: Path) -> None:
+    sites = (
+        "sites:\n  - name: left\n  - name: right\n    connections:\n"
+        "      c3: {instrument_role: dmm, uut_pin: J3}\n"
+    )
+    report = validate_project(_bench(tmp_path, "J1", "J2", extra=sites))
+
+    notes = [n.problem for f in report.files for n in f.notes]
+    assert notes == ['at site 0, fixture "bench" connects output_voltage at J1 and J2, not at J3']
+
+
+@pytest.mark.parametrize("parts", [1, 2])
+def test_without_parts_a_note_needs_one_part_that_fits(tmp_path: Path, parts: int) -> None:
+    root = _bench(tmp_path, "J1")
+    if parts == 2:
+        (root / "parts" / "other.yaml").write_text(_BOARD)
+
+    notes = [n for f in validate_project(root).files for n in f.notes]
+
+    assert len(notes) == (1 if parts == 1 else 0)

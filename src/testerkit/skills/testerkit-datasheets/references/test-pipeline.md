@@ -45,7 +45,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 | testerkit_project(action="read", path="...", project=...) | Read a project file or `template:` |
 | testerkit_project(action="read", path="docs:<page>") | Read a shipped docs page (e.g. `docs:sequences/write-a-sequence`) |
 | testerkit_project(action="new", type="instrument", id="<name>", template="generic_dmm", project=...) | Copy a shipped generic instrument definition to `instruments/<name>.yaml` |
-| testerkit_project(action="validate", path="<file or folder>", project=...) | Validate a file as `testerkit validate --json` does: `{files: [{file, status, errors, warnings}], passed, failed}` |
+| testerkit_project(action="validate", path="<file or folder>", project=...) | Validate a file as `testerkit validate --json` does: `{files: [{file, status, errors, warnings, notes}], passed, failed}` |
 | testerkit_project(action="lookup_enum", id="FRES") | Resolve datasheet abbreviation to enum value |
 | testerkit_project(action="enum_reference") | Full enum abbreviation table (markdown) |
 | testerkit_schema(yaml_type="part\|station\|instrument\|sequence\|fixture") | JSON Schema for a YAML kind |

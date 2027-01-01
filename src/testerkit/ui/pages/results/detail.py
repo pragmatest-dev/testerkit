@@ -17,7 +17,12 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
-from testerkit.data.measurement_text import not_started_vectors, shown_reason
+from testerkit.data.measurement_text import (
+    mock_note,
+    mock_roles,
+    not_started_vectors,
+    shown_reason,
+)
 from testerkit.data.models import RunSummary
 from testerkit.data.outcome_colors import outcome_number_class
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
@@ -63,6 +68,7 @@ from testerkit.ui.shared.services import (
     get_run_channels,
     get_run_detail,
     get_run_events,
+    get_run_instruments,
     get_run_vectors,
     get_run_warnings,
     get_session_steps,
@@ -78,6 +84,7 @@ _LIVE_EVENT_TYPES = [
     "step.started",
     "step.ended",
     "measurement.recorded",
+    "instrument.connected",
     "warning.raised",
 ]
 
@@ -283,6 +290,20 @@ async def result_detail_page(
                     ui.label("Live").classes("text-xs text-accent font-medium")
 
         @ui.refreshable
+        def render_mocks() -> None:
+            """The mock instruments the run used, each site's by its name; nothing when none."""
+            named = []
+            for d in state["data"]:
+                if mocks := ", ".join(mock_roles(d.instruments)[0]):
+                    name = shown_sites.get(d.run.run_id, "")
+                    named.append(f"{name}: {mocks}" if name else mocks)
+            if not named:
+                return
+            with ui.column().classes("gap-0").props('data-testid="result-mocks"'):
+                ui.label("Mock instruments").classes("text-xs text-muted")
+                ui.label("; ".join(named)).classes("font-semibold text-warn")
+
+        @ui.refreshable
         def render_sites() -> None:
             _render_site_filter(state["launch"], names, [r.run_id for r in chosen], go_to_sites)
 
@@ -356,8 +377,9 @@ async def result_detail_page(
                     if not several:  # the site filter names each unit
                         info_field("Serial", data[0].run.uut_serial_number or "")
                     info_field("Station", run_obj.station_label)
+                    render_mocks()
                     info_field("Hostname", run_obj.station_hostname or "")
-                    info_field("Project", run_obj.project_name or "")
+                    info_field("Project", run_obj.project_name or "—")
                     info_field("Started", format_datetime(data[0].run.started_at))
                     # bind_content_from: NiceGUI patches only the HTML content
                     # when state["ended_text"] changes — no widget rebuild.
@@ -609,6 +631,7 @@ async def result_detail_page(
 
                 # @ui.refreshable: structural/CSS sections.
                 render_status_chip.refresh()
+                render_mocks.refresh()
                 render_overview.refresh()
 
                 # table.rows + update(): Vue diffs rows — no widget teardown.
@@ -860,6 +883,7 @@ class _RunData(NamedTuple):
     measurements: list
     saved: _Saved
     unrun: list | tuple = ()
+    instruments: list | tuple = ()
 
     def step_records(self) -> list:
         """The steps, each followed by its vectors that did not start."""
@@ -873,7 +897,8 @@ def _load_runs(runs: list[RunSummary]) -> list[_RunData]:
         vectors = get_run_vectors(r.run_id)
         saved = _saved(steps, vectors)
         unrun = [v for v in vectors if _did_not_run(v)]
-        loaded.append(_RunData(summary or r, steps, measurements, saved, unrun))
+        instruments = get_run_instruments(r.run_id)
+        loaded.append(_RunData(summary or r, steps, measurements, saved, unrun, instruments))
     return loaded
 
 
@@ -929,7 +954,8 @@ def _site_meas_rows(data: list[_RunData], sites: dict[str, str]) -> list[dict]:
     rows = []
     for d in data:
         site = sites.get(d.run.run_id, "")
-        for m, row in zip(d.measurements, _build_meas_rows(d.measurements, d.saved), strict=True):
+        built = _build_meas_rows(d.measurements, d.saved, mock_roles(d.instruments)[1])
+        for m, row in zip(d.measurements, built, strict=True):
             order = (m.get("step_index") or 0, row["saved_by"], row["name"])
             rows.append(
                 (
@@ -1010,7 +1036,9 @@ def _render_site_filter(
             chip.on("click", partial(choose, name))
 
 
-def _build_meas_rows(measurements: list, saved: _Saved) -> list[dict]:
+def _build_meas_rows(
+    measurements: list, saved: _Saved, mocks: frozenset[str] = frozenset()
+) -> list[dict]:
     def beside(m: dict) -> dict:
         label = saved.labels.get(SavedBy.of(m), "")
         step = m.get("step_path") or m.get("step_name") or ""
@@ -1034,6 +1062,7 @@ def _build_meas_rows(measurements: list, saved: _Saved) -> list[dict]:
             **beside(m),
             "step_name": m.get("step_name", ""),
             "name": m.get("measurement_name", ""),
+            "mock": mock_note(m.get("instrument_role"), mocks),
             "value": _format_measurement_value(m),
             "limits": (
                 f"{format_number(m.get('limit_low'))} – {format_number(m.get('limit_high'))}"
@@ -1152,7 +1181,7 @@ _MEAS_LINE = """<div class="col-12 testerkit-reading"
     <q-icon role="img" :aria-label="props.row.outcome" :class="props.row.outcome_color"
       :name="{passed: 'check', done: 'circle', failed: 'close', errored: 'priority_high'
         }[props.row.outcome] || 'radio_button_unchecked'" />
-    <span class="testerkit-reading-what"><span>{{ props.row.name }}</span>
+    <span class="testerkit-reading-what"><span>{{ props.row.name }} {{ props.row.mock }}</span>
       <i v-if="props.row.site || props.row.conditions">{{
         [props.row.site, props.row.conditions].filter(Boolean).join(' ') }}</i></span>
     <span class="testerkit-reading-band"><template v-if="props.row.places">
@@ -1216,6 +1245,11 @@ def _create_meas_table(
     with ui.card().classes("w-full h-full flex flex-col"):
         table = data_table(columns=_with_site(_MEAS_COLUMNS, several), rows=rows, row_key="row_key")
     table.add_slot("body-cell-saved", f'<q-td :props="props">{_SAVED_LINKS}</q-td>')
+    table.add_slot(
+        "body-cell-name",
+        '<q-td :props="props">{{ props.row.name }} '
+        '<span class="text-warn">{{ props.row.mock }}</span></q-td>',
+    )
     table.add_slot("item", _MEAS_LINE.replace("[links]", _SAVED_LINKS))
     table.props(':grid="Quasar.Screen.lt.sm"')
     table.on("saved", on_saved)
@@ -1417,7 +1451,7 @@ def _render_history_tab(container: Any, shown: list[RunSummary], history: _UnitH
             {
                 "full_run_id": r.run_id or "",
                 "serial": r.uut_serial_number or "",
-                "project": r.project_name or "",
+                "project": r.project_name or "—",
                 "started": format_datetime(r.started_at),
                 "phase": phase_label(r.test_phase, r.run_rehearsal),
                 "outcome": r.outcome or "",

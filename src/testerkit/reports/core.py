@@ -11,7 +11,7 @@ import csv
 import io
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,7 +19,7 @@ from typing import Any
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
-from testerkit.api.schemas import RunWarning, instruments_from_records, load_run_view
+from testerkit.api.schemas import RunWarning, load_run_view
 from testerkit.data._json_numbers import nested_text, spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.index_wait import IndexNotReadyError
@@ -27,6 +27,8 @@ from testerkit.data.measurement_text import (
     bound_value,
     conditions_text,
     limit_text,
+    mock_note,
+    mock_roles,
     not_started_vectors,
     observed_lines,
     shown_reason,
@@ -94,6 +96,15 @@ class ReportData:
     error_measurements: int = 0
     step_names: list[str] = field(default_factory=list)
     pass_rate: float = 0.0
+
+    @property
+    def mock_roles(self) -> list[str]:
+        """The mock instruments the run used."""
+        return mock_roles(self.instruments)[0]
+
+    def mock_note(self, measurement: Mapping[str, Any]) -> str:
+        """What to say at a measurement of a mock in a run that also has real instruments."""
+        return mock_note(measurement.get("instrument_role"), mock_roles(self.instruments)[1])
 
 
 def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
@@ -222,12 +233,10 @@ def _station(run_id: str, data_dir: str) -> str:
 
 def _load_instruments(run_id: str, data_dir: str) -> list[dict[str, Any]]:
     """The instruments the run used, as the run recorded them (also with no readings)."""
-    from testerkit.data.run_store import RunStore
+    from testerkit.analysis.runs_query import RunsQuery
 
-    with RunStore(_data_dir=Path(data_dir)) as store:
-        rows = store.get_instruments(run_id)
-    views = instruments_from_records(rows)
-    return [view.model_dump(mode="json") for view in views]
+    with RunsQuery(_data_dir=Path(data_dir)) as query:
+        return [view.model_dump(mode="json") for view in query.instruments(run_id)]
 
 
 def _load_step_notes(run_id: str, data_dir: str, *, run_ended: bool) -> list[dict[str, str]]:

@@ -11,6 +11,7 @@ Decisions: Y121, Y233, Y123
 Claims:
 - one per pin and function: src/testerkit/models/test_config.py, FixtureDefinition._check_one_connection_per_pin_and_function, connection_for_pin
 - derived from characteristics: src/testerkit/execution/connections.py, _resolve_chars_to_connections
+- validate notes a characteristic wired at only some pins (#428): src/testerkit/cli/validate.py, _partly_connected_notes
 - a named connection at another pin is an error: src/testerkit/execution/connections.py, _named_connections
 - the loop operates nothing: src/testerkit/execution/connections.py, ConnectionIterator.__next__
 - fields in results only from a loop or `connection=`: src/testerkit/execution/run_scope.py, _auto_traceability

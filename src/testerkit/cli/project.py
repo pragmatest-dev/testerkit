@@ -35,7 +35,14 @@ def _noninteractive() -> bool:
     help="Folder to create for the project; left out, the current folder is set up.",
 )
 @click.option("--no-git", is_flag=True, help="Skip git initialization")
-@click.option("--discover", is_flag=True, help="Auto-discover instruments and create station file")
+@click.option(
+    "--discover",
+    is_flag=True,
+    help=(
+        "Search for instruments over VISA, say what is found and write a station file. "
+        "With --tier or --starter no file is written."
+    ),
+)
 @click.option(
     "--starter/--no-starter",
     default=None,
@@ -84,7 +91,8 @@ def init(
     With NAME: creates a new directory and scaffolds inside it.
     Without NAME: scaffolds the current directory (like ``uv init``).
 
-    All files are skip-if-exists, so it's safe to run on an existing project.
+    Files that exist are left as they are. A --tier or --starter other than the
+    project's own is refused.
 
     Examples:
 
@@ -96,7 +104,7 @@ def init(
 
         testerkit init my_project --discover
     """
-    from testerkit.init import check_command, init_project
+    from testerkit.init import check_command, init_project, refuse_another_tier
 
     # Detect the user's own .vscode/ before init writes one of its own.
     vscode_present = (Path.cwd() / (name or ".") / ".vscode").exists()
@@ -132,12 +140,21 @@ def init(
     use_starter = False
     tier_lower = tier.lower() if tier else None
 
-    if tier_lower:
-        # Explicit --tier flag wins over --starter / --discover / prompts
-        pass
-    elif starter is True:
-        # Explicit --starter flag
-        use_starter = True
+    # Refused before anything else is done, under the option that was typed.
+    if wanted := tier_lower or ("bench" if starter else None):
+        asked = f"--tier {tier_lower}" if tier_lower else "--starter"
+        refuse_another_tier(project_path, wanted, asked)
+
+    if tier_lower or starter is True:
+        # Explicit --tier or --starter wins over the prompts. The bringup tier has no station
+        # file and the others bring their own, so --discover only shows what it finds.
+        use_starter = not tier_lower
+        if discover and _discover_instruments(interactive=False):
+            click.echo(
+                "No station file was written from this search: "
+                f"the {tier_lower or 'bench'} tier does not use it. "
+                "For a station with these instruments: testerkit station setup"
+            )
     elif discover:
         # Explicit --discover flag
         station = _discover_instruments(interactive=False)
@@ -174,6 +191,8 @@ def init(
     if result["git_initialized"]:
         click.echo("  .git/")
 
+    for note in result["notes"]:
+        click.echo(note)
     for warning in result["warnings"]:
         click.echo(f"Warning: {warning}")
 
@@ -232,9 +251,12 @@ def init(
         click.echo("  uv sync")
     if tier_lower == "bringup":
         click.echo("  pytest -v             # run the example test with mock instruments")
-    elif use_starter or tier_lower in ("bench", "factory"):
+    elif (use_starter or tier_lower) and (project_path / "tests" / "test_example.py").exists():
         click.echo("  pytest                # run tests with mock instruments")
     else:
+        if use_starter or tier_lower:
+            click.echo("  # No example test was added: it needs the starter station, part and")
+            click.echo("  # fixture, and this project has its own.")
         # A bare project has no test yet.
         click.echo("  testerkit test new first   # write a first test")
         click.echo("  pytest tests/ --mock-instruments --uut-serial-number=TEST001")
@@ -291,6 +313,9 @@ def new_test(name: str):
         click.echo(f"Error: {target} already exists", err=True)
         raise SystemExit(1)
 
+    # Before anything is written: a project file that does not load ends the command.
+    command = _run_command(filename)
+
     # Try to discover available roles from station config
     available_roles: list[str] = []
     try:
@@ -334,9 +359,11 @@ def new_test(name: str):
         first_role = roles[0]
         lines.append(f"    # {first_role}.set_voltage(vin)")
         lines.append("    #")
-        lines.append("    # 3. MEASURE and VERIFY (framework checks limits)")
+        lines.append("    # 3. MEASURE and VERIFY (framework checks limits), with a method of")
+        lines.append("    #    your driver:")
         measure_role = roles[1] if len(roles) > 1 else roles[0]
-        lines.append(f'    verify("{test_name}", float({measure_role}.measure_voltage()))')
+        lines.append(f'    # verify("{test_name}", float({measure_role}.measure_voltage()))')
+        lines.append("    pass")
     else:
         lines.append("    # TODO: Add test logic")
         lines.append("    pass")
@@ -346,4 +373,18 @@ def new_test(name: str):
     tests_dir.mkdir(exist_ok=True)
     target.write_text(content)
     click.echo(f"Created {target}")
-    click.echo("\nNext: pytest --mock-instruments")
+    click.echo(f"\nNext: {command}")
+
+
+def _run_command(filename: str) -> str:
+    """The ``pytest`` command that runs the new test file in this project."""
+    from testerkit.store import load_project_config
+
+    project = load_project_config()
+    parts = ["pytest", f"tests/{filename}"]
+    # A default sequence runs its own steps only, which leave a new test out.
+    if project.default_sequence:
+        parts.append("--no-sequence")
+    if not project.mock_instruments:
+        parts.append("--mock-instruments")
+    return " ".join(parts)

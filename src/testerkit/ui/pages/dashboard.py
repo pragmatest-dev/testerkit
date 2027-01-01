@@ -161,7 +161,7 @@ def _getting_started_card():
             with ui.row().classes("items-center gap-2 mt-2"):
                 ui.icon("lightbulb", size="sm").classes("text-warn")
                 ui.label("Or start with a full example:").classes("text-sm text-muted")
-                ui.label("testerkit init --starter").classes("text-sm font-mono text-muted")
+                ui.label("testerkit init NAME --starter").classes("text-sm font-mono text-muted")
 
 
 def _render_recent_runs(runs: list) -> None:

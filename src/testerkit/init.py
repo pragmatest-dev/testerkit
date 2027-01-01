@@ -11,7 +11,9 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.project import PhasePolicy
+from testerkit.store import load_project_file
 
 
 def _sanitize_name(name: str) -> str:
@@ -81,6 +83,60 @@ _FACTORY_NOTES: dict[tuple[str | int, ...], str] = {
 }
 
 
+# The first line of the bringup tier's conftest, by which a project of that tier is known.
+_BRINGUP_CONFTEST = '''"""Bench-bringup conftest'''
+
+
+def possible_tiers(path: Path) -> set[str]:
+    """The tiers that the files of the project in *path* can be from, by what ``init`` writes
+    for each; empty when they say nothing."""
+    found: set[str] = set()
+    conftest = path / "tests" / "conftest.py"
+    if conftest.exists() and conftest.read_bytes().startswith(_BRINGUP_CONFTEST.encode()):
+        found.add("bringup")
+    starter = ("stations/starter.yaml", "fixtures/example_fixture.yaml")
+    if not any((path / name).exists() for name in starter):
+        return found
+    scenarios = {"production", "validation", "characterization"}
+    try:
+        phases = set(load_project_file(path).phases)
+    except ConfigError:
+        return found | {"bench", "factory"}
+    if scenarios <= phases:
+        return found | {"factory"}
+    if not phases and not any((path / "profiles" / f"{n}.yaml").exists() for n in scenarios):
+        return found | {"bench"}
+    return found | {"bench", "factory"}
+
+
+def refuse_another_tier(path: Path, tier: str, asked: str) -> None:
+    """Refuse *tier*, asked for as *asked*, in a project that clearly has another one.
+
+    Two tiers in one project do not work together. A project whose files do not say its tier
+    is not refused.
+
+    Raises:
+        ConfigError: the project in *path* has another tier.
+    """
+    if not (path / "testerkit.yaml").exists():
+        return
+    has = possible_tiers(path)
+    if not has or tier in has:
+        return
+    raise ConfigError(
+        file=path / "testerkit.yaml",
+        field=asked,
+        problem=(
+            f"this folder already holds a TesterKit project of tier {' or '.join(sorted(has))}; "
+            f"the {tier} tier was not added and nothing was changed"
+        ),
+        fix=(
+            f"keep this project as it is, or make a {tier} project in a new folder: "
+            f"testerkit init NAME --tier {tier}"
+        ),
+    )
+
+
 def init_project(
     path: Path,
     git: bool = True,
@@ -112,12 +168,14 @@ def init_project(
             ``profiles/characterization.yaml`` (each names its phase only).
 
     Returns:
-        Dict with created_dirs, created_files, warnings, and git_initialized.
+        Dict with created_dirs, created_files, warnings, notes and git_initialized.
     """
     if tier is not None and tier not in TIER_CHOICES:
         raise ValueError(f"tier must be one of {TIER_CHOICES}, got {tier!r}")
     if tier in ("bench", "factory"):
         starter = True
+    if wanted := tier or ("bench" if starter else None):
+        refuse_another_tier(path, wanted, f"--tier {tier}" if tier else "starter files")
     created_dirs: list[str] = []
     created_files: list[str] = []
     warnings: list[str] = []
@@ -154,7 +212,6 @@ pythonpath = ["."]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 enable_assertion_pass_hook = true
-filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 """
         elif starter:
             # Starter mode: include pytest defaults so users can just run "pytest"
@@ -169,7 +226,6 @@ python_files = ["test_*.py"]
 python_functions = ["test_*"]
 enable_assertion_pass_hook = true
 addopts = "{addopts}"
-filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 '''
         else:
             pytest_section = """[tool.pytest.ini_options]
@@ -179,7 +235,6 @@ pythonpath = ["."]
 python_files = ["test_*.py"]
 python_functions = ["test_*"]
 enable_assertion_pass_hook = true
-filterwarnings = ["ignore::pytest.PytestReturnNotNoneWarning"]
 """
         pyproject_content = f'''[project]
 name = "{project_name}"
@@ -285,6 +340,11 @@ Run with --mock-instruments for hardware-free testing:
         conftest_path.write_text(conftest_content)
         created_files.append("tests/conftest.py")
 
+    # The starter files to write. A folder that holds a definition gets no second one: two
+    # stations would stop a run. An example file goes in only with the ones it names.
+    write = _starter_plan(path) if starter and tier != "bringup" else set()
+    present = {name: name in write or (path / name).exists() for name in (_FIXTURE, _SEQUENCE)}
+
     # Create testerkit.yaml
     testerkit_yaml_path = path / "testerkit.yaml"
     if not testerkit_yaml_path.exists():
@@ -306,11 +366,13 @@ Run with --mock-instruments for hardware-free testing:
             proj_data.update(
                 {
                     "data_dir": "data",
-                    "default_fixture": "example_fixture",
-                    "default_sequence": "example",
                     "mock_instruments": True,
                 }
             )
+            if present[_FIXTURE]:
+                proj_data["default_fixture"] = "example_fixture"
+            if present[_SEQUENCE]:
+                proj_data["default_sequence"] = "example"
         if tier == "factory":
             proj_data["phases"] = {
                 "production": _FACTORY_POLICIES,
@@ -372,7 +434,6 @@ venv/
 
 # uv
 .python-version
-uv.lock
 """
         gitignore_path.write_text(gitignore_content)
         created_files.append(".gitignore")
@@ -529,36 +590,58 @@ testerkit runs                     # list recent runs
     if tier == "bringup":
         created_files.extend(_create_bringup_files(path))
     elif starter:
-        starter_files = _create_starter_files(path)
+        starter_files = _create_starter_files(path, write)
         created_files.extend(starter_files)
         if tier == "factory":
             created_files.extend(_create_factory_profiles(path))
 
     # Initialize git repository (skip if already in a repo)
     git_initialized = False
+    notes: list[str] = []
     if git and not (path / ".git").exists():
+        # Under a commit hook GIT_DIR points at the repo being committed; inheriting it would
+        # read, or re-initialise, that repo. LC_ALL: git's message is read below.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")} | {"LC_ALL": "C"}
+        inside = None
         if check_command("git"):
+            inside = subprocess.run(
+                ["git", "rev-parse", "--show-toplevel"],
+                cwd=str(path),
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+        if inside is None:
+            warnings.append("git not found, skipping repository initialization")
+        elif inside.returncode == 0:
+            notes.append(
+                "No git repository made: this folder is inside the repository "
+                f"{inside.stdout.strip()}"
+            )
+        elif "not a git repository" not in inside.stderr:
+            warnings.append(
+                "No git repository made: git could not tell whether this folder is inside "
+                f"one: {inside.stderr.strip()}"
+            )
+        else:
             try:
                 subprocess.run(
                     ["git", "init"],
                     cwd=str(path),
                     capture_output=True,
                     check=True,
-                    # Under a commit hook GIT_DIR points at the repo being
-                    # committed; inheriting it would re-initialise that repo.
-                    env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+                    env=env,
                 )
                 git_initialized = True
             except subprocess.CalledProcessError:
                 warnings.append("Failed to initialize git repository")
-        else:
-            warnings.append("git not found, skipping repository initialization")
 
     return {
         "created_dirs": created_dirs,
         "created_files": created_files,
         "warnings": warnings,
         "git_initialized": git_initialized,
+        "notes": notes,
     }
 
 
@@ -594,11 +677,40 @@ def _create_factory_profiles(path: Path) -> list[str]:
     return created
 
 
-def _create_starter_files(path: Path) -> list[str]:
+_STATION = "stations/starter.yaml"
+_PART = "parts/example_part.yaml"
+_FIXTURE = "fixtures/example_fixture.yaml"
+_SEQUENCE = "sequences/example.yaml"
+_TEST = "tests/test_example.py"
+
+
+def _starter_plan(path: Path) -> set[str]:
+    """The starter files that the project in *path* still takes."""
+
+    def free(name: str) -> bool:
+        folder = path / Path(name).parent
+        return not any(folder.rglob("*.yaml")) and not any(folder.rglob("*.yml"))
+
+    def there(name: str) -> bool:
+        return name in plan or (path / name).exists()
+
+    plan = {name for name in (_STATION, _PART) if free(name)}
+    if free(_FIXTURE) and there(_STATION) and there(_PART):
+        plan.add(_FIXTURE)
+    if there(_FIXTURE):
+        if not (path / _TEST).exists():
+            plan.add(_TEST)
+        if free(_SEQUENCE):
+            plan.add(_SEQUENCE)
+    return plan
+
+
+def _create_starter_files(path: Path, write: set[str]) -> list[str]:
     """Create starter example files for a new project.
 
     Args:
         path: Project root directory.
+        write: The starter files to write (:func:`_starter_plan`).
 
     Returns:
         List of created file paths (relative to project root).
@@ -609,8 +721,8 @@ def _create_starter_files(path: Path) -> list[str]:
     created_files: list[str] = []
 
     # Create stations/starter.yaml
-    station_file = path / "stations" / "starter.yaml"
-    if not station_file.exists():
+    station_file = path / _STATION
+    if _STATION in write:
         station_content = {
             "name": "Starter Station",
             "description": "Auto-generated starter station with mock instruments",
@@ -654,8 +766,8 @@ def _create_starter_files(path: Path) -> list[str]:
                 created_files.append(str(copied.relative_to(path)))
 
     # Create parts/example_part.yaml
-    part_file = path / "parts" / "example_part.yaml"
-    if not part_file.exists():
+    part_file = path / _PART
+    if _PART in write:
         part_content = {
             "name": "Example Part",
             "pins": {
@@ -686,8 +798,8 @@ def _create_starter_files(path: Path) -> list[str]:
         created_files.append("parts/example_part.yaml")
 
     # Create fixtures/example_fixture.yaml
-    fixture_file = path / "fixtures" / "example_fixture.yaml"
-    if not fixture_file.exists():
+    fixture_file = path / _FIXTURE
+    if _FIXTURE in write:
         fixture_content = {
             "name": "Example Fixture",
             "description": "Maps UUT pins to station instrument channels",
@@ -718,8 +830,7 @@ def _create_starter_files(path: Path) -> list[str]:
         created_files.append("fixtures/example_fixture.yaml")
 
     # Create sequences/example.yaml
-    sequence_file = path / "sequences" / "example.yaml"
-    if not sequence_file.exists():
+    if _SEQUENCE in write:
         save_sequence(
             SequenceConfig.model_validate(
                 {
@@ -737,8 +848,8 @@ def _create_starter_files(path: Path) -> list[str]:
         created_files.append("sequences/example.yaml")
 
     # Create tests/test_example.py
-    test_file = path / "tests" / "test_example.py"
-    if not test_file.exists():
+    test_file = path / _TEST
+    if _TEST in write:
         test_content = '''"""Verify a 3.3 V rail across a range of input voltages.
 
 ``testerkit_sweeps`` fans this test out at collection into one runnable item

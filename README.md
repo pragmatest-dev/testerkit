@@ -38,7 +38,7 @@ def test_rail_within_spec(dmm, verify) -> None:
     verify("v_rail", float(dmm.measure_dc_voltage()))
 ```
 
-`dmm` is a mock fixture from `tests/conftest.py`. `verify` comes from the TesterKit plugin for pytest: it records the measurement and checks it against the `v_rail` limit. `testerkit.yaml` sets `data_dir: data` and `mock_instruments: true`, so each run is a parquet file under `my_project/data/runs/runs/<date>/`. Add a station, part and fixture with `--tier bench`; see [the project tiers](./docs/get-started/quickstart.md#new-project).
+`dmm` is a mock fixture from `tests/conftest.py`. `verify` comes from the TesterKit plugin for pytest: it records the measurement and checks it against the `v_rail` limit. `testerkit.yaml` sets `data_dir: data` and `mock_instruments: true`, so each run is a parquet file under `my_project/data/runs/runs/<date>/`. For a project with a station, part and fixture, make one in a new folder with `--tier bench`; see [the project tiers](./docs/get-started/quickstart.md#new-project).
 
 ## Learning path
 

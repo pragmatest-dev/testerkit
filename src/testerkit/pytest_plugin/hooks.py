@@ -142,8 +142,10 @@ from testerkit.execution.profiles import (
 )
 from testerkit.execution.role_clashes import role_clash
 from testerkit.execution.sequence import (
+    CodeLayers,
     NameLevel,
     SkipChoice,
+    UnsetParam,
     action_judges_text,
     called_sequence,
     cascade,
@@ -173,8 +175,12 @@ from testerkit.execution.sequence import (
     unfilled_arguments,
     unknown_sweep,
     unmet_requirement,
+    unset_params,
     unused_param_text,
     unused_params,
+    without_unset,
+    without_unset_call,
+    without_unset_loop,
 )
 from testerkit.execution.sidecar import (
     check_limit_names,
@@ -351,6 +357,7 @@ from testerkit.pytest_plugin.markers import (
     apply_entry_markers,
     enforce_no_inline_stacking,
     field_markers,
+    mock_entries,
     replace_code_markers,
 )
 from testerkit.pytest_plugin.phase_check import check_launch
@@ -1033,6 +1040,8 @@ def pytest_report_header(config):
         interrupted = skipped_finally_warning()
         if interrupted:
             lines.append(interrupted)
+        if (mocks := _mock_station_roles(config)) and not _header_left_out(config):
+            lines.append(_mock_line(mocks))
         lines.append(phase_line(config))
         lines.extend(
             banner_lines(
@@ -1045,6 +1054,46 @@ def pytest_report_header(config):
             lines.append(no_sequence_tip(config))
 
     return lines
+
+
+def _mock_line(roles: list[str]) -> str:
+    return f"testerkit: mock instruments on this station: {', '.join(roles)}"
+
+
+def _header_left_out(config) -> bool:
+    """``-q`` and ``--no-header`` leave the header out."""
+    return config.option.verbose < 0 or config.option.no_header
+
+
+def _mocked_method_lines(config, items: list[pytest.Item]) -> list[str]:
+    """The methods of station instruments that the collected tests' ``mocks:`` replace."""
+    station = load_run_station(config)
+    if station is None:
+        return []
+    methods: dict[str, dict[str, None]] = {}
+    for item in items:
+        for marker in field_markers(item, "testerkit_mocks"):
+            try:
+                targets = [entry.target for entry in mock_entries(marker)]
+            except ValueError:
+                continue  # the mock fixture reports a malformed entry at the step
+            for target in targets:
+                role, _, method = target.partition(".")
+                if role in station.instruments:
+                    methods.setdefault(role, {})[method] = None
+    if not methods:
+        return []
+    named = ", ".join(f"{role} ({', '.join(names)})" for role, names in sorted(methods.items()))
+    return [f"testerkit: mocked methods in these tests: {named}"]
+
+
+def _mock_station_roles(config) -> list[str]:
+    """The roles of the run's station that are mocks."""
+    station = load_run_station(config)
+    if station is None:
+        return []
+    mocked = mocks_active(config)
+    return sorted(role for role, inst in station.instruments.items() if inst.is_mocked(mocked))
 
 
 def _closing_the_terminal_stops_the_run(config) -> bool:
@@ -1751,6 +1800,7 @@ def _start_after_collection(session: pytest.Session) -> None:
     config = session.config
     # First: before anything connects or a serial number is asked for.
     _refuse_masked_instruments(session)
+    _check_step_values(session)
     with _config_errors_as_usage():
         if decide_implicit_fixture(config, session.items) is not None:
             _resolve_and_install_site(config)
@@ -1798,6 +1848,34 @@ def _refuse_masked_instruments(session: pytest.Session) -> None:
                 break
     if clashes:
         raise pytest.UsageError("\n".join(clashes))
+
+
+# The params a step refers to that have no value, and the error of each argument of its test
+# that gets none.
+_NO_VALUE: pytest.StashKey[tuple[list[UnsetParam], list[str]]] = pytest.StashKey()
+
+
+def _check_step_values(session: pytest.Session) -> None:
+    """Refuse, before anything runs, a param or argument that a step which is going to run has
+    no value for. A step that the run leaves out or skips needs none. A listing runs no step,
+    so it warns: an editor's list of tests is one."""
+    if session.testsfailed and not session.config.option.continue_on_collection_errors:
+        return
+    needs: dict[UnsetParam, dict[str, None]] = {}
+    refused: dict[str, None] = {}
+    for item in session.items:
+        found = item.stash.get(_NO_VALUE, None)
+        if found is None or _CONFIG_SKIP in item.stash or _certainly_skipped(item):
+            continue
+        for one in found[0]:
+            needs.setdefault(one, {})[_step_key(item)] = None
+        refused.update(dict.fromkeys(found[1]))
+    errors = [*(str(one.error(list(steps))) for one, steps in needs.items()), *refused]
+    if session.config.option.collectonly:
+        for error in errors:
+            show_config_warning(error)
+    elif errors:
+        raise pytest.UsageError("\n".join(errors))
 
 
 def _all_skipped_by_config(session: pytest.Session) -> bool:
@@ -1957,13 +2035,17 @@ def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> Non
         terminalreporter.write_line(phase_line(config))
 
 
-def pytest_report_collectionfinish(config) -> list[str]:
+def pytest_report_collectionfinish(config, items: list[pytest.Item]) -> list[str]:
     """The ``fixture:  <id>   (<why>)`` session line, once the fixture is chosen, and what
     ``--pdb`` turned off."""
     choice = select_fixture(config)
     lines = [f"fixture:  {choice[0].stem}   ({choice[1]})"] if choice else []
     if config.stash.get(_RETRIES_OFF, False):
         lines.append("--pdb: retries are off in this run")
+    if not is_worker_mode():
+        if _header_left_out(config) and (mocks := _mock_station_roles(config)):
+            lines.append(_mock_line(mocks))
+        lines += _mocked_method_lines(config, items)
     return lines
 
 
@@ -6309,6 +6391,12 @@ class SequenceFile(pytest.File):
                 )
                 check_declared_params(sequence, self.path)
                 check_requires(sequence, self.path)
+            written = sequence
+            # What misses a value is left out of the plan, and stops the run only if a step
+            # that needs it is going to run (`_check_step_values`).
+            sequence, unset, around = without_unset_loop(
+                sequence, unset_params(sequence, self.path)
+            )
             # A param the sequence itself loops never held for the whole run: each pass records it.
             looped = {name for entry in sequence_loop(sequence, self.path) for name in entry.root}
             config.stash[_SEQUENCE_RESERVE] = _reserved_roles(sequence, profile_roles, self.path)
@@ -6366,19 +6454,30 @@ class SequenceFile(pytest.File):
                                 [],
                                 profile_roles,
                                 levels=levels,
+                                caller_file=self.path,
+                                unset=unset,
+                                around=around,
                             )
                         )
                         continue
                     with self._blaming():
                         if isinstance(step, PromptStep):
                             planned = self._plan_prompt(
-                                sequence, step, func, module_file, home, pass_row
+                                sequence, step, func, module_file, home, pass_row, unset
                             )
                         else:
                             planned = self._plan(
-                                sequence, step, func, module_file, home, pass_row, profile_roles
+                                sequence,
+                                step,
+                                func,
+                                module_file,
+                                home,
+                                pass_row,
+                                profile_roles,
+                                unset=unset,
                             )
                             planned.file = self.path
+                        planned.unset = [*around, *planned.unset]
                     _place(
                         planned,
                         groups,
@@ -6390,8 +6489,11 @@ class SequenceFile(pytest.File):
                     plan.append(planned)
             for planned in plan:
                 if not isinstance(planned.step, PromptStep):
-                    with self._blaming(planned.key[: planned.key.rfind("/") + 1]):
-                        self._check_arguments(planned)
+                    try:
+                        with self._blaming(planned.key[: planned.key.rfind("/") + 1]):
+                            self._check_arguments(planned)
+                    except ConfigError as exc:
+                        planned.unfilled = [str(exc)]
                 if isinstance(planned.step, ActionStep) and "verify" in planned.arguments:
                     warn_action_once(
                         self.config,
@@ -6399,7 +6501,7 @@ class SequenceFile(pytest.File):
                         action_judges_text(planned.key, takes_verify=True),
                     )
             check_auto_answer_names(
-                sequence,
+                written,
                 self.path,
                 {
                     name
@@ -6410,7 +6512,7 @@ class SequenceFile(pytest.File):
             )
         except ConfigError as exc:
             raise pytest.UsageError(str(exc)) from exc
-        for name in unused_params(sequence):
+        for name in unused_params(written):
             warn(
                 f"{self.path}: {unused_param_text(name)}",
                 ConfigWarning,
@@ -6508,6 +6610,7 @@ class SequenceFile(pytest.File):
                     item.stash[STEP_ROLES_KEY] = {}
                     item.stash[STEP_ROLE_ARGS_KEY] = []
                     item.stash[_STEP_PROMPT] = step
+                    item.stash[_NO_VALUE] = (planned.unset, planned.unfilled)
                 elif selected:
                     yield self._test_step(planned, name, row, stamp, planned.key in unskipped)
                     continue
@@ -6576,6 +6679,7 @@ class SequenceFile(pytest.File):
             item.stash[STEP_ROLES_KEY] = planned.roles
             item.stash[STEP_ROLE_ARGS_KEY] = [target for _, target in repointed]
             _enforce_no_inline_stacking(item)
+            item.stash[_NO_VALUE] = (planned.unset, planned.unfilled)
             if unskip:
                 _drop_code_skip(item)
             # The module's and class's own TesterKit markers sit under the function's.
@@ -6677,6 +6781,10 @@ class SequenceFile(pytest.File):
         inherited: list[tuple[str, int]],
         outer_roles: list[dict[str, str]] | None = None,
         levels: tuple[StepLevel, ...] = (),
+        *,
+        caller_file: Path,
+        unset: Mapping[str, UnsetParam],
+        around: Sequence[UnsetParam],
     ) -> list[_PlannedItem]:
         """The steps of a called sequence: one set per row of the call's own sweeps.
 
@@ -6684,7 +6792,9 @@ class SequenceFile(pytest.File):
         callee is planned the same way, nested. *outer_roles* are the ``roles:`` of the
         calls around this one, innermost first.
         """
-        callee = info.callee
+        call, unset, call_around = without_unset_call(call, info.callee, unset, caller_file)
+        callee, unset, loop_around = without_unset_loop(info.callee, unset)
+        around = [*around, *call_around, *loop_around]
         profile = get_active_profile()
         call_policy = _policy_of(levels, call, profile, sequence)
         effective, call_roles, call_layers = called_sequence(
@@ -6766,13 +6876,16 @@ class SequenceFile(pytest.File):
                                 call_requires,
                                 role_maps,
                                 levels=inner_levels,
+                                caller_file=info.path,
+                                unset=unset,
+                                around=around,
                             )
                         )
                         continue
                     with self._blaming(f"{path}/"):
                         if isinstance(child, PromptStep):
                             planned = self._plan_prompt(
-                                row_sequence, child, func, module_file, home, pass_row
+                                row_sequence, child, func, module_file, home, pass_row, unset
                             )
                         else:
                             planned = self._plan(
@@ -6784,8 +6897,10 @@ class SequenceFile(pytest.File):
                                 pass_row,
                                 role_maps,
                                 f"{path}/{child.name}",
+                                unset=unset,
                             )
                             planned.file = info.path
+                        planned.unset = [*around, *planned.unset]
                     _place(
                         planned,
                         groups,
@@ -6808,8 +6923,13 @@ class SequenceFile(pytest.File):
         module_file: Path,
         home: pytest.Collector,
         pass_row: dict[str, Any],
+        unset: Mapping[str, UnsetParam],
     ) -> _PlannedItem:
         """One prompt step in one pass: its params and the rows of its sweeps."""
+        stripped = without_unset(
+            sequence, step, CodeLayers(), unset, auto_answers=auto_answers_active()
+        )
+        sequence, step = stripped.sequence, stripped.step
         params, entries = plan_prompt_step(sequence, step, pass_row, self.path, self._run_parts)
         rows = sweep_rows(entries)
         auto_answer = NO_AUTO_ANSWER
@@ -6849,14 +6969,17 @@ class SequenceFile(pytest.File):
             roles={},
             auto_answer=auto_answer,
             defaults={**sequence.params, **pass_row},
+            unset=stripped.needed,
         )
 
     def _check_arguments(self, planned: _PlannedItem) -> None:
-        """Every argument of a step's test has a value or a fixture, before any step runs (Y21)."""
+        """Every argument of a step's test has a value or a fixture (Y21). The run stops on it
+        only if the step is going to run."""
         case = case_of(planned.home) is not None
         # ``unittest`` gives a method no fixtures, so a role fills no argument of it either.
         roles = {} if case else planned.roles
         supplied = {*planned.params, *roles, *(k for row in planned.rows for k in row)}
+        supplied |= planned.unset_arguments
         for error in unfilled_arguments(
             planned.step,
             case_arguments(planned.func, planned.arguments) if case else planned.arguments,
@@ -6876,6 +6999,8 @@ class SequenceFile(pytest.File):
         pass_row: dict[str, Any],
         role_maps: list[dict[str, str]] | None = None,
         path: str | None = None,
+        *,
+        unset: Mapping[str, UnsetParam],
     ) -> _PlannedItem:
         """One step in one pass: its params, effective config and the rows of its sweeps.
 
@@ -6886,6 +7011,8 @@ class SequenceFile(pytest.File):
             code = code_layers(_code_marks(func, home), step.test)
         except ConfigError as exc:
             raise step_test_error(step, exc, self.path) from exc
+        stripped = without_unset(sequence, step, code, unset, auto_answers=auto_answers_active())
+        sequence, step, code = stripped.sequence, stripped.step, stripped.code
         replaced = self.replaced_by_profile.get(path or step.name, set())
         effective, rows, _ = plan_step(
             sequence,
@@ -6935,6 +7062,8 @@ class SequenceFile(pytest.File):
             walks_vectors=walks_vectors,
             roles=roles,
             pinned=replaced_values(effective, sequence, pass_row) if walks_vectors else {},
+            unset=stripped.needed,
+            unset_arguments=stripped.arguments,
         )
 
 
@@ -6981,6 +7110,11 @@ class _PlannedItem:
     # the sequence's params and loop values it may take as ``{param: name}``.
     auto_answer: Any = NO_AUTO_ANSWER
     defaults: dict[str, Any] = dataclass_field(default_factory=dict)
+    # The params it refers to that have no value, the arguments of its test that those would
+    # have given, and the errors of the arguments that get none.
+    unset: list[UnsetParam] = dataclass_field(default_factory=list)
+    unset_arguments: set[str] = dataclass_field(default_factory=set)
+    unfilled: list[str] = dataclass_field(default_factory=list)
 
 
 @dataclass

@@ -23,7 +23,7 @@ Release service ref and close Flight client.
 
 #### `RunsQuery.configuration_runs`
 
-`RunsQuery.configuration_runs(*, project: str, kind: str | None = None, definitions: tuple[str, ...] = ()) → list[ConfigurationRuns]`
+`RunsQuery.configuration_runs(*, project: str | None, kind: str | None = None, definitions: tuple[str, ...] = ()) → list[ConfigurationRuns]`
 
 The ended runs of one project, grouped by what they used and by unit.
 
@@ -62,6 +62,12 @@ Return the run `run_id` names; `None` if there is none.
 `RunsQuery.index_built() → bool`
 
 Whether the runs index is built, without waiting for it.
+
+#### `RunsQuery.instruments`
+
+`RunsQuery.instruments(run_id: str) → list[InstrumentView]`
+
+The instruments run `run_id` recorded, one for each role.
 
 #### `RunsQuery.list_for_session`
 

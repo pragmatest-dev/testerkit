@@ -267,7 +267,7 @@ def _refused_rows(refused: list[RefusedRun]) -> list[dict[str, Any]]:
         {
             "key": r.file or f"{r.run_id}",
             "serial": r.uut_serial_number or "",
-            "project": r.project_name or "",
+            "project": r.project_name or "—",
             "station": r.station_name or "",
             "started": format_datetime(r.started_at) if r.started_at else "",
             "reason": r.reason_label,
@@ -374,7 +374,7 @@ def _row_for_run(
         "part_number": r.uut_part_number or "",
         "station": r.station_label,
         "hostname": r.station_hostname or "",
-        "project": r.project_name or "",
+        "project": r.project_name or "—",
         "phase": phase_label(r.test_phase, r.run_rehearsal),
         "started": format_datetime(r.started_at),
         "started_ts": r.started_at.isoformat() if r.started_at else "",

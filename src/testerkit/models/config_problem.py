@@ -205,6 +205,14 @@ class FileWarning(BaseModel):
         return warning_line(self.problem, self.fix, self.field if with_field else None)
 
 
+class FileNote(FileWarning):
+    """What ``validate`` says about a file that may well be as intended."""
+
+    def line(self, *, with_field: bool = False) -> str:
+        """The line ``validate`` prints."""
+        return "note:" + super().line(with_field=with_field).removeprefix("warning:")
+
+
 class ConfigProblem(BaseModel):
     """One definition file that did not load.
 

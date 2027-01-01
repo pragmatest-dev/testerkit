@@ -80,7 +80,13 @@ def test_validate_returns_the_cli_json_report(project: str) -> None:
 
     assert ok == {
         "files": [
-            {"file": "instruments/d1.yaml", "status": "passed", "errors": [], "warnings": []}
+            {
+                "file": "instruments/d1.yaml",
+                "status": "passed",
+                "errors": [],
+                "warnings": [],
+                "notes": [],
+            }
         ],
         "passed": 1,
         "failed": 0,

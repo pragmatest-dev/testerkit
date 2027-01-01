@@ -40,7 +40,7 @@ from testerkit.data.read_models import (
 )
 from testerkit.models.asset import AssetKind, AssetRole, FixtureAssetSite
 from testerkit.models.catalog import InstrumentDefinition
-from testerkit.models.config_problem import ConfigProblem, FileWarning
+from testerkit.models.config_problem import ConfigProblem, FileNote, FileWarning
 from testerkit.models.definition_files import DefinitionFiles
 from testerkit.models.instrument import SearchProblem
 from testerkit.models.part import PartDefinition
@@ -707,6 +707,7 @@ class ValidatedFile(BaseModel):
     status: Literal["passed", "failed"]
     errors: list[str]
     warnings: list[FileWarning]
+    notes: list[FileNote]
 
 
 class ValidateResponse(BaseModel):

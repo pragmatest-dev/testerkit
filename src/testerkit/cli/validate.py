@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import os
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import nullcontext
 from functools import cache, partial
 from pathlib import Path
@@ -17,8 +17,8 @@ from pydantic import BaseModel, Field
 from testerkit.cli._common import argument
 from testerkit.cli.root import main
 from testerkit.config_errors import ConfigError, file_warnings_reported, raise_all, with_file
-from testerkit.execution.sequence import StepVectors, StepWarning, swept_names
-from testerkit.models.config_problem import ConfigProblem, FileWarning
+from testerkit.execution.sequence import StepVectors, StepWarning, UnsetParam, swept_names
+from testerkit.models.config_problem import ConfigProblem, FileNote, FileWarning
 from testerkit.models.enums import instrument_type_synonym
 from testerkit.models.names_and_units import (
     near_condition_name,
@@ -27,6 +27,7 @@ from testerkit.models.names_and_units import (
     set_project_root,
 )
 from testerkit.models.test_config import FixtureConnection
+from testerkit.prompts.core import auto_answers_active
 from testerkit.schema_export import FileType
 from testerkit.utils import pending
 from testerkit.utils.ranges import names_like_a_range
@@ -120,7 +121,7 @@ class FileResult(BaseModel):
     """One validated file: ``status`` is ``passed`` or ``failed``.
 
     ``previews`` are the lines the terminal prints under it; ``warnings`` are its ``warning:``
-    lines as data.
+    lines as data, and ``notes`` its ``note:`` lines about what may well be as intended.
     """
 
     file: str
@@ -130,6 +131,7 @@ class FileResult(BaseModel):
     # The counts behind the sweep lines of ``previews``, for the editors.
     vectors: list[StepVectors] = Field(default_factory=list, exclude=True)
     warnings: list[FileWarning] = Field(default_factory=list)
+    notes: list[FileNote] = Field(default_factory=list)
     # The warnings about steps, for the editors.
     step_warnings: list[StepWarning] = Field(default_factory=list, exclude=True)
     # The errors with their file, field and fix apart, for the editors.
@@ -320,11 +322,20 @@ def _validate_project(
         vectors: list[StepVectors] = []
         warnings: list[StepWarning] = []
         others: list[FileWarning] = []
+        notes: list[FileNote] = []
         if not errors and kind == "sequence":
+            from testerkit.execution.profile_steps import Layer
+
             try:
                 profile_name, profile = run_profile(root)
                 profile_roles = dict(profile.roles) if profile is not None else {}
                 given = given_by_profile(profile, f.stem)
+                # A run of a profile for this sequence says which values it still misses.
+                applies = profile is not None and profile.sequence == f.stem
+                noted: dict[UnsetParam, dict[str, None]] = {}
+                of_profile_run: dict[UnsetParam, dict[str, None]] = {}
+                profile_checked = applies
+                answers = auto_answers_active() or bool(profile and profile.use_auto_answers)
                 sequence = load_sequence(f)
                 if sequence.parts is not None:
                     listed_parts(
@@ -334,27 +345,43 @@ def _validate_project(
                     roles = set(station.instruments) if station is not None else None
                     counted: list[StepVectors] = []
                     warned: list[StepWarning] = []
-                    lines = check_sequence(
+                    check = partial(
+                        check_sequence,
                         sequence,
                         f,
                         load_test or _test_loader(root, import_step_test, code_layers),
                         roles,
                         station.id if station is not None else "",
-                        profile_roles,
-                        profile_name,
-                        _parts_of(root),
-                        counted,
-                        given,
-                        warned,
-                        _limits_of_profile(profile, f.stem),
+                        parts=_parts_of(root),
+                        given=given,
                         connections=connections,
                         check_callable=check_callable,
+                        auto_answers=answers,
                     )
+                    lines = check(
+                        profile_roles=profile_roles,
+                        profile=profile_name,
+                        counted=counted,
+                        warned=warned,
+                        profiled_limits=_limits_of_profile(profile, f.stem),
+                        noted=noted,
+                    )
+                    if profile is not None and profile_checked:
+                        try:
+                            check(layer=Layer(profile, profile_name), noted=of_profile_run)
+                        except ValueError:
+                            profile_checked = False  # reported on the profile
                     warnings = list(dict.fromkeys([*warnings, *warned]))
                     # One station's preview stands for all; a warning of any of them counts.
                     added = [n for n in lines if n.startswith("warning:") and n not in previews]
                     previews = [*previews, *added] if previews else lines
                     vectors = vectors or counted
+                if profile_checked:
+                    noted = of_profile_run
+                    still = {(step, one.field) for one, steps in noted.items() for step in steps}
+                    warnings = [w for w in warnings if not w.note or (w.step, w.field) in still]
+                notes = _unset_notes(root, noted)
+                previews = [*previews, *(n.line(with_field=True) for n in notes)]
                 previews = [*previews, *skip_lines("", None, sequence, f)]
                 others = _unused_param_warnings(str(rel), sequence, f, profile, profile_name)
                 previews += [w.line() for w in others]
@@ -382,7 +409,8 @@ def _validate_project(
                     of_profile = kept.answer(root, f, profile, failed, check)
                 errors = [one for e in of_profile.errors for one in every_error(e)]
                 vectors, warnings = of_profile.vectors, of_profile.warnings
-                previews = of_profile.previews
+                notes = _unset_notes(root, of_profile.noted)
+                previews = [*of_profile.previews, *(n.line(with_field=True) for n in notes)]
                 others = [w.model_copy(update={"file": str(rel)}) for w in of_profile.file_warnings]
             except ConfigError as exc:
                 errors = [
@@ -400,6 +428,8 @@ def _validate_project(
                 _check_fixture_fits(root, f, stations)
             except ConfigError as exc:
                 errors = [with_file(exc, f)]
+            else:
+                notes = _partly_connected_notes(str(rel), root, f)
         if not errors and kind == "station" and f.resolve() not in templates:
             try:
                 _check_station_roles(f, root, find_driver)
@@ -437,17 +467,23 @@ def _validate_project(
                     fix=w.fix,
                 )
                 for w in warnings
-                if not w.in_test or w.line() not in said
+                if not w.note and (not w.in_test or w.line() not in said)
             ]
             of_steps = [w for i, w in enumerate(of_steps) if w not in of_steps[:i]]
             said |= in_tests
             results[index] = FileResult(
                 file=str(rel),
                 status="passed",
-                previews=[*previews, *(w.line(with_field=True) for w in written)],
+                previews=[
+                    *previews,
+                    *(w.line(with_field=True) for w in written),
+                    # A fixture's notes; the others are in their previews already.
+                    *(n.line() for n in notes if kind == "fixture"),
+                ],
                 vectors=vectors,
                 warnings=[*of_steps, *others, *written],
                 step_warnings=warnings,
+                notes=notes,
             )
             report.passed += 1
     report.files = [results[index] for index in range(len(files))]
@@ -681,6 +717,19 @@ def given_by_profile(profile: ProfileConfig | None, sequence_id: str) -> dict[st
     }
 
 
+def _unset_notes(root: Path, noted: Mapping[UnsetParam, Collection[str]]) -> list[FileNote]:
+    """The ``note:`` of each param that no value reaches, with the steps that need it."""
+    return [
+        FileNote(
+            file=str(one.file.relative_to(root) if one.file.is_relative_to(root) else one.file),
+            field=one.field,
+            problem=one.problem(list(steps)),
+            fix=one.fix,
+        )
+        for one, steps in noted.items()
+    ]
+
+
 def _limits_of_profile(profile: ProfileConfig | None, sequence_id: str) -> dict[str, set[str]]:
     """By step path, the limits *profile* sets on the steps of the sequence it runs."""
     if profile is None or profile.sequence != sequence_id:
@@ -840,6 +889,75 @@ def _check_fixture_fits(root: Path, file: Path, selectable) -> None:
 
     stations = [(station, chain) for _, station, chain in selectable]
     check_fixture_against(load_fixture(file), stations, project_root=root)
+
+
+def _partly_connected_notes(shown: str, root: Path, file: Path) -> list[FileNote]:
+    """The characteristics that the fixture connects at some of their pins and not at all of
+    them: a loop over such a characteristic leaves the others out. The parts are the ones
+    :func:`check_fixture_against` checks."""
+    from testerkit.store import fixture_parts_to_check, load_fixture, scan_parts
+
+    fixture = load_fixture(file)
+    sites = [
+        fixture.model_copy(update={"connections": fixture.site_connections(site)})
+        for site in range(len(fixture.sites) or 1)
+    ]
+    parts = fixture_parts_to_check(fixture, None, project_root=root)
+    if fixture.parts is None:
+        wired = {c.uut_pin for s in sites for c in s.connections.values() if c.uut_pin}
+        # Which part it is for is only known when exactly one has its pins.
+        parts = [p for p in scan_parts(project_root=root).items if wired <= p.pins.keys()]
+        if len(parts) != 1:
+            return []
+
+    # By characteristic and pins: the parts and sites that this holds for.
+    found: dict[tuple[str, tuple[str, ...], tuple[str, ...]], tuple[dict, dict]] = {}
+    for part in parts:
+        for name, characteristic in part.characteristics.items():
+            for index, site in enumerate(sites):
+                connected: list[str] = []
+                missing: list[str] = []
+                for pin_id in characteristic.resolved_pins:
+                    pin = part.pins.get(pin_id)
+                    try:
+                        connection = site.connection_for_pin(
+                            pin_id, characteristic.function, pin.net if pin else None
+                        )
+                    except ConfigError:
+                        connected.append(pin_id)  # by two: the loop says which to fix
+                        continue
+                    (connected if connection else missing).append(pin_id)
+                if connected and missing:
+                    of_parts, at_sites = found.setdefault(
+                        (name, tuple(connected), tuple(missing)), ({}, {})
+                    )
+                    of_parts[part.id] = at_sites[index] = None
+
+    notes = []
+    for (name, wired_at, open_at), (of_parts, at_sites) in found.items():
+        of = f" of part {_listed(list(of_parts))}" if len(parts) > 1 else ""
+        where = ""
+        if len(at_sites) < len(sites):
+            numbers = _listed([str(i) for i in at_sites])
+            where = f"at site{'s' if len(at_sites) > 1 else ''} {numbers}, "
+        notes.append(
+            FileNote(
+                file=shown,
+                field="connections",
+                problem=(
+                    f'{where}fixture "{file.stem}" connects {name}{of} at {_listed(wired_at)}, '
+                    f"not at {_listed(open_at)}"
+                ),
+                fix=f"if that is not on purpose, connect {_listed(open_at)} under `connections:`",
+            )
+        )
+    return notes
+
+
+def _listed(names: Sequence[str]) -> str:
+    """``a``, ``a and b`` or ``a, b and c``."""
+    *first, last = names
+    return f"{', '.join(first)} and {last}" if first else last
 
 
 def _written_name_warnings(shown: str, kind: str | None, file: Path) -> list[FileWarning]:

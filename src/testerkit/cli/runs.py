@@ -294,7 +294,7 @@ def _echo_refused_table(refused_runs: list[Any], utc_mode: bool) -> None:
         detail = (run.error or "").splitlines()[0] if run.error else ""
         click.echo(
             f"{short_run_id(run.run_id):<14} {started:<26} {run.uut_serial_number or '':<15} "
-            f"{run.project_name or '':<20} {run.station_name or '':<20} "
+            f"{run.project_name or '-':<20} {run.station_name or '':<20} "
             f"{run.reason_label:<13} {detail}" + (f"  [{run.file}]" if run.file else "")
         )
 
@@ -322,7 +322,7 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
         run_id = short_run_id(run.run_id)
         started = format_ts(run.started_at, utc=utc_mode)
         uut = run.uut_serial_number or ""
-        project = run.project_name or ""
+        project = run.project_name or "-"
         outcome = run.outcome or "RUNNING"
         click.echo(
             f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<{width}} {outcome:<10} "
@@ -444,6 +444,8 @@ def show(
     click.echo(f"Test Run: {data.run_id}")
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
     click.echo(f"  Station: {data.station}")
+    if data.mock_roles:
+        click.echo(f"  Mock instruments: {', '.join(data.mock_roles)}")
     click.echo(f"  Outcome: {data.outcome or 'running'}")
     click.echo(f"  Phase: {data.test_phase or ''}")
     if data.run_rehearsal and data.test_phase:
@@ -512,6 +514,8 @@ def show(
                 line += f"  limit {limit}{unjudged}"
             if conditions := conditions_text(m.get("inputs") or {}):
                 line += f"  at {conditions}"
+            if note := data.mock_note(m):
+                line += f"  {note}"
             click.echo(line)
 
     if data.warnings and not env:

@@ -11,9 +11,10 @@ same Flight client, different storage shape.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -33,12 +34,21 @@ from testerkit.data._sql_helpers import (
     sequence_expr,
     sql_escape,
 )
+from testerkit.data.backends._event_accumulator import fold_instrument_events
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.event_store import EventStore
+from testerkit.data.events import InstrumentConnected
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import ensure_utc
 from testerkit.data.page_cursor import CursorKey
 from testerkit.data.read_models import station_day_expr
 from testerkit.data.run_ids import in_run
 from testerkit.utils.renamed_keywords import renamed_keywords
+
+if TYPE_CHECKING:
+    from testerkit.api.schemas import InstrumentView
+
+logger = logging.getLogger(__name__)
 
 # Operator-facing group-by dimensions only — internal IDs like
 # ``station_definition`` / ``part_definition`` are not exposed.
@@ -495,6 +505,7 @@ class RunsQuery:
 
     def __init__(self, *, _data_dir: Path | str | None = None) -> None:
         data_dir = resolve_data_dir(_data_dir)
+        self._data_dir = data_dir
         self._runs_dir = data_dir / "runs"
         self._runs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -621,6 +632,33 @@ class RunsQuery:
             LIMIT 1
         """)
         return RunRow(**rows[0]) if rows else None
+
+    def instruments(self, run_id: str) -> list[InstrumentView]:
+        """The instruments run ``run_id`` recorded, one for each role. A run that is not saved,
+        because it is going on, just ended or was killed, is read from its events."""
+        from testerkit.api.schemas import instruments_from_records
+
+        rows = self._query_dicts(f"""
+            SELECT *
+            FROM instruments
+            WHERE {in_run(run_id, self._query_dicts)}
+            ORDER BY role
+        """)
+        return instruments_from_records(rows or self._instruments_from_events(run_id))
+
+    def _instruments_from_events(self, run_id: str) -> list[dict[str, Any]]:
+        """What the run has connected so far; none when its events cannot be read."""
+        try:
+            events = EventStore.get_shared(self._data_dir).events(
+                run_id_prefix=run_id, event_type="instrument.connected"
+            )
+        except IndexNotReadyError:
+            raise
+        except Exception:  # noqa: BLE001 — the run is shown without them
+            logger.warning("The instruments of run %s could not be read", run_id, exc_info=True)
+            return []
+        folded = fold_instrument_events(InstrumentConnected.model_validate(e) for e in events)
+        return sorted(folded, key=lambda entry: entry["role"])
 
     def list_for_session(
         self,
@@ -803,19 +841,22 @@ class RunsQuery:
     def configuration_runs(
         self,
         *,
-        project: str,
+        project: str | None,
         kind: str | None = None,
         definitions: tuple[str, ...] = (),
     ) -> list[ConfigurationRuns]:
         """The ended runs of one project, grouped by what they used and by unit.
 
         Args:
-            project: The project's name.
+            project: The project's name; ``None`` for the runs that have none.
             kind: With *definitions*, only runs that name one of them as their station,
                 fixture, part, sequence or profile.
             definitions: The definitions' ids.
         """
-        clauses = ["ended_at IS NOT NULL", f"project_name = '{sql_escape(project)}'"]
+        clauses = [
+            "ended_at IS NOT NULL",
+            f"coalesce(project_name, '') = '{sql_escape(project or '')}'",
+        ]
         column = _DEFINITION_COLUMNS.get(kind or "")
         if column and definitions:
             named = ", ".join(f"'{sql_escape(d)}'" for d in definitions)

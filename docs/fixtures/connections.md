@@ -41,6 +41,21 @@ fixtures/dup.yaml: connections.b: connections `a` and `b` both wire pin `VOUT` w
   Fix: add `function:` to tell them apart (for example dc_voltage and ac_voltage), or delete one
 ```
 
+**A supply and a meter on one pin.** A supply that feeds a pin and a meter that reads it are two connections. Give `function:` only to the one that measures:
+
+```yaml
+# fixtures/board.yaml (under connections:)
+vin_supply:
+  uut_pin: VIN
+  instrument_role: psu      # feeds the pin: no function
+vin_meter:
+  uut_pin: VIN
+  instrument_role: dmm
+  function: dc_voltage      # measures
+```
+
+A characteristic with `function: dc_voltage` is then read through `vin_meter`. A connection without `function` fits any characteristic at its pin, so one of another function, such as a current with no meter wired for it, finds the supply.
+
 With one connection per function, a loop picks the right one. A lookup with `pins`, described below, can't tell them apart and stops with an error that lists them. Use `connections["<name>"]` then.
 
 ## Connection lookup
@@ -83,7 +98,7 @@ A step seldom lists connections. It lists [characteristics](../parts/characteris
 characteristic rail_3v3  →  pin TP_VOUT  →  connection vout_measure  →  dmm, channel 1
 ```
 
-If both the characteristic and the connection have a `function`, they have to agree, also for a connection the step lists: a loop leaves out a listed connection of another function, such as a supply you list to switch it on by name. A connection without `function` fits any characteristic at its pin: leave it off to measure a current with a voltmeter across a resistor. A characteristic with several pins gives one connection for each wired pin. A test can name the characteristic itself, with `for_characteristic`, without the step listing it. A [limit](../limits/spec-limits.md) only judges: it adds no connection, also when it names a characteristic.
+If both the characteristic and the connection have a `function`, they have to agree, also for a connection the step lists: a loop leaves out a listed connection of another function, such as a supply you list to switch it on by name. A connection without `function` fits any characteristic at its pin: leave it off to measure a current with a voltmeter across a resistor. A characteristic with several pins gives one connection for each wired pin, and [`testerkit validate`](../configuration/validation.md#validate-command) shows a note for a fixture that wires only some of them. A test can name the characteristic itself, with `for_characteristic`, without the step listing it. A [limit](../limits/spec-limits.md) only judges: it adds no connection, also when it names a characteristic.
 
 A step can also name connections itself, with `connections: [vout_measure]`. That works without a part file. If the step lists characteristics too, a connection at another pin is an error.
 
