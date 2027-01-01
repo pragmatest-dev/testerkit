@@ -650,6 +650,30 @@ class EventStore:
         """)
         return [_parse_event_row(row) for row in rows]
 
+    def _file_stream_events(
+        self, *, session_id: str | None = None, run_id: str | None = None
+    ) -> list[dict]:
+        """The ``file.started`` / ``file.ended`` events of one session and/or run, each with
+        ``session_ended``. With neither given, only those of sessions that have not ended,
+        so the cost does not grow with the project's history. A pure reader: this
+        process's buffered events are not flushed first.
+        """
+        conditions = ["event_type IN ('file.started', 'file.ended')"]
+        if session_id:
+            conditions.append(f"session_id = '{_sql_escape(session_id)}'")
+        if run_id:
+            conditions.append(f"run_id = '{_sql_escape(run_id)}'")
+        ended = "session_id IN (SELECT session_id FROM sealed_sessions)"
+        if not (session_id or run_id):
+            conditions.append(f"NOT coalesce({ended}, false)")
+        rows = self._flight_query(f"""
+            SELECT {_PROJECTION}, coalesce({ended}, false) AS session_ended
+            FROM events
+            WHERE {" AND ".join(conditions)}
+            ORDER BY received_at ASC, event_number ASC
+        """)
+        return [{**_parse_event_row(row), "session_ended": row["session_ended"]} for row in rows]
+
     def _latest_rows(
         self, projection: str, conditions: list[str], limit: int, *, newest: int | None = None
     ) -> list[dict]:

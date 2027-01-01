@@ -29,6 +29,7 @@ from testerkit.data import _index_epoch
 from testerkit.data._catalog_keys import FILE_URI_SCHEME
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data._json_numbers import spell_floats
+from testerkit.data._sql_helpers import sql_escape
 from testerkit.data.files._backend import (
     SIDECAR_SUFFIX,
     BlobBackend,
@@ -37,7 +38,7 @@ from testerkit.data.files._backend import (
     open_files_place,
     place_id,
 )
-from testerkit.data.files.models import FileArtifactMetadata
+from testerkit.data.files.models import FileArtifactMetadata, ListingQuery
 from testerkit.data.index_wait import IndexBuild
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
@@ -140,6 +141,99 @@ FRAME_ARROW_SCHEMA = pa.schema(
         ("payload", pa.binary()),
     ]
 )
+
+
+# The listing a client reads: catalog rows, and rows for the streams of ``files.stream``
+# (those have a ``file_id``).
+LISTING_DB = "file_listing"
+
+LISTING_ARROW_SCHEMA = pa.schema(
+    [*CATALOG_ARROW_SCHEMA, ("file_id", pa.utf8()), ("format", pa.utf8()), ("open", pa.bool_())]
+)
+
+
+def listing_table(
+    conn: duckdb.DuckDBPyConnection,
+    query: ListingQuery,
+    events: list[dict[str, Any]],
+    uri_by_file_id: dict[str, str],
+) -> pa.Table:
+    """The newest ``query.limit`` saved files and the streams, read at one moment.
+
+    ``events`` are the ``file.started`` / ``file.ended`` events asked for. A stream is
+    matched to its saved file by address (``file.ended``, or before that what the writer
+    told this service), never by name or time. Without a session or run only the open
+    streams are given; with one, the saved streams are too.
+    """
+    rows: list[dict[str, Any]] = []
+    if query.limit:
+        clauses = [
+            f"{column} = '{sql_escape(value)}'"
+            for column, value in (("session_id", query.session_id), ("run_id", query.run_id))
+            if value
+        ]
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        newest = conn.execute(
+            f"SELECT * FROM file_catalog {where} ORDER BY created_at DESC LIMIT ?", [query.limit]
+        )
+        columns = [column[0] for column in newest.description or []]
+        rows = [dict(zip(columns, row, strict=True)) for row in newest.fetchall()]
+
+    ended = {e["file_id"]: e for e in events if e["event_type"] == "file.ended"}
+    started = [e for e in events if e["event_type"] == "file.started"]
+    uris = {
+        e["file_id"]: ended.get(e["file_id"], {}).get("uri") or uri_by_file_id.get(e["file_id"])
+        for e in started
+    }
+    saved = _saved_sizes(conn, [uri for uri in uris.values() if uri])
+
+    scoped = bool(query.session_id or query.run_id)
+    for event in started:
+        file_id = event["file_id"]
+        uri = uris[file_id]
+        end = ended.get(file_id)
+        # An open row is dropped here, once its file is in the catalog. One case shows
+        # both for up to about a second: the service starts (or restarts) between a
+        # stream's close and its ``file.ended`` reaching the events service, so it knows
+        # no address for the stream. It heals when ``file.ended`` arrives.
+        is_open = uri not in saved
+        if is_open and event["session_ended"]:
+            if end is None:
+                continue  # its writer can write no more: not live, and no file to show
+            is_open = False
+        if not is_open and not scoped:
+            continue
+        size = saved.get(uri) if uri in saved else (end or {}).get("size_bytes")
+        rows.append(
+            {
+                "uri": uri,
+                "session_id": event["session_id"],
+                "run_id": event.get("run_id"),
+                "name": event.get("name") or "",
+                "size_bytes": size,
+                "created_at": datetime.fromisoformat(event["occurred_at"]),
+                "file_id": file_id,
+                "format": event.get("format") or "",
+                "open": is_open,
+            }
+        )
+    return pa.Table.from_pylist(rows, schema=LISTING_ARROW_SCHEMA)
+
+
+def _saved_sizes(
+    conn: duckdb.DuckDBPyConnection, uris: list[str], chunk: int = 200
+) -> dict[str, int | None]:
+    """The size of each of ``uris`` that is in the catalog."""
+    found: dict[str, int | None] = {}
+    for i in range(0, len(uris), chunk):
+        part = uris[i : i + chunk]
+        marks = ",".join("?" * len(part))
+        found.update(
+            conn.execute(
+                f"SELECT uri, size_bytes FROM file_catalog WHERE uri IN ({marks})", part
+            ).fetchall()
+        )
+    return found
 
 
 def ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:

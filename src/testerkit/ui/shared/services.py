@@ -3,6 +3,7 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
+import json
 import logging
 import os
 from collections import Counter
@@ -33,6 +34,8 @@ from testerkit.data.channels.models import (
 from testerkit.data.data_dir import channels_folder, files_folder, resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.files._backend import files_place
+from testerkit.data.files.catalog_manager import list_with_streams
+from testerkit.data.files.models import FileStream, ListingQuery
 from testerkit.data.measurement_text import last_attempts, step_status
 from testerkit.data.models import RunSummary, station_label
 from testerkit.data.ref import LinkNotice
@@ -2174,14 +2177,17 @@ def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
     against a local or remote blob backend. Returns an empty list when
     the files dir doesn't exist yet (nothing has been written).
     """
-    import json
+    return list_files_and_streams(limit=limit)[0]
 
-    from testerkit.data.files.catalog_manager import list_recent
 
+def list_files_and_streams(*, limit: int = 200) -> tuple[list[dict[str, Any]], list[FileStream]]:
+    """The :func:`list_recent_files` descriptors and the files being written now, read from
+    the files service in one answer."""
     files_dir = files_folder(resolve_data_dir())
     if not files_dir_exists():
-        return []
-    return [
+        return [], []
+    rows, streams = list_with_streams(files_dir, ListingQuery(limit=limit))
+    entries = [
         {
             "uri": r["uri"],
             "session_id": r["session_id"],
@@ -2192,8 +2198,19 @@ def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
             "created_at": r["created_at"],
             "attributes": json.loads(r["attributes"]) if r["attributes"] else {},
         }
-        for r in list_recent(files_dir, limit)
+        for r in rows
     ]
+    return entries, streams
+
+
+def list_file_streams(
+    *, session_id: str | None = None, run_id: str | None = None
+) -> list[FileStream]:
+    """The files that ``files.stream`` wrote or writes in a session or run."""
+    files_dir = files_folder(resolve_data_dir())
+    if not files_dir_exists():
+        return []
+    return list_with_streams(files_dir, ListingQuery(session_id=session_id, run_id=run_id))[1]
 
 
 # -----------------------------------------------------------------------------

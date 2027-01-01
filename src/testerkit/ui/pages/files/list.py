@@ -13,6 +13,7 @@ from nicegui import app, run, ui
 from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.files.models import FileStream
 from testerkit.data.index_wait import IndexStatus, indexes_being_built
 from testerkit.ui.shared.components import (
     data_table,
@@ -29,7 +30,7 @@ from testerkit.ui.shared.components import (
 )
 from testerkit.ui.shared.event_binding import ui_subscribe, unsubscribe_when_page_closes
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import files_dir_exists, list_recent_files
+from testerkit.ui.shared.services import files_dir_exists, list_files_and_streams
 
 logger = logging.getLogger(__name__)
 
@@ -58,15 +59,15 @@ def _row_for_artifact(entry: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _row_for_open_stream(file_id: str, info: dict[str, Any]) -> dict[str, Any]:
+def _row_for_open_stream(stream: FileStream) -> dict[str, Any]:
     """A still-open stream: live, not yet in the catalog (no uri until close)."""
     return {
         "live": "● live",
-        "filename": info.get("name") or "(stream)",
-        "mime": info.get("format") or "stream",
+        "filename": stream.name or "(stream)",
+        "mime": stream.format or "stream",
         "size": "—",
-        "created_at": format_datetime(info.get("started_at")),
-        "uri": f"stream:{file_id}",  # row key only — no link until close
+        "created_at": format_datetime(stream.started_at),
+        "uri": f"stream:{stream.file_id}",  # row key only — no link until close
         "detail_url": "",
         "download_url": "",
     }
@@ -175,51 +176,35 @@ def files_page(
     # Walk once; filters apply in-memory against this snapshot. A
     # Refresh button re-walks the disk so newly-written artifacts
     # appear without a page reload.
+    # Live status: the files service lists the open streams with the saved files. The
+    # events below only say that the list changed; a ui.timer then reads it again (no
+    # per-tick rebuild → no flicker). Subscribed before the first read, so nothing is
+    # missed between them. Best-effort: without the events service the table still
+    # lists the saved files.
+    live_dirty = [False]
+
+    def _on_change(_event: dict) -> None:
+        live_dirty[0] = True
+
     try:
-        all_entries = list_recent_files(limit=_LIST_LIMIT)
+        _event_store = EventStore.get_shared(resolve_data_dir())
+        _since = datetime.now(UTC)  # from now on: history would only mark it changed
+        unsubscribe_when_page_closes(
+            *(
+                ui_subscribe(_event_store, _on_change, event_type=kind, since=_since)
+                for kind in ("file.started", "file.ended", "session.ended")
+            )
+        )
+    except (ConfigError, OSError, RuntimeError) as exc:
+        logger.debug("Files live status unavailable: %s", exc)
+
+    try:
+        all_entries, open_streams = list_files_and_streams(limit=_LIST_LIMIT)
     except ConfigError as exc:
         render_definition_error(exc)  # testerkit.yaml does not load: the card names why
         return
     mime_options = _mime_options_from_entries(all_entries)
     initial_mime = mime if mime in mime_options else ""
-
-    # Live status: open streams arrive as file.started / file.ended events
-    # (an open stream has no catalog row until it closes). Track them in a
-    # holder; the event callbacks only flip a dirty flag, and a ui.timer
-    # re-renders when it's set (no per-tick rebuild → no flicker). Best-effort:
-    # if the events daemon is down the table still lists at-rest artifacts.
-    open_streams: dict[str, dict[str, Any]] = {}
-    live_dirty = [False]
-    try:
-        _event_store = EventStore.get_shared(resolve_data_dir())
-
-        def _on_stream_started(evt: dict) -> None:
-            sid = evt.get("file_id")
-            if sid:
-                open_streams[str(sid)] = {
-                    "name": evt.get("name"),
-                    "format": evt.get("format"),
-                    "started_at": evt.get("occurred_at") or evt.get("received_at"),
-                }
-                live_dirty[0] = True
-
-        def _on_stream_ended(evt: dict) -> None:
-            sid = evt.get("file_id")
-            if sid and open_streams.pop(str(sid), None) is not None:
-                live_dirty[0] = True  # now an at-rest catalog row on re-walk
-
-        # Live = from page-load onward. Without ``since`` the subscription
-        # replays every historical file.started — old/never-closed test
-        # streams would all show as "live". A stream already open at load shows
-        # ○ done once it closes (catalog); the false-positive flood is the bug
-        # to avoid here. (Same replay trap as the channel badge.)
-        _since = datetime.now(UTC)
-        unsubscribe_when_page_closes(
-            ui_subscribe(_event_store, _on_stream_started, event_type="file.started", since=_since),
-            ui_subscribe(_event_store, _on_stream_ended, event_type="file.ended", since=_since),
-        )
-    except (ConfigError, OSError, RuntimeError) as exc:
-        logger.debug("Files live status unavailable: %s", exc)
 
     with page_layout():
         page_header("Files")
@@ -296,8 +281,8 @@ def files_page(
             # Re-walk in case new artifacts landed since the last render;
             # rebuild option dropdowns so newly-seen mimes become
             # selectable.
-            nonlocal all_entries, mime_options
-            all_entries = list_recent_files(limit=_LIST_LIMIT)
+            nonlocal all_entries, mime_options, open_streams
+            all_entries, open_streams = list_files_and_streams(limit=_LIST_LIMIT)
             mime_options = _mime_options_from_entries(all_entries)
             filters.mime_select.options = mime_options
             filters.mime_select.update()
@@ -327,7 +312,7 @@ def files_page(
 
             # Live (open) streams ride at the top — they have no catalog row
             # yet. Closed/one-shot artifacts come from the filtered catalog.
-            live_rows = [_row_for_open_stream(sid, info) for sid, info in open_streams.items()]
+            live_rows = [_row_for_open_stream(stream) for stream in open_streams]
             catalog_rows = [_row_for_artifact(e) for e in filtered]
             rows = live_rows + catalog_rows
 
@@ -357,8 +342,7 @@ def files_page(
         _apply_and_render()
 
         def _live_tick() -> None:
-            # Re-render only when a stream opened/closed — re-walks the catalog
-            # so a just-closed stream shows up as its at-rest row.
+            # Re-render only when a stream opened or closed, or a session ended.
             if live_dirty[0]:
                 live_dirty[0] = False
                 refresh()

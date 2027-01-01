@@ -25,6 +25,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- The **Files** screen shows a file that is being written with `testerkit.files.stream` as live also when the screen is opened after it was started, and a file that was not closed before its session ended is no longer shown as being written ([#360](https://github.com/pragmatest-dev/testerkit/issues/360)).
 - `observe(name, recording)` links what the test or vector recorded, not the whole channel of the session and not only one sample ([#126](https://github.com/pragmatest-dev/testerkit/issues/126), Y423). The link has `sample_offset` and `sample_count`; links saved before stay valid. A link to something recorded before the test stays as given.
 - A list of lists, such as `[[1, 2], [3, 4]]`, is saved as it is by `observe` and `channels.write`; before, the second list was read as the time between samples and the call failed. `([samples], seconds)` still gives the time.
 

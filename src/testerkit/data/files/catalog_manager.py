@@ -38,8 +38,13 @@ from testerkit.data.files.catalog import (
     CATALOG_ARROW_SCHEMA,
     FRAME_ARROW_SCHEMA,
     FRAMES_DB,
+    LISTING_DB,
 )
-from testerkit.data.files.models import FILE_METADATA_SCHEMA_VERSION
+from testerkit.data.files.models import (
+    FILE_METADATA_SCHEMA_VERSION,
+    FileStream,
+    ListingQuery,
+)
 from testerkit.data.page_cursor import CursorKey
 
 # The live stream-frame relay: how frames are batched on their way to the catalog service.
@@ -176,6 +181,27 @@ def list_recent(files_dir: Path, limit: int) -> list[dict[str, Any]]:
     )
 
 
+def list_with_streams(
+    files_dir: Path, query: ListingQuery
+) -> tuple[list[dict[str, Any]], list[FileStream]]:
+    """The newest ``query.limit`` catalog rows and the files being streamed, in one answer,
+    so that a file is never in both or in neither (see
+    :func:`~testerkit.data.files.catalog.listing_table`)."""
+    location = acquire(files_dir)
+    try:
+        client = FlightQueryClient(
+            location, LISTING_DB, reacquire=lambda: acquire(files_dir), label="FileCatalog"
+        )
+        rows = client.query(query.model_dump_json())
+    finally:
+        release(files_dir)
+    saved = [r for r in rows if r["file_id"] is None]
+    streams = [
+        FileStream(started_at=r["created_at"], **r) for r in rows if r["file_id"] is not None
+    ]
+    return saved, streams
+
+
 def list_artifacts(
     files_dir: Path,
     *,
@@ -229,7 +255,9 @@ def _artifact_clauses(uri: str | None, session_id: str | None, run_id: str | Non
     return clauses
 
 
-def push_artifact(files_dir: Path, row: dict[str, Any], place: str) -> None:
+def push_artifact(
+    files_dir: Path, row: dict[str, Any], place: str, file_id: str | None = None
+) -> None:
     """Push one catalog row to the daemon (best-effort, non-fatal).
 
     Called by ``FileStore.write`` after the blob + sidecar land durably.
@@ -237,7 +265,8 @@ def push_artifact(files_dir: Path, row: dict[str, Any], place: str) -> None:
     means the artifact isn't in the warm catalog until the next daemon
     restart rescans it. Skips silently when no daemon is running, so
     plain writes never spawn one, and when the daemon lists the files of another
-    place than *place*, where this one was written.
+    place than *place*, where this one was written. *file_id* is the stream's, when the
+    file was streamed.
     """
     if not is_running(files_dir, place):
         return
@@ -245,6 +274,8 @@ def push_artifact(files_dir: Path, row: dict[str, Any], place: str) -> None:
     try:
         client = _get_pooled_client(location)
         tbl = pa.Table.from_pylist([row], schema=CATALOG_ARROW_SCHEMA)
+        if file_id:
+            tbl = tbl.replace_schema_metadata({"file_id": file_id})
         descriptor = flight.FlightDescriptor.for_command(b"files\0file_catalog")
         writer, reader = client.do_put(descriptor, tbl.schema, options=call_options())
         writer.write_table(tbl)

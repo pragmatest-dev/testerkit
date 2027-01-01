@@ -532,6 +532,7 @@ def test_the_files_index_is_not_built_until_the_scan_of_this_start_ends(
         kwargs["extra_setup"](
             SimpleNamespace(
                 register_put_hook=lambda *_: None,
+                register_query_hook=lambda *_: None,
                 register_subscribe_schema=lambda *_: None,
                 register_action=actions.__setitem__,
             )

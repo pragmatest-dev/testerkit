@@ -8,7 +8,7 @@ The Files screen lists the files that tests saved, such as pictures, logs and in
 
 Each row has the **Filename**, **Type**, **Size** and time **Created**, newest first. `run_config.yaml` and `packages.json` are written by TesterKit: they are the [configuration the run used](../data/run-configuration.md) and the [packages it used](../data/trace-a-unit.md#environment).
 
-**Live** says **● live** for a file that is still being written, if it was started while the screen was open, and **○ done** for a saved file.
+**Live** says **● live** for a file that is still being written with `testerkit.files.stream`, also one that was started before you opened the screen, and **○ done** for a saved file. A file that was not closed before its session ended is no longer listed as live.
 
 The screen reads the newest 1000 files and lists up to 200 of those that match the filters.
 

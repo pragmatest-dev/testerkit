@@ -313,6 +313,7 @@ class FileStore:
                     created_at=datetime.now(UTC),
                 ),
                 self._place,
+                str(sink.file_id),
             )
 
         common: dict[str, Any] = {

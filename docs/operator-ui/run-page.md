@@ -16,7 +16,7 @@ The top has the outcome, part number, serial number, station, hostname, project 
 | **Steps** | Every [step](../data/step-records.md), also those that did not start, with its message, inputs and outputs. |
 | **Measurements** | Each value with its limits. A step with a [sweep](../tests/sweeps.md) has one row for each vector. **Inputs** shows what a reading was taken with, see [Inputs of a reading](#inputs-of-a-reading). **Saved** counts the files and captures of the same step. |
 | **Configuration** | The settings files the run used, compared with git. See [Configuration tab](#configuration-tab). |
-| **Files** | Pictures, logs and data the steps saved. Below them, each file the run writes with `testerkit.files.stream`, also one that no step saved: its name, format, status, size, time it was opened and a link. Until the file is closed, its size says **still being written** and it has no link. |
+| **Files** | Pictures, logs and data the steps saved. Below them, each file the run writes with `testerkit.files.stream`, also one that no step saved: its name, format, status, size, time it was opened and a link. Until the file is closed, its size says **still being written** and it has no link. A file that was not closed before its session ended is not listed. |
 | **Channels** | The signals of the run, and the captures of each step. A capture is one saved reading of a signal, such as a [waveform](../tests/waveforms.md). |
 | **Events** | What happened, in order. **Show** narrows the list to the warnings, and a click on a kind, such as **Channel**, hides or shows it. |
 | **Output** | What pytest printed, for a run that was started with this server. |
