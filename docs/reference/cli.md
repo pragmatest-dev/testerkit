@@ -557,13 +557,13 @@ List every index epoch (all four stores unless --store names some): fingerprint,
 | `--store` | `{runs, events, channels, files, all}` | Stores to list: runs, events, channels, files or all (repeatable). |
 | `--data-dir` | `text` | Results directory |
 
-##### `testerkit data index prune`
+##### `testerkit data index clean`
 
 Remove stale index epochs by last-access (never the current epoch), in all four stores unless --store names some.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `--store` | `{runs, events, channels, files, all}` | Stores whose stale epochs to prune: runs, events, channels, files or all (repeatable). |
+| `--store` | `{runs, events, channels, files, all}` | Stores whose stale epochs to clean: runs, events, channels, files or all (repeatable). |
 | `--data-dir` | `text` | Results directory |
 | `--keep-last` | `integer` | Always keep at least this many most-recently-seen epochs.  *(default: `3`)* |
 | `--older-than` | `text` | Never remove an epoch last seen more recently than this (e.g. 30d).  *(default: `30d`)* |

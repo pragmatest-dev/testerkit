@@ -75,6 +75,8 @@ psu:
 
 `validate` can name only the first problem in a file, so repeat it until it ends with `0 failed`. No command changes the files for you. If a message names no replacement, look in the changelog.
 
+- `testerkit data index prune` was renamed to `testerkit data index clean` (`testerkit data prune` still deletes saved runs).
+
 ## Part files
 
 From 0.8.0, a band of a [part file](../parts/characteristics.md#bands) takes `low`, `high`, `nominal` and `typical`, each copied from the datasheet's column of that name. Change each band by what its number is in the datasheet:

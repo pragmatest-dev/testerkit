@@ -1,4 +1,4 @@
-"""``testerkit data index list|build|rm|prune`` — runs-index epoch lifecycle tooling
+"""``testerkit data index list|build|rm|clean`` — runs-index epoch lifecycle tooling
 (#53 P4/P5, see docs/_internal/explorations/derived-index-versioning.md §6/§7).
 
 ``list``/``rm``/``prune`` operate purely on-disk (glob epoch files + read-only
@@ -253,7 +253,7 @@ def test_old_epoch_hint(tmp_path: Path) -> None:
     hint = old_epoch_hint(str(tmp_path), min_bytes=0)
     assert hint is not None
     assert "1 older index epoch" in hint
-    assert "testerkit data index prune" in hint
+    assert "testerkit data index clean" in hint
 
 
 def test_list_falls_back_to_unknown_seen_by_without_ledger(tmp_path: Path) -> None:
@@ -320,9 +320,17 @@ def _prune_fixture(tmp_path: Path) -> tuple[Path, str]:
 
 def test_prune_no_epochs(tmp_path: Path) -> None:
     runner = CliRunner()
-    result = runner.invoke(main, ["data", "index", "prune", "--data-dir", str(tmp_path)])
+    result = runner.invoke(main, ["data", "index", "clean", "--data-dir", str(tmp_path)])
     assert result.exit_code == 0
     assert "No index epochs to prune" in result.output
+
+
+def test_data_index_prune_is_an_error_naming_clean(tmp_path: Path) -> None:
+    runner = CliRunner()
+    for extra in ([], ["--keep-last", "0", "--data-dir", str(tmp_path)]):
+        result = runner.invoke(main, ["data", "index", "prune", *extra])
+        assert result.exit_code != 0
+        assert "testerkit data index clean" in result.output
 
 
 def test_prune_dry_run_reaps_old_keeps_current(tmp_path: Path) -> None:
@@ -335,7 +343,7 @@ def test_prune_dry_run_reaps_old_keeps_current(tmp_path: Path) -> None:
         [
             "data",
             "index",
-            "prune",
+            "clean",
             "--data-dir",
             str(data_dir),
             "--keep-last",
@@ -366,7 +374,7 @@ def test_prune_actually_reaps(tmp_path: Path) -> None:
         [
             "data",
             "index",
-            "prune",
+            "clean",
             "--data-dir",
             str(data_dir),
             "--keep-last",
@@ -397,7 +405,7 @@ def test_prune_keep_last_overrides_older_than(tmp_path: Path) -> None:
         [
             "data",
             "index",
-            "prune",
+            "clean",
             "--data-dir",
             str(data_dir),
             "--keep-last",
@@ -441,7 +449,7 @@ def test_prune_never_reaps_unknown_age(tmp_path: Path) -> None:
         [
             "data",
             "index",
-            "prune",
+            "clean",
             "--data-dir",
             str(tmp_path),
             "--keep-last",
@@ -649,7 +657,7 @@ def test_prune_events_respects_dormancy_and_current(tmp_path: Path) -> None:
     events_dir, cur = _events_fixture(tmp_path)
     result = CliRunner().invoke(
         main,
-        ["data", "index", "prune", "--data-dir", str(tmp_path), "--keep-last", "0"],
+        ["data", "index", "clean", "--data-dir", str(tmp_path), "--keep-last", "0"],
     )
     assert result.exit_code == 0, result.output
     assert "Removed 1 epoch(s)" in result.output
@@ -662,7 +670,7 @@ def test_prune_dry_run_events_deletes_nothing(tmp_path: Path) -> None:
     events_dir, _cur = _events_fixture(tmp_path)
     result = CliRunner().invoke(
         main,
-        ["data", "index", "prune", "--data-dir", str(tmp_path), "--keep-last", "0", "--dry-run"],
+        ["data", "index", "clean", "--data-dir", str(tmp_path), "--keep-last", "0", "--dry-run"],
     )
     assert result.exit_code == 0, result.output
     assert f"events/{_OTHER_FP12}" in result.output
@@ -780,7 +788,7 @@ def test_rm_and_prune_cover_channels_and_files(tmp_path: Path) -> None:
 
     pruned = runner.invoke(
         main,
-        ["data", "index", "prune", "--data-dir", str(tmp_path), "--keep-last", "0"],
+        ["data", "index", "clean", "--data-dir", str(tmp_path), "--keep-last", "0"],
     )
     assert pruned.exit_code == 0, pruned.output
     for store_dir, cur in ((ch_dir, ch_cur), (files_dir, files_cur)):

@@ -872,7 +872,7 @@ def old_epoch_hint(data_dir: str | None = None, *, min_bytes: int = _HINT_MIN_BY
             return None
         return (
             f"{len(others)} older index epoch(s) present ({_format_bytes(total)}). "
-            "Reclaim unused ones: testerkit data index prune"
+            "Reclaim unused ones: testerkit data index clean"
         )
     except Exception:  # noqa: BLE001 — best-effort hint, never break the caller
         return None
@@ -1283,8 +1283,8 @@ _DEFAULT_PRUNE_OLDER_THAN = "30d"
 _DEFAULT_PRUNE_KEEP_LAST = 3
 
 
-@data_index.command("prune")
-@_store_option(required=False, what="Stores whose stale epochs to prune")
+@data_index.command("clean")
+@_store_option(required=False, what="Stores whose stale epochs to clean")
 @click.option("--data-dir", default=None, help="Results directory")
 @click.option(
     "--keep-last",
@@ -1299,7 +1299,7 @@ _DEFAULT_PRUNE_KEEP_LAST = 3
     help="Never remove an epoch last seen more recently than this (e.g. 30d).",
 )
 @click.option("--dry-run", is_flag=True, help="Show what would be removed; delete nothing.")
-def data_index_prune(
+def data_index_clean(
     stores: tuple[str, ...], data_dir: str | None, keep_last: int, older_than: str, dry_run: bool
 ) -> None:
     """Remove stale index epochs by last-access (never the current epoch), in all four stores
@@ -1471,3 +1471,17 @@ def data_import(source: Path, data_dir: str | None) -> None:
     # the merged data on next access (every store drops its persisted index).
     _drop_indexes(dst, _INDEX_STORES)
     click.echo("Store services restarted; warm indexes rebuild on next access.")
+
+
+@data_index.command(
+    "prune",
+    hidden=True,
+    context_settings={"ignore_unknown_options": True, "allow_extra_args": True},
+)
+@click.pass_context
+def data_index_prune_removed(ctx: click.Context) -> None:
+    """Reject the old `data index prune` name and point to `data index clean`."""
+    del ctx
+    raise click.UsageError(
+        "`testerkit data index prune` was renamed to `testerkit data index clean`."
+    )
