@@ -43,7 +43,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._input_sets import parse_input_set, set_label
-from testerkit.data._json_numbers import plain_json_sql
+from testerkit.data._json_numbers import loads_numbers, plain_json_sql
 from testerkit.data._sql_helpers import (
     glob_to_like_pattern,
     has_wildcard,
@@ -51,10 +51,10 @@ from testerkit.data._sql_helpers import (
     sequence_expr,
     sql_escape,
 )
-from testerkit.data.backends._row_helpers import _coerce_io_map_value, is_json_kind
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.backends._row_helpers import int_value, is_json_kind
+from testerkit.data.data_dir import resolve_data_dir, runs_folder
 from testerkit.data.measurement_projection import identity_target_expr
-from testerkit.data.models import ensure_utc
+from testerkit.data.models import Outcome, ensure_utc
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
@@ -728,7 +728,8 @@ def _period_col(period: str) -> str:
 # What counts as an attempt: a run that passed, failed or errored (an errored run is an attempt
 # that did not pass). A run that was stopped, or in which nothing was judged, is not one. This,
 # ``_RUN_CTES`` and ``_yield_sql`` are the whole counting rule of the yield and trend queries.
-_ATTEMPT = "run_outcome IN ('passed', 'failed', 'errored')"
+ATTEMPT_OUTCOMES = (Outcome.PASSED, Outcome.FAILED, Outcome.ERRORED)
+_ATTEMPT = f"run_outcome IN ({', '.join(repr(o.value) for o in ATTEMPT_OUTCOMES)})"
 
 # One row per run, from the run index, so a run that recorded no measurement counts too.
 # ``scoped`` is every run of the unit results in view: a unit's first attempt is its first
@@ -1160,7 +1161,7 @@ class MeasurementsQuery:
 
     def __init__(self, *, _data_dir: Path | str | None = None) -> None:
         data_dir = resolve_data_dir(_data_dir)
-        self._runs_dir = data_dir / "runs"
+        self._runs_dir = runs_folder(data_dir)
         self._runs_dir.mkdir(parents=True, exist_ok=True)
 
         location = runs_duckdb_manager.acquire(self._runs_dir)
@@ -2259,6 +2260,7 @@ class MeasurementsQuery:
         joins = _EAVJoins()
         included: list[tuple[str, FieldRef]] = []  # (result column, ref)
         whole: set[str] = set()  # the columns of whole numbers, read as digits to stay exact
+        nested: set[str] = set()  # the columns of lists and dicts, read as their JSON text
         select = ""
         for i, ref in enumerate(request.include or []):
             column = f"include_{i}"
@@ -2271,6 +2273,9 @@ class MeasurementsQuery:
                 if vt == "int":
                     expr = f"COALESCE(CAST({alias}.value_int AS VARCHAR), {alias}.value_str)"
                     whole.add(column)
+                elif is_json_kind(vt):
+                    expr = f"{alias}.value_json"
+                    nested.add(column)
                 else:
                     expr = _eav_typed_expr(typed, alias)
             select += f", {expr} AS {column}"
@@ -2284,7 +2289,9 @@ class MeasurementsQuery:
             for column, ref in included:
                 value = raw.pop(column)
                 if column in whole:
-                    value = _coerce_io_map_value(value)
+                    value = int_value(None, value)
+                elif column in nested and value is not None:
+                    value = loads_numbers(value)
                 values[ref.role.value][ref.name] = value
             rows.append(
                 InputSetValueRow.model_validate(

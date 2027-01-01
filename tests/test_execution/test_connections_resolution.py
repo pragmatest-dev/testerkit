@@ -165,27 +165,31 @@ def test_connections_marker_iterates_and_stamps_pin(pytester: pytest.Pytester) -
     result.assert_outcomes(passed=1)
 
 
-def test_part_context_carries_the_selected_fixture(pytester: pytest.Pytester) -> None:
-    """The name-match path knows the wiring: ``get_pin_info`` fills the connection and channel."""
+def test_a_characteristic_name_gives_no_pin(pytester: pytest.Pytester) -> None:
+    """Y295: a reading's pin and instrument come from its connection, never from its name."""
     pytester.makeini(_INI)
     _write_part(pytester)
     _write_fixture(pytester)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
             """
-            from testerkit.execution._state import get_active_part_context
+            FIELDS = ("uut_pin", "fixture_connection", "instrument_role", "instrument_channel")
 
-            def test_wiring(part):
-                info = get_active_part_context().get_pin_info("rail_3v3")
-                assert info["fixture_connection"] == "vout_measure"
-                assert info["instrument_channel"] == "2"
+            def test_outside_a_loop(measure, context):
+                row = measure("rail_3v3", 3.3)
+                assert row.characteristic == "rail_3v3"
+                assert [getattr(row, f) for f in FIELDS] == [None] * 4
+
+            def test_naming_the_connection(measure, context):
+                row = measure("rail_3v3", 3.3, connection=context.connections["vout_measure"])
+                assert [getattr(row, f) for f in FIELDS] == ["TP_VOUT", "vout_measure", "dmm", "2"]
             """
         )
     )
 
     result = pytester.runpytest("--fixture-definition=mini")
 
-    result.assert_outcomes(passed=1)
+    result.assert_outcomes(passed=2)
 
 
 def test_characteristic_spec_derives_tolerance_limit(pytester: pytest.Pytester) -> None:
@@ -486,43 +490,6 @@ def test_verify_explicit_characteristic_override(
                 for conn in context.connections.for_characteristic("rail_3v3"):
                     m = verify("i_idle", 0.05, characteristic="idle_current")
                     assert m.characteristic == "idle_current"
-            """
-        )
-    )
-    write_default_profile(
-        pytester,
-        textwrap.dedent(
-            """
-            steps:
-              test_rails:
-                characteristics: [rail_3v3, idle_current]
-                limits:
-                  v_rail: {characteristic: rail_3v3, tolerance_pct: 2}
-                  i_idle: {characteristic: idle_current, tolerance_pct: 20}
-            """
-        ),
-    )
-    result = pytester.runpytest("-v", "--fixture-definition=fixtures/mini.yaml")
-    result.assert_outcomes(passed=1)
-
-
-def test_ctx_limits_for_characteristic_filter(pytester: pytest.Pytester) -> None:
-    """``ctx.limits.for_characteristic(id)`` returns only that char's labelled limits."""
-    pytester.makeini(_INI)
-    _write_two_char_part(pytester)
-    _write_fixture(pytester)
-    pytester.makepyfile(
-        test_seq=textwrap.dedent(
-            """
-            def test_rails(context, verify):
-                rail_only = context.limits.for_characteristic("rail_3v3")
-                assert set(rail_only.keys()) == {"v_rail"}
-                idle_only = context.limits.for_characteristic("idle_current")
-                assert set(idle_only.keys()) == {"i_idle"}
-                # Default for_characteristic on full ctx.connections to keep the
-                # consume-or-fail check happy.
-                for _ in context.connections:
-                    pass
             """
         )
     )

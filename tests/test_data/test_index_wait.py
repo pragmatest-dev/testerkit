@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import io
 import json
-import os
 import socket
 import sys
 import threading
@@ -297,7 +296,7 @@ def test_a_command_that_waited_keeps_its_json_clean(
             threading.Timer(0.6, build.go.set).start()
             result = CliRunner().invoke(main, ["runs", "--json"])
     assert result.exit_code == 0, result.stderr
-    assert len(json.loads(result.stdout)) == 1
+    assert len(json.loads(result.stdout)["runs"]) == 1
     assert "Building the runs index" in result.stderr
     conn.close()
 
@@ -396,8 +395,6 @@ def test_a_run_is_not_recovered_from_a_half_built_events_index(
         log.emit(StepStarted(**ids, **step))
         log.emit(StepEnded(**ids, **step, outcome=outcome))
     log.close()  # no run.ended: the process was killed
-    for path in events_dir.rglob("*.arrow"):
-        path.rename(path.with_name(path.name.replace(f"-{os.getpid()}", f"-{dead}")))
 
     index = duckdb.connect()
     events_daemon._ensure_schema(index)

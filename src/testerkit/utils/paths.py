@@ -9,6 +9,7 @@ above the current folder (a run keeps the one it started with).
 
 from __future__ import annotations
 
+import sys
 from enum import StrEnum
 from pathlib import Path
 
@@ -35,6 +36,17 @@ def _resolve_root(project_root: Path | None = None) -> Path:
     from testerkit.models.names_and_units import project_folder
 
     return project_folder() or Path.cwd()
+
+
+def make_importable(folder: Path) -> bool:
+    """Put *folder* last in ``sys.path``, unless it is already in it. Says whether it was added.
+
+    Last, so that no module in it hides one of pytest's ``pythonpath`` setting, an installed
+    package or the standard library."""
+    if str(folder) in sys.path:
+        return False
+    sys.path.append(str(folder))
+    return True
 
 
 def get_search_paths(

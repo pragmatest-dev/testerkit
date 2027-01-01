@@ -39,10 +39,12 @@ from testerkit.data.duckdb_manager import DuckDBDaemonManager
 
 PRUNE_ACTION = "prune_sessions"
 
-# ``{session_id}-{pid}.arrow``, or ``{session_id}-{pid}_{segment:04d}.arrow`` (four digits
-# or more) for a later segment. The session id is a UUID, so it holds dashes: the greedy
-# group ends at the LAST ``-<digits>``.
-_SESSION_FILE_RE = re.compile(r"^(?P<stream>(?P<session>.+)-\d+)(?:_(?P<seq>\d{4,}))?\.arrow$")
+# ``{session_id}-{writer8}_{n}.arrow``; from 0.7, ``{session_id}-{pid}.arrow`` and
+# ``..._{segment:04d}.arrow``. The session id is a UUID, so it holds dashes: the greedy group
+# ends at the last dash.
+_SESSION_FILE_RE = re.compile(
+    r"^(?P<stream>(?P<session>.+)-(?:[0-9a-f]{8}|\d+))(?:_(?P<seq>\d+))?\.arrow$"
+)
 
 _CHUNK = 500
 
@@ -54,7 +56,7 @@ def session_id_of(path: Path) -> str | None:
 
 
 def event_file_order(path: Path) -> tuple[str, int]:
-    """Sort key for the event files of one folder: a writer's segments by number."""
+    """Sort key for the event files of one folder: a writer's files by number."""
     match = _SESSION_FILE_RE.match(path.name)
     return (match["stream"], int(match["seq"] or 0)) if match else (path.name, 0)
 

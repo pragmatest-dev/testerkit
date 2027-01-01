@@ -27,6 +27,7 @@ from testerkit.execution.sequence import (
     ConnectionSets,
     StepVectors,
     StepWarning,
+    UnsetParam,
     check_calls,
     check_sequence,
     load_called,
@@ -34,6 +35,7 @@ from testerkit.execution.sequence import (
 )
 from testerkit.models.config_problem import FileWarning
 from testerkit.models.sequence import SequenceStepConfig
+from testerkit.prompts.core import auto_answers_active
 from testerkit.store import (
     definition_files,
     find_sequence_file,
@@ -64,6 +66,8 @@ class ProfileCheck:
     warnings: list[StepWarning] = field(default_factory=list)
     # The warnings about the profile itself; ``validate`` sets their file.
     file_warnings: list[FileWarning] = field(default_factory=list)
+    # The params no value reaches, with the steps that need each one.
+    noted: dict[UnsetParam, dict[str, None]] = field(default_factory=dict)
 
 
 def settings_problems(
@@ -279,6 +283,8 @@ def _against_sequence(
             parts=parts,
             connections=connections,
             check_callable=check_callable,
+            noted=found.noted,
+            auto_answers=profile.use_auto_answers or auto_answers_active(),
         )
         counted: list[StepVectors] = []
         warned: list[StepWarning] = []

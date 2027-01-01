@@ -40,6 +40,8 @@ class ChannelTicket(BaseModel):
     channel_id: str
     session_id: str
     sample_offset: int | None = None
+    # With ``sample_offset`` the first sample: how many the link covers. None is that one.
+    sample_count: int | None = None
     # Optional wiring filter parsed from the URI query (see ``WiringFilter``).
     wiring: WiringFilter = Field(default_factory=WiringFilter)
 
@@ -47,6 +49,11 @@ class ChannelTicket(BaseModel):
     def predates_wiring(self) -> bool:
         """True for a sample link that carries no wiring field (Y218 (92), (103))."""
         return self.sample_offset is not None and self.wiring.is_any
+
+    @property
+    def one_sample(self) -> bool:
+        """True for a link to exactly one sample, not a range or a whole channel."""
+        return self.sample_offset is not None and self.sample_count in (None, 1)
 
 
 class LinkNotice(BaseModel):
@@ -123,11 +130,13 @@ def make_channel_uri(
     uut_pin: str | None = None,
     site_index: int | None = None,
     site: str | None = None,
+    sample_count: int | None = None,
 ) -> str:
     """Build a ``channel://`` URI for a channel data reference.
 
     ``sample_offset`` pins the reference to one channel row (omitted → whole
-    channel+session). ``session`` MUST stay first in the query string: the
+    channel+session). With ``sample_count`` it is the first of that many samples.
+    ``session`` MUST stay first in the query string: the
     runs-index ref scanner regex-extracts session from the URI, so the
     sample_offset is appended after it. ``instrument_role``, ``instrument_channel`` and
     ``uut_pin`` name the stream's wiring (the same query parameters as
@@ -154,6 +163,8 @@ def make_channel_uri(
     query = urlencode({"session": session_id})
     if sample_offset is not None:
         query += f"&{urlencode({'sample_offset': sample_offset})}"
+        if sample_count is not None:
+            query += f"&{urlencode({'sample_count': sample_count})}"
         # A sample link names the stream's exact wiring: all three fields, a field the
         # stream has none of as an empty value (so a link with none is pre-wiring).
         query += "&" + urlencode(
@@ -180,7 +191,12 @@ def make_channel_uri(
     return f"channel://{quote(channel_id, safe='.')}?{query}"
 
 
-def stream_uri(key: StreamKey, session_id: str, sample_offset: int | None = None) -> str:
+def stream_uri(
+    key: StreamKey,
+    session_id: str,
+    sample_offset: int | None = None,
+    sample_count: int | None = None,
+) -> str:
     """The ``channel://`` URI for the stream ``key`` names — :func:`make_channel_uri`
     from a :class:`~testerkit.data.channels.models.StreamKey`."""
     return make_channel_uri(
@@ -192,13 +208,15 @@ def stream_uri(key: StreamKey, session_id: str, sample_offset: int | None = None
         uut_pin=key.uut_pin,
         site_index=key.site_index,
         site=key.site,
+        sample_count=sample_count,
     )
 
 
 def parse_channel_uri(uri: str) -> ChannelTicket:
     """Parse a ``channel://`` URI into a :class:`ChannelTicket`.
 
-    A URI without ``sample_offset`` parses to ``sample_offset=None`` (whole channel+session).
+    A URI without ``sample_offset`` parses to ``sample_offset=None`` (whole channel+session);
+    one without ``sample_count`` is the one sample at ``sample_offset``.
 
     >>> t = parse_channel_uri("channel://scope.ch1.waveform?session=abc123")
     >>> (t.channel_id, t.session_id, t.sample_offset, t.wiring.uut_pin)
@@ -215,6 +233,7 @@ def parse_channel_uri(uri: str) -> ChannelTicket:
         raise ValueError(f"Not a channel URI: {uri!r}")
     rest = uri[len("channel://") :]
     sample_offset: int | None = None
+    sample_count: int | None = None
     if "?" in rest:
         channel_id, query = rest.split("?", 1)
         params = parse_qs(query, keep_blank_values=True)
@@ -222,6 +241,9 @@ def parse_channel_uri(uri: str) -> ChannelTicket:
         raw_sample_offset = params.get("sample_offset", [None])[0]
         if raw_sample_offset:
             sample_offset = int(raw_sample_offset)
+        raw_sample_count = params.get("sample_count", [None])[0]
+        if raw_sample_count:
+            sample_count = int(raw_sample_count)
         wiring = WiringFilter.from_query_params(params)
     else:
         channel_id = rest
@@ -245,6 +267,7 @@ def parse_channel_uri(uri: str) -> ChannelTicket:
         channel_id=unquote(channel_id),
         session_id=session_id,
         sample_offset=sample_offset,
+        sample_count=sample_count,
         wiring=wiring,
     )
 

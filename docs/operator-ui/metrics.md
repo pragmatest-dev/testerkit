@@ -28,9 +28,9 @@ The Metrics screen shows how a product or a line is doing over many runs. Open i
 
 **[Rehearsals](../profiles/rehearsals.md) are always left out. Development runs are left out when the data has runs of another phase.** A note, **development hidden**, says so, and a click on it includes them. If all runs are development, they are shown.
 
-**No screen marks a run with [mocks](../stations/mocks.md),** objects that take the place of the instruments and return preset values. Such runs are always `development` runs, so they count here whenever development runs are shown. To leave them out, choose another **Phase**. See [Runs with mocks](results.md#runs-with-mocks).
+**The figures don't say which runs used [mocks](../stations/mocks.md),** objects that take the place of the instruments and return preset values. Such runs are always `development` runs, so they count here whenever development runs are shown. To leave them out, choose another **Phase**. See [Runs with mocks](results.md#runs-with-mocks).
 
-**Sequence** is shown when the runs hold at least two choices; runs without a sequence are the choice `(no sequence)`. **Phase** offers `development` and the phases found in the runs.
+**Sequence** is shown when the runs hold at least two choices; runs without a sequence are the choice `(no sequence)`. **Phase** offers `development`, the phases under `phases:` in `testerkit.yaml` and the phases found in the runs.
 
 On the **Yield** tab, **Station**, **Profile**, **Lot**, **Since** and **Until** choose [which first attempts count](../analysis/yield.md#first-attempt). The **Retest** tab does the same.
 

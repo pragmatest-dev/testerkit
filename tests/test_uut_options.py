@@ -158,10 +158,8 @@ def _add_part(pytester, name: str, part_number: str) -> None:
     )
 
 
-def test_identity_source_is_entered_when_the_flag_gave_the_part_number(
-    pytester_with_test, monkeypatch
-):
-    """The part number is recorded in the part file's spelling; source ``entered``."""
+def test_identity_source_is_the_flags_when_it_gave_the_part_number(pytester_with_test, monkeypatch):
+    """The part number is recorded in the part file's spelling; source ``config`` under CI."""
     _add_part(pytester_with_test, "widget", "WIDGET-200")
     _add_part(pytester_with_test, "gadget", "GADGET-1")
     session_id = str(uuid4())
@@ -175,7 +173,7 @@ def test_identity_source_is_entered_when_the_flag_gave_the_part_number(
     assert run is not None, f"no run materialized for session {session_id}"
     assert run.uut_part_number == "WIDGET-200"
     assert run.part_definition == "widget"
-    assert run.uut_identity_source == "entered"
+    assert run.uut_identity_source == "config"  # the suite runs under CI
 
 
 def test_identity_source_is_config_when_copied_from_the_only_part_file(
@@ -192,6 +190,32 @@ def test_identity_source_is_config_when_copied_from_the_only_part_file(
     assert run.uut_part_number == "WIDGET-200"
     assert run.part_definition == "widget"
     assert run.uut_identity_source == "config"
+
+
+def test_a_part_number_answered_at_a_prompt_is_saved_as_its_answerers(
+    pytester_with_test, monkeypatch
+):
+    _add_part(pytester_with_test, "widget", "WIDGET-200")
+    _add_part(pytester_with_test, "gadget", "GADGET-1")
+    pytester_with_test.makeconftest("""
+from testerkit.prompts import core, set_prompt_handler
+
+def _answer(config):
+    core._answered_by_var.set("agent_relayed")  # an agent passes on a person's answer
+    return "WIDGET-200"
+
+set_prompt_handler(_answer)
+""")
+    session_id = str(uuid4())
+    monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
+    monkeypatch.setenv("CI", "1")  # the answer goes on as an option: it must not read ``config``
+    result = run_pytest(pytester_with_test, "--mock-instruments", "-q")
+    result.assert_outcomes(passed=1)
+
+    run = _run_for_session(session_id)
+    assert run is not None, f"no run materialized for session {session_id}"
+    assert run.uut_part_number == "WIDGET-200"
+    assert run.uut_identity_source == "agent_relayed"
 
 
 @pytest.mark.parametrize(

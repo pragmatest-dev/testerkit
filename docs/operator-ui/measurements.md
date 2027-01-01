@@ -20,7 +20,7 @@ The table below has the same cells, worst first. **Margin** is the distance to t
 
 ## Filters
 
-**Measurement**, **Part**, **Station**, **Phase**, **Since**, **Until**, **Outcome**, **Include retried attempts**, which adds the values of attempts that were repeated, and a list for each input under the **Conditions** filters. The screen opens with the last 90 days. [Development runs](../profiles/phases.md#results-by-phase) are left out when other phases exist.
+**Measurement**, **Part**, **Station**, **Phase**, **Since**, **Until**, **Outcome**, **Include retried attempts**, which adds the values of attempts that were repeated, and a list for each input under the **Conditions** filters. **Phase** offers `development`, the phases under `phases:` in `testerkit.yaml` and the phases found in the runs. The screen opens with the last 90 days. [Development runs](../profiles/phases.md#results-by-phase) are left out when other phases exist.
 
 The address keeps the measurement, the filters and the drawing.
 

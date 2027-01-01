@@ -126,7 +126,7 @@ def app_with_run():
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        observations={
+                        outputs={
                             "scope": Waveform(
                                 t0=datetime(2026, 6, 3, 12, 0, 0, tzinfo=UTC),
                                 dt=0.001,

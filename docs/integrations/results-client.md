@@ -18,8 +18,8 @@ run = TesterKitClient().start_run(
     test_phase="production",
 )
 with run.step("rails") as step:
-    step.measure("v_3v3", 3.31, unit="V", low=3.2, high=3.4)
-    step.measure("v_5v0", 5.60, unit="V", low=4.75, high=5.25)
+    step.verify("v_3v3", 3.31, unit="V", low=3.2, high=3.4)
+    step.verify("v_5v0", 5.60, unit="V", low=4.75, high=5.25)
 
 saved = run.finish()
 print(saved.outcome, saved.run_id)
@@ -29,7 +29,7 @@ print(saved.outcome, saved.run_id)
 failed da1a1d56-7ba9-453d-9590-c49686645936
 ```
 
-`uut_serial_number` is the serial number of the unit under test (UUT). `station_definition` names the test bench. It can be any name: no [station file](../stations/stations.md) is needed. The readings are typed in here; your script takes them from the other program.
+`uut_serial_number` is the serial number of the unit under test (UUT). `station_definition` names the test bench. It can be any name: no [station file](../stations/stations.md) is needed. The run also saves the name of the computer the script runs on, as `station_hostname`. The readings are typed in here; your script takes them from the other program.
 
 The run goes into the [data directory](../data/data-directory.md) of the project you start the script in. `testerkit show da1a1d56` prints it, here in part:
 
@@ -54,14 +54,15 @@ The [`11-querying-data` example](https://github.com/pragmatest-dev/testerkit/tre
 |---|---|
 | `run.step("rails")` | a step, open for the length of the `with` block |
 | `step.vector(load_a=0.5)` | a vector: one set of conditions in the step, also a `with` block |
-| `step.measure(...)`, `vector.measure(...)` | a measurement |
+| `step.verify(...)`, `vector.verify(...)` | a measurement, judged against the limits in the call |
+| `step.measure(...)`, `vector.measure(...)` | a measurement that isn't judged |
 | `step.fail("smoke seen")`, `step.skip("no fixture")` | an outcome that no reading gives, with a reason |
 
 **An exception that leaves a step or vector is saved on it**, with its text: a failed `assert` as `failed`, any other error as `errored`, as in a test. Ctrl-C or `SystemExit` leaves it `terminated`.
 
-**`measure` judges the reading at once, against the limits in the call.** `low` and `high` are part of the allowed range, and you can give only one of them. The measurement is then `passed` or `failed`:
+**`verify` judges the reading at once, against the limits in the call.** `low` and `high` are part of the allowed range, and you can give only one of them. The measurement is then `passed` or `failed`. A `failed` reading doesn't stop your program, as it does end a test. `measure` only records: a limit there is an error that names `verify`.
 
-- **Without a limit** a reading is `done`: saved, not judged. `None` without a limit has no outcome.
+- **Without a limit** a reading is `done`: saved, not judged, with either method. `None` without a limit has no outcome.
 - **With a limit and `None` as the value** it is `errored`, because there is nothing to judge.
 
 The worst measurement decides the outcome of the step, and the worst step that of the run. A step or run in which nothing was judged is `done`. `skip` replaces the outcome the step has so far, also `failed`, so call it only in a step without readings. [Outcomes](../runs/outcomes.md) has the order.
@@ -71,6 +72,8 @@ The worst measurement decides the outcome of the step, and the worst step that o
 **Nothing is saved until you call `run.finish()` or `run.abort()`.** A script that stops before that leaves no run. The [operator UI](../operator-ui/tour.md) can't show the run while it is being built either.
 
 `run.abort("meter did not answer")` saves what was added so far as an `aborted` run, with that reason. Call it when an error interrupts the script. If you call `finish()` after an error instead, the step that the error left is `errored`, but readings you did not take are missing. [Record runs from another tool](record-external-runs.md#finish-and-abort) shows how to catch this.
+
+A computer that sends its data to a server with `testerkit forward` sends these runs too. [Manage data](../data/manage-data.md) says what that means after an upgrade from TesterKit 0.7.
 
 ## Phase label
 
@@ -87,7 +90,7 @@ UserWarning: phase 'prodution' is not in testerkit.yaml: default policies apply 
 - **The run starts when you call `start_run()`.** You can't give another time, so old results get today's date.
 - **A measurement is a number.** A text such as `"PASS"` is an error, one such as `"3.3"` is converted, and there is no call for a waveform or a file.
 - **Limits come from the call only.** The limits in your sequences, profiles and parts are not used.
-- **A limit that can't judge a value is an error.** `measure("v_3v3", 5.0, nominal=3.3)` records the reading as `errored` and raises `ConfigError`. Write `low` or `high`, or add `comparator="EQ"` or `"NE"` to `nominal`. It is the same rule as for `verify`.
+- **A limit that can't judge a value is an error.** `verify("v_3v3", 5.0, nominal=3.3)` records the reading as `errored` and raises `ConfigError`. Write `low` or `high`, or add `comparator="EQ"` or `"NE"` to `nominal`. It is the same rule as for [`verify`](../reference/python-verbs.md#verify) in a test.
 - **There are no [events](../data/events.md).** `testerkit export` needs them and finds nothing for these runs. `testerkit show <run id> -f csv` works.
 - **The computer's name, the project and the git commit are left empty.**
 

@@ -21,14 +21,14 @@ from typing import Any
 
 from testerkit.environment import capture_environment
 from testerkit.execution._git import get_project_name
-from testerkit.execution.value_sources import SourceWord
+from testerkit.execution.value_sources import SourceWord, given_source
 
 
 def build_run_metadata(
     *,
     uut_serial: str | None,
     uut_reported: bool = False,
-    uut_serial_entered: bool = False,
+    uut_serial_source: SourceWord | None = None,
     value_sources: Mapping[str, SourceWord] | None = None,
     uut_part_number: str | None = None,
     uut_revision: str | None = None,
@@ -55,7 +55,8 @@ def build_run_metadata(
     station fields from ``station_config``, environment capture, git
     project name) so the runner's plugin doesn't have to. ``uut_part_number``
     and ``uut_revision`` fall back to the active part when not
-    supplied explicitly. *value_sources* names the values an agent's launch sent, by name.
+    supplied explicitly. *uut_serial_source* is who or what gave a serial that the unit did not
+    report. *value_sources* names who gave values that arrived as options, by name.
     """
     # Part identity from the active Part
     part_definition = part_name = part_revision = None
@@ -83,29 +84,19 @@ def build_run_metadata(
         station_name = station_config.name
         station_location = station_config.location
 
-    # The part number is recorded in the part file's spelling. ``entered``: the flag gave
-    # the part number; ``config``: it was copied from the only part file.
-    uut_identity_source = None
+    # The unit identity's source (Y280) is the serial's, the traceability key. Without one, what
+    # the unit's driver reported, else whoever gave the part number; ``config`` when it was copied
+    # from the part file. The part number is recorded in the part file's spelling.
+    part_number_source: SourceWord | None = None
+    if uut_part_number is not None:
+        part_number_source = given_source(value_sources or {}, "uut_part_number")
+    elif part is not None:
+        part_number_source = "config"
     if part is not None:
-        uut_identity_source = "entered" if uut_part_number is not None else "config"
         uut_part_number = part.part_number
         if uut_revision is None:
             uut_revision = part.revision
-    elif uut_part_number is not None:
-        uut_identity_source = "entered"
-    # An entered serial counts as entered even when the part number was copied from the part
-    # file; anything the unit's own driver reported makes the identity ``reported`` unless the
-    # serial (the traceability key) was typed: then it is ``entered``.
-    # A serial or part number that an agent's launch sent is the agent's, not ``entered``.
-    sent = value_sources or {}
-    if uut_serial_entered:
-        uut_identity_source = (
-            sent.get("uut_serial_number") or sent.get("uut_serial_numbers") or "entered"
-        )
-    elif uut_reported:
-        uut_identity_source = "reported"
-    elif uut_identity_source == "entered":
-        uut_identity_source = sent.get("uut_part_number", "entered")
+    uut_identity_source = uut_serial_source or ("reported" if uut_reported else part_number_source)
 
     return {
         # A serial nobody gave stays empty; it is never filled with a made-up one.

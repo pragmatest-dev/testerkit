@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 from pydantic import ValidationError
 
+from testerkit.config_errors import ConfigError
 from testerkit.schema_export import FileType
 from testerkit.store import FILE_LOADERS, detect_file_type, load_catalog_entry
 from testerkit.utils import pending
@@ -74,13 +75,22 @@ def error_lines(exc: Exception) -> list[str]:
     return [str(exc)]
 
 
+def every_error(exc: Exception) -> list[Exception]:
+    """Every problem behind *exc*."""
+    if not isinstance(exc, ConfigError):
+        return [exc]
+    if exc.listed:
+        return list(exc.listed)
+    return [exc, *exc.also]
+
+
 def _run_loader(loader: Callable, path: Path) -> list[Exception]:
-    """Run a loader and return its failure."""
+    """Run a loader and return its failures."""
     try:
         loader(path)
         return []
     except (yaml.YAMLError, OSError, ValueError) as exc:
-        return [exc]
+        return every_error(exc)
 
 
 def _format_validation_error(exc: ValidationError) -> list[str]:

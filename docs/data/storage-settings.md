@@ -50,9 +50,11 @@ These keys work in tests started with `pytest` and in scripts that connect to a 
 
 `files.backend` is the address of another place for [attached files](files.md), such as photos: a folder like `file:///mnt/lab/captures`, or an address that starts with `s3://`. The files are then no longer in the [data directory](data-directory.md). The environment variable `TESTERKIT_FILES_BACKEND` wins over it. A `pytest --data-dir` run that names another data directory saves its `run_config.yaml` and `packages.json` there.
 
-TesterKit looks for files only in the current place. Files saved before a change stay where they are, and their links stop working until you set the old place again or move the files.
+The list of files and `testerkit forward` search the current place, including files saved while no service was running. The first saved file makes the folder. If a folder in which files were found before is not there, such as a share that isn't mounted, both say so with its address. `testerkit forward` then still sends the runs and the other data, and `--once` ends with an error.
 
-The keys `frame_push_max_rows`, `frame_push_max_wait` and `frame_push_queue_max` are accepted, but have no effect today.
+If a share was mounted late, files that were saved on it before can be missing. This checks it in full: `testerkit data index build --rebuild --store files` for the list, and `testerkit forward --once --no-cursor` for the upload. The second sends all the data again, and the server takes each item once.
+
+TesterKit looks for files only in the current place. Files saved before a change stay where they are, and their links stop working until you set the old place again or move the files.
 
 ## Session settings
 

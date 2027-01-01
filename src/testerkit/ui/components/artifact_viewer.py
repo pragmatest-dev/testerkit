@@ -158,7 +158,7 @@ def _render_channel(run_id: str, uri: str, url: str) -> None:
         notice = resolve_link_notice(uri)
         payload, unit = None, None
         ticket = parse_channel_uri(uri)
-        if notice is None and ticket.sample_offset is not None:
+        if notice is None and ticket.one_sample:
             payload = load_artifact_ref(run_id, uri)
             unit = next(
                 (

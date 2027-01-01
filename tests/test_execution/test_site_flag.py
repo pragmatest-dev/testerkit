@@ -43,7 +43,7 @@ def _write_multi_site_fixture(path: Path, site_count: int) -> None:
 def _write_multi_site_fixture_with_connections(path: Path, channels: list[str]) -> None:
     """A multi-site fixture where each site's 'sense' connection wires a
     distinct instrument_channel — lets a test observe which site's
-    connections actually got flattened into ``fixture_config``."""
+    connections actually got flattened into ``fixture``."""
     fixture = {
         "connections": {"sense": {"instrument_role": "dmm", "uut_pin": "SENSE"}},
         "sites": [{"connections": {"sense": {"instrument_channel": ch}}} for ch in channels],
@@ -68,12 +68,12 @@ def _write_pass_test(path: Path) -> None:
 
 
 def _write_connections_probe_test(path: Path, expected_channel: str) -> None:
-    """A test that fails unless ``fixture_config.connections`` came from
+    """A test that fails unless ``fixture.connections`` came from
     the site the operator asked for (via its instrument_channel value)."""
     path.write_text(
-        "def test_wires_expected_site_connections(fixture_config):\n"
-        "    assert fixture_config is not None\n"
-        "    conn = fixture_config.connections['sense']\n"
+        "def test_wires_expected_site_connections(fixture):\n"
+        "    assert fixture is not None\n"
+        "    conn = fixture.connections['sense']\n"
         f"    assert conn.instrument_channel == {expected_channel!r}, conn.instrument_channel\n"
     )
 

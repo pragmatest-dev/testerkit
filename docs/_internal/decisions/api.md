@@ -10,7 +10,9 @@ reason each keep a third from appearing.
 a name breaks them. It has the rule for each kind of name, the word list with the words no longer used,
 and the exceptions with their reasons. Whoever needs a new name reads it first; a new kind of name needs
 a new rule from the owner. Names that users give their phases, steps or parts are never checked.
-*Why (owner):* "naming and consistency is so important to a good framework". Not built yet: #238.
+*Why (owner):* "naming and consistency is so important to a good framework". The word list is checked
+by `tests/test_naming.py`, which reads it from the page (#238). The page replaces the ontology file
+(`testerkit.ontology`), which only its own script and test read and which is removed.
 
 **Y352 – The list of condition names in `testerkit.yaml` is `condition_names:`, not `dimensions:`
 (2026-12-29).** *Why:* a "dimension" is a condition everywhere else. It is not `conditions:`, because that key
@@ -61,8 +63,7 @@ timing is agreed with Cloud. The options of `testerkit forward` follow in Y370.*
 everywhere, a channel's `first_seen` becomes `first_seen_at`, and the `last_attempt` of a run that couldn't be
 saved becomes `last_attempted_at`. Not covered: whole days (`since`, `until`, `day`, calibration dates),
 `value_timestamp` (now `value_datetime`, Y369), the column for a value that is itself a date, and `t0` of a `Waveform`. *Why:* the owner
-wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open. *Not built
-yet: #316, once the timing is agreed with Cloud.*
+wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open.
 
 **Y359 – "Station" is the station's name with its serial number (2026-12-29),** such as
 `Power bench · BENCH-1-SIM`, in every table, page, answer of the metrics and terminal output. Without a name it
@@ -165,3 +166,14 @@ stuff can go to cli". So the MCP tool `testerkit_runs` loses `try_adding_again` 
 the refused runs. `testerkit runs add-again`, the Results page and the HTTP API keep the action. *Why:* one rare
 action that writes cost the whole tool its read-only mark, by which an assistant can tell that listing runs
 changes nothing. *Considered:* a tool of its own for the action. *Built with #224.*
+
+**Y395 – `context.inputs` and `context.outputs` (2026-12-30),** in place of `params`, `get_param`, `observations`
+and `get_observation`, and the same on `TestVector`. Both are read-only mappings; an unknown name in brackets is
+an error that names it and the closest one, and says when it is saved on the run. An old name is an error that
+gives the new one. Every part of `context` that a test reads or calls is a fixture of the same name, and is the
+same object; only `changed` and `last` stay on `context`. A project's own fixture of the name wins. *Why:* one
+word for what the saved data calls an input and an output, and context is made up of fixtures. `limits`, the
+`station` and `fixture` names and what only TesterKit used on `context` are #426.
+
+**Y433 – The warnings of `context` suggest no name (2026-12-31).** Whoever wants to know which inputs there are
+lists them, as with `list(context.inputs)`.

@@ -8,13 +8,13 @@ The Results screen lists the project's runs, newest first. Open it at `/results`
 
 Each row is a [run](../runs/runs.md): **Outcome**, **Serial**, **Part Number**, **Station** (as on the [Dashboard](dashboard.md)), **Hostname** (the network name of the computer), **Project**, **Phase**, **Started**, **Steps** (a retried step counts once), **Meas** (the number of measurements) and **Ended**. Runs in progress are listed too. A bell beside the outcome means that the run waits for an answer.
 
-**Total Runs** counts all runs. The other numbers count only the rows on the current page. **Latest** is the start of the newest one. **Pass Rate (page)** is the share of those rows that passed. Every other run lowers it, also terminated ones and those in progress. For yield, use [Metrics](metrics.md).
+**Total Runs** counts all runs. The other numbers count only the rows on the current page. **Latest** is the start of the newest one. **Pass Rate (page)** is the share of the page's attempts that passed, rounded. An attempt is a run that passed, failed or errored, as in [Metrics](../reference/metric-definitions.md). Terminated runs and those in progress don't count, and a page without an attempt shows **—**. For yield, use [Metrics](metrics.md).
 
 The list updates when a run starts or ends.
 
 ### Runs with mocks
 
-**No screen marks a run with [mocks](../stations/mocks.md).** Mocks take the place of the instruments and return preset values. A pass made with **Mock Hardware** checked looks like a real one here. Runs with mocks are always in the `development` phase, but `development` can also have runs with real instruments. To find out, look for `mock_instruments` in the `session.started` [event](../reference/event-types.md) of the run's session.
+**The list does not mark a run with [mocks](../stations/mocks.md).** Mocks take the place of the instruments and return preset values, so a pass made with them looks like a real one here. Runs with mocks are always in the `development` phase, but `development` can also have runs with real instruments. To find out, open the run: its [run page](run-page.md) names the **Mock instruments** the run used, also when a station sets `mock: true` with **Mock Hardware** unchecked.
 
 ## Actions
 
@@ -22,7 +22,9 @@ The list updates when a run starts or ends.
 - **Records per page** changes the length of the list.
 - If TesterKit couldn't read some saved runs, a notice says why. **Show runs** lists them, and **Try adding again** repeats the attempt. See [Refused runs](../data/refused-runs.md).
 
-The list has no filters, and the arrows in the column headings don't sort it. To find runs by unit, part, station, phase, outcome or date, use the command line. `testerkit show` with a run ID prints one of them:
+A click on a column heading sorts all runs, not only the page, and starts at page 1. A second click reverses the order, and a third goes back to newest first. Text is ordered as the column shows it, without regard to capitals. Empty cells come last in both directions, so a run that hasn't ended is last under **Ended**. **Steps** doesn't sort. The address keeps the order.
+
+The list has no filters. To find runs by unit, part, station, phase, outcome or date, use the command line. `testerkit show` with a run ID prints one of them:
 
 ```bash
 testerkit runs --uut-serial-number SN-001 --outcome failed

@@ -21,6 +21,7 @@ from typing import NamedTuple
 from uuid import UUID, uuid4
 
 from testerkit.benchmark.core import BenchContext, Workload
+from testerkit.data.data_dir import channels_folder, files_folder
 
 
 class _Releaser:
@@ -244,7 +245,7 @@ def _setup_channels_query(scale: int) -> Callable[[BenchContext], Callable[[], o
         for i in range(scale):
             producer.write(channel_id, 25.0 + i * 0.01, unit="C")
 
-        channels_dir = ctx.data_dir / "channels"
+        channels_dir = channels_folder(ctx.data_dir)
         location = flight_manager.acquire(channels_dir)
         client = ChannelClient(location)
         ctx.track(client)
@@ -289,7 +290,7 @@ def _setup_channels_stream(scale: int) -> Callable[[BenchContext], Callable[[], 
 def _acquire_catalog(ctx: BenchContext):
     from testerkit.data.files.catalog_manager import acquire, release
 
-    files_dir = ctx.data_dir / "files"
+    files_dir = files_folder(ctx.data_dir)
     acquire(files_dir)
     ctx.track(_Releaser(lambda: release(files_dir)))
     return files_dir

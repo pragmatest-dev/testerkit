@@ -50,6 +50,9 @@ os.environ.setdefault("TESTERKIT_USE_AUTO_ANSWERS", "1")
 # Off AWS, the S3 client probes the EC2 instance-metadata endpoint for credentials and waits
 # for its timeouts (~14 s per S3 backend construction, measured). Tests never use it.
 os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
+# ``testerkit serve`` opens its page in the browser. A server that a test starts must not open
+# one on the developer's desktop: ``true`` is the command that does nothing.
+os.environ["BROWSER"] = "true"
 # Every test runs as CI does, so a prompt nobody answers fails at once instead of waiting
 # (Y218 (120)). Set here, not only per test: module fixtures and collection start runs too.
 os.environ["CI"] = "true"

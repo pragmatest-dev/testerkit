@@ -4,11 +4,23 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from testerkit.data._json_numbers import plain_json_sql
 from testerkit.data.run_counts import counts_sql
 
 _ESCAPE = "\\"
 _WILDCARD_CHARS = frozenset({"*", "?"})
+
+
+def older_than(time_column: str, key_column: str, time: str | None, key: str) -> str:
+    """The rows that come after ``(time, key)`` in a list ordered
+    ``time_column DESC NULLS LAST, key_column DESC``."""
+    value = f"'{sql_escape(key)}'"
+    if time is None:
+        return f"({time_column} IS NULL AND {key_column} < {value})"
+    at = f"'{sql_escape(time)}'"
+    return (
+        f"({time_column} < {at} OR ({time_column} = {at} AND {key_column} < {value}) "
+        f"OR {time_column} IS NULL)"
+    )
 
 
 def sql_escape(value: str) -> str:
@@ -21,19 +33,24 @@ def json_kind_sql(column: str) -> str:
     return f"({column} = 'dict' OR starts_with({column}, 'list'))"
 
 
-_IO_VALUE_EXPR = f"""CASE
-                WHEN value_type = 'bool' THEN CASE WHEN value_bool THEN 'true' ELSE 'false' END
-                WHEN value_type = 'int' THEN COALESCE(CAST(value_int AS VARCHAR), value_str)
-                WHEN value_type = 'float' THEN CAST(value_float AS VARCHAR)
-                WHEN value_type = 'datetime' THEN CAST(value_datetime AS VARCHAR)
-                WHEN {json_kind_sql("value_type")} THEN {plain_json_sql("value_json")}
-                ELSE value_str
-            END"""
+# The fields of a saved input or output entry that hold its type and value. The query-time
+# ``inputs_map`` / ``outputs_map`` carry them unchanged, so a reader decodes the saved value.
+IO_VALUE_FIELDS: tuple[tuple[str, str], ...] = (
+    ("value_type", "VARCHAR"),
+    ("value_int", "BIGINT"),
+    ("value_float", "DOUBLE"),
+    ("value_bool", "BOOLEAN"),
+    ("value_str", "VARCHAR"),
+    ("value_datetime", "TIMESTAMPTZ"),
+    ("value_json", "VARCHAR"),
+)
+IO_VALUE_TYPE = f"STRUCT({', '.join(f'{name} {kind}' for name, kind in IO_VALUE_FIELDS)})"
+_IO_VALUE_PACK = f"struct_pack({', '.join(f'{name} := {name}' for name, _ in IO_VALUE_FIELDS)})"
 
 
 def io_map_select(table: str, key_cols: str, map_col: str, where: str) -> str:
-    """SELECT aggregating ``table`` (``inputs``/``outputs``) into one VARCHAR
-    ``{map_col}`` MAP per ``key_cols`` group.
+    """SELECT aggregating ``table`` (``inputs``/``outputs``) into one
+    ``{map_col}`` MAP of name to saved entry (:data:`IO_VALUE_TYPE`) per ``key_cols`` group.
 
     A name repeated within one group keeps the LAST entry (highest ``ordinal``),
     the same last-wins rule the accumulator's IO dicts apply — so a producer
@@ -46,7 +63,7 @@ def io_map_select(table: str, key_cols: str, map_col: str, where: str) -> str:
     return f"""
         SELECT {key_cols}, MAP(list(name), list(val)) AS {map_col}
         FROM (
-            SELECT {key_cols}, name, arg_max({_IO_VALUE_EXPR}, ordinal) AS val
+            SELECT {key_cols}, name, arg_max({_IO_VALUE_PACK}, ordinal) AS val
             FROM {table}
             WHERE {where}
             GROUP BY {key_cols}, name

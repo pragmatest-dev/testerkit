@@ -18,7 +18,11 @@ import pyarrow as pa
 
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data._json_numbers import loads_numbers
-from testerkit.data.events import ALL_EVENTS, EVENT_CATALOG_VERSION, EVENT_CATALOG_VERSION_KEY
+from testerkit.data.events import (
+    EVENT_CATALOG_VERSION,
+    EVENT_CATALOG_VERSION_KEY,
+    EVENT_TYPE_NAMES,
+)
 from testerkit.data.schema_dispatch import register_adapter
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
@@ -29,7 +33,7 @@ EVENT_TYPES: dict[str, str] = {
     "dialog.responded": "prompt.answered",
 }
 
-_KNOWN_TYPES = frozenset(cls.model_fields["event_type"].default for cls in ALL_EVENTS)
+_KNOWN_TYPES = frozenset(EVENT_TYPE_NAMES)
 
 # A column only the event files of an earlier release have.
 _OLD_FILE_COLUMN = "dialog_id"
@@ -432,8 +436,13 @@ def record_columns(schema: pa.Schema, envelope: frozenset[str]) -> RecordColumns
     a segment of the current format, which tells the fields of any record but one of 0.7."""
     saved = (schema.metadata or {}).get(_RECORD_FIELDS)
     if saved is None:
-        fields = [name for name in schema.names if name not in envelope]
-        return RecordColumns(fields, "driver_method", "sample_interval_seconds")
+        # Spacing belongs to the envelope of an array, but is user data in a record.
+        fields = [
+            name
+            for name in schema.names
+            if name not in envelope or name == "sample_interval_seconds"
+        ]
+        return RecordColumns(fields, "driver_method", None)
     fields = json.loads(saved)
     return RecordColumns(
         fields,

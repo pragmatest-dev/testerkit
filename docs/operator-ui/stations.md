@@ -10,7 +10,7 @@ The list has one row for each station, with the number of **Instruments**, the *
 
 A station's own page has these tabs:
 
-- **Instruments:** each role with its driver, definition, resource name and the serial number the station file asks for (**Pinned serial number**). **Status** is **Mocked** for a role with `mock: true` in the station file, and **Ready** for every other role. It doesn't check that the instrument answers.
+- **Instruments:** each role with its driver, definition, resource name and the serial number the station file asks for (**Pinned serial number**). **Status** is **Mocked** for a role with `mock: true` in the station file, and empty for every other role. The page doesn't check that an instrument answers. To check the station, run `testerkit station check <name>`, with the name of its file without `.yaml`: it connects every role as a run does, without tests, and reports each one.
 - **Capabilities:** what the instruments can measure or source, from their definitions.
 - **Recent Runs:** up to 20 runs on this station, taken from the project's newest 100 runs, each with its unit, outcome, phase, project and start time.
 - **Versions:** every [version](versions.md) of the station file.

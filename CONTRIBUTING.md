@@ -89,11 +89,9 @@ Run Context          (session-wide)
 class Context:
     # Inputs: stored in this scope's `_params`
     def configure(key: str, value: Any, *, unit: str | None = None) -> None
-    def get_param(key: str, default=None) -> Any
 
     # Observations: stored in this scope's `_observations`
     def observe(key: str, value: Any, ...) -> None
-    def get_observation(key: str, default=None) -> Any
 
     # Change detection and previous-vector lookup for loops
     def changed(key: str) -> bool
@@ -104,21 +102,17 @@ class Context:
     def measure(name: str, value, limit=None, *, characteristic=None,
                 namespace=None, unit=None) -> Measurement
 
-    # Resolved limit by measurement name (needs a TestHarness; None without one)
-    def get_limit(name: str) -> Limit | None
-
     # Properties (parent-merged unless noted)
-    @property params -> dict[str, Any]
-    @property observations -> dict[str, Any]
-    @property configured_params -> dict[str, Any]   # configure() only, no sweep seeds
-    @property limits -> LimitsView                  # raw merged limits for the test
+    @property inputs -> Mapping[str, Any]          # read-only
+    @property outputs -> Mapping[str, Any]         # read-only
+    @property limits -> Mapping[str, Limit]         # the limit verify would use now
     @property characteristics -> tuple[str, ...]
-    @property run, station, part                    # active TestRun / StationDefinition / PartDefinition
+    @property run, station, fixture, part           # the run and what it uses
 ```
 
-At rest, `params` are written as the nested `inputs` list and `observations` as the nested `outputs` list (see [Data Models](#data-models)).
+At rest, `inputs` and `outputs` are written as nested lists of the same names (see [Data Models](#data-models)).
 
-**Parent chain lookup**: `context.get_param("temperature")` checks this scope's `_params`, then walks up the parent chain (vector, step, run) until it finds the key.
+**Parent chain lookup**: `context.inputs["temperature"]` checks this scope's `_params`, then walks up the parent chain (vector, step, run) until it finds the key.
 
 ### Vector vs Context
 
@@ -143,7 +137,7 @@ TestHarness(config=None, logger: RunScope | None = None, step_name="test",
 1. Expands `config["vectors"]` via `expand_vectors()` (see [Vector expansion](#adding-a-new-vector-expansion-mode)).
 2. Iterates vectors with `changed()` tracking (`run_vector`, `run_with_retry`, `run_all`, `step`).
 3. Retries at the vector level (`RetryConfig`).
-4. Resolves limits for `harness.measure()` and `Context.get_limit()` (`_resolve_limit`).
+4. Resolves limits for `harness.measure()` and `context.limits` (`_resolve_limit`).
 5. Applies per-vector mock config.
 6. Shows operator prompts (`prompt`).
 
@@ -162,7 +156,7 @@ The pytest plugin is the package `testerkit/pytest_plugin/`:
 
 The fixtures a test is most likely to name:
 
-- `context`: the current-vector `Context` (params, observations, change tracking)
+- `context`: the current-vector `Context` (inputs, outputs, change tracking)
 - `verify(name, value, limit=None, *, characteristic=None, namespace=None, unit=None)`: resolves a limit, records a measurement, raises `LimitFailure` on FAIL. Raises `MissingLimitError` when no limit resolves, unless the active profile sets `verify_requires_limit: false` (then it records with `Outcome.DONE`).
 - `measure(name, value, limit=None, characteristic=None, namespace=None, unit=None)`: records without judging (`Outcome.DONE`); never raises on a missing limit.
 - `part`: the session's `PartDefinition`, or `None` when no part is selected.
@@ -190,7 +184,7 @@ TestRun
         ├── name, description
         ├── outcome
         └── vectors: list[TestVector]
-                ├── index, params, observations
+                ├── index, inputs, outputs
                 │   (written at rest as nested `inputs` / `outputs`)
                 ├── retry, max_retries, outcome
                 └── measurements: list[Measurement]
@@ -302,16 +296,16 @@ Context created for vector
         │
         ├── parent = step context (or run context)
         ├── prev   = previous vector context (for changed())
-        └── harness = TestHarness (for get_limit(), may be None)
+        └── harness = TestHarness (for context.limits, may be None)
                 │
                 ▼
         sweep params → context._params
                 │
                 ▼
-        context.get_param("key") checks:
+        context.inputs["key"] checks:
         1. this context._params
         2. parent context._params (recursive)
-        3. returns default
+        3. otherwise KeyError (inputs.get returns a default)
 ```
 
 ---
@@ -325,7 +319,7 @@ Run-time state and execution.
 | File | Purpose |
 |------|---------|
 | `run_scope.py` | `RunScope` (run controller: steps, vectors, measurements, `finalize`), `RunContext`, limit chain |
-| `harness.py` | `TestHarness` + `Context` + `LimitsView` |
+| `harness.py` | `TestHarness` + `Context` |
 | `vectors.py` | `Vector` and `expand_vectors` (`product`, `zip`) |
 | `verify.py` | `verify` / `measure` implementations, `LimitFailure`, `MissingLimitError` |
 | `sidecar.py` | Sidecar loading (`<module>.yaml`), `merged_test_entry`, `resolve_limit` |
@@ -583,13 +577,13 @@ def test_characterize(measure, dmm):
 
 **Limit lookup with fallback**:
 ```python
-limit = context.get_limit("measurement_name")  # needs a TestHarness; None without one
+limit = context.limits.get("measurement_name")  # None without one
 if limit:
     ...  # use limit
 else:
     ...  # no limit configured
 ```
-In a pytest test, the `limits` fixture resolves only the merged marker / sidecar / profile limits — no part-spec fallback, so `limits["vout"]` raises `KeyError` where `verify` would still find a part-spec limit; `context.limits` returns the raw config entries unresolved.
+`context.limits` and the `limits` fixture are the same mapping: the limit `verify` would use right now, the part's included.
 
 **Per-test mock values** (sidecar `test_<name>.yaml`; `target` is `<fixture>.<attr>`, the rest is passed to `unittest.mock.patch.object`):
 ```yaml
@@ -617,7 +611,7 @@ limits:
 1. **Check vector expansion**: `expand_vectors(config["vectors"])` returns the `Vector` list; print `[v.params() for v in expand_vectors(config["vectors"])]`. For pytest sweeps, `pytest --collect-only -q` lists the generated cases.
 2. **Trace limit resolution**: add logging in `_resolve_measurement_limit` (`execution/run_scope.py`) and `resolve_limit` (`execution/sidecar.py`).
 3. **Mock behavior**: `as_mock(inst).mock_values` shows the configured values. Mocks do not record the calls made to them.
-4. **Context inheritance**: print `context.params` and `context.observations` (parent-merged) at each level.
+4. **Context inheritance**: print `context.inputs` and `context.outputs` (parent-merged) at each level.
 5. **What was written**: `testerkit show <run_id>` for a run; `testerkit_events` (MCP) or the Events page for the raw event log.
 
 ---

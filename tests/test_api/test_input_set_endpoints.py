@@ -264,7 +264,7 @@ def test_cell_key_filters_reach_both_surfaces(client: TestClient, one_set_cells:
     body = {
         **_cells_body(one_set_cells),
         "input_set_code": failed["input_set_code"],
-        "outcome": failed["measurement_outcome"],
+        "measurement_outcome": failed["measurement_outcome"],
         "limit_low": failed["limit_low"],
         "limit_high": failed["limit_high"],
         "limit_comparator": failed["limit_comparator"],
@@ -275,7 +275,7 @@ def test_cell_key_filters_reach_both_surfaces(client: TestClient, one_set_cells:
     assert _call_registered_tool("testerkit_input_set_values", body)["data"] == http
     # The cell with no upper limit: an explicit null is part of the limit set over HTTP; over
     # MCP the cell's non-null limits name it and the omitted one matches null.
-    no_upper = {**body, "outcome": "passed", "limit_low": 0.0, "limit_high": None}
+    no_upper = {**body, "measurement_outcome": "passed", "limit_low": 0.0, "limit_high": None}
     http = client.post("/api/metrics/input-set-values", json=no_upper).json()["data"]
     assert [r["measurement_value"] for r in http] == [1.1]
     assert _call_registered_tool("testerkit_input_set_values", no_upper)["data"] == http

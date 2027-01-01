@@ -1190,8 +1190,11 @@ def record_answer(
         answer = float(answer)
     if output:
         # The answer is marked by where it came from: an auto answer, or the operator.
+        reading = context._reading
         with captured_as(answered_by()):
             context.observe(name, answer, unit=config.unit, level=level)
+        # Saving the answer is no reading; a measurement made from it below is one (Y417).
+        context._reading = reading
     if config.limit is None:
         return
     try:

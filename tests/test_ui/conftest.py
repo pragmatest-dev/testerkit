@@ -81,6 +81,7 @@ def _no_past_readings(monkeypatch: pytest.MonkeyPatch) -> None:
     """The sequence editor reads past readings and listens for ended runs; a temporary
     project has none, and either would start a daemon."""
     monkeypatch.setattr(readings, "MeasurementsQuery", _NoPast)
+    monkeypatch.setattr(readings, "past_phases", list)
     monkeypatch.setattr(editor_readings, "watch_runs", lambda _refresh: None)
 
 

@@ -23,13 +23,13 @@ Release service ref and close Flight client.
 
 #### `RunsQuery.configuration_runs`
 
-`RunsQuery.configuration_runs(*, project: str, kind: str | None = None, definitions: tuple[str, ...] = ()) → list[ConfigurationRuns]`
+`RunsQuery.configuration_runs(*, project: str | None, kind: str | None = None, definitions: tuple[str, ...] = ()) → list[ConfigurationRuns]`
 
 The ended runs of one project, grouped by what they used and by unit.
 
 #### `RunsQuery.count`
 
-`RunsQuery.count(*, include_incomplete: bool = False, test_phase: str | list[str] | None = None, uut_part_number: str | list[str] | None = None, station_hostname: str | list[str] | None = None, uut_lot_number: str | list[str] | None = None, profile_id: str | list[str] | None = None, sequence_id: str | list[str] | None = None, outcome: str | list[str] | None = None, since: str | None = None, until: str | None = None) → int`
+`RunsQuery.count(*, include_incomplete: bool = False, test_phase: str | list[str] | None = None, uut_part_number: str | list[str] | None = None, station_hostname: str | list[str] | None = None, uut_lot_number: str | list[str] | None = None, profile_id: str | list[str] | None = None, sequence_id: str | list[str] | None = None, outcome: str | list[str] | None = None, since: str | None = None, until: str | None = None, uut_serial_number: str | list[str] | None = None, station_definition: str | list[str] | None = None) → int`
 
 Total number of runs matching the same filters as `list_recent`.
 
@@ -62,6 +62,12 @@ Return the run `run_id` names; `None` if there is none.
 `RunsQuery.index_built() → bool`
 
 Whether the runs index is built, without waiting for it.
+
+#### `RunsQuery.instruments`
+
+`RunsQuery.instruments(run_id: str) → list[InstrumentView]`
+
+The instruments run `run_id` recorded, one for each role.
 
 #### `RunsQuery.list_for_session`
 
@@ -327,7 +333,7 @@ Write an event to its session's log and push it to DuckDB.
 
 #### `EventStore.events`
 
-`EventStore.events(*, session_id: UUID | None = None, run_id: UUID | None = None, event_type: str | None = None, role: str | None = None, since: datetime | None = None, until: str | None = None, until_event_number: int | None = None, limit: int | None = None, run_id_prefix: str | None = None, session_id_prefix: str | None = None, flush: bool = True) → list[dict]`
+`EventStore.events(*, session_id: UUID | None = None, run_id: UUID | None = None, event_type: str | None = None, role: str | None = None, since: datetime | str | None = None, until: str | None = None, until_event_number: int | None = None, limit: int | None = None, run_id_prefix: str | None = None, session_id_prefix: str | None = None, flush: bool = True) → list[dict]`
 
 Query events from the DuckDB index via Flight.
 
@@ -375,7 +381,7 @@ Have the events service read the event files at *paths* into its index now.
 
 #### `EventStore.on_event`
 
-`EventStore.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, role: str | None = None, session_id: UUID | None = None, run_id: UUID | None = None, since: datetime | None = None, replay: str = 'matching') → Callable[[], None]`
+`EventStore.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, role: str | None = None, session_id: UUID | None = None, run_id: UUID | None = None, since: datetime | str | None = None, replay: str = 'matching') → Callable[[], None]`
 
 Catch-up subscription.
 
@@ -387,7 +393,7 @@ The `prompt.opened` events of the questions open now, from ONE query.
 
 #### `EventStore.sessions`
 
-`EventStore.sessions(*, session_id: UUID | None = None, since: datetime | None = None, limit: int | None = None) → list[dict]`
+`EventStore.sessions(*, session_id: UUID | None = None, since: datetime | str | None = None, limit: int | None = None) → list[dict]`
 
 List known sessions with metadata from SessionStarted events.
 

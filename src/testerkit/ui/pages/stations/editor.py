@@ -300,7 +300,7 @@ class StationEditorPage(EditorPage):
     def _role_panel(self, role: str) -> None:
         bodies = self.show(
             role,
-            [("set", "Settings"), ("mock", "Simulated readings"), ("used", "Used by")],
+            [("set", "Settings"), ("mock", "Mock readings"), ("used", "Used by")],
             "station",
             lambda text: self._rename_role(role, text),
         )
@@ -397,7 +397,7 @@ class StationEditorPage(EditorPage):
         use = editor.segmented(
             "Use it",
             "sim" if config.get("mock") else "real",
-            {"real": "For real", "sim": "Always simulated"},
+            {"real": "For real", "sim": "Always mocked"},
             lambda v: self.apply(lambda ed: ed.simulate(role, v == "sim")),
         )
 
@@ -427,7 +427,7 @@ class StationEditorPage(EditorPage):
                     ui.menu_item(serial, lambda s=serial: self._set_role(role, "serial_number", s))
 
     def _readings(self, role: str) -> None:
-        why("What it answers when a run is simulated.")
+        why("What it answers when it is mocked.")
         rows: list[tuple[Field, Field, Field]] = []
         stated = data.readings(self._config(role))
         for reading in stated:

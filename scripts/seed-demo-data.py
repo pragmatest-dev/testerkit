@@ -280,15 +280,15 @@ def _emit_run(
 
     # Step 1: input voltage check (rarely fails, validates power delivery)
     with run.step("check_vin", "Verify input supply within range") as step:
-        step.measure("vin", vals["vin"], unit="V", low=4.75, high=5.25)
+        step.verify("vin", vals["vin"], unit="V", low=4.75, high=5.25)
 
     # Step 2: output rail measurement (primary, most failures here)
     with run.step("test_rail_within_spec", "Output rail within spec") as step:
-        step.measure("rail_3v3", vals["rail_3v3"], unit="V", low=v_low, high=v_high)
+        step.verify("rail_3v3", vals["rail_3v3"], unit="V", low=v_low, high=v_high)
 
     # Step 3: idle current check (secondary failure source)
     with run.step("test_idle_current", "Idle current within spec") as step:
-        step.measure("idle_current", vals["idle_current"], unit="A", low=i_low, high=i_high)
+        step.verify("idle_current", vals["idle_current"], unit="A", low=i_low, high=i_high)
 
     # Roll the run outcome up from each step's OUTCOME. step.outcome already
     # folds in the step's own step-scope measurements (and any vectors);

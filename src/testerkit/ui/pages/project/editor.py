@@ -277,7 +277,7 @@ class ProjectEditorPage(EditorPage):
                     mock = editor.segmented(
                         "Instruments",
                         "",
-                        {"real": "Real", "simulated": "Simulated"},
+                        {"real": "Real", "simulated": "Mock"},
                         lambda v: self._value(("mock_instruments",), v == "simulated"),
                         bare=True,
                     )

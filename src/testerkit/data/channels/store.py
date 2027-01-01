@@ -7,7 +7,8 @@ Supports live in-process subscriptions via on_channel().
 
 from __future__ import annotations
 
-import itertools
+import logging
+import numbers
 import socket
 import threading
 import weakref
@@ -27,6 +28,7 @@ import pyarrow.flight as flight
 import pyarrow.ipc as ipc
 
 from testerkit.config_errors import warn
+from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
 from testerkit.data._ipc_writer import BufferedIPCWriter
 from testerkit.data._push_relay import PushRelay
 from testerkit.data.channels import flight_manager
@@ -59,13 +61,16 @@ from testerkit.data.channels.models import (
     stream_key,
 )
 from testerkit.data.channels.window import m4_table
+from testerkit.data.data_dir import channels_folder
 from testerkit.data.events import ChannelCheckpointed, ChannelEnded, ChannelStarted
 from testerkit.data.models import Waveform
-from testerkit.data.ref import classify_value, stream_uri
+from testerkit.data.ref import classify_value, parse_channel_uri, stream_uri
 from testerkit.env_vars import read_yes_or_no
 from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.models.data_options import ChannelOptions
 from testerkit.utils.renamed_keywords import renamed_keywords
+
+logger = logging.getLogger(__name__)
 
 _WRITE_ERRORS = (OSError, pa.ArrowException)  # type: ignore[attr-defined]
 _OLD_WRITE_KEYWORDS = {
@@ -295,7 +300,7 @@ class ChannelStore:
         # (containing ``runs/``, ``channels/``, ``events/`` …); the
         # store owns its ``channels/`` subdir. Mirrors RunStore /
         # StepsQuery / MeasurementsQuery / EventStore.
-        self._channels_dir = data_dir / "channels"
+        self._channels_dir = channels_folder(data_dir)
         self._session_id = session_id
         # The store runs in the producer process, so its own host IS the channel's
         # host — resolve it here rather than depending on a station config (which
@@ -322,7 +327,12 @@ class ChannelStore:
         # one counter per stream mirrors EventStore's per-writer event_offset;
         # next() on itertools.count is atomic under the GIL, so concurrent writes
         # to one stream get distinct values.
-        self._channel_seq: dict[StreamKey, itertools.count] = {}
+        # The offset of each stream's next sample.
+        self._channel_seq: dict[StreamKey, int] = {}
+        # Samples that an open ``channels.stream`` sink still holds: they have no offset yet.
+        self._waiting: dict[StreamKey, int] = {}
+        # Guards the two counts above. Nothing else is called while it is held.
+        self._offsets_lock = threading.Lock()
         self._write_locks: dict[StreamKey, threading.RLock] = {}
         self._subscribers: dict[str, list[Callable[[ChannelSample], None]]] = {}
         self._global_subscribers: list[Callable[[ChannelSample], None]] = []
@@ -794,6 +804,53 @@ class ChannelStore:
         Raises:
             TypeError: ``resource`` was passed (use ``instrument_resource_name``).
         """
+        return self._write_many(
+            channel_id,
+            samples,
+            unit=unit,
+            sample_interval_seconds=sample_interval_seconds,
+            driver_method=driver_method,
+            instrument_role=instrument_role,
+            instrument_resource_name=instrument_resource_name,
+            attributes=attributes,
+            run_id=run_id,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
+        )
+
+    def write_waiting(self, key: StreamKey, samples: Sequence[Any], run_id: UUID | None) -> None:
+        """Write what a sink held for the stream *key*, counted with :meth:`add_waiting`."""
+        waiting = [len(samples)]
+        try:
+            self._write_many(
+                key.channel_id,
+                samples,
+                run_id=run_id,
+                instrument_role=key.instrument_role,
+                instrument_channel=key.instrument_channel,
+                uut_pin=key.uut_pin,
+                waiting=waiting,
+            )
+        finally:
+            if waiting[0]:  # refused: these samples get no offset
+                self.add_waiting(key, -waiting[0])
+
+    def _write_many(  # noqa: PLR0913
+        self,
+        channel_id: str,
+        samples: Sequence[Any],
+        *,
+        unit: str | None = None,
+        sample_interval_seconds: float | None = None,
+        driver_method: str = "",
+        instrument_role: str = "",
+        instrument_resource_name: str = "",
+        attributes: dict[str, Any] | None = None,
+        run_id: UUID | None = None,
+        instrument_channel: str = "",
+        uut_pin: str = "",
+        waiting: list[int] | None = None,
+    ) -> str:
         if not samples:
             return stream_uri(
                 stream_key(
@@ -823,6 +880,7 @@ class ChannelStore:
             channel_id,
             values=values,
             sampled_ats=sampled_ats,
+            waiting=waiting,
             driver_method=driver_method,
             unit=unit,
             sample_interval_seconds=sample_interval_seconds,
@@ -853,6 +911,7 @@ class ChannelStore:
         run_id: UUID | None = None,
         instrument_channel: str = "",
         uut_pin: str = "",
+        waiting: list[int] | None = None,
     ) -> str:
         """Append a block of 1+ samples to the durable segment, then best-effort
         publish — the ONE body behind ``write`` / ``write_many`` / the stream sink.
@@ -941,7 +1000,7 @@ class ChannelStore:
                     uut_pin=uut_pin,
                 )
                 writer = self._ensure_writer(key, schema, value_type)
-                offsets = self._take_offsets(key, n)
+                offsets = self._take_offsets(key, n, waiting)
                 received = pa.array([now] * n, type=pa.timestamp("us", tz="UTC"))
                 sampled_col = pa.array(sampled, type=pa.timestamp("us", tz="UTC"))
                 # Durable segment FIRST — typed columns, one pa.array each.
@@ -1051,7 +1110,7 @@ class ChannelStore:
                     schema = self._schema_for(writer, value_type)
                 else:
                     prototype = {name: _prototype(c) for name, c in columns.items()}
-                    if "sample_interval_seconds" in prototype:
+                    if value_type != "dict" and "sample_interval_seconds" in prototype:
                         prototype["sample_interval_seconds"] = 0.0
                     schema = (
                         _with_record_fields(writer.schema, prototype)
@@ -1092,7 +1151,7 @@ class ChannelStore:
                 uut_pin=uut_pin,
             )
             writer = self._ensure_writer(key, schema, value_type)
-            offsets = self._take_offsets(key, n)
+            offsets = self._take_offsets(key, n, waiting)
             for row, offset in zip(rows, offsets, strict=True):
                 row["sample_offset"] = offset
             for sample, offset in zip(samples, offsets, strict=True):
@@ -1152,15 +1211,44 @@ class ChannelStore:
             return _with_float_value(writer.schema)
         return writer.schema
 
-    def _take_offsets(self, key: StreamKey, n: int) -> list[int]:
+    def _take_offsets(self, key: StreamKey, n: int, waiting: list[int] | None = None) -> list[int]:
         """One contiguous block of ``n`` sample offsets for the stream ``key``.
 
         Taken only after every check that can refuse the write (identity,
         type, writer), so a refused write never leaves a hole in the
-        channel's offsets. next() is atomic, single producer thread.
+        channel's offsets. Called with the stream's write lock held. *waiting*
+        counts the samples of a sink, which stop waiting here.
         """
-        counter = self._channel_seq.setdefault(key, itertools.count())
-        return list(itertools.islice(counter, n))
+        with self._offsets_lock:
+            first = self._channel_seq.get(key, 0)
+            self._channel_seq[key] = first + n
+            if waiting:
+                self._waiting[key] -= waiting[0]
+                waiting[0] = 0
+        return list(range(first, first + n))
+
+    def add_waiting(self, key: StreamKey, n: int) -> None:
+        """Count *n* samples that a sink holds for the stream *key* in :meth:`next_offsets`."""
+        with self._offsets_lock:
+            self._waiting[key] = self._waiting.get(key, 0) + n
+
+    def next_offsets(self) -> dict[StreamKey, int]:
+        """The offset that the next sample of each stream will get, counting the samples
+        that an open sink has not written yet."""
+        with self._offsets_lock:
+            offsets = dict(self._channel_seq)
+            for key, waiting in self._waiting.items():
+                offsets[key] = offsets.get(key, 0) + waiting
+        return offsets
+
+    def stream_of(self, uri: str) -> StreamKey | None:
+        """The stream of this store that *uri* links to, or ``None``: another session's
+        link, or a name this store did not write."""
+        ticket = parse_channel_uri(uri)
+        for key in self.next_offsets():
+            if stream_uri(key, str(self._session_id), ticket.sample_offset) == uri:
+                return key
+        return None
 
     def _publish(
         self,
@@ -1208,12 +1296,11 @@ class ChannelStore:
         array.
         """
         # Legacy waveform tuple: ([items], dt)
-        if isinstance(value, (list, tuple)) and len(value) >= 1:
-            first = value[0]
-            if isinstance(first, (list, tuple)):
-                items = list(first)
-                dt = float(value[1]) if len(value) > 1 else 0.0
-                return {"value": items, "sample_interval_seconds": dt}
+        # Any other list of lists is the data itself.
+        if isinstance(value, (list, tuple)) and len(value) == 2:
+            first, dt = value
+            if isinstance(first, (list, tuple)) and isinstance(dt, numbers.Real):
+                return {"value": list(first), "sample_interval_seconds": float(dt)}
 
         # numpy array → list
         tolist = getattr(value, "tolist", None)
@@ -1258,14 +1345,10 @@ class ChannelStore:
 
         if isinstance(normalized, dict):
             row: dict = {**common, **normalized}
-            # A normalized dict with a ``value`` list is an array
-            # write (the result of ``_normalize_value`` folding an
-            # array / tuple / numpy ndarray into ``{value,
-            # sample_interval_seconds}``). Tag it with the typed array form
-            # (build item 14: ``"list[<leaf>]"``); ``"dict"`` is kept
-            # for arbitrary structured records (the dict shape).
+            # Only arrays that we normalized into a dict carry waveform metadata.
+            # In a record supplied by the caller, even these two names are fields.
             payload = normalized.get("value")
-            if isinstance(payload, list) and "sample_interval_seconds" in normalized:
+            if not isinstance(value, dict) and isinstance(payload, list):
                 value_type = _value_type_for(payload)
                 # The live sample carries the list and its spacing apart, as a query
                 # reads them back.
@@ -1423,6 +1506,7 @@ class ChannelStore:
         last_n: int | None = None,
         max_points: int | None = None,
         sample_offset: int | None = None,
+        sample_count: int | None = None,
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
         kind: str | None = None,
@@ -1446,6 +1530,8 @@ class ChannelStore:
                 matching stream (used by materialization to follow a single-sample
                 link, in-process and through the service client). NOT exposed on the
                 public ``channels.query`` verb.
+            sample_count: With ``sample_offset``, that many rows from it on (a link that
+                covers what a test recorded).
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`. Several matching streams are merged in
                 time order.
@@ -1464,6 +1550,7 @@ class ChannelStore:
                 last_n=last_n,
                 max_points=max_points,
                 sample_offset=sample_offset,
+                sample_count=sample_count,
                 wiring=wiring,
                 keep_wiring=keep_wiring,
                 kind=chosen,
@@ -1549,8 +1636,11 @@ class ChannelStore:
         # Pin to a single sample_offset (internal ticket follow). sample_offset is
         # per-sample within (session, stream); the wiring and session filters above scoped it.
         if sample_offset is not None and "sample_offset" in result.column_names:
+            wanted = range(
+                sample_offset, sample_offset + (1 if sample_count is None else sample_count)
+            )
             result = result.filter(
-                [o == sample_offset for o in result.column("sample_offset").to_pylist()]
+                [o in wanted for o in result.column("sample_offset").to_pylist()]
             )
 
         # Limit to last N
@@ -1637,11 +1727,17 @@ class ChannelStore:
         On ``close()``, the ref is released.  The daemon exits after an
         idle timeout once all refs are gone.
         """
-        location = flight_manager.acquire(
-            self._channels_dir,
-            self._flight_host,
-            self._flight_port,
-        )
+        try:
+            location = flight_manager.acquire(
+                self._channels_dir,
+                self._flight_host,
+                self._flight_port,
+            )
+        except TesterKitUpdatedError as exc:
+            # A run that is going keeps saving its samples: they are in the segment files.
+            # Logged, not a warning: a project with ``filterwarnings = error`` keeps its run.
+            logger.warning("Live channels are off. %s", exc)
+            return
         self._flight_location = location
 
     def _flight_release(self) -> None:
@@ -1685,7 +1781,7 @@ class ChannelStore:
             # the sample immediately — the stream stays open, not closed.
             writer.write_batch(batch)
         except (OSError, RuntimeError, pa.ArrowException) as exc:
-            warn(f"Channel Flight push failed (non-fatal): {exc}", stacklevel=2)
+            logger.warning("Channel Flight push failed (non-fatal): %s", exc)
             self._reset_flight()
 
     def _push_flush(self, key: StreamKey, items: list[tuple[str, pa.RecordBatch]]) -> None:

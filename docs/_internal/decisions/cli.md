@@ -9,3 +9,7 @@ only the MCP server had it, and a person had no way to it at all.
 `testerkit.yaml` and the definition folders, also over MCP and HTTP. YAML files elsewhere, such as in
 `.venv` or `old/`, are checked only when their path is given. *Why (owner):* it checks that TesterKit
 could work with the project; to check anything else you "have to go out of your way".
+
+**Y442 – `testerkit data index prune` is `testerkit data index clean`, and the old name is an error that says
+so (2026-12-31).** `prune` means only deleting data; `testerkit data prune` stays as it is, without a
+question, because it runs on schedules. *Why:* leaving out the word `index` deleted runs.

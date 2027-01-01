@@ -53,17 +53,13 @@ def _safe_str(value: Any) -> str | None:
 
 def _pack_io_maps(
     inputs: dict[str, Any], outputs: dict[str, Any]
-) -> tuple[dict[str, str | None], dict[str, str | None]]:
-    """Render inputs/outputs IO dicts into two unprefixed VARCHAR maps.
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The live rows' two maps of name to value, copied from the accumulator's own.
 
-    Replaces the old merged, ``in_``/``out_``-prefixed ``dynamic_attrs`` MAP
-    (projection-normalization, 0.3.1) — the dict IS the role, so no prefix is
-    needed to tell them apart.
+    The dict is the role, so no prefix is needed to tell them apart. The values are typed
+    when the rows are written (``_runs_duckdb_daemon.insert_live_rows``).
     """
-    return (
-        {k: _safe_str(v) for k, v in inputs.items()},
-        {k: _safe_str(v) for k, v in outputs.items()},
-    )
+    return dict(inputs), dict(outputs)
 
 
 def worst_outcome(raws: Iterable[str], fallback: str | None) -> str | None:
@@ -177,17 +173,21 @@ def _empty_instrument_entry(role: str) -> dict[str, Any]:
 def fold_instrument_events(events: Iterable[InstrumentConnected]) -> list[dict[str, Any]]:
     """One ``instruments`` entry per role, folded from InstrumentConnected events.
 
-    Each text field takes its latest non-empty value; ``mocked`` and ``connected``
-    take the latest event's value.
+    Each text field takes its latest non-empty value; ``connected`` takes the latest
+    event's value, and so does ``mocked``, except that a role once connected as a mock stays
+    one: readings of the run may have come from it.
     """
     by_role: dict[str, dict[str, Any]] = {}
+    used_as_mock: set[str] = set()
     for inst in events:
         entry = by_role.setdefault(inst.role, _empty_instrument_entry(inst.role))
         for field in _INSTRUMENT_EVENT_TEXT_FIELDS:
             value = getattr(inst, field)
             if value is not None and value != "":
                 entry[field] = value
-        entry["mocked"] = inst.mocked
+        if inst.mocked and inst.connected:
+            used_as_mock.add(inst.role)
+        entry["mocked"] = inst.mocked or inst.role in used_as_mock
         entry["connected"] = inst.connected
     return list(by_role.values())
 
@@ -772,11 +772,7 @@ class EventAccumulator:
         return None
 
     def _build_instrument_records(self) -> list[dict[str, Any]]:
-        """One entry per role, folded from the cached InstrumentConnected events.
-
-        Each field takes its latest non-empty value; ``mocked`` and ``connected``
-        take the latest event's value.
-        """
+        """One entry per role, folded from the cached InstrumentConnected events."""
         return fold_instrument_events(self._instruments)
 
     def _reserved_instrument_lookups(

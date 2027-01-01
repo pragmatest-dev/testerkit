@@ -6,6 +6,7 @@ from typing import Any
 
 from nicegui import run, ui
 
+from testerkit.analysis.measurements_query import ATTEMPT_OUTCOMES
 from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
@@ -13,17 +14,23 @@ from testerkit.data.data_dir import display_data_dir, resolve_data_dir
 from testerkit.data.refused_runs import TryAddingAgainResult
 from testerkit.execution.phase_policy import phase_label
 from testerkit.ui.shared.components import (
+    TableSort,
     attach_status_chip,
     data_table,
     display_status,
     format_datetime,
+    format_percent,
     page_header,
     page_layout,
+    push_url_state,
     render_definition_error,
     render_no_data_card,
+    sort_from_url,
+    sort_url_params,
     stat_card,
     status_chip_classes,
     subscribe_with_refresh,
+    table_sort,
 )
 from testerkit.ui.shared.layout import create_layout, get_prompt_counts_by_run
 from testerkit.ui.shared.services import (
@@ -38,10 +45,24 @@ from testerkit.ui.shared.services import (
 logger = logging.getLogger(__name__)
 
 _DEFAULT_RPP = 50
+# The columns that sort, each with its name in the query. Steps is counted for the page's own
+# rows, so it cannot order the whole list.
+_SORT_KEYS = {
+    "outcome": "outcome",
+    "serial": "uut_serial_number",
+    "part_number": "uut_part_number",
+    "station": "station_label",
+    "hostname": "station_hostname",
+    "project": "project_name",
+    "phase": "test_phase",
+    "started": "started_at",
+    "measurements": "num_measurements",
+    "ended": "ended_at",
+}
 
 
 @ui.page("/results")
-async def results_page() -> None:
+async def results_page(sort: str = "", dir: str = "") -> None:  # noqa: A002 — the URL's name
     """Results listing — every run-level column the detail page shows."""
     create_layout("Test Results")
 
@@ -103,27 +124,38 @@ async def results_page() -> None:
             state["refused"] = await run.io_bound(get_refused_runs)
             await refresh()
 
-        def _fetch_page(page: int, rpp: int) -> tuple[list[dict[str, Any]], int]:
+        def _fetch_page(
+            page: int, rpp: int, sort: TableSort | None
+        ) -> tuple[list[dict[str, Any]], int]:
             per_page = rpp if rpp > 0 else _DEFAULT_RPP
             offset = (page - 1) * per_page
-            rows = get_recent_runs(limit=per_page, offset=offset, include_incomplete=True)
+            rows = get_recent_runs(
+                limit=per_page,
+                offset=offset,
+                include_incomplete=True,
+                sort=(_SORT_KEYS[sort[0]], sort[1]) if sort else None,
+            )
             total = count_recent_runs(include_incomplete=True)
             prompts = get_prompt_counts_by_run()
             steps = step_counts([r.run_id for r in rows if r.run_id])
             return [_row_for_run(r, prompts, steps) for r in rows], total
 
+        def _asked(table: ui.table | None) -> tuple[int, int, TableSort | None]:
+            """The page, rows per page and sort the viewer is looking at."""
+            if table is None:
+                return 1, _DEFAULT_RPP, sort_from_url(sort, dir, _SORT_KEYS)
+            page = int(table.pagination.get("page", 1) or 1)
+            rpp = int(table.pagination.get("rowsPerPage", _DEFAULT_RPP) or _DEFAULT_RPP)
+            return page, rpp, table_sort(table)
+
         async def refresh() -> None:
             table = state["table"]
             try:
-                if table is not None:
-                    page = int(table.pagination.get("page", 1) or 1)
-                    rpp = int(table.pagination.get("rowsPerPage", _DEFAULT_RPP) or _DEFAULT_RPP)
-                else:
-                    page, rpp = 1, _DEFAULT_RPP
+                page, rpp, order = _asked(table)
                 # Run the blocking Flight queries off the event loop so
                 # the page handler stays responsive (otherwise NiceGUI's
                 # WebSocket heartbeat times out at 3s).
-                new_rows, total = await run.io_bound(_fetch_page, page, rpp)
+                new_rows, total = await run.io_bound(_fetch_page, page, rpp, order)
                 if state["notice"] is None:
                     state["notice"] = await run.io_bound(_fetch_notice)
                 notice = state["notice"]
@@ -135,6 +167,10 @@ async def results_page() -> None:
                 return
             except (OSError, ValueError) as exc:
                 logger.warning("Failed to load results (keeping current view): %s", exc)
+                return
+
+            if table is not None and _asked(table) != (page, rpp, order):
+                await refresh()  # clicked during the query: these rows are of the old view
                 return
 
             if not new_rows:
@@ -167,7 +203,7 @@ async def results_page() -> None:
 
             if table is None:
                 with table_holder:
-                    state["table"] = _build_table(new_rows, total, _fetch_page)
+                    state["table"] = _build_table(new_rows, total, _fetch_page, order)
                 return
 
             table.pagination.update({"rowsNumber": total})
@@ -231,7 +267,7 @@ def _refused_rows(refused: list[RefusedRun]) -> list[dict[str, Any]]:
         {
             "key": r.file or f"{r.run_id}",
             "serial": r.uut_serial_number or "",
-            "project": r.project_name or "",
+            "project": r.project_name or "—",
             "station": r.station_name or "",
             "started": format_datetime(r.started_at) if r.started_at else "",
             "reason": r.reason_label,
@@ -304,14 +340,16 @@ def _render_stats(slot: ui.column, runs: list, total: int) -> None:
     passed = sum(1 for r in runs if r.get("outcome") == "Passed")
     failed = sum(1 for r in runs if r.get("outcome") == "Failed")
     errored = sum(1 for r in runs if r.get("outcome") == "Errored")
-    page_n = len(runs)
-    pass_rate = int(passed / page_n * 100) if page_n else 0
-    last_started = next((r["started"] for r in runs if r.get("started")), None)
+    attempts = sum(1 for r in runs if str(r.get("outcome")).lower() in ATTEMPT_OUTCOMES)
+    pass_rate = format_percent(passed, attempts)
+    # The newest by time: the page may be sorted by another column.
+    newest = max(runs, key=lambda r: r.get("started_ts", ""), default={})
+    last_started = newest.get("started")
 
     with slot, ui.card().classes("w-full"), ui.card_section().classes("py-2"):
         with ui.row().classes("gap-x-10 gap-y-1 items-center"):
             stat_card(str(total), "Total Runs")
-            stat_card(f"{pass_rate}%", "Pass Rate (page)")
+            stat_card(pass_rate, "Pass Rate (page)")
             stat_card(str(passed), "Passed", "text-pass")
             stat_card(str(failed), "Failed", "text-fail")
             stat_card(str(errored), "Errored", "text-warn")
@@ -336,9 +374,10 @@ def _row_for_run(
         "part_number": r.uut_part_number or "",
         "station": r.station_label,
         "hostname": r.station_hostname or "",
-        "project": r.project_name or "",
+        "project": r.project_name or "—",
         "phase": phase_label(r.test_phase, r.run_rehearsal),
         "started": format_datetime(r.started_at),
+        "started_ts": r.started_at.isoformat() if r.started_at else "",
         "ended": format_datetime(r.ended_at),
         "steps": steps_by_run.get(run_id, 0),
         "measurements": r.total_measurements,
@@ -353,33 +392,33 @@ def _build_table(
     rows: list[dict[str, Any]],
     total: int,
     fetch_page: Any,
+    sort: TableSort | None = None,
 ) -> ui.table:
-    sortable = {"sortable": True}
-    columns = [
-        {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center", **sortable},
-        {"name": "serial", "label": "Serial", "field": "serial", "align": "left", **sortable},
+    columns: list[dict[str, Any]] = [
+        {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
+        {"name": "serial", "label": "Serial", "field": "serial", "align": "left"},
         {
             "name": "part_number",
             "label": "Part Number",
             "field": "part_number",
             "align": "left",
-            **sortable,
         },
-        {"name": "station", "label": "Station", "field": "station", "align": "left", **sortable},
-        {"name": "hostname", "label": "Hostname", "field": "hostname", "align": "left", **sortable},
-        {"name": "project", "label": "Project", "field": "project", "align": "left", **sortable},
-        {"name": "phase", "label": "Phase", "field": "phase", "align": "left", **sortable},
-        {"name": "started", "label": "Started", "field": "started", "align": "left", **sortable},
-        {"name": "steps", "label": "Steps", "field": "steps", "align": "right", **sortable},
+        {"name": "station", "label": "Station", "field": "station", "align": "left"},
+        {"name": "hostname", "label": "Hostname", "field": "hostname", "align": "left"},
+        {"name": "project", "label": "Project", "field": "project", "align": "left"},
+        {"name": "phase", "label": "Phase", "field": "phase", "align": "left"},
+        {"name": "started", "label": "Started", "field": "started", "align": "left"},
+        {"name": "steps", "label": "Steps", "field": "steps", "align": "right"},
         {
             "name": "measurements",
             "label": "Meas",
             "field": "measurements",
             "align": "right",
-            **sortable,
         },
         {"name": "ended", "label": "Ended", "field": "ended", "align": "left"},
     ]
+    for column in columns:
+        column["sortable"] = column["name"] in _SORT_KEYS
     table = data_table(
         columns=columns,
         rows=rows,
@@ -388,6 +427,8 @@ def _build_table(
         time_columns=["started", "ended"],
         total_rows=total,
         fetch_page=fetch_page,
+        sort=sort,
+        on_sort=lambda s: push_url_state("/results", sort_url_params(s)),
     )
     attach_status_chip(table, "outcome", with_prompt_badge=True)
     return table

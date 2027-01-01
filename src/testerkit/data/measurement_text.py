@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from testerkit.data._json_numbers import nested_text
 from testerkit.data.step_names import target_file
 
 # How a measurement's limit reads, by comparator. Any other (or none) is an inclusive range.
@@ -24,10 +25,27 @@ _LIMIT_TEXT = {
 }
 
 
+def mock_roles(instruments: Sequence[Mapping[str, Any]]) -> tuple[list[str], frozenset[str]]:
+    """The mocks the run used, from its instrument records: all of them, and the ones to name
+    again at a measurement. A role the run only declares, and never connected, is left out.
+    When every instrument the run used is a mock, naming them once for the run is enough."""
+    used = [i for i in instruments if i.get("connected")]
+    mocks = sorted({str(i["role"]) for i in used if i.get("mocked")})
+    every = all(i.get("mocked") for i in used)
+    return mocks, frozenset() if every else frozenset(mocks)
+
+
+def mock_note(role: str | None, named: frozenset[str]) -> str:
+    """``(mock: dmm)`` for a measurement whose instrument is one of the *named* mocks."""
+    return f"(mock: {role})" if role in named else ""
+
+
 def number_text(value: Any) -> str:
     """A reading or bound without floating-point tails (0.198, not 0.19799999999999998)."""
     if isinstance(value, float):
         return f"{value:.9g}"
+    if isinstance(value, list | dict):
+        return nested_text(value)
     return "—" if value is None else str(value)
 
 
@@ -68,10 +86,11 @@ def limit_text(
 def conditions_text(inputs: Mapping[str, Any]) -> str:
     """The input values a measurement was taken at (``load_current=0.15``), by name: a store
     gives them back in no fixed order. Stored files and channel recordings are left out."""
+    texts = ((name, value, number_text(value)) for name, value in sorted(inputs.items()))
     return ", ".join(
-        f"{name}={number_text(value)}"
-        for name, value in sorted(inputs.items())
-        if not (isinstance(value, str) and "://" in value)
+        f"{name}={text}"
+        for name, value, text in texts
+        if not (isinstance(value, str | list | dict) and "://" in text)
     )
 
 

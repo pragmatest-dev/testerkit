@@ -11,9 +11,10 @@ same Flight client, different storage shape.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -28,15 +29,26 @@ from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND, RefusalReason
 from testerkit.data._sql_helpers import (
     multi_filter_clauses,
+    older_than,
     phase_clauses,
     sequence_expr,
     sql_escape,
 )
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.backends._event_accumulator import fold_instrument_events
+from testerkit.data.data_dir import resolve_data_dir, runs_folder
+from testerkit.data.event_store import EventStore
+from testerkit.data.events import InstrumentConnected
+from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import ensure_utc
+from testerkit.data.page_cursor import CursorKey
 from testerkit.data.read_models import station_day_expr
 from testerkit.data.run_ids import in_run
 from testerkit.utils.renamed_keywords import renamed_keywords
+
+if TYPE_CHECKING:
+    from testerkit.api.schemas import InstrumentView
+
+logger = logging.getLogger(__name__)
 
 # Operator-facing group-by dimensions only — internal IDs like
 # ``station_definition`` / ``part_definition`` are not exposed.
@@ -97,6 +109,49 @@ def usage_stats_sql(by: str) -> str:
     """
 
 
+# What a list of runs can be sorted by: a name, and the value the list shows for it. The page
+# gives a name from here, never SQL. An empty value comes last in both directions.
+RUN_SORTS: dict[str, str] = {
+    # as ``display_status`` words it
+    "outcome": (
+        "CASE WHEN started_at IS NOT NULL AND ended_at IS NULL"
+        " AND outcome IS DISTINCT FROM 'aborted' THEN 'running'"
+        " ELSE COALESCE(NULLIF(outcome, ''), 'waiting') END"
+    ),
+    "uut_serial_number": "lower(NULLIF(uut_serial_number, ''))",
+    "uut_part_number": "lower(NULLIF(uut_part_number, ''))",
+    # as ``station_label`` words it
+    "station_label": (
+        "lower(NULLIF(concat_ws(' · ', COALESCE(NULLIF(station_name, ''),"
+        " NULLIF(station_definition, ''), NULLIF(station_hostname, '')),"
+        " NULLIF(station_serial_number, '')), ''))"
+    ),
+    "station_hostname": "lower(NULLIF(station_hostname, ''))",
+    "project_name": "lower(NULLIF(project_name, ''))",
+    # as ``phase_label`` words it
+    "test_phase": (
+        "lower(CASE WHEN run_rehearsal AND test_phase <> ''"
+        " THEN 'Rehearsal of ' || test_phase ELSE NULLIF(test_phase, '') END)"
+    ),
+    "started_at": "started_at",
+    "ended_at": "ended_at",
+    "num_measurements": "COALESCE(num_measurements, 0)",
+}
+_NEWEST_FIRST = "started_at DESC NULLS LAST, run_id DESC"
+
+
+def _run_order(sort: tuple[str, bool] | None) -> str:
+    """``ORDER BY`` for *sort*, a :data:`RUN_SORTS` name and whether descending; ties, and no
+    sort, are newest first."""
+    if sort is None:
+        return _NEWEST_FIRST
+    name, descending = sort
+    if name not in RUN_SORTS:
+        raise ValueError(f"cannot sort runs by {name!r}; use one of {sorted(RUN_SORTS)}")
+    direction = "DESC" if descending else "ASC"
+    return f"{RUN_SORTS[name]} {direction} NULLS LAST, {_NEWEST_FIRST}"
+
+
 class RunRow(BaseModel):
     """One row from the ``runs`` table — denormalized run-level summary.
 
@@ -122,8 +177,8 @@ class RunRow(BaseModel):
         default=None,
         description=(
             "Where the serial number and part number came from: `reported` by the unit, "
-            "`entered` by a person or `config`; in a run that an AI agent started, a number that "
-            "the agent sent is `agent` or `agent_relayed` instead of `entered`."
+            "`operator` (a person), `agent_relayed` or `agent` (an AI agent), or `config` "
+            "(the part file or a CI job). Runs saved by 0.7 say `entered` for a given number."
         ),
     )
     station_definition: str | None = Field(
@@ -422,6 +477,25 @@ def _run_window(since: str | None, until: str | None) -> list[str]:
     return window_clauses(since, until, day_expr=station_day, started_expr="started_at")
 
 
+def _run_clauses(
+    *,
+    include_incomplete: bool,
+    without_part: bool,
+    columns: dict[str, str | list[str] | None],
+    since: str | None,
+    until: str | None,
+) -> list[str]:
+    """The filters of a list of runs, the same for its pages and its count."""
+    clauses: list[str] = []
+    if not include_incomplete:
+        clauses.append("ended_at IS NOT NULL")
+    if without_part:
+        clauses.append("COALESCE(uut_part_number, '') = ''")
+    clauses.extend(multi_filter_clauses(columns))
+    clauses.extend(_run_window(since, until))
+    return clauses
+
+
 class RunsQuery:
     """Read-only client over the runs service's ``runs`` table.
 
@@ -439,7 +513,8 @@ class RunsQuery:
 
     def __init__(self, *, _data_dir: Path | str | None = None) -> None:
         data_dir = resolve_data_dir(_data_dir)
-        self._runs_dir = data_dir / "runs"
+        self._data_dir = data_dir
+        self._runs_dir = runs_folder(data_dir)
         self._runs_dir.mkdir(parents=True, exist_ok=True)
 
         location = runs_duckdb_manager.acquire(self._runs_dir)
@@ -491,6 +566,8 @@ class RunsQuery:
         since: str | None = None,
         until: str | None = None,
         without_part: bool = False,
+        _after: CursorKey | None = None,
+        _sort: tuple[str, bool] | None = None,
     ) -> list[RunRow]:
         """Return one page of recent runs, most recent first.
 
@@ -512,33 +589,33 @@ class RunsQuery:
                 offset). ``None`` / empty contributes nothing.
             without_part: Only runs that have no part number.
         """
-        clauses: list[str] = []
-        if not include_incomplete:
-            clauses.append("ended_at IS NOT NULL")
-        if without_part:
-            clauses.append("COALESCE(uut_part_number, '') = ''")
-        clauses.extend(
-            multi_filter_clauses(
-                {
-                    "test_phase": test_phase,
-                    "uut_part_number": uut_part_number,
-                    "station_hostname": station_hostname,
-                    "uut_lot_number": uut_lot_number,
-                    "profile_id": profile_id,
-                    sequence_expr(): sequence_id,
-                    "outcome": outcome,
-                    "uut_serial_number": uut_serial_number,
-                    "station_definition": station_definition,
-                }
-            )
+        clauses = _run_clauses(
+            include_incomplete=include_incomplete,
+            without_part=without_part,
+            columns={
+                "test_phase": test_phase,
+                "uut_part_number": uut_part_number,
+                "station_hostname": station_hostname,
+                "uut_lot_number": uut_lot_number,
+                "profile_id": profile_id,
+                sequence_expr(): sequence_id,
+                "outcome": outcome,
+                "uut_serial_number": uut_serial_number,
+                "station_definition": station_definition,
+            },
+            since=since,
+            until=until,
         )
-        clauses.extend(_run_window(since, until))
+        if _after is not None and _sort is not None:
+            raise ValueError("a cursor follows the newest-first order; it takes no sort")
+        if _after is not None:  # a page of an answer: the runs after this start and id
+            clauses.append(older_than("started_at", "run_id", _after[0], str(_after[1])))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = self._query_dicts(f"""
             SELECT *
             FROM runs
             {where}
-            ORDER BY started_at DESC
+            ORDER BY {_run_order(_sort)}
             LIMIT {int(limit)} OFFSET {int(offset)}
         """)
         return [RunRow(**r) for r in rows]
@@ -563,6 +640,33 @@ class RunsQuery:
             LIMIT 1
         """)
         return RunRow(**rows[0]) if rows else None
+
+    def instruments(self, run_id: str) -> list[InstrumentView]:
+        """The instruments run ``run_id`` recorded, one for each role. A run that is not saved,
+        because it is going on, just ended or was killed, is read from its events."""
+        from testerkit.api.schemas import instruments_from_records
+
+        rows = self._query_dicts(f"""
+            SELECT *
+            FROM instruments
+            WHERE {in_run(run_id, self._query_dicts)}
+            ORDER BY role
+        """)
+        return instruments_from_records(rows or self._instruments_from_events(run_id))
+
+    def _instruments_from_events(self, run_id: str) -> list[dict[str, Any]]:
+        """What the run has connected so far; none when its events cannot be read."""
+        try:
+            events = EventStore.get_shared(self._data_dir).events(
+                run_id_prefix=run_id, event_type="instrument.connected"
+            )
+        except IndexNotReadyError:
+            raise
+        except Exception:  # noqa: BLE001 — the run is shown without them
+            logger.warning("The instruments of run %s could not be read", run_id, exc_info=True)
+            return []
+        folded = fold_instrument_events(InstrumentConnected.model_validate(e) for e in events)
+        return sorted(folded, key=lambda entry: entry["role"])
 
     def list_for_session(
         self,
@@ -745,19 +849,22 @@ class RunsQuery:
     def configuration_runs(
         self,
         *,
-        project: str,
+        project: str | None,
         kind: str | None = None,
         definitions: tuple[str, ...] = (),
     ) -> list[ConfigurationRuns]:
         """The ended runs of one project, grouped by what they used and by unit.
 
         Args:
-            project: The project's name.
+            project: The project's name; ``None`` for the runs that have none.
             kind: With *definitions*, only runs that name one of them as their station,
                 fixture, part, sequence or profile.
             definitions: The definitions' ids.
         """
-        clauses = ["ended_at IS NOT NULL", f"project_name = '{sql_escape(project)}'"]
+        clauses = [
+            "ended_at IS NOT NULL",
+            f"coalesce(project_name, '') = '{sql_escape(project or '')}'",
+        ]
         column = _DEFINITION_COLUMNS.get(kind or "")
         if column and definitions:
             named = ", ".join(f"'{sql_escape(d)}'" for d in definitions)
@@ -800,6 +907,8 @@ class RunsQuery:
         outcome: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        uut_serial_number: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
     ) -> int:
         """Total number of runs matching the same filters as :meth:`list_recent`.
 
@@ -808,23 +917,23 @@ class RunsQuery:
         :meth:`list_recent` so the count and the page agree on what's
         being shown.
         """
-        clauses: list[str] = []
-        if not include_incomplete:
-            clauses.append("ended_at IS NOT NULL")
-        clauses.extend(
-            multi_filter_clauses(
-                {
-                    "test_phase": test_phase,
-                    "uut_part_number": uut_part_number,
-                    "station_hostname": station_hostname,
-                    "uut_lot_number": uut_lot_number,
-                    "profile_id": profile_id,
-                    sequence_expr(): sequence_id,
-                    "outcome": outcome,
-                }
-            )
+        clauses = _run_clauses(
+            include_incomplete=include_incomplete,
+            without_part=False,
+            columns={
+                "test_phase": test_phase,
+                "uut_part_number": uut_part_number,
+                "station_hostname": station_hostname,
+                "uut_lot_number": uut_lot_number,
+                "profile_id": profile_id,
+                sequence_expr(): sequence_id,
+                "outcome": outcome,
+                "uut_serial_number": uut_serial_number,
+                "station_definition": station_definition,
+            },
+            since=since,
+            until=until,
         )
-        clauses.extend(_run_window(since, until))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = self._query_dicts(f"SELECT COUNT(*) AS n FROM runs{where}")
         return int(rows[0]["n"]) if rows else 0

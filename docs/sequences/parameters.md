@@ -123,7 +123,44 @@ sequences/rail_check.yaml: steps.power_on: `{param: suply}` is not a declared pa
   Fix: declare `suply` under the sequence's `params:`; declared: supply
 ```
 
-**Give every declared parameter a default.** With `supply:` left empty, the run starts and `power_on` gets Python's `None`. `testerkit validate` doesn't report it.
+This also applies to a narrowed run: it stops only if a [step that is going to run](step-selection.md#required-steps) has such an argument. `testerkit validate` shows it as a warning.
+
+## Values from the caller
+
+A parameter declared without a value means that the value has to be given, so no run uses a voltage that nobody chose:
+
+```yaml
+# sequences/rail_check.yaml
+params:
+  supply:
+
+steps:
+  - name: power_on
+    action: tests/bench.py::power_on
+    params:
+      vin: {param: supply}
+```
+
+The value can come from a [call](called-sequences.md), with `params` or `sweeps`, from a [profile](../profiles/write-a-profile.md) for the sequence that the run starts, or from `sweeps` at the top of the file. `supply: null` is the same as `supply:` with nothing after it: neither one is a value. On a call, such an empty value doesn't give the called sequence's default.
+
+If nothing gives the value, and a step that is going to run refers to it, the run stops before the first step and before an instrument is connected (the path is shortened):
+
+```text
+sequences/rail_check.yaml: params.supply: `supply` has no value; step `power_on` needs it
+  Fix: give it a value here, or pass it from the sequence that calls this one
+```
+
+For a call that leaves the value out, the message names the caller's file and the call's step.
+
+`pytest --collect-only`, which an editor uses to list tests, runs no step, so it lists them all and warns. A step whose sweep takes its values from the parameter is listed without vectors.
+
+Steps that are going to run include `setup`, `cleanup` and the steps that a selected step requires. A run that leaves out every step that needs the value goes on, such as `pytest --sequence rail_check -k <name>`. A limit at the top of the file that refers to the parameter applies to every test and action step, so the run stops for each of them, and the message says that the limit applies to the step. An [auto answer](../tests/automatic-answers.md) that refers to the parameter counts only when auto answers are on. A sweep at the top, or on a call, that takes its values from the parameter makes every step inside it need it.
+
+`testerkit validate` passes the file, with a note:
+
+```text
+note: params.supply: `supply` has no value, so step `power_on` can't run until it has one; give it a value here, or pass it from the sequence that calls this one
+```
 
 ## Recorded inputs
 

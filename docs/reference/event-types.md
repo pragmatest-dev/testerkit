@@ -87,7 +87,7 @@ Emitted once per test run.
 | <a id="station_timezone"></a>`station_timezone` | str or None |  | Name of the station's time zone, such as `America/Los_Angeles`. |
 | <a id="station_utc_offset_minutes"></a>`station_utc_offset_minutes` | int or None |  | Local time of the station at the start of the run, in minutes ahead of UTC; negative west of it. |
 | <a id="test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
-| <a id="uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`; in a run that an AI agent started, a number that the agent sent is `agent` or `agent_relayed` instead of `entered`. |
+| <a id="uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `operator` (a person), `agent_relayed` or `agent` (an AI agent), or `config` (the part file or a CI job). |
 | <a id="uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | str or None |  | Revision of the unit. |
@@ -545,7 +545,7 @@ Emitted when an operator prompt is shown, pausing test execution.
 
 See [Events](../data/events.md).
 
-An event file is an Arrow IPC stream named `{session_id}-{pid}.arrow`, with `_0001` and up on later parts; `json` holds the whole event.
+An event file is an Arrow IPC stream named `{session_id}-{writer8}_{n}.arrow`: `writer8` stands for the writer, and `n` counts its files from 0. `json` holds the whole event.
 
 | Column | Type |
 |---|---|

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.data_options import ChannelOptions, StreamTuning
 from testerkit.models.test_config import PromptConfig, RetryConfig, SwitchRoute
+from testerkit.store import load_project_config
 
 _ROUTE = {"switch_role": "mux", "channels": ["1"]}
 
@@ -31,6 +34,19 @@ def test_an_old_key_gives_the_line_to_write(
 ) -> None:
     with pytest.raises(ValidationError, match=re.escape(f"write `{line}`")):
         model.model_validate(written)
+
+
+@pytest.mark.parametrize(
+    "key", ["frame_push_max_rows", "frame_push_max_wait", "frame_push_queue_max"]
+)
+def test_a_removed_setting_in_a_project_file_says_to_delete_the_line(
+    key: str, tmp_path: Path
+) -> None:
+    (tmp_path / "testerkit.yaml").write_text(f"name: test\nfiles:\n  {key}: 1\n")
+    with pytest.raises(ConfigError) as caught:
+        load_project_config(tmp_path)
+    assert f"`{key}:` was removed" in str(caught.value)
+    assert "delete the line" in str(caught.value)
 
 
 @pytest.mark.parametrize("seconds", [float("inf"), float("-inf"), float("nan")])

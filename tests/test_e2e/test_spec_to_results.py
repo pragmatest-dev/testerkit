@@ -84,27 +84,6 @@ class TestPartContext:
         with pytest.raises(KeyError):
             spec.get_limit("nonexistent_characteristic_xyz")
 
-    def test_get_pin_info_returns_traceability(self):
-        """Pin info should include traceability fields."""
-        spec = PartContext.from_file(SPEC_PATH)
-
-        # Find a characteristic with pin reference
-        char_id = None
-        for cid, char in spec.part.characteristics.items():
-            pins = spec._get_char_pins(char)
-            if pins:
-                char_id = cid
-                break
-
-        assert char_id is not None, "Spec should have at least one characteristic with pins"
-
-        pin_info = spec.get_pin_info(char_id)
-
-        # Should have traceability fields
-        assert "pin" in pin_info or "pins" in pin_info
-        assert "uut_pin" in pin_info
-        assert "net" in pin_info
-
     def test_characteristics_reference_defined_pins(self):
         """All pin references in characteristics should exist in part.pins."""
         spec = PartContext.from_file(SPEC_PATH)
@@ -146,7 +125,7 @@ class TestHarnessSpecIntegration:
                     test_value = float(
                         expected_limit.nominal or expected_limit.low or expected_limit.high or 0
                     )
-                    m = harness.measure(char_id, test_value)
+                    m = harness.verify(char_id, test_value)
 
                     # Verify limit was resolved from spec
                     assert m.spec_ref is not None
@@ -155,24 +134,14 @@ class TestHarnessSpecIntegration:
                     if expected_limit.high:
                         assert m.limit_high == expected_limit.high
 
-    def test_harness_populates_uut_pin(self):
-        """Harness populates uut_pin from spec for traceability."""
+    def test_harness_gives_no_pin_by_name(self):
+        """A reading with a characteristic's name is saved without a pin (Y295)."""
         spec = PartContext.from_file(SPEC_PATH)
 
-        # Find characteristic with pin info
-        char_id = None
-        for cid, char in spec.part.characteristics.items():
-            pin_info = spec.get_pin_info(cid)
-            if pin_info.get("uut_pin"):
-                char_id = cid
-                break
-
+        char_id, conditions = _find_testable_characteristic(spec)
         if char_id is None:
-            pytest.fail("No characteristic with uut_pin found")
+            pytest.fail("No testable characteristic found")
 
-        expected_pin_info = spec.get_pin_info(char_id)
-        # The characteristic's bands apply at its own conditions; a vector that supplies them.
-        conditions = dict(spec.part.characteristics[char_id].bands[0].when)
         harness = TestHarness(
             step_name="test_pin", part_context=spec, config={"vectors": [conditions]}
         )
@@ -180,8 +149,8 @@ class TestHarnessSpecIntegration:
         with harness.step():
             for vector in harness.vectors:
                 with harness.run_vector(vector):
-                    m = harness.measure(char_id, 1.0)
-                    assert m.uut_pin == expected_pin_info["uut_pin"]
+                    m = harness.verify(char_id, 1.0)
+                    assert (m.characteristic, m.uut_pin) == (char_id, None)
 
     def test_measurement_pass_when_in_spec(self):
         """Measurement inside limits results in PASS outcome."""
@@ -211,7 +180,7 @@ class TestHarnessSpecIntegration:
                     else:
                         test_value = limit.low or limit.high
 
-                    m = harness.measure(char_id, test_value)
+                    m = harness.verify(char_id, test_value)
                     assert m.outcome == Outcome.PASSED
 
     def test_measurement_fail_when_out_of_spec(self):
@@ -242,7 +211,7 @@ class TestHarnessSpecIntegration:
                     else:
                         pytest.fail("No testable limit bounds")
 
-                    m = harness.measure(char_id, test_value)
+                    m = harness.verify(char_id, test_value)
                     assert m.outcome == Outcome.FAILED
 
     def test_explicit_limit_overrides_spec(self):
@@ -266,7 +235,7 @@ class TestHarnessSpecIntegration:
         with harness.step():
             for vector in harness.vectors:
                 with harness.run_vector(vector):
-                    m = harness.measure(char_id, 50.0, limit=explicit_limit)
+                    m = harness.verify(char_id, 50.0, limit=explicit_limit)
 
                     assert m.limit_low == 0.0
                     assert m.limit_high == 100.0
@@ -299,7 +268,7 @@ class TestEndToEndWorkflow:
                 with harness.run_vector(vector):
                     # Signal with passing value
                     test_value = float(limit.nominal or limit.low or limit.high or 0)
-                    harness.measure(char_id, test_value)
+                    harness.verify(char_id, test_value)
 
         # Verify result structure
         assert step.outcome in [Outcome.PASSED, Outcome.FAILED]
@@ -335,7 +304,7 @@ class TestEndToEndWorkflow:
             for vector in harness.vectors:
                 with harness.run_vector(vector):
                     test_value = float(limit.nominal or limit.low or limit.high or 0)
-                    harness.measure(char_id, test_value)
+                    harness.verify(char_id, test_value)
 
         # Verify characteristic is populated
         m = step.vectors[0].measurements[0]
@@ -368,12 +337,12 @@ class TestEndToEndWorkflow:
 
                     # Signal
                     test_value = float(limit.nominal or limit.low or limit.high or 0)
-                    harness.measure(char_id, test_value)
+                    harness.verify(char_id, test_value)
 
         # Verify observations are captured
         tv = step.vectors[0]
-        assert tv.observations["temp_probe.temperature"] == 24.8
-        assert tv.observations["temp_probe.humidity"] == 45.2
+        assert tv.outputs["temp_probe.temperature"] == 24.8
+        assert tv.outputs["temp_probe.humidity"] == 45.2
 
     def test_failure_propagates_to_step(self):
         """Measurement failure propagates to vector and step outcome."""
@@ -403,7 +372,7 @@ class TestEndToEndWorkflow:
                     else:
                         pytest.fail("No testable limit bounds")
 
-                    harness.measure(char_id, bad_value)
+                    harness.verify(char_id, bad_value)
 
         # Failure should propagate
         assert step.vectors[0].outcome == Outcome.FAILED
@@ -449,7 +418,7 @@ class TestMinimalSpec:
                 with harness.run_vector(vector):
                     # Signal with in-spec value
                     test_value = float(limit.nominal or limit.low or limit.high or 0)
-                    m = harness.measure(char_id, test_value)
+                    m = harness.verify(char_id, test_value)
                     assert m.outcome == Outcome.PASSED
 
         assert step.outcome == Outcome.PASSED

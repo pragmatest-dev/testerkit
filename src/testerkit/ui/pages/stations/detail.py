@@ -202,7 +202,7 @@ def _render_instruments_tab(station_id: str, instruments: dict):
                 "identity": identity,
                 "serial": serial,
                 "cal_due": cal_due,
-                "status": "Mocked" if inst.mock else "Ready",
+                "status": "Mocked" if inst.mock else "",
             }
         )
     data_table(
@@ -272,7 +272,7 @@ def _render_runs_tab(station_id: str):
             {
                 "full_run_id": r.run_id or "",
                 "uut": r.uut_serial_number or "",
-                "project": r.project_name or "",
+                "project": r.project_name or "—",
                 "started": format_datetime(r.started_at),
                 "phase": phase_label(r.test_phase, r.run_rehearsal),
                 "outcome": r.outcome or "",

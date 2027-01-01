@@ -18,6 +18,8 @@ NAMES = (
     "mock_instruments",
     "station_config",
     "fixture_config",
+    "station",
+    "fixture",
     "instrument_records",
     "instruments",
     "instrument",

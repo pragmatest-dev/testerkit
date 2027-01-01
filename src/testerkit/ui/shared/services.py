@@ -6,7 +6,7 @@ NO direct YAML parsing or Path I/O here — all persistence goes through testerk
 import logging
 import os
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -30,8 +30,9 @@ from testerkit.data.channels.models import (
     SessionStream,
     WiringFilter,
 )
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import channels_folder, files_folder, resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.files._backend import files_place
 from testerkit.data.measurement_text import last_attempts, step_status
 from testerkit.data.models import RunSummary, station_label
 from testerkit.data.ref import LinkNotice
@@ -54,7 +55,7 @@ from testerkit.matching.service import MatchBuckets
 from testerkit.models.asset import Asset, InstrumentAsset, asset_definition, kind_of_asset
 from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import ProfileEntry, ProjectConfig
+from testerkit.models.project import DEVELOPMENT, ProfileEntry, ProjectConfig
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.prompts import PromptUnavailableError
@@ -70,6 +71,7 @@ from testerkit.store import (
     list_parts,
     list_sequences,
     load_project_config,
+    load_project_file,
     load_station,
     scan_assets,
     scan_catalog_entries,
@@ -624,10 +626,23 @@ def count_uuts() -> int:
     return int(rows[0]["n"]) if rows else 0
 
 
-def uuts_from_runs(limit: int | None = None, offset: int = 0) -> list[UUTRow]:
+# What the UUT list can be sorted by. The page gives a name from here, never SQL.
+UUT_SORTS: dict[str, str] = {
+    "serial": "lower(serial)",
+    "part_number": "lower(NULLIF(part_number, ''))",
+    "lot_number": "lower(NULLIF(lot_number, ''))",
+    "runs": "runs",
+    "last_run": "last_run",
+}
+
+
+def uuts_from_runs(
+    limit: int | None = None, offset: int = 0, *, sort: tuple[str, bool] | None = None
+) -> list[UUTRow]:
     """Distinct UUTs observed in run history, newest-tested first, with per-UUT run counts.
 
-    ``limit`` / ``offset`` page the list in SQL (``None`` = every UUT).
+    ``limit`` / ``offset`` page the list in SQL (``None`` = every UUT). ``sort`` is a
+    :data:`UUT_SORTS` name and whether descending.
 
     Groups by ``uut_serial_number``; the part number and lot number are
     aggregated via ``MAX`` (expected constant per serial — taking ``MAX``
@@ -635,6 +650,10 @@ def uuts_from_runs(limit: int | None = None, offset: int = 0) -> list[UUTRow]:
     key uniquely determines the row).
     """
 
+    order = "last_run DESC NULLS LAST, serial"
+    if sort is not None:
+        direction = "DESC" if sort[1] else "ASC"
+        order = f"{UUT_SORTS[sort[0]]} {direction} NULLS LAST, {order}"
     sql = """
         SELECT
             uut_serial_number AS serial,
@@ -647,8 +666,9 @@ def uuts_from_runs(limit: int | None = None, offset: int = 0) -> list[UUTRow]:
         FROM runs
         WHERE uut_serial_number IS NOT NULL AND uut_serial_number <> ''
         GROUP BY uut_serial_number
-        ORDER BY last_run DESC NULLS LAST, serial
     """
+    # A sort names the columns above inside a function, which needs them one level down.
+    sql = f"SELECT * FROM ({sql}) ORDER BY {order} "
     if limit is not None:
         sql += f"LIMIT {int(limit)} OFFSET {int(offset)}"
     try:
@@ -1334,6 +1354,7 @@ def get_recent_runs(
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    sort: tuple[str, bool] | None = None,
 ) -> list[RunSummary]:
     """Return one page of recent runs as RunSummary rows.
 
@@ -1359,6 +1380,7 @@ def get_recent_runs(
         outcome=outcome,
         since=since,
         until=until,
+        sort=sort,
     )
 
 
@@ -1417,6 +1439,22 @@ def try_refused_runs_again() -> TryAddingAgainResult:
     """
 
     return try_adding_refused_runs_again()
+
+
+def phase_options(
+    found: Iterable[str], asked: Iterable[str] = (), project: ProjectConfig | None = None
+) -> list[str]:
+    """The phases a page offers: ``development``, the project's ``phases:``, then ``found``
+    (the phases in the saved results) and ``asked`` (what the address or file already names),
+    each once.
+
+    Raises:
+        ConfigError: ``testerkit.yaml`` does not load (only without ``project``).
+    """
+    if project is None:
+        project = load_project_file(served_project_root())
+    names = (DEVELOPMENT, *project.phases, *found, *asked)
+    return list(dict.fromkeys(name for name in names if name))
 
 
 def get_runs_filter_options() -> dict[str, list[str]]:
@@ -1524,6 +1562,12 @@ def get_run_vectors(run_id: str) -> list[StepRow]:
         return q.list_vectors_for_run(run_id, include_incomplete=True)
 
 
+def get_run_instruments(run_id: str) -> list[dict[str, Any]]:
+    """The instruments the run recorded, also while it is still going."""
+    with RunsQuery(_data_dir=resolve_data_dir()) as rq:
+        return [view.model_dump() for view in rq.instruments(run_id)]
+
+
 def get_launch_runs(run: RunSummary) -> list[RunSummary]:
     """The runs of the launch *run* belongs to (its session), in site order; *run* alone when
     it was launched alone."""
@@ -1589,7 +1633,7 @@ def load_artifact_ref(run_id: str, uri: str):
         # Resolve channel refs through the daemon's warm index, not an
         # ephemeral globbing store (req 2). ChannelClient.query matches
         # the channel_store.query() shape load_ref calls.
-        with channel_query_client(backend.data_dir / "channels") as client:
+        with channel_query_client(channels_folder(backend.data_dir)) as client:
             return load_ref(uri, channel_store=client)
     if not uri.removeprefix("file://").startswith(REF_PATH_PREFIX):
         return load_ref(uri)
@@ -1603,7 +1647,7 @@ def resolve_link_notice(uri: str) -> LinkNotice | None:
     """The notice a ``channel://`` link resolves to (it names several streams), or ``None``:
     from the stream list alone, without loading the channel's samples."""
     backend = _results_backend()
-    with channel_query_client(backend.data_dir / "channels") as client:
+    with channel_query_client(channels_folder(backend.data_dir)) as client:
         return link_notice(uri, client)
 
 
@@ -1756,6 +1800,7 @@ def list_all_runs(
     until: str | None = None,
     serial: str | list[str] | None = None,
     without_part: bool = False,
+    sort: tuple[str, bool] | None = None,
 ) -> list[RunSummary]:
     """List a page of runs for cross-run views (UUT history etc.).
 
@@ -1784,6 +1829,7 @@ def list_all_runs(
             until=until,
             uut_serial_number=serial,
             without_part=without_part,
+            _sort=sort,
         )
     return [_run_row_to_summary(r) for r in rows]
 
@@ -1875,7 +1921,7 @@ def query_events(
 ) -> dict[str, Any]:
     """Browse the event log with optional filters.
 
-    Returns ``{"events": [...], "count": int}``. See
+    Returns ``{"events": [...]}``, with ``next_cursor`` when there are older ones. See
     :func:`testerkit.mcp.tools.events_query` for filter semantics.
     """
     from testerkit.mcp.tools import events_query
@@ -1886,6 +1932,7 @@ def query_events(
         role,
         since,
         limit,
+        with_total=False,
         data_dir=resolve_data_dir(),
     )
 
@@ -1903,7 +1950,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
 def query_sessions() -> dict[str, Any]:
     """List known sessions (``session.started`` events).
 
-    Returns ``{"sessions": [...], "count": int}``. Each entry is a
+    Returns ``{"sessions": [...]}``, the newest 100. Each entry is a
     SessionStarted event dict — ``session_id``, ``client``,
     ``occurred_at``, ``station_hostname``, ``operator_name``, etc.
     See :func:`format_session_label` for the operator-readable
@@ -1911,7 +1958,7 @@ def query_sessions() -> dict[str, Any]:
     """
     from testerkit.mcp.tools import sessions_query
 
-    return sessions_query(data_dir=resolve_data_dir())
+    return sessions_query(with_total=False, data_dir=resolve_data_dir())
 
 
 def list_channels() -> list[ChannelDescriptor]:
@@ -1982,15 +2029,19 @@ def query_channel(
 
 
 def files_dir_exists() -> bool:
-    """Return True if the FileStore on-disk directory exists.
+    """Whether the files folder of this data folder is there to be listed.
 
     Lets the operator UI distinguish "no artifacts written yet"
     (directory exists, empty walk) from "files directory not found"
     (directory missing — possible data wipe, misconfigured data_dir,
     or fresh project that has never written a FileStore artifact).
     The two surfaces want different empty-state copy.
+
+    A configured files backend is not asked: a page must not wait for a share or a
+    server. The files service searches it, and answers with what it found.
     """
-    return (resolve_data_dir() / "files").exists()
+    files_dir = files_folder(resolve_data_dir())
+    return files_place(files_dir) != files_dir.resolve().as_uri() or files_dir.exists()
 
 
 def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
@@ -2007,8 +2058,8 @@ def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
 
     from testerkit.data.files.catalog_manager import list_recent
 
-    files_dir = resolve_data_dir() / "files"
-    if not files_dir.exists():
+    files_dir = files_folder(resolve_data_dir())
+    if not files_dir_exists():
         return []
     return [
         {

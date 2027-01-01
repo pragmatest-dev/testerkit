@@ -117,13 +117,10 @@ case there.
 - **Just-ended runs.** For about 0.2 s after `/runs/{run_id}/status` says `ended`,
   `/runs/{run_id}` can be a 404 or lack inputs, outputs and instruments. Decide: status says
   `ended` only once the run is stored, or the run route waits.
-- **Errors.** Negative `limit` or `top_n` and extreme dates are a 500; MCP `testerkit_runs(action="get")` answers
-  `null` for an unknown run; a launch naming a sequence that does not exist returns 200 and later
+- **Errors.** Negative `limit` or `top_n` and extreme dates are a 500; a launch naming a sequence that does not exist returns 200 and later
   says only "usage error".
-- **One convention (Y144).** Paging everywhere as `limit` + `cursor` in, `next_cursor` + `total` out
-  (Y218 (182)); `since` / `until` meaning the same day on every route, then on `/runs`; the `outcome`
-  filter on input-set values named as the field it filters; no `file_path` in MCP
-  `testerkit_runs(action="get")`.
+- **One convention (Y144).** `since` / `until` meaning the same day on every route and command,
+  then `since` / `until` on sessions and files (#382).
 
 ### Later — strategic but not pre-1.0
 
@@ -182,6 +179,8 @@ to confirm direction.
 | YAML step calling a test class | — | — | — | — | Deferred by Y86 (`docs/_internal/explorations/sequences-and-yaml.md`, 2026-11-21) to after the first sequence release; unscored. `sequence: tests/test_x.py::TestRail` runs a whole class as one group step (Y13; classes ≈ sequences). Meanwhile call the class's methods as individual steps; bare pytest runs already show a class as a group row (Y76). |
 | Inline loop step in sequences | — | — | — | — | Owner 2026-11-23: consider instead an **inline sequence** — a `sequence:` step whose value is an inline body (`sequence: {steps: [...]}`) looped by the call step's `sweeps:`; no new step type; move the body to `sequences/<name>.yaml` to reuse it. Decide when built. Original note: future step type (Y88, `docs/_internal/explorations/sequences-and-yaml.md`, 2026-11-21): a named group with `sweeps:` and inline `steps:` looped together in one file (TestStand For-loop analogue). Already fixed by Y88: names unique per level; references local, resolved outward, never into another group; profiles reach children by nesting `steps:` under the group name; data `step_path` = `group/child`. Open when built: how a group exposes values to steps outside it. Meanwhile: loop a sub-sequence call (Y21). Unscored. |
 | Sites running a step in parallel, sequentially or combined | — | — | — | — | Owner 2026-12-17, with the removal of `sync`: shape discussed, not adopted, not built. Sites run a step `parallel` / `sequential` / `combined`; a sync on a sequence step or group; a `sites` fixture whose use makes a test run once for every site and hands each site its own value. `combined` must come from the test, not from config: an ordinary test run once would record one board's reading for every site. Use case (owner 2026-12-24, Y241): a temperature chamber is set once for all units in it, "with the ability to return data for all sites". With turns alone (Y241), a class that reserves the chamber tests one board after the other. Not for 0.8.0 (owner, same day). Unscored. |
+| Check that isolated supplies stay isolated | — | — | — | — | A part says which grounds must not be connected, and `validate` reports a fixture that connects them. Unscored. |
+| A run keeps its list of installed packages when files are pruned ([#422](https://github.com/pragmatest-dev/testerkit/issues/422)) | — | — | — | — | Pruning deletes `packages.json` although the run is still there; today the docs say to create the SBOM first. Unscored. |
 | Ordered-dict form for sequence `steps:` | — | — | — | — | Possible future option (owner 2026-11-21, Y89): a sequence written as an ordered dict keyed by step name instead of a `- name:` list. Not now — the list is unambiguous and keeps profile path semantics (dict keys that may be `a/b` paths) out of sequences, which establish names rather than refer to them. Unscored. |
 | Instrument options (installed option codes) | — | — | — | — | Deferred by Y107 (`docs/_internal/explorations/sequences-and-yaml.md`, 2026-11-21) until capability matching needs it. Design together: asset `options:` list (per physical unit, Y38), reading via IEEE 488.2 `*OPT?` through an optional driver attribute (same pattern as `cal_due`, Y84), and definitions stating which capability requires which option, checked when matching. Unscored. |
 | Station matching at accuracy depth | — | — | — | — | Coordinator ruling 2026-12-01 (L5-4): station matching stops at function / direction / range (with unit-correct range comparison). Not built: the accuracy and resolution tiers, characteristic-level `bands` and `attributes` in `/api/match`, `check_station_compatibility` and `find_compatible_stations`; a part band `when:` check on characteristic-level bands; `pct_range` on a part characteristic (today measured against the band value, so it behaves like `pct_reading`; range-relative accuracy belongs with the instrument-definition accuracy rules). Unscored. |

@@ -76,7 +76,10 @@ ever. An event comes back together with the code that writes it.
 Over MCP an agent has to say which of its two applies; there is no default. TesterKit can't check that,
 and an agent or a script that types a command looks like a person: the docs say both. *Why (owner):* the
 agent is sometimes the "middle man" and sometimes decides by itself. *Replaces the source words of Y175
-and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet: #231.
+and Y236, and in Y218 (83) that a passed-on answer is the operator's.* Not built yet (#231): the
+`prompt.answered` event says `answered` both for a person's answer and for one that an assistant passed on.
+Open: whether its `response_type`, and `none` in an instrument's `identity_source` and `cal_source`, take
+these words.
 
 **Y297 – An integer channel becomes a float channel when the first float arrives,** for the rest of the
 session. It never goes back. Once promoted, every number is saved as a float. A number that a float can't
@@ -190,6 +193,38 @@ second reading of one name.
 last of repeated readings in a vector, and the export says so. A reading that only an earlier attempt took is
 kept. CSV, JSON, STDF and TDMS hold them all.
 
+**Y360 – Every new channel file name carries a counter from 0.** One file per stream, session and writer, e.g.
+`vout~a1b2c3d4_3f2a1b0c-9c1b7e22_0.arrow`; a second file of the same stream, writer and day takes the next number
+(`…_1.arrow`), after a whole-number channel widens to decimals or the same writer opens the stream again.
+*Why (owner, A):* an Arrow file can't change its column type partway, and a finished file is never changed, so
+both cases need a second file; a counter is the pattern event files already use, and only new names have the
+`-writer` part, so 0.7 names stay easy to tell apart. Adding it later would be a third name format to read
+forever. *Not built yet: #356.*
+
+**Y361 – An event file that ended properly is finished; an open one is checked against the process in its header.**
+Event files are named by writer (#356), not process, so each new file records its process id and start time once in
+its header when it is created. The header entry is `testerkit.process`, holding `{"pid": 41872, "started_at":
+"2026-12-30T14:03:07.250000+00:00"}`; *why (owner, 2026-12-31):* one entry like the header's other structured
+entries, and `testerkit.` says TesterKit reports it. A file with the Arrow end marker (written when its log closes
+and when it moves to a new file after the UTC date change) is finished. A file without one may still grow only
+while that process runs and is no younger than the file; otherwise its writer crashed and the file is finished as
+far as it got. 0.7 files keep the process id in their names, e.g. `…-41872_0001.arrow`, and are checked by it as
+before. The forwarder still sends a growing file's complete batches as they come; the check only decides whether to
+come back for more (forwarder) and whether a folder is kept as "being written" or "unreadable" (`data prune`).
+*Why (owner, A):* the same test as today, read from the header instead of the name; names stay short with one
+identity, and it works for a folder copied from another computer.
+*Note (2026-12-31, review):* a folder copied from another computer whose writer's process id is in use there stays
+"may be written" until that process ends or the writer's next file exists; it costs a kept folder and a later note,
+never rows.
+
+**Y362 – A 0.7 event file and a new one are told apart by the file's header, not its name.** A file whose header
+holds the process entry (Y361) is new; one without it is a 0.7 file, and its process id comes from its name. Names
+stay `{session}-{writer8}_{n}.arrow`, e.g. `3f2a1b0c-…-9c1b7e22_0.arrow`, even when the writer's 8 characters are all
+digits (`…-12345678_0.arrow`, which also fits a 0.7 process id). Prune, promote, the clean-up sweep and the
+forwarder's order read only the session and the order, so they treat both kinds alike.
+*Why (owner, A):* no new naming rule, one small read only for files without an end marker, and the header is
+already written for Y361.
+
 **Y367 – A channel sample names the driver method it came from: `driver_method` (2026-12-29).** It replaces
 `source_method` in channel files and in the event that starts a channel. It holds the method or attribute the
 test really used, such as `measure_current` or `set_current`, where a setting was saved as `current` before.
@@ -270,3 +305,32 @@ every run field it is on every row of the run file, e.g. `file://2026-12-30/3f2a
 run, step or vector row read from the run file carries it, and prune and promote keep the file as they keep a run's other linked files.
 *Why (owner):* runs already link files by address; one run field costs the same on every row as on the run row
 alone (≈0.6 KB on a 6461-row run), and `_uri` is the word for a file address (Y368).
+
+**Y411 – `testerkit data prune` deletes uploaded runs of `TesterKitClient` like any other run (2026-12-31).** On a
+computer that uploads, a run is deleted once it is on the server's upload list, and kept until then, whatever
+saved it. Deleting can't be undone, and the help and the docs say so. *Why:* they were kept only because they
+were never uploaded, and now they are. *Replaces the part of Y218 (179) that keeps them.*
+
+**Y421 – The highest version wins: an older program never stops a newer service (2026-12-31).** It says that
+TesterKit was updated and which program to restart, and stops asking; a newer program replaces an older
+service; a test that already runs in the older version finishes and saves its results. The same for runs,
+events, channels and files. An older program uses a newer service when both expect the same index. Two
+development builds with one version number need a stored fact to tell which is newer, never a guess. *Why:*
+the old and the new program stopped each other's services again and again.
+
+**Y422 – One shared search finds the stored files wherever `files.backend` points (2026-12-31).** A local
+folder, a shared drive or `s3://`. The files service builds its list with it, in full only when the list
+has to be built, otherwise files are added as they are saved. `testerkit forward` uses the same search and
+not the files service, so it works with no service running, and looks at the recent date folders each time.
+A files service of one place is not used for another. *Why:* files saved while no service ran were missing
+from the list, and none was uploaded.
+
+**Y423 – `observe` of a recording links what the test recorded (2026-12-31).** `stream` does not link itself to a
+test: a recording can span vectors, tests and runs. `observe(name, recording)` links it, and the link to a channel
+has the first sample and how many (`sample_offset`, `sample_count`), so it covers what this test or vector
+recorded. A link with only `sample_offset` is one sample, one with neither is the whole channel. A link to a file
+stays the whole file. *Why:* the link covered what other tests had written to the channel. *Decides #126.*
+
+**Y432 – A query for a name that doesn't exist says so (2026-12-31).** An empty answer for a channel or an event
+type that doesn't exist comes with a warning, once for a name, that suggests no other name. Channel names come
+from the service's own list, event types from the code. *Decides #160.*

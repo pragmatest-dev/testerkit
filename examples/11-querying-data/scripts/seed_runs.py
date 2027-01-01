@@ -53,7 +53,7 @@ def main() -> None:
         target_v = 3.3 if "3V3" in part_no else 5.0
         with run.step("voltage_check") as step:
             v = target_v + random.gauss(0, 0.04)
-            step.measure(
+            step.verify(
                 "v_rail",
                 v,
                 unit="V",
@@ -64,7 +64,7 @@ def main() -> None:
         # Quiescent current — occasional FAIL above limit
         with run.step("quiescent_current") as step:
             i_q = abs(random.gauss(0.045, 0.012))
-            step.measure(
+            step.verify(
                 "i_q",
                 i_q,
                 unit="A",

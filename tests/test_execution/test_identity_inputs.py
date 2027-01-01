@@ -68,9 +68,13 @@ class TestResolveSerial:
         choice = resolve_serial(given="R1", reported="R1", required=None, prompt=_no_prompt)
         assert choice.source == "reported"
 
-    def test_given_is_entered_and_not_asked(self) -> None:
+    def test_given_keeps_its_source_and_is_not_asked(self) -> None:
         choice = resolve_serial(given="S1", reported=None, required=_REQUIRED, prompt=_no_prompt)
-        assert (choice.serial, choice.source) == ("S1", "entered")
+        assert (choice.serial, choice.source) == ("S1", "operator")
+        choice = resolve_serial(
+            given="S1", given_source="config", reported=None, required=None, prompt=_no_prompt
+        )
+        assert choice.source == "config"
 
     def test_not_required_and_unknown_is_unknown(self) -> None:
         choice = resolve_serial(given=None, reported=None, required=None, prompt=_no_prompt)
@@ -80,7 +84,15 @@ class TestResolveSerial:
         choice = resolve_serial(
             given=None, reported=None, required=_REQUIRED, prompt=lambda: " S2 "
         )
-        assert (choice.serial, choice.source) == ("S2", "entered")
+        assert choice.serial == "S2"
+
+    @pytest.mark.parametrize("word", ["operator", "agent", "agent_relayed"])
+    def test_a_prompts_answer_is_its_answerers(
+        self, monkeypatch: pytest.MonkeyPatch, word: str
+    ) -> None:
+        monkeypatch.setattr("testerkit.execution.identity.answered_by", lambda: word)
+        choice = resolve_serial(given=None, reported=None, required=_REQUIRED, prompt=lambda: "S3")
+        assert choice.source == word
 
     @pytest.mark.parametrize("answer", [None, "", "  "])
     def test_required_and_still_unknown_stops_naming_requirement_flag_and_env(
@@ -350,7 +362,7 @@ def test_environment_serial_satisfies_the_requirement(
     monkeypatch.setenv("TESTERKIT_UUT_SERIAL_NUMBER", serial)
     result, back = _run(pytester, serial=serial)
     result.assert_outcomes(passed=1)
-    assert back is not None and back[0].uut_identity_source == "entered"
+    assert back is not None and back[0].uut_identity_source == "config"  # the suite runs under CI
 
 
 def test_the_flag_serial_is_recorded_when_the_environment_also_has_one(
@@ -372,7 +384,7 @@ def test_a_missing_serial_is_asked_through_the_prompt_in_a_non_development_phase
     result.assert_outcomes(passed=1)
     assert back is not None
     assert back[0].uut_serial_number == serial
-    assert back[0].uut_identity_source == "entered"
+    assert back[0].uut_identity_source == "operator"
 
 
 def test_development_asks_a_serial_that_a_policy_requires(
@@ -430,7 +442,7 @@ def test_a_unit_that_reports_nothing_is_asked(pytester: pytest.Pytester, serial:
     _project(pytester, driver="unit_driver.Silent", conftest=_PROMPT_CONFTEST)
     result, back = _run(pytester, "--test-phase=production", serial=serial)
     result.assert_outcomes(passed=1)
-    assert back is not None and back[0].uut_identity_source == "entered"
+    assert back is not None and back[0].uut_identity_source == "operator"
 
 
 def test_under_mock_instruments_the_unit_reports_nothing(pytester: pytest.Pytester) -> None:
@@ -440,7 +452,7 @@ def test_under_mock_instruments_the_unit_reports_nothing(pytester: pytest.Pytest
         pytester, "--mock-instruments", f"--uut-serial-number={serial}", serial=serial
     )
     result.assert_outcomes(passed=1)
-    assert back is not None and back[0].uut_identity_source == "entered"
+    assert back is not None and back[0].uut_identity_source == "config"
     assert not (pytester.path / "connects.txt").exists()  # the mock never touched the driver
 
 
@@ -540,7 +552,7 @@ def test_a_typed_serial_beats_a_reported_part_number_as_the_identity_source(
     typed = f"TYPED-{uuid.uuid4().hex[:10]}"
     result, back = _run(pytester, f"--uut-serial-number={typed}", serial=typed)
     result.assert_outcomes(passed=1)
-    assert back is not None and back[0].uut_identity_source == "entered"
+    assert back is not None and back[0].uut_identity_source == "config"
 
 
 @pytest.mark.parametrize(
@@ -854,6 +866,39 @@ def test_each_site_of_a_multi_site_fixture_is_asked_for_its_own_serial(
     assert result.ret == 0, "\n".join(result.outlines + result.errlines)
     for serial in (first, second):
         assert read_back(serial, want=1)[0].uut_serial_number == serial
+
+
+def test_each_site_saves_who_answered_its_serial_prompt(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # In a CI job a serial that a site only got as a variable would read ``config``.
+    monkeypatch.setenv("CI", "1")
+    first, second = f"SN-A-{uuid.uuid4().hex[:10]}", f"SN-B-{uuid.uuid4().hex[:10]}"
+    # An agent passes on the answer for site b; a person answers for site a.
+    agent_at_b = textwrap.dedent(
+        """
+        from testerkit.prompts import core
+
+        def _answer_as(config):
+            if config.message.endswith(" b"):
+                core._answered_by_var.set("agent_relayed")
+            return _answer(config)
+
+        set_prompt_handler(_answer_as)
+        """
+    )
+    _project(
+        pytester,
+        conftest=f"SERIALS = {{'a': {first!r}, 'b': {second!r}}}\nFIXTURE_SN = None\n"
+        + _SITE_CONFTEST
+        + agent_at_b,
+    )
+    (pytester.path / "fixtures").mkdir()
+    (pytester.path / "fixtures" / "duo.yaml").write_text(_DUO)
+    result = run_pytest(pytester, "--test-phase=production", "--fixture-definition=duo")
+    assert result.ret == 0, "\n".join(result.outlines + result.errlines)
+    assert read_back(first, want=1)[0].uut_identity_source == "operator"
+    assert read_back(second, want=1)[0].uut_identity_source == "agent_relayed"
 
 
 def test_a_serialized_fixture_is_asked_for_its_serial_and_it_is_recorded(

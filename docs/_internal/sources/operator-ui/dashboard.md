@@ -4,7 +4,8 @@ Code:
 - src/testerkit/ui/pages/dashboard.py
 Decisions: none
 Claims:
-- Ready is a fixed word: src/testerkit/ui/pages/dashboard.py, _station_card
+- a station card claims nothing about the instruments: src/testerkit/ui/pages/dashboard.py, _station_card
+- the command that checks a station: src/testerkit/cli/station.py, station_check
 - ten runs, no refresh of the list: src/testerkit/ui/pages/dashboard.py, dashboard_page, _render_recent_runs
 - the empty states: src/testerkit/ui/pages/dashboard.py, _getting_started_card, dashboard_page
 - only ended runs are listed: src/testerkit/ui/pages/dashboard.py, get_recent_runs

@@ -717,14 +717,14 @@ def test_inloop_context_get_param_reads_iteration_value(pytester: pytest.Pyteste
         def test_x(vectors, context, measure):
             for v in vectors:
                 # context.get_param must resolve to THIS iteration's scope.
-                measure("echo", context.get_param("vin"))
+                measure("echo", context.inputs.get("vin"))
         """,
     )
     result = run_file(pytester, test_file, session_id=session_id)
     assert result.ret == 0, result.stdout.str() + result.stderr.str()
 
     rows = _read_raw_rows(session_id)
-    _print_rows("in-loop context.get_param() → iteration value", rows)
+    _print_rows("in-loop context.inputs.get() → iteration value", rows)
     kinds = _by_kind(rows)
 
     vecs = sorted(kinds["vector"], key=lambda v: v["vector_index"])

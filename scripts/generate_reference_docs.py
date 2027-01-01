@@ -1569,8 +1569,9 @@ def _generate_events(*, check: bool) -> bool:
                 for column in sorted(event_log._IPC_SCHEMA, key=lambda c: c.name)
             ]
             parts += [
-                "An event file is an Arrow IPC stream named `{session_id}-{pid}.arrow`, with "
-                "`_0001` and up on later parts; `json` holds the whole event.",
+                "An event file is an Arrow IPC stream named `{session_id}-{writer8}_{n}.arrow`: "
+                "`writer8` stands for the writer, and `n` counts its files from 0. `json` holds "
+                "the whole event.",
                 "",
                 _table(["Column", "Type"], rows),
                 "",
@@ -1857,6 +1858,9 @@ _HTTP_CONVENTIONS = [
     "`18446744073709551615`, is sent as text with its digits.",
     "A query parameter the route does not list is refused with `400`.",
     "A list that takes `limit` returns at most that many rows.",
+    "A list that takes `cursor` gives the newest entries first. Its `total` says how many match "
+    "the filters, and its `next_cursor`, sent back as `cursor` with the same filters, reads the "
+    "older ones. The last page has no `next_cursor`.",
     "Every error is an `application/problem+json` body (RFC 9457).",
     "While an index is built, a route that reads it waits up to 10 seconds, then answers `503` "
     "with `Retry-After`, `files_read` and `files_total`.",

@@ -449,8 +449,8 @@ class RunStarted(EventBase):
         default=None,
         description=(
             "Where the serial number and part number came from: `reported` by the unit, "
-            "`entered` by a person or `config`; in a run that an AI agent started, a number that "
-            "the agent sent is `agent` or `agent_relayed` instead of `entered`."
+            "`operator` (a person), `agent_relayed` or `agent` (an AI agent), or `config` "
+            "(the part file or a CI job). Runs saved by 0.7 say `entered` for a given number."
         ),
     )
 
@@ -1585,6 +1585,11 @@ ALL_EVENTS = (
     | CHANNEL_EVENTS
     | FILE_EVENTS
     | PROMPT_EVENTS
+)
+
+# What an event filter accepts.
+EVENT_TYPE_NAMES: tuple[str, ...] = tuple(
+    sorted(cls.model_fields["event_type"].default for cls in ALL_EVENTS)
 )
 
 # Discriminated union type for deserialization

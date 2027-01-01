@@ -52,17 +52,21 @@ These are the units, exactly as written:
 | Time | `s`, `d` |
 | Temperature | `degC`, `degF`, `K` |
 | Ratio; `one` is a plain number | `%`, `ppm`, `one` |
+| Line and load regulation | `%/V`, `%/A` |
+| Temperature coefficient | `%/degC`, `ppm/degC` |
 | Humidity | `%RH` |
 | Length, volume, angle | `m`, `L`, `deg` |
 | Illuminance | `lx` |
 
-For an RMS voltage, write `V`. In a file you can also write `Ω`, `°C` and `l`. They are saved as `ohm`, `degC` and `L`.
+For an RMS voltage, write `V`. In a file you can also write `Ω`, `°C`, `%/°C`, `ppm/°C` and `l`. They are saved as `ohm`, `degC`, `%/degC`, `ppm/degC` and `L`.
+
+A limit in one of the regulation or coefficient units judges a reading in the same unit. `%/degC` and `ppm/degC` don't convert into each other, as `%` and `ppm` don't.
 
 ## Prefixes
 
 These prefixes go in front of a unit: `p`, `n`, `u` or `µ`, `m`, `k`, `M`, `G`, `T`. Examples are `mV`, `kHz` and `MSa/s`. `mV` is a thousandth of a volt and `MV` a million volts.
 
-These units take no prefix: `V/s`, `d`, `degC`, `degF`, `K`, `deg`, `%`, `ppm`, `%RH`, `dB`, `dBm` and `one`.
+These units take no prefix: `V/s`, `d`, `degC`, `degF`, `K`, `deg`, `%`, `ppm`, `%/V`, `%/A`, `%/degC`, `ppm/degC`, `%RH`, `dB`, `dBm` and `one`.
 
 A [bound with a prefix](condition-names.md#condition) in the condition of a [band](bands.md), a row of a limit, is converted too.
 

@@ -153,11 +153,13 @@ def test_the_theme_keeps_its_rules_in_their_layers() -> None:
         if selector in ("body", "body.body--dark"):  # names and values only
             own = [d.split(":")[0].strip() for d in body.split(";") if d.strip()]
             assert all(n.startswith("--tk-") or n == "color-scheme" for n in own), own
-    # The layer "theme" is for what must outrank Quasar's !important, and for the focus ring.
+    # The layer "theme" is for what must outrank Quasar's !important, a Tailwind class or a rule
+    # in no layer, and for the focus ring.
     for selector, body in _blocks(dict(top)["@layer theme"]):
         if not all(part.strip().endswith(":focus-visible") for part in selector.split(",")):
             assert all("!important" in d for d in body.split(";") if d.strip()), selector
-            assert "testerkit-button" in selector or selector == ".q-tab__icon", selector
+            own = "testerkit-button" in selector or selector == ".q-tab__icon"
+            assert own or selector.startswith("body.body--dark "), selector  # or for dark only
 
 
 def test_the_editors_short_names_are_gone() -> None:
@@ -181,6 +183,7 @@ _PAIRS = [
     ("text", "skip-soft"),
     *(("on-accent", fill) for fill in ("accent", "action", "action-hover")),
     *(("on-accent", fill) for fill in ("pass", "fail", "warn", "skip", "run")),  # timeline bars
+    ("on-accent", "text-muted"),  # Quasar's "secondary" as a ground, in dark
     *(
         (text, ground)
         for text in ("menu-text", "menu-text-muted", "menu-mark", "menu-warn")
@@ -212,6 +215,25 @@ def test_every_text_can_be_read(dark: bool) -> None:
         if (ratio := _contrast(values[text], values[ground])) < 4.5
     }
     assert not weak
+
+
+@pytest.mark.parametrize(
+    ("selector", "name"),
+    [
+        (".text-white", "on-accent"),  # a notification, a filled button, the chosen day
+        (".q-badge:is(", "on-accent"),
+        (".q-date__header,.q-time__header", "on-accent"),
+        (".q-date__calendar-weekdays>div", "text-muted"),
+        (".q-table__bottom .q-btn.text-grey-8", "text-muted"),
+        (".codehilite :is(", "text-muted"),
+        (".q-tooltip", "text"),
+    ],
+)
+def test_what_quasar_draws_in_fixed_colours_is_themed_in_dark(selector: str, name: str) -> None:
+    """The names' pairs are measured above; here, that the dark page uses them."""
+    css = _without_comments(_THEME)
+    rules = re.findall(r"^\s*(body\.body--dark [^{]*)\{([^}]*)\}", css, re.MULTILINE)
+    assert any(selector in s and f"color:var(--tk-{name})" in body for s, body in rules)
 
 
 def _mixed(colour: str, ground: str, opacity: float) -> str:

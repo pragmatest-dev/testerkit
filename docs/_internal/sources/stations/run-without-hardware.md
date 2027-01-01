@@ -10,5 +10,5 @@ Claims:
 Runs:
 - every command on the page, on a copy of the example
 - measure_dc_voltage at 4.0 and misspelled
-- the driver test of the page; with a default sequence it needs --no-sequence; without pythonpath: No module named drivers
+- the driver test of the page; with a default sequence it needs --no-sequence
 - the driver test with drivers/simple_meter.py: passed

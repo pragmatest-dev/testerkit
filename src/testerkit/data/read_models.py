@@ -69,11 +69,13 @@ from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data._json_numbers import SPELLED, Number
+from testerkit.data.models import Outcome
 from testerkit.data.old_names import upgrade_run_table
 from testerkit.data.run_counts import counts_sql
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
 from testerkit.models.config_problem import RequestNotValidResponse
+from testerkit.models.enums import Comparator, one_of
 
 # A read-model column's declared type: either a scalar BigQuery type name
 # (e.g. "STRING", "INTEGER" — every column so far), or — for a nested
@@ -1558,8 +1560,8 @@ class InputSetValuesRequest(InputSetCellsRequest):
     over the whole window or, with `day`, one station day of it. `include` names input and output
     fields (role and name) whose value on each row's vector comes back beside the measurement.
 
-    A cell's other key fields narrow the rows to exactly that cell's: `outcome` (the
-    measurement outcome) and its limit set. Naming any of `limit_low`, `limit_high` or
+    A cell's other key fields narrow the rows to exactly that cell's: `measurement_outcome`
+    and its limit set. Naming any of `limit_low`, `limit_high` or
     `limit_comparator` (a null counts as named) matches all three exactly, NULL-safe: a
     cell with no upper limit is `limit_high: null`, a cell with no limits names all three as
     null. Naming none leaves the limit set unfiltered. The cell's attempt is
@@ -1579,8 +1581,8 @@ class InputSetValuesRequest(InputSetCellsRequest):
     include: list[FieldRef] | None = Field(
         default=None, description="Inputs and outputs that are added to each reading."
     )
-    outcome: str | None = Field(
-        default=None, description="Only readings with this result, such as `failed`."
+    measurement_outcome: Annotated[str, one_of(Outcome)] | None = Field(
+        default=None, description="Only readings with this result."
     )
     limit_low: float | None = Field(
         default=None,
@@ -1592,7 +1594,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
     limit_high: float | None = Field(
         default=None, description="Only readings that were judged with this upper limit."
     )
-    limit_comparator: str | None = Field(
+    limit_comparator: Annotated[str, one_of(Comparator)] | None = Field(
         default=None, description="Only readings that were judged with this comparator."
     )
     cell: InputSetCell | None = Field(
@@ -1606,6 +1608,13 @@ class InputSetValuesRequest(InputSetCellsRequest):
     def filters_limit_set(self) -> bool:
         """Whether the request names a limit set (any of its three fields, null included)."""
         return bool(self.model_fields_set & {"limit_low", "limit_high", "limit_comparator"})
+
+    @model_validator(mode="before")
+    @classmethod
+    def _outcome_is_renamed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "outcome" in data:
+            raise ValueError("`outcome` is now `measurement_outcome`")
+        return data
 
     @model_validator(mode="after")
     def _one_input_set_only(self) -> InputSetValuesRequest:
@@ -1626,7 +1635,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
                 ("test_phase", self.test_phase is not None),
                 ("sequence_id", self.sequence_id is not None),
                 ("include_retried", self.include_retried),
-                ("outcome", self.outcome is not None),
+                ("measurement_outcome", self.measurement_outcome is not None),
                 ("limit_low / limit_high / limit_comparator", self.filters_limit_set),
             )
             if given
@@ -1781,8 +1790,9 @@ def _input_set_picked_ctes(request: InputSetValuesRequest, with_run_id: str | No
             where.append(_phase_in("r.test_phase", request.test_phase, "duckdb"))
         if request.sequence_id is not None:
             where.append(f"r.sequence_id = {_string_literal(request.sequence_id, 'duckdb')}")
-        if request.outcome is not None:
-            where.append(f"mm.measurement_outcome = {_string_literal(request.outcome, 'duckdb')}")
+        if request.measurement_outcome is not None:
+            outcome = _string_literal(request.measurement_outcome, "duckdb")
+            where.append(f"mm.measurement_outcome = {outcome}")
         if request.filters_limit_set:
             where.append(
                 f"mm.limit_low IS NOT DISTINCT FROM {_nullable_double(request.limit_low)} "
@@ -2158,8 +2168,8 @@ class MeasurementRow(BaseModel):
         default=None,
         description=(
             "Where the serial number and part number came from: `reported` by the unit, "
-            "`entered` by a person or `config`; in a run that an AI agent started, a number that "
-            "the agent sent is `agent` or `agent_relayed` instead of `entered`."
+            "`operator` (a person), `agent_relayed` or `agent` (an AI agent), or `config` "
+            "(the part file or a CI job). Runs saved by 0.7 say `entered` for a given number."
         ),
     )
     station_definition: str | None = Field(

@@ -91,13 +91,16 @@ class TestStreamFramePush:
                 # ephemeral, missed-before-attach is expected). No flake:
                 # we keep producing until one arrives or we time out.
                 deadline = time.monotonic() + 5.0
-                while not received and time.monotonic() < deadline:
+                # Other tests stream through the same service: only this sink's frames count.
+                own: list[dict] = []
+                while time.monotonic() < deadline:
                     sink.write(b"xxxx")
+                    if own := [f for f in received if f["uri"] == sink.uri]:
+                        break
                     time.sleep(0.05)
-                assert received, "no frame notification arrived"
-                frame = received[0]
+                assert own, "no frame notification arrived"
+                frame = own[0]
                 assert frame["length"] == 4
-                assert frame["uri"] == sink.uri
                 assert frame["byte_offset"] >= 0
                 # The frame carries the chunk bytes push-style (req 5) so a
                 # consumer never range-reads a still-growing object.

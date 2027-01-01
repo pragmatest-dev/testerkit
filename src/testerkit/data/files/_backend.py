@@ -17,15 +17,36 @@ to the backend (a rename on the local backend; an upload on a remote one).
 
 from __future__ import annotations
 
+import hashlib
+import logging
 import os
+import re
 import tempfile
-from datetime import datetime
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pyarrow as pa
 import pyarrow.fs as pafs
 
+from testerkit.data._index_epoch import is_date_folder
+from testerkit.data.data_dir import files_folder, resolve_data_dir
+
+logger = logging.getLogger(__name__)
+
 _ENV_BACKEND = "TESTERKIT_FILES_BACKEND"
+
+#: What the sidecar of a stored file is named after it.
+SIDECAR_SUFFIX = ".meta.json"
+
+
+@dataclass(frozen=True)
+class StoredFile:
+    """One file that is saved with its sidecar, as :meth:`BlobBackend.stored_files` finds it."""
+
+    key: str  # {date}/{session_id}/{filename}
+    modified_at: datetime
 
 
 def resolve_files_backend(
@@ -58,6 +79,54 @@ def resolve_files_backend(
         if found and found[1].files.backend:
             return found[1].files.backend
     return files_dir.as_uri()
+
+
+def files_place(files_dir: Path) -> str:
+    """The root URI under which the files of the data folder that holds *files_dir* are kept.
+
+    The configured files backend applies to the data folder of this project; any other
+    data folder keeps its files in itself.
+    """
+    files_dir = files_dir.resolve()
+    ours = files_dir == files_folder(resolve_data_dir()).resolve()
+    return resolve_files_backend(files_dir, allow_override=ours)
+
+
+_USER_AND_PASSWORD = re.compile(r"//[^/]*@")
+
+
+def place_id(place: str) -> str:
+    """A stored name for *place*: a digest of the address without user and password, so a
+    new password is not a new place."""
+    return hashlib.sha256(_USER_AND_PASSWORD.sub("//", place).encode()).hexdigest()
+
+
+class FilesPlaceMissing(OSError):
+    """The folder of the configured files backend, in which files were found before, is not
+    there: an unmounted share, for example. Nothing can be said about what it holds."""
+
+
+def open_files_place(files_dir: Path, *, found_before: bool) -> tuple[BlobBackend, bool]:
+    """The backend that holds the files of *files_dir*'s data folder, to search it, and
+    whether its folder is missing.
+
+    The folder of a configured backend is made by the first save. Until files were found
+    in it (*found_before*), a missing one is a place with no files yet.
+
+    Raises:
+        FilesPlaceMissing: The folder is missing although files were found in it before.
+    """
+    place = files_place(files_dir)
+    backend = BlobBackend.from_uri(place)
+    if place == files_dir.resolve().as_uri() or backend.root_exists():
+        return backend, False
+    shown = _USER_AND_PASSWORD.sub("//***@", place)  # no password in a message
+    if found_before:
+        raise FilesPlaceMissing(
+            f"The folder of files.backend is not there: {shown}. Mount it, or make the folder."
+        )
+    logger.info("No files yet at %s: the folder is not there", shown)
+    return backend, True
 
 
 class BlobBackend:
@@ -197,6 +266,46 @@ class BlobBackend:
         """Last-modified time of ``key`` — local mtime / object LastModified."""
         info = self._fs.get_file_info(self._full(key))
         return info.mtime if info.type == pafs.FileType.File else None
+
+    def root_exists(self) -> bool:
+        return self._fs.get_file_info(self._root).type == pafs.FileType.Directory
+
+    def all_dates(self) -> list[str]:
+        """Every date folder that holds files."""
+        selector = pafs.FileSelector(self._root, allow_not_found=True)
+        return sorted(
+            info.base_name
+            for info in self._fs.get_file_info(selector)
+            if info.type == pafs.FileType.Directory and is_date_folder(info.base_name)
+        )
+
+    def existing_dates(self, dates: Sequence[str]) -> list[str]:
+        """Those of *dates* that have a folder: one listing of the root, however many."""
+        if not dates:
+            return []
+        have = set(self.all_dates())
+        return [day for day in dates if day in have]
+
+    def stored_files(self, day: str) -> Iterator[StoredFile]:
+        """The files of one date folder that have their sidecar, in the order of their keys.
+
+        The one search for stored files: the files list and the upload both use it.
+        """
+        selector = pafs.FileSelector(self._full(day), recursive=True, allow_not_found=True)
+        infos = {
+            info.path: info
+            for info in self._fs.get_file_info(selector)
+            if info.type == pafs.FileType.File
+        }
+        for path in sorted(infos):
+            if not path.endswith(SIDECAR_SUFFIX):
+                continue
+            blob = infos.get(path[: -len(SIDECAR_SUFFIX)])
+            if blob is None:
+                continue
+            parts = blob.path.split("/")[-3:]
+            if len(parts) == 3 and parts[0] == day:  # {date}/{session_id}/{filename}
+                yield StoredFile("/".join(parts), blob.mtime or datetime.now(UTC))
 
     def exists(self, key: str) -> bool:
         return self._fs.get_file_info(self._full(key)).type != pafs.FileType.NotFound

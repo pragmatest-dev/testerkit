@@ -39,6 +39,7 @@ rule everywhere yet.
 |---|---|---|---|---|
 | Python argument | The name in the saved data | `uut_serial_number=` | `serial=` | Y278, #229, #230, #236 |
 | HTTP or MCP filter | The name of the column | `station_definition` | `station` | Y208 |
+| Property of `context` and `TestVector`, and its fixture | The word of the saved data | `inputs`, `outputs` | `params`, `observations` | Y395 |
 | Field of a launch request | The name of the column it fills; without a column, the name of the option | `uut_lot_number`, `mock_instruments` | `lot` | Y216 |
 | Filter option of `testerkit` | The name of the column | `--uut-part-number` | `--part` | Y211, Y217 |
 | Command that reads what an MCP tool reads | The name of the tool | `testerkit events` for `testerkit_events` | | Y261 |
@@ -60,27 +61,37 @@ Options and commands have hyphens where columns and MCP tools have underscores (
 One word for each thing. Names that users give their own phases, steps or parts are free, and no test
 checks them (Y279).
 
-| Word | Meaning | No longer used | Decision |
-|---|---|---|---|
-| UUT | The unit being tested | | Y66, Y80 |
-| role | The name a test asks for, such as `dmm` | | Y60 |
-| type | A class of instrument | | Y56, Y60 |
-| definition | The file for one model or design | `catalog_ref`, family | Y60, Y64, #239 |
-| asset | One physical instrument, station or fixture | | Y59, Y60, #239 |
-| resource name | The text a driver uses to reach a device | address, resource | Y57, Y102 |
-| mock | What a run uses in place of real hardware | | Y73, Y270, #233 |
-| sweep | The values to loop over, as written | | Y3 |
-| vector | One set of values that a step runs with | point | Y3, Y11, #235 |
-| param | A value that a step gives a test | | Y53, #234 |
-| input | A value that the run records as given | | Y53, #234 |
-| low, high | The ends of a limit, band condition or range | min and max, lower and upper | Y22, Y24 |
-| condition name | A name that a `when:` may use, listed in `condition_names:` | dimension | Y352, #234 |
-| policy | One thing a phase asks of a run | requirement, rule | Y260, Y270, #285 |
-| prompt | A question to the operator | dialog | Y274, #228 |
-| answer | The reply to a prompt | respond | Y274, #228 |
-| auto answer | An answer that TesterKit gives by itself | auto-confirm, stand-in | Y275, #227 |
-| stop | To end a run before it is finished | cancel, unless it closes a form without saving | Y276, #241 |
-| rehearsal | A run that meets a phase's full policy but does not count | dry run, trial run, validation run | Y292, #313 |
+`tests/test_naming.py` reads this table. "Checked in" says where a word of "No longer used" fails a test:
+
+- `names`: a command, option, MCP tool or parameter, HTTP path or field, or field of a settings file or
+  saved record has the word as one of its parts (`dialog_id`);
+- `whole names`: such a name is that word and nothing else (`max`, not `max_retries`);
+- `text`: a sentence that TesterKit shows, or a docs page, skill or example;
+- empty: not checked, because the word also means something else or an issue about it is open.
+
+A word that an open issue is about is not checked until the issue is decided (#233, #235, #239, #240, #247).
+
+| Word | Meaning | No longer used | Checked in | Decision |
+|---|---|---|---|---|
+| UUT | The unit being tested | | | Y66, Y80 |
+| role | The name a test asks for, such as `dmm` | | | Y60 |
+| type | A class of instrument | | | Y56, Y60 |
+| definition | The file for one model or design | catalog_ref, family | whole names | Y60, Y64, #239 |
+| asset | One physical instrument, station or fixture | | | Y59, Y60, #239 |
+| resource name | The text a driver uses to reach a device | address, resource | whole names | Y57, Y102 |
+| mock | What a run uses in place of real hardware | | | Y73, Y270, #233 |
+| sweep | The values to loop over, as written | | | Y3 |
+| vector | One set of values that a step runs with | point | | Y3, Y11, #235 |
+| param | A value that a step gives a test | | | Y53, #234 |
+| input | A value that the run records as given | | | Y53, #234 |
+| low, high | The ends of a limit, band condition or range | min, max, lower, upper | whole names | Y22, Y24 |
+| condition name | A name that a `when:` may use, listed in `condition_names:` | dimension | names | Y352, #234 |
+| policy | One thing a phase asks of a run | requirement, rule | | Y260, Y270, #285 |
+| prompt | A question to the operator | dialog | names, text | Y274, #228 |
+| answer | The reply to a prompt | respond | names, text | Y274, #228 |
+| auto answer | An answer that TesterKit gives by itself | auto-confirm, stand-in answer | names, text | Y275, #227 |
+| stop | To end a run before it is finished. "Cancel" still closes a form without saving | cancel | names | Y276, #241 |
+| rehearsal | A run that meets a phase's full policy but does not count | dry run, trial run, validation run | names, text | Y292, #313 |
 
 The words for how a step or a run ended (Y75, Y218, Y238):
 

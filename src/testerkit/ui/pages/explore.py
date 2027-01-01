@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, TypeVar
@@ -113,10 +114,10 @@ from testerkit.ui.shared.components import (
     table_col,
 )
 from testerkit.ui.shared.layout import create_layout
+from testerkit.ui.shared.services import phase_options
 
 logger = logging.getLogger(__name__)
 
-_KNOWN_PHASES = ["development", "validation", "characterization", "production"]
 # The browser-storage key of the viewer's Phase choice (the URL still wins when it names one).
 _PHASE_STORAGE_KEY = "testerkit.explore.phases"
 
@@ -235,16 +236,16 @@ class ViewData:
     step_target: str | None = None  # the test shown, for a run without a sequence
 
 
-def _fetch_catalog(data_dir: str):
+def _fetch_catalog(data_dir: str, asked: Sequence[str] = ()):
     """Every measurement identity (with the parts and stations that recorded it) and the
-    phases seen. The picker narrows these rows on the page. Phases come from the runs (the
-    same list as the Results filter): a phase is run-level, and grouping every measurement
-    for it grew with all history."""
+    phases to offer (``asked``: the address's). The picker narrows these rows on the page.
+    Phases come from the runs (the same list as the Results filter): a phase is run-level,
+    and grouping every measurement for it grew with all history."""
     with MeasurementsQuery(_data_dir=data_dir) as q:
         identities = q.measurement_identities()
     with RunsQuery(_data_dir=data_dir) as rq:
         phases = rq.distinct_filter_values()["test_phase"]
-    return CatalogData(identities=identities, phases=sorted({*phases, *_KNOWN_PHASES}))
+    return CatalogData(identities=identities, phases=phase_options(phases, asked))
 
 
 def identity_rows_for(
@@ -375,7 +376,7 @@ def raw_request(
         group = {
             "station": "station_hostname",
             "part": "uut_part_number",
-            "outcome": "outcome",
+            "outcome": "measurement_outcome",
         }.get(group_by)
         if group:
             fields[group] = cell.group
@@ -522,7 +523,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
 
     state = state_from_query(_query_dict_from_request(request))
     try:
-        catalog: CatalogData = await run.io_bound(_fetch_catalog, data_dir)
+        catalog: CatalogData = await run.io_bound(_fetch_catalog, data_dir, state.phases)
     except FlightPermanentError:
         _render_no_measurements_state()
         return
@@ -548,8 +549,6 @@ async def explore_page(request: Request):  # noqa: PLR0915
     state.step_path, state.measurement_name = chosen.step_path, chosen.measurement_name
     state.step_target = chosen.step_target or ""
     state.characteristic, state.uut_pin = chosen.characteristic, chosen.uut_pin
-    state.phases = [p for p in state.phases if p in [PHASE_ALL, *catalog.phases]]
-
     parts = sorted({r.uut_part_number for r in catalog.identities if r.uut_part_number})
     stations = sorted({r.station_hostname for r in catalog.identities if r.station_hostname})
     include_options: dict[str, FieldRef] = {}
@@ -1277,7 +1276,7 @@ async def explore_page(request: Request):  # noqa: PLR0915
                 ).classes("w-48")
                 phase_filter = multi_select_filter(
                     "Phase",
-                    [PHASE_ALL, *catalog.phases],
+                    list(dict.fromkeys((PHASE_ALL, *catalog.phases))),
                     state.phases,
                     on_change=_on_phase,
                     classes="w-56",

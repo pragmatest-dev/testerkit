@@ -104,7 +104,7 @@ except ImportError:
 
 ## Driver check
 
-Let pytest find the `drivers` folder, with the [`pythonpath` setting](drivers.md#driver-path). Then check the files, which connects nothing:
+Check the files, which connects nothing:
 
 ```bash
 testerkit validate
@@ -118,7 +118,7 @@ testerkit.yaml passed
 3 passed, 0 failed
 ```
 
-A driver that can't be loaded is an error here. A missing `pythonpath` setting shows only when pytest starts. Then connect a DC voltage below 10 V, such as a battery, to the meter's voltage input and take one reading:
+A driver that can't be loaded is an error here. Then connect a DC voltage below 10 V, such as a battery, to the meter's voltage input and take one reading:
 
 ```python
 # tests/test_meter.py

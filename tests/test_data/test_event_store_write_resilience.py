@@ -71,8 +71,8 @@ def _kill_daemon(events_dir: Path) -> None:
     """Hard-kill the events daemon and reap it so ``acquire`` respawns.
 
     The daemon is a subprocess child of this test process, so after the
-    kill it lingers as a zombie until reaped — and a zombie still answers
-    ``os.kill(pid, 0)``, which would fool ``_pid_alive`` into thinking the
+    kill it lingers as a zombie until reaped. Its pid still exists,
+    which would fool ``_pid_alive`` into thinking the
     daemon is up (in production the killed daemon isn't the killer's child,
     so there's no zombie). ``os.waitpid`` reaps it; then ``acquire`` sees
     the pid gone and spawns fresh.

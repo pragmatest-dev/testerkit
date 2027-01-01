@@ -63,7 +63,7 @@ Another session can use the same name for another kind. The Channels screen then
 
 ## Record fields
 
-A dict sample is a record, and every field of it is saved. A later record can have a new field, or leave one out: when you read the channel, a field that a sample didn't have is empty. A field that is empty at first takes its type from its first value. A field that changes its type is still an error.
+A dict sample is a record, and every field of it is saved. For example, a record with `value`, `sample_interval_seconds` and `label` keeps all three fields even when `value` is a list. A later record can have a new field, or leave one out: when you read the channel, a field that a sample didn't have is empty. A field that is empty at first takes its type from its first value. A field that changes its type is still an error.
 
 The fields of all records with one channel name are joined, so give each kind of record a name of its own, such as `psu.status` and `chamber.status`. A misspelled field becomes a field of its own.
 
@@ -79,9 +79,9 @@ In the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/tester
 channel://scope_step?session=4c986301-709a-46d0-aa2e-dbf140265449&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=
 ```
 
-The link names the channel, the session, the wiring and the sample, counted from 0. The waveform is on the **Channels** tab of the run's page, under the name of its test.
+The link names the channel, the session, the wiring and the sample, counted from 0. A link to an open stream also has `sample_count`: `sample_offset=50&sample_count=20` is the 20 samples from number 50 on, those that the test, or the vector of a loop, recorded. The waveform is on the **Channels** tab of the run's page, under the name of its test.
 
-A step that reads an instrument gets such a link for the instrument's channel too. Samples written with `stream` are not linked by themselves, and [pruning](manage-data.md#pruning) deletes old signals that no saved run links to. Pass the open stream to `observe` to link it: `observe("supply", sink)`.
+A step that reads an instrument gets such a link for the instrument's channel too. Samples written with `stream` are not linked by themselves, and [pruning](manage-data.md#pruning) deletes old signals that no saved run links to. Pass the open stream to `observe` to link it: `observe("supply", sink)`. The link then covers what was recorded in that test or vector, not the whole channel of the session.
 
 ## Related pages
 

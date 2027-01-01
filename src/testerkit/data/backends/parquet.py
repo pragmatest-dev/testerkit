@@ -43,7 +43,7 @@ import pyarrow.parquet as pq
 
 from testerkit.data._atomic import atomic_write_table
 from testerkit.data._catalog_keys import file_name_part, is_plain_file_name
-from testerkit.data._index_epoch import loose_run_files, run_files
+from testerkit.data._index_epoch import loose_run_files, run_files, runs_scan_roots
 from testerkit.data._json_numbers import loads_numbers
 from testerkit.data.backends._event_accumulator import EventAccumulator
 from testerkit.data.backends._row_helpers import (
@@ -60,7 +60,7 @@ from testerkit.data.backends._row_helpers import (
     vector_entry_dict,
 )
 from testerkit.data.channels.models import site_label_of
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import resolve_data_dir, runs_folder
 from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import (
     RunSummary,
@@ -84,15 +84,6 @@ from testerkit.data.schemas import (
 )
 
 logger = logging.getLogger(__name__)
-
-# Suffix patterns that identify signal-path metadata keys among an
-# inputs/outputs IO entry name. A key ending in one of these suffixes is
-# metadata, not a stimulus value.
-_STIMULUS_SUFFIXES = ("_instrument", "_resource", "_channel", "_uut_pin", "_fixture_connection")
-
-# Outcome priority for deterministic worst-case selection from a set.
-# Lower rank = worse outcome. Ties (same rank) pick the same "worst" value.
-OUTCOME_RANK: dict[str, int] = {"failed": 0, "errored": 1, "skipped": 2, "passed": 3}
 
 
 def _run_parquet_filename(timestamp: str, run_id: str, serial: str) -> str:
@@ -132,16 +123,6 @@ def _earlier_run_file(date_dir: Path, timestamp: str, run_id: str, serial: str) 
     except (OSError, pa.ArrowException):
         return None
     return old if run_id in ids else None
-
-
-def _is_stimulus_key(name: str) -> bool:
-    """True if ``name`` is stimulus signal-path metadata, not a param value."""
-    return any(name.endswith(s) for s in _STIMULUS_SUFFIXES)
-
-
-def _params_from_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
-    """Split decoded inputs into vector params (drop stimulus signal-path keys)."""
-    return {k: v for k, v in inputs.items() if not _is_stimulus_key(k)}
 
 
 def _build_parquet_metadata(
@@ -194,15 +175,13 @@ class ParquetBackend:
     4. Config snapshots in file metadata - full reconstruction possible
     """
 
-    def __init__(self, data_dir: Path | str | None = None):
-        # ``data_dir`` is the parent (the project's results dir
-        # containing ``runs/``, ``events/``, ``channels/`` subdirs).
-        # Aligns with ``RunStore._data_dir`` and
-        # ``ProjectConfig.data_dir``. Parquets are written under
-        # ``self._runs_dir = data_dir / "runs"``.
+    def __init__(self, data_dir: Path | str | None = None, *, runs_dir: Path | None = None):
+        # ``data_dir`` is the data folder, as for ``RunStore`` and ``ProjectConfig``.
+        # ``runs_dir`` is for the runs service, which is handed its runs folder: that one
+        # may be a link, so it is not derived again from the data folder.
         self.data_dir = resolve_data_dir(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        self._runs_dir = self.data_dir / "runs"
+        self._runs_dir = runs_dir or runs_folder(self.data_dir)
         self._runs_dir.mkdir(parents=True, exist_ok=True)
         self._writer = ParquetMeasurementWriter()
 
@@ -360,7 +339,7 @@ class ParquetBackend:
                     message=vector.message,
                     started_at=vector.started_at or step_started,
                     ended_at=vector.ended_at or step_ended,
-                    inputs=dict(vector.params),
+                    inputs=dict(vector.inputs),
                     outputs=build_output_columns(vector, ref_saver=ref_saver),
                     input_units=dict(vector.param_units),
                     output_units=dict(vector.observation_units),
@@ -541,7 +520,7 @@ class ParquetBackend:
                     "part_definition": m.get("part_definition"),
                     "station_definition": m.get("station_definition"),
                 }
-                vector_info["params"] = _params_from_inputs(m.get("inputs") or {})
+                vector_info["params"] = dict(m.get("inputs") or {})
                 vectors_seen[key] = vector_info
 
         return list(vectors_seen.values())
@@ -576,19 +555,8 @@ class ParquetBackend:
         if not rows:
             raise ValueError("save_from_rows() requires at least one row")
 
-        timestamp = started_at.strftime("%Y%m%dT%H%M%SZ")
-        date_str = started_at.strftime("%Y-%m-%d")
-        uut_serial = uut_serial.strip() if uut_serial else ""
-
-        date_dir = self._runs_dir / date_str
-        date_dir.mkdir(parents=True, exist_ok=True)
-
-        filename = _run_parquet_filename(timestamp, run_id, uut_serial)
-
-        parquet_path = date_dir / filename
-        if not parquet_path.exists():
-            earlier = _earlier_run_file(date_dir, timestamp, run_id, uut_serial)
-            parquet_path = earlier or parquet_path
+        parquet_path = run_file_path(self._runs_dir, started_at, run_id, uut_serial)
+        parquet_path.parent.mkdir(parents=True, exist_ok=True)
 
         schema = _build_write_schema(rows)
         table = table_from_rows(rows, schema)
@@ -731,12 +699,21 @@ def _build_file_metadata_from_acc(acc: EventAccumulator) -> dict[bytes, bytes]:
 
 
 def run_file_path(
-    data_dir: Path, started_at: datetime, run_id: str, uut_serial: str | None
+    runs_dir: Path, started_at: datetime, run_id: str, uut_serial: str | None
 ) -> Path:
-    """Where the file of a run goes under *data_dir*."""
+    """Where the file of a run goes: ``<runs_dir>/<date>/``. A run that already has a file
+    is written there again, wherever it is, so that it is not stored twice."""
     serial = uut_serial.strip() if uut_serial else ""
-    name = _run_parquet_filename(started_at.strftime("%Y%m%dT%H%M%SZ"), run_id, serial)
-    return Path(data_dir) / "runs" / started_at.strftime("%Y-%m-%d") / name
+    timestamp = started_at.strftime("%Y%m%dT%H%M%SZ")
+    name = _run_parquet_filename(timestamp, run_id, serial)
+    date_dirs = [root / started_at.strftime("%Y-%m-%d") for root in runs_scan_roots(runs_dir)]
+    for date_dir in date_dirs:
+        if (date_dir / name).exists():
+            return date_dir / name
+    for date_dir in date_dirs:
+        if earlier := _earlier_run_file(date_dir, timestamp, run_id, serial):
+            return earlier
+    return date_dirs[0] / name
 
 
 def materialize_run_to_parquet(
@@ -745,6 +722,7 @@ def materialize_run_to_parquet(
     *,
     outcome: str | None = None,
     run_ended_at: datetime | None = None,
+    runs_dir: Path | None = None,
 ) -> Path | None:
     """Materialize an accumulator's state to a per-run parquet file.
 
@@ -772,7 +750,7 @@ def materialize_run_to_parquet(
     if not rows:
         return None
 
-    backend = ParquetBackend(data_dir=output_dir)
+    backend = ParquetBackend(data_dir=output_dir, runs_dir=runs_dir)
     try:
         return backend.save_from_rows(
             rows,
@@ -1044,6 +1022,7 @@ def load_ref(
                 ticket.channel_id,
                 session_id=ticket.session_id or None,
                 sample_offset=ticket.sample_offset,
+                sample_count=ticket.sample_count,
                 wiring=ticket.wiring,
             )
             return table

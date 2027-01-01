@@ -32,6 +32,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import psutil
 import pyarrow.flight as flight
 import pytest
 
@@ -62,9 +63,7 @@ def _kill_daemon(runs_dir: Path) -> None:
             os.kill(pid, signal.SIGTERM)
             for _ in range(40):  # up to 2s
                 time.sleep(0.05)
-                try:
-                    os.kill(pid, 0)
-                except ProcessLookupError:
+                if not psutil.pid_exists(pid):
                     break
         if location:
             _drop_pooled_client(location)
@@ -357,7 +356,7 @@ def parametric_dataset() -> str:
                         vectors=[
                             TestVector(
                                 outcome=Outcome.PASSED,
-                                params={
+                                inputs={
                                     "temperature": float(25 + (s % 5) * 10),
                                     "vin": round(3.2 + 0.1 * (r % 3), 2),
                                 },
@@ -529,7 +528,7 @@ def test_ingest_throughput():
                     vectors=[
                         TestVector(
                             outcome=Outcome.PASSED,
-                            params={"temperature": float(25 + (s % 5) * 10), "vin": 3.3},
+                            inputs={"temperature": float(25 + (s % 5) * 10), "vin": 3.3},
                             measurements=[
                                 Measurement(
                                     name="vout", value=3.3 + 0.001 * m, outcome=Outcome.PASSED
@@ -613,7 +612,7 @@ def test_ingest_phase_breakdown(tmp_path):
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        params={"temperature": float((s % 5) * 10), "vin": 3.3},
+                        inputs={"temperature": float((s % 5) * 10), "vin": 3.3},
                         measurements=[
                             Measurement(name="vout", value=3.3 + 0.001 * m, outcome=Outcome.PASSED)
                             for m in range(n_meas)
@@ -677,7 +676,7 @@ def _seed_phase_parquet(tmp_path, n_vec: int, n_meas: int, serial: str = "PHASE-
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        params={"temperature": float((s % 5) * 10), "vin": 3.3},
+                        inputs={"temperature": float((s % 5) * 10), "vin": 3.3},
                         measurements=[
                             Measurement(name="vout", value=3.3 + 0.001 * m, outcome=Outcome.PASSED)
                             for m in range(n_meas)

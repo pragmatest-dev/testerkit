@@ -14,7 +14,7 @@ Claims:
 - "the only command TesterKit sends by itself": log of every command the simulated instruments received
 Runs (PyVISA against simulated instruments on the same PC; the addresses on the page were redirected to them):
 - the class outlined on the page, with the code from bring-a-driver: connect, readings, disconnect
-- no pythonpath: the error on the page
+- a driver that can't be found: the error on the page; the project folder: src/testerkit/pytest_plugin/hooks.py, _keep_project_folder
 - a driver whose disconnect() raises: a warning, the tests passed
 - a role with only resource_name: query() reached the instrument; pyvisa.ResourceManager("@py") without pyvisa-py: ValueError
 - a driver with cal_due: the date saved, source "reported"

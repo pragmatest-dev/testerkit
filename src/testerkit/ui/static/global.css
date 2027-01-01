@@ -70,6 +70,16 @@
   .testerkit-page .q-tab:has(.q-tab__label:not(:empty)) .q-tab__icon { display: none; }
 }
 
+/* The light and dark switch: the last line of the sidebar. The chosen one is marked as the
+   sidebar marks the page shown; before the browser says which, none is. */
+.testerkit-theme { margin-top: auto; width: 100%; height: 28px; flex: none; flex-wrap: nowrap; justify-content: center; gap: 4px; }
+.testerkit-theme > .q-btn { flex: 1; color: var(--tk-menu-text-muted); }
+body[data-tk-theme="device"] .testerkit-theme > [data-choice="device"],
+body[data-tk-theme="light"] .testerkit-theme > [data-choice="light"],
+body[data-tk-theme="dark"] .testerkit-theme > [data-choice="dark"] {
+  color: var(--tk-menu-text); background: var(--tk-menu-raised); box-shadow: inset 0 -2px 0 var(--tk-menu-mark);
+}
+
 /* In dark, a diagram drawn for a light ground is turned over, hues kept. */
 body.body--dark :is(.mermaid, .testerkit-diagram, .mermaid-overlay) > svg { filter: invert(.9) hue-rotate(180deg); background: none !important; }
 

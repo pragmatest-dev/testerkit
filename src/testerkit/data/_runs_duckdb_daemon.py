@@ -72,13 +72,14 @@ from testerkit.data._accumulator_pool import (
     OverlayDelta,
     typed_from_dict,
 )
-from testerkit.data._daemon_lifecycle import _installed_version
+from testerkit.data._daemon_lifecycle import _check_pid_liveness, _installed_version
 from testerkit.data._duckdb_flight_server import (
     DuckDBFlightServer,
     shutdown_flight_server_in_daemon,
     start_flight_server_in_daemon,
 )
 from testerkit.data._event_json import read_event_json
+from testerkit.data._events_prune import event_file_order
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._run_refusals import (
     IN_MOMENT_GAPS,
@@ -101,9 +102,12 @@ from testerkit.data._schema_keys import (
     VECTORS_KEY,
     primary_key_ddl_columns,
 )
+from testerkit.data._sql_helpers import IO_VALUE_TYPE
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._event_accumulator import EventAccumulator
+from testerkit.data.backends._row_helpers import typed_value
 from testerkit.data.backends.parquet import materialize_run_to_parquet, run_file_path
+from testerkit.data.data_dir import events_folder
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
 from testerkit.data.events import (
     KEEPS_RUN_OPEN,
@@ -1238,15 +1242,6 @@ def _mark_ingested_ok(
 # Both source from the nested ``inputs``/``outputs`` IO lists (the at-rest
 # EAV form). The catalog stores ``(role, name, value_type)`` pairs —
 # the query client reads these directly to build FieldRef-based selectors.
-# Signal-path IO names (``*_instrument`` / ``*_resource`` / ``*_channel`` /
-# ``*_uut_pin`` / ``*_fixture_connection``) are excluded, same as before.
-_SIGNAL_PATH_SUFFIX_PRED = (
-    "u.name NOT LIKE '%\\_instrument' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_resource' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_channel' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_uut\\_pin' ESCAPE '\\' "
-    "AND u.name NOT LIKE '%\\_fixture\\_connection' ESCAPE '\\'"
-)
 # Distinct from _DYNAMIC_ROLES (same values, different use): _IO_ROLES drives
 # io_schema/refs indexing; _DYNAMIC_ROLES drives the EAV unnest.
 _IO_ROLES: tuple[tuple[str, str], ...] = (
@@ -1272,7 +1267,7 @@ def _index_io_and_refs(
         f"SELECT DISTINCT step_index, '{role}' AS role, "
         f"u.name AS name, u.value_type AS value_type "
         f"FROM {src}, UNNEST({col}) AS t(u) "
-        f"WHERE u.name IS NOT NULL AND {_SIGNAL_PATH_SUFFIX_PRED}"
+        "WHERE u.name IS NOT NULL"
         for col, role in _IO_ROLES
     ]
     conn.execute(
@@ -1324,7 +1319,7 @@ def _batch_index_io_and_refs(
         f"SELECT DISTINCT filename, step_index, '{role}' AS role, "
         f"u.name AS name, u.value_type AS value_type "
         f"FROM {src}, UNNEST({col}) AS t(u) "
-        f"WHERE u.name IS NOT NULL AND {_SIGNAL_PATH_SUFFIX_PRED}"
+        "WHERE u.name IS NOT NULL"
         for col, role in _IO_ROLES
     ]
     conn.execute(f"""
@@ -1484,7 +1479,7 @@ def _io_insert(
 # The INFLIGHT side passes its own ``inputs_map`` / ``outputs_map`` through, so
 # a LIVE run's inputs/outputs render before its parquet exists (the finalized
 # join yields nothing until ingest; StepsQuery COALESCEs the two).
-_EMPTY_MAP = "MAP([]::VARCHAR[], []::VARCHAR[])"
+_EMPTY_MAP = f"MAP([]::VARCHAR[], []::{IO_VALUE_TYPE}[])"
 
 
 # Nested measurement-struct field → flat fact column for the measurement
@@ -2246,7 +2241,7 @@ def _put_run_files(
     for row in rows:
         fpath = str(row.get("file_path", ""))
         if fpath.startswith(UNSAVED_PREFIX):
-            if _events_daemon_alive(saver._runs_dir.parent / "events"):
+            if _events_daemon_alive(events_folder(saver._runs_dir.parent)):
                 try_attach()
             saver.save(fpath.removeprefix(UNSAVED_PREFIX))
     with write_lock:
@@ -2617,7 +2612,11 @@ class RunSaver:
         # could not be added: that file is added, not written a second time.
         if not (parquet_path is not None and parquet_path.exists() and self._was_given_up(run_id)):
             parquet_path = materialize_run_to_parquet(
-                acc, self._runs_dir, outcome=outcome, run_ended_at=acc.run_ended_at
+                acc,
+                self._runs_dir.parent,
+                outcome=outcome,
+                run_ended_at=acc.run_ended_at,
+                runs_dir=self._runs_dir,
             )
         if parquet_path is None:
             # Nothing to write (no RunStarted seen, or empty run). Mark it
@@ -3248,9 +3247,9 @@ def _create_inflight_tables(conn: duckdb.DuckDBPyConnection) -> None:
         ("inflight_steps", EMPTY_INFLIGHT_STEPS),
         ("inflight_measurements", EMPTY_INFLIGHT_MEASUREMENTS),
     ):
-        conn.from_arrow(_maps_as_text(empty)).create(f"overlay.{name}_rows")
+        conn.from_arrow(empty).create(f"overlay.{name}_rows")
         maps = ", ".join(
-            f"""from_json({col}, '"MAP(VARCHAR, VARCHAR)"') AS {col}""" for col in _IO_MAPS
+            f"""from_json({col}, '"MAP(VARCHAR, {IO_VALUE_TYPE})"') AS {col}""" for col in _IO_MAPS
         )
         conn.execute(
             f"CREATE VIEW overlay.{name} AS SELECT * REPLACE ({maps}) FROM overlay.{name}_rows"
@@ -3260,16 +3259,22 @@ def _create_inflight_tables(conn: duckdb.DuckDBPyConnection) -> None:
 _IO_MAPS = ("inputs_map", "outputs_map")
 
 
-def _maps_as_text(table: pa.Table) -> pa.Table:
-    """``table`` with its inputs and outputs maps as JSON text, the form the live tables hold."""
-    for col in _IO_MAPS:
-        text = [
-            None if pairs is None else json.dumps(dict(pairs)) for pairs in table[col].to_pylist()
-        ]
-        table = table.set_column(
-            table.schema.get_field_index(col), col, pa.array(text, pa.string())
-        )
-    return table
+def _map_as_text(values: dict[str, Any]) -> str:
+    """Name to the value's type and the one field that holds it, as the run file has them."""
+    typed: dict[str, dict[str, Any]] = {}
+    for name, value in values.items():
+        value_type, field, stored = typed_value(value)
+        typed[name] = {"value_type": value_type, field: stored}
+    # ``default=str``: a date and time is written as text, which the view casts back.
+    return json.dumps(typed, default=str)
+
+
+def _maps_as_text(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``rows`` with their inputs and outputs maps as JSON text, the form the live tables hold."""
+    return [
+        {**row, **{c: _map_as_text(row[c]) for c in _IO_MAPS if row.get(c) is not None}}
+        for row in rows
+    ]
 
 
 def insert_live_rows(
@@ -3288,7 +3293,7 @@ def insert_live_rows(
         (measurements, INFLIGHT_MEASUREMENTS_SCHEMA, "overlay.inflight_measurements_rows"),
     ):
         if rows:
-            table = _maps_as_text(pa.Table.from_pylist(rows, schema=schema))
+            table = pa.Table.from_pylist(_maps_as_text(rows), schema=schema)
             cur.from_arrow(table).insert_into(name)
 
 
@@ -3976,7 +3981,7 @@ def daemon_run(runs_dir: Path) -> None:
     # ── Events-daemon attach loop ────────────────────────────────────
     def _attach_loop() -> None:
         """Poll for a live events daemon; subscribe on first sight."""
-        events_dir = runs_dir.parent / "events"
+        events_dir = events_folder(runs_dir.parent)
         while not stop_event.is_set():
             if _events_daemon_alive(events_dir):
                 if _try_attach():
@@ -4032,7 +4037,7 @@ def daemon_run(runs_dir: Path) -> None:
             if es is None:
                 continue  # not yet attached; nothing to emit through
             try:
-                _sweep_once(es, pool, runs_dir.parent / "events", orphan_timeout)
+                _sweep_once(es, pool, events_folder(runs_dir.parent), orphan_timeout)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Orphan sweep failed: %s", exc)
 
@@ -4144,7 +4149,7 @@ def daemon_run(runs_dir: Path) -> None:
         busy=lambda: (
             len(retries) > 0
             or len(awaiting) > 0
-            or (saver.waiting > 0 and _events_daemon_alive(runs_dir.parent / "events"))
+            or (saver.waiting > 0 and _events_daemon_alive(events_folder(runs_dir.parent)))
         )
     )
 
@@ -4184,19 +4189,6 @@ def _events_daemon_alive(events_dir: Path) -> bool:
     return DuckDBDaemonManager(events_dir).running() is not None
 
 
-def _check_pid_liveness(pid: int) -> bool | None:
-    """``True`` if pid exists, ``False`` if not, ``None`` if we can't tell."""
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return None
-
-
 # How often the runs daemon looks for runs whose process is gone. One look reads the open
 # runs in memory and asks the system about their processes.
 _ORPHAN_SWEEP_INTERVAL = 5.0
@@ -4206,7 +4198,7 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
     """Emit ``RunEnded(outcome="aborted")`` for each open run whose producer is gone.
 
     "Open" is this daemon's view, which lags the event log, so a run is only ended here once
-    the events daemon has read the producer's own event files and they hold no end for it
+    the events daemon has read its session's event files and they hold no end for it
     (:func:`_files_read_without_end`). Otherwise the run's own end is still on its way.
     """
     if not es.caught_up():
@@ -4225,7 +4217,6 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
                 es,
                 events_dir,
                 session_id=started.session_id,
-                pid=started.pid or run.pid,  # names the files, alive or not
                 run_id=run.run_id,
             ):
                 continue
@@ -4245,22 +4236,15 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
             logger.warning("Failed to emit synthetic RunEnded for %s: %s", run.run_id, exc)
 
 
-def _files_read_without_end(
-    es: Any, events_dir: Path, *, session_id: UUID, pid: int | None, run_id: str
-) -> bool:
-    """Whether the events daemon has read the producer's own event files to their end and
-    they hold no end for *run_id*.
+def _files_read_without_end(es: Any, events_dir: Path, *, session_id: UUID, run_id: str) -> bool:
+    """Whether the events daemon has read the session's event files to their end and they
+    hold no end for *run_id*.
 
-    The files are ``{date}/{session_id}-{pid}.arrow`` and their rotated segments. A torn
-    tail reads up to its last complete batch. Reading them in the daemon also delivers any
-    row its index never got, the run's own end included.
+    The files are ``{date}/{session_id}-*.arrow``, every writer's, the dead producer's among
+    them. A torn tail reads up to its last complete batch. Reading them in the daemon also
+    delivers any row its index never got, the run's own end included.
     """
-    stem = f"{session_id}-{pid}"
-    paths = sorted(
-        path
-        for pattern in (f"*/{stem}.arrow", f"*/{stem}_*.arrow")
-        for path in events_dir.glob(pattern)
-    )
+    paths = sorted(events_dir.glob(f"*/{session_id}-*.arrow"), key=event_file_order)
     if not paths:
         return True  # nothing on this machine to read
     if not es.ingest_files(paths):

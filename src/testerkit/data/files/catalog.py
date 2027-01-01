@@ -18,7 +18,7 @@ import hashlib
 import json
 import logging
 from contextlib import AbstractContextManager, nullcontext
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,8 +26,17 @@ import duckdb
 import pyarrow as pa
 
 from testerkit.data import _index_epoch
+from testerkit.data._catalog_keys import FILE_URI_SCHEME
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data._json_numbers import spell_floats
+from testerkit.data.files._backend import (
+    SIDECAR_SUFFIX,
+    BlobBackend,
+    StoredFile,
+    files_place,
+    open_files_place,
+    place_id,
+)
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.data.index_wait import IndexBuild
 from testerkit.data.schema_dispatch import (
@@ -44,7 +53,6 @@ from testerkit.data.schema_versions import (
 
 logger = logging.getLogger(__name__)
 
-_SIDECAR_SUFFIX = ".meta.json"
 _SCAN_BATCH = 500
 
 CATALOG_DDL = """
@@ -290,10 +298,13 @@ def catalog_row(
     }
 
 
-def _uri_of(sidecar: Path) -> str:
-    """The catalog uri of a sidecar's blob: ``file://{date}/{session_id}/{name}``."""
-    blob = sidecar.with_name(sidecar.name[: -len(_SIDECAR_SUFFIX)])
-    return f"file://{blob.parent.parent.name}/{blob.parent.name}/{blob.name}"
+def index_fingerprint(files_dir: Path) -> str:
+    """The fingerprint that names the catalog file of *files_dir*: a catalog lists the files
+    of one place, so a configured files backend has a catalog of its own."""
+    place = files_place(files_dir)
+    if place == files_dir.resolve().as_uri():
+        return _projection_fingerprint()
+    return hashlib.sha256(f"{_projection_fingerprint()}\n{place_id(place)}".encode()).hexdigest()
 
 
 def _known_uris(conn: duckdb.DuckDBPyConnection, uris: list[str], chunk: int = 200) -> set[str]:
@@ -314,13 +325,13 @@ def scan_sidecars(
     build: IndexBuild | None = None,
     lock: AbstractContextManager[Any] | None = None,
 ) -> int:
-    """Fold sidecars not yet cataloged into the (persistent) catalog.
+    """Fold stored files not yet cataloged into the (persistent) catalog.
 
-    Layout: ``{files_dir}/{date}/{session_id}/{filename}`` with a
-    ``{filename}.meta.json`` sidecar alongside. **Incremental**: a sidecar
-    whose uri is already in the catalog is skipped, and only the date folders
-    from the scan watermark (one day back) forward are read — every folder once
-    for a fresh/rebuilt catalog. A sidecar dropped into an older folder is picked
+    The files are searched where this data folder keeps them (see :func:`files_place`),
+    laid out ``{date}/{session_id}/{filename}`` with a ``{filename}.meta.json`` sidecar
+    alongside. **Incremental**: a file whose uri is already in the catalog is skipped, and
+    only the date folders from the scan watermark (one day back) forward are read — every
+    folder once for a fresh/rebuilt catalog. A file dropped into an older folder is picked
     up only by the explicit rebuild. Read in batches, so that ``build`` counts them; ``lock``
     is held while ``conn`` is used. Returns the count of newly-ingested rows.
     """
@@ -328,22 +339,27 @@ def scan_sidecars(
     build = build or IndexBuild(built=True)  # nobody waits for this scan
     with lock:
         watermark = _index_epoch.get_scan_watermark(conn)
-    folders, _full = _index_epoch.folders_to_scan(files_dir, watermark)
-    sidecars = [
-        s for folder in folders for s in build.finding(folder.glob(f"*/*{_SIDECAR_SUFFIX}"))
-    ]
-    build.listed(total=len(sidecars))
+    # A watermark says that files were found here before.
+    backend, _missing = open_files_place(files_dir, found_before=watermark is not None)
+    dates = (
+        backend.all_dates()
+        if watermark is None
+        else backend.existing_dates(_index_epoch.recent_dates(watermark))
+    )
+    stored = [f for day in dates for f in build.finding(backend.stored_files(day))]
+    build.listed(total=len(stored))
     added = 0
-    for start in range(0, len(sidecars), _SCAN_BATCH):
-        batch = sidecars[start : start + _SCAN_BATCH]
+    for start in range(0, len(stored), _SCAN_BATCH):
+        batch = stored[start : start + _SCAN_BATCH]
         with lock:
-            known = _known_uris(conn, [_uri_of(s) for s in batch])
-        rows = _sidecar_rows(list(build.looking(batch)), known)
+            known = _known_uris(conn, [f"{FILE_URI_SCHEME}{f.key}" for f in batch])
+        rows = _sidecar_rows(backend, list(build.looking(batch)), known)
         with lock:
             added += _add_rows(conn, rows)
         build.advance(len(batch))
-    with lock:
-        _index_epoch.bump_after_scan(conn, folders)
+    if dates:  # nothing found says nothing: an empty mount point looks like that
+        with lock:
+            _index_epoch.bump_after_scan(conn, [files_dir / day for day in dates])
     build.done()
     return added
 
@@ -365,34 +381,35 @@ def _add_rows(conn: duckdb.DuckDBPyConnection, rows: list[dict[str, Any]]) -> in
     return sum(_add_rows(conn, [row]) for row in rows)
 
 
-def _sidecar_rows(sidecars: list[Path], known: set[str]) -> list[dict[str, Any]]:
-    """The catalog rows of the *sidecars* whose uri is not *known*."""
+def _sidecar_rows(
+    backend: BlobBackend, stored: list[StoredFile], known: set[str]
+) -> list[dict[str, Any]]:
+    """The catalog rows of the *stored* files whose uri is not *known*."""
     rows: list[dict[str, Any]] = []
-    for sidecar in sidecars:
-        blob = sidecar.with_name(sidecar.name[: -len(_SIDECAR_SUFFIX)])
-        if not blob.exists():
-            continue
-        session_id = blob.parent.name
-        name = blob.name
+    for file in stored:
         # URI carries the full backend key incl. date ({date}/{session_id}/{name}),
         # matching FileStore.write so _resolve_key strips the right key on rescan.
-        uri = f"file://{blob.parent.parent.name}/{session_id}/{name}"
+        uri = f"{FILE_URI_SCHEME}{file.key}"
         if uri in known:
             continue
+        _date, session_id, name = file.key.split("/")
+        sidecar = f"{backend.root}/{file.key}{SIDECAR_SUFFIX}"
         try:
             # Read the raw dict first so an ABSENT ``schema_version`` is
             # detectable — the Pydantic default would otherwise mask a pre-1.0
             # sidecar (no key) as the current version. Dispatch, then validate.
-            raw = json.loads(sidecar.read_text())
+            data = backend.read_bytes(f"{file.key}{SIDECAR_SUFFIX}")
+            if data is None:
+                raise OSError("cannot be read")
+            raw = json.loads(data)
             adapter = dispatch(SchemaStore.FILES, raw.get("schema_version"))
             meta = adapter(FileArtifactMetadata.model_validate(raw))
-            created_at = datetime.fromtimestamp(blob.stat().st_mtime, tz=UTC)
         except SchemaVersionRefused as exc:
             # Surface it (permanent → warn-once; deferrable → debug), then skip
             # WITHOUT cataloging so a deferrable (newer) sidecar is re-read next
             # scan and a newer daemon ingests it (#43). Presence-only catalog →
             # an absent/pre-1.0 sidecar is re-read too; the warning is deduped.
-            report_schema_refusal(exc, str(sidecar))
+            report_schema_refusal(exc, sidecar)
             continue
         except Exception as exc:  # noqa: BLE001 - one bad sidecar must not stop the scan
             logger.warning("File left out of the catalog, its sidecar %s: %s", sidecar, exc)
@@ -402,9 +419,9 @@ def _sidecar_rows(sidecars: list[Path], known: set[str]) -> list[dict[str, Any]]
                 uri=uri,
                 session_id=session_id,
                 name=name,
-                key=f"{blob.parent.parent.name}/{session_id}/{name}",
+                key=file.key,
                 meta=meta,
-                created_at=created_at,
+                created_at=file.modified_at,
             )
         )
     return rows

@@ -175,7 +175,7 @@ class _Bench:
         return row[0]
 
     def files(self) -> list[Path]:
-        return sorted(self.runs_dir.glob("runs/*/*.parquet"))
+        return sorted(self.runs_dir.glob("*/*.parquet"))
 
 
 @pytest.fixture
@@ -896,13 +896,11 @@ def test_an_end_that_cannot_be_read_does_not_keep_a_run_open(tmp_path: Path) -> 
     )
     with pa.OSFile(str(path), "wb") as sink, pa.ipc.new_stream(sink, table.schema) as writer:
         writer.write_table(table)
-    pid = int(path.stem.rsplit("-", 1)[1])
 
     assert daemon._files_read_without_end(
         SimpleNamespace(ingest_files=lambda _paths: True),
         tmp_path,
         session_id=session,
-        pid=pid,
         run_id=str(run),
     )
 
