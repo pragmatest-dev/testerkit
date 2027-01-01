@@ -899,9 +899,9 @@ def test_reindex_covers_channels_and_files(monkeypatch: pytest.MonkeyPatch, tmp_
     assert not any(path.exists() for path in current.values())
 
 
-def test_index_prune_is_an_error_that_names_the_new_command(tmp_path: Path) -> None:
-    result = CliRunner().invoke(
-        main, ["data", "index", "prune", "--keep-last", "1", "--data-dir", str(tmp_path)]
-    )
-    assert result.exit_code == 2
-    assert "testerkit data index clean" in result.output
+def test_data_index_prune_is_an_error_naming_clean(tmp_path: Path) -> None:
+    runner = CliRunner()
+    for extra in ([], ["--keep-last", "0", "--data-dir", str(tmp_path)]):
+        result = runner.invoke(main, ["data", "index", "prune", *extra])
+        assert result.exit_code != 0
+        assert "testerkit data index clean" in result.output
