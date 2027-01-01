@@ -52,7 +52,7 @@ _QUERIES: dict[str, list[tuple[str, str | None]]] = {
     "testerkit_run_status": [("GET /api/runs/{run_id}/status", "run-status")],
     "testerkit_events": [("GET /api/events", "events")],
     "testerkit_sessions": [("GET /api/sessions", "sessions")],
-    "testerkit_files": [("GET /api/files/catalog", "files")],
+    "testerkit_files": [("GET /api/files", "files")],
     "testerkit_metrics": [(f"GET /api/metrics/{m}", f"metrics {m}") for m in _METRICS],
     **{
         f"testerkit_{name.replace('-', '_')}": [(f"POST /api/metrics/{name}", name)]
@@ -65,7 +65,7 @@ _QUERIES: dict[str, list[tuple[str, str | None]]] = {
     "testerkit_match": [("GET /api/match", "match")],
     "testerkit_open": [("GET /api/open", "open")],
     "testerkit_prompts": [("GET /api/prompts", "prompts list")],
-    "testerkit_discover": [("GET /api/discover", "discover")],
+    "testerkit_discover": [("POST /api/discover", "discover")],
     "testerkit_schema": [("GET /api/schema/{yaml_type}", "schema show")],
 }
 
@@ -120,7 +120,7 @@ _NOT_COMPARED_ROUTES = {
     "/api/assets/{asset_id}": "one definition",
     "/api/enum-reference": "`testerkit_project` action",
     "/api/enum/{abbrev}": "`testerkit_project` action",
-    "/api/files": "the bytes of a file",
+    "/api/files/content": "the bytes of a file",
     "/api/fixtures": "a definition list without parameters",
     "/api/fixtures/{fixture_id}": "one definition",
     "/api/instruments": "a definition list without parameters",
@@ -425,7 +425,7 @@ def test_a_cursor_of_other_filters_is_refused(three_runs: str, client: TestClien
     assert typed.exit_code == 2 and "other filters" in typed.output
 
 
-_LISTS = ["/api/runs", "/api/events", "/api/sessions", "/api/files/catalog"]
+_LISTS = ["/api/runs", "/api/events", "/api/sessions", "/api/files"]
 
 
 @pytest.mark.parametrize("path", _LISTS)
@@ -500,9 +500,9 @@ def test_files_are_read_in_pages(client: TestClient) -> None:
     store = get_filestore()
     uris = {store.write(f"page-{n}", b"x", session_id=session) for n in range(3)}
     wanted = {"session_id": session, "limit": 2}
-    entries = _pages(client, "/api/files/catalog", "files", wanted)
+    entries = _pages(client, "/api/files", "files", wanted)
     assert {f["uri"] for f in entries} == uris and len(entries) == 3
-    first = client.get("/api/files/catalog", params=wanted).json()
+    first = client.get("/api/files", params=wanted).json()
     assert first["total"] == 3
     assert _tool("testerkit_files", wanted) == first
 

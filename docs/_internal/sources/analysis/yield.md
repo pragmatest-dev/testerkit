@@ -4,7 +4,7 @@ Code:
 - src/testerkit/analysis/measurements_query.py
 - src/testerkit/cli/metrics.py
 - src/testerkit/ui/pages/metrics_page.py
-Decisions: none recorded for the formulas on main
+Decisions: none recorded for the formulas on main, Y408
 Claims:
 - attempts (passed, failed, errored; with or without readings), a unit's first attempt and whether any attempt passed, per part, unit, phase and sequence: _RUN_CTES, _yield_sql, results, first_tried
 - the development rule follows the runs: other_phase_runs_in_view

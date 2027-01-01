@@ -63,6 +63,7 @@ class ReportData:
     # Station: what lists call it (Y359), and the parts a report shows on their own
     station: str = ""
     station_definition: str = ""
+    station_hostname: str = ""
     station_location: str = ""
 
     # Fixture
@@ -180,6 +181,7 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         label for s, label in zip(run_view.steps, step_labels, strict=True) if s.step_name
     )
 
+    station, hostname = _station(run_view.run_id, data_dir)
     return ReportData(
         run_id=run_view.run_id,
         started_at=_fmt_dt_raw(run_view.started_at),
@@ -192,8 +194,9 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         part_definition=run_view.part_definition or "",
         part_name=extras.get("part_name", ""),
         part_revision=extras.get("part_revision", ""),
-        station=_station(run_view.run_id, data_dir),
+        station=station,
         station_definition=run_view.station_definition or "",
+        station_hostname=hostname,
         station_location=extras.get("station_location", ""),
         fixture_definition=extras.get("fixture_definition", ""),
         operator_id=extras.get("operator_id", ""),
@@ -217,18 +220,18 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
     )
 
 
-def _station(run_id: str, data_dir: str) -> str:
-    """The station of the run as every list names it."""
+def _station(run_id: str, data_dir: str) -> tuple[str, str]:
+    """The station of the run as every list names it, and the hostname."""
     with RunsQuery(_data_dir=Path(data_dir)) as query:
         run = query.get(run_id)
     if run is None:
-        return ""
-    return station_label(
+        return "", ""
+    label = station_label(
         name=run.station_name,
         definition=run.station_definition,
         serial_number=run.station_serial_number,
-        hostname=run.station_hostname,
     )
+    return label, run.station_hostname or ""
 
 
 def _load_instruments(run_id: str, data_dir: str) -> list[dict[str, Any]]:
@@ -472,6 +475,7 @@ def report_json(data: ReportData, *, utc: bool = False) -> str:
         },
         "station": {
             "definition": data.station_definition,
+            "hostname": data.station_hostname,
             "location": data.station_location,
         },
         "fixture_definition": data.fixture_definition,

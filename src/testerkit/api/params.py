@@ -50,7 +50,7 @@ def _uuid_text(value: str) -> str:
 
 
 def _file_uri(value: str) -> str:
-    if not value.startswith("file://"):
+    if not value.startswith("file://") or "\0" in value:
         raise PydanticCustomError("file_uri", "Not a file:// URI")
     return value
 
@@ -132,7 +132,7 @@ StationFilter = Annotated[
     Field(description="Only runs on this station definition, by its file name without `.yaml`."),
 ]
 HostnameFilter = Annotated[
-    str | None, Field(description="Only runs on the station with this computer name.")
+    str | None, Field(description="Only runs from the computer with this name.")
 ]
 ProfileFilter = Annotated[str | None, Field(description="Only runs with this test profile.")]
 SequenceFilter = Annotated[
@@ -201,14 +201,31 @@ Hostnames = Annotated[
     str | list[str] | None,
     Field(
         description=(
-            "Only runs on the station with this computer name, or on one in a list; left "
-            "out, every station."
+            "Only runs from the computer with this name, or from one in a list; left out, "
+            "every computer."
         )
     ),
 ]
 IdentityPart = Annotated[str | None, Field(description="Only measurements of this part number.")]
 IdentityHostname = Annotated[
-    str | None, Field(description="Only measurements from the station with this computer name.")
+    str | None, Field(description="Only measurements from the computer with this name.")
+]
+Definitions = Annotated[
+    str | list[str] | None,
+    Field(
+        description=(
+            "Only runs on this station definition, by its file name without `.yaml`, or on "
+            "one in a list; left out, every one."
+        )
+    ),
+]
+IdentityDefinition = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only measurements on this station definition, by its file name without `.yaml`."
+        )
+    ),
 ]
 IncludeIncomplete = Annotated[
     bool,
@@ -314,7 +331,32 @@ SessionsCursor = Annotated[
     Annotated[str, _cursor_of("sessions")] | None, Field(description=_CURSOR)
 ]
 FilesCursor = Annotated[Annotated[str, _cursor_of("files")] | None, Field(description=_CURSOR)]
-SerialFilter = Annotated[str | None, Field(description="Only runs of this unit.")]
+_STAR = (
+    "The whole value matches, and `*` stands for any characters: `A-1` is only `A-1`, `A-1*` "
+    "starts with it, `*17` ends with it. Upper and lower case differ."
+)
+SerialFilter = Annotated[
+    str | None,
+    Field(description=f"Only runs of the unit with this serial number. {_STAR}"),
+]
+InstrumentRoleFilter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs that recorded an instrument under this role, such as `dmm`. With "
+            f"`instrument_serial_number`, both are one instrument. Mocks are left out. {_STAR}"
+        )
+    ),
+]
+InstrumentSerialFilter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs that recorded an instrument with this serial number; mocks are left "
+            f"out. {_STAR}"
+        )
+    ),
+]
 OutcomeFilter = Annotated[
     Outcome | None,
     Field(

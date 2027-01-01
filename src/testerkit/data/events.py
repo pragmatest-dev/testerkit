@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from testerkit.data._process import process_uuid
 from testerkit.data._process import site_count as launch_site_count
@@ -217,6 +217,12 @@ class SessionStarted(EventBase):
     station_definition: str | None = Field(
         default=None, description="Station definition of the session; empty without a station file."
     )
+
+    @field_validator("station_definition")
+    @classmethod
+    def _empty_definition_is_none(cls, value: str | None) -> str | None:
+        return value or None
+
     station_name: str | None = Field(default=None, description="Name of the station.")
     station_location: str | None = Field(default=None, description="Where the station is.")
     station_hostname: str | None = Field(
@@ -382,6 +388,12 @@ class RunStarted(EventBase):
         default=None,
         description="Station definition that the run used; empty without a station file.",
     )
+
+    @field_validator("station_definition")
+    @classmethod
+    def _empty_definition_is_none(cls, value: str | None) -> str | None:
+        return value or None
+
     station_name: str | None = Field(default=None, description="Name of the station.")
     station_location: str | None = Field(default=None, description="Where the station is.")
     station_hostname: str | None = Field(

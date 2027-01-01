@@ -62,7 +62,7 @@ Each warning that TesterKit gives in a `pytest` run, such as an instrument past 
 - A warning from before the run began, such as one about a file that was read, is saved when the run starts. With several sites, each site's run also has the warnings the starting process gave before it started the sites; one it gives later, or one too long to hand to the sites, is saved once in the session, without a run, and shows on the [Events screen](../operator-ui/events.md) and in `testerkit events`.
 - A warning changes no outcome.
 
-The [run page](../operator-ui/run-page.md) and the [Live run](../operator-ui/live.md) screen show the number of warnings. `testerkit show`, the [reports](../analysis/reports.md), the HTTP API and the agent tool `testerkit_runs` list their texts with their steps.
+The [run page](../operator-ui/run-page.md) shows the number of warnings. `testerkit show`, the [reports](../analysis/reports.md), the HTTP API and the agent tool `testerkit_runs` list their texts with their steps.
 
 ## Events and runs
 

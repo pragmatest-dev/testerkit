@@ -314,7 +314,7 @@ def test_raw_values_and_metrics_buckets_ignore_the_session_time_zone(
                 where="",
                 range_where="",
             )
-            return {row[1]: row[4] for row in con.execute(sql).fetchall()}
+            return {row[1]: row[5] for row in con.execute(sql).fetchall()}
 
         assert trend("day") == {"bench-tokyo": date(2026, 9, 27), "bench-la": date(2026, 9, 27)}
         # both Sunday 09-27 locally: the week of Monday 09-21 (LA's UTC date is Monday 09-28)

@@ -125,7 +125,9 @@ def _the_input_set_reads_take_a_row_of_one_test(part: str, *targets: str | None)
         rows = query.measurement_identities(uut_part_number=part)
         assert {r.step_target for r in rows} == set(targets)
         for row, value in zip(sorted(rows, key=lambda r: r.step_target or ""), (9.0, 3.3)):
-            identity = row.model_dump(exclude={"uut_part_number", "station_hostname"})
+            identity = row.model_dump(
+                exclude={"uut_part_number", "station_hostname", "station_definition"}
+            )
             window = {**identity, "since": date(2000, 1, 1), "uut_part_number": part}
             request = InputSetCellsRequest(**window)
             cells = query.input_set_cells(request)

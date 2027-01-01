@@ -67,8 +67,8 @@ _VIEW_SQL: dict[str, str] = {
         "ended_at AT TIME ZONE 'UTC' AS ended_at, "
         "CAST(outcome AS VARCHAR) AS outcome, uut_serial_number, "
         "uut_part_number AS part_number, uut_lot_number AS lot, "
-        "station_definition, station_name, part_definition, part_name, "
-        "test_phase AS phase, run_rehearsal, num_measurements "
+        "station_hostname, station_definition, station_name, part_definition, part_name, "
+        "test_phase AS phase, sequence_id, run_rehearsal, num_measurements "
         "FROM runs"
     ),
     "instruments": (

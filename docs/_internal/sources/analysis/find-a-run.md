@@ -5,10 +5,10 @@ Code:
 - src/testerkit/data/run_ids.py
 - src/testerkit/ui/pages/results/list.py
 - src/testerkit/ui/pages/results/detail.py
-Decisions: Y234, Y235
+Decisions: Y234, Y235, Y408, Y424
 Claims:
 - "the latest 20", filters: cli/runs.py, runs (options)
-- "no search field": ui/pages/results/list.py, results page
+- the Results fields: ui/pages/results/list.py, results_page; whole value or `*`: data/_sql_helpers.py, whole_or_star_clauses; the hint: analysis/runs_query.py, no_match_hint
 - "any start of the ID": data/run_ids.py, resolve_run_id, AmbiguousRunIdError
 - --refused: cli/runs.py, runs
 Runs (one project, a sequence with a sweep, a retry and simulated instruments):

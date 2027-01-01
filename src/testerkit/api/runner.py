@@ -382,7 +382,7 @@ class TestRunner:
 
         # Set up environment for subprocess
         env = os.environ.copy()
-        # Pass run ID so the run's questions (and its live page) are linked to it
+        # Pass run ID so the run's questions (and its page) are linked to it
         env["_TESTERKIT_RUN_ID"] = run_info.run_id
         # Pass session ID for multi-site coordination: every site shares the launch's session
         env["_TESTERKIT_SESSION_ID"] = run_info.run_id

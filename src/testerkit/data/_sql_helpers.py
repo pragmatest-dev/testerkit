@@ -143,6 +143,26 @@ def multi_filter_clauses(filters: dict[str, str | list[str] | None]) -> list[str
     return out
 
 
+def whole_or_star_clauses(filters: dict[str, str | list[str] | None]) -> list[str]:
+    """Clauses for a number or name that is looked up: each value matches the whole text, and
+    ``*`` in a value stands for any characters. Several values of one column match any of them.
+    Empty / ``None`` values contribute nothing."""
+    out: list[str] = []
+    for column, value in filters.items():
+        values = [value] if isinstance(value, str) else list(value or [])
+        matches = [_whole_or_star(column, v) for v in values if v]
+        if matches:
+            out.append(f"({' OR '.join(matches)})")
+    return out
+
+
+def _whole_or_star(column: str, value: str) -> str:
+    if "*" not in value:
+        return f"{column} = '{sql_escape(value)}'"
+    literal = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"{column} LIKE '{sql_escape(literal.replace('*', '%'))}' ESCAPE '\\'"
+
+
 def phase_clauses(
     column: str,
     phase: str | list[str] | None,

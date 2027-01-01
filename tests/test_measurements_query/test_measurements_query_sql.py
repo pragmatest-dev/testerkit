@@ -1191,6 +1191,7 @@ def rty_fixture_data() -> dict[str, str]:
         ),
         # One vector row per run so yield_summary has measurement rows to aggregate.
         _row(
+            station_name="STA-RTY",  # one run has one station
             run_id=run_a,
             uut_part_number=part,
             uut_serial="RTY-SN001",
@@ -1198,6 +1199,7 @@ def rty_fixture_data() -> dict[str, str]:
             step_name="step_b",
         ),
         _row(
+            station_name="STA-RTY",  # one run has one station
             run_id=run_b,
             uut_part_number=part,
             uut_serial="RTY-SN002",
@@ -1207,6 +1209,7 @@ def rty_fixture_data() -> dict[str, str]:
             outcome="failed",
         ),
         _row(
+            station_name="STA-RTY",  # one run has one station
             run_id=run_c,
             uut_part_number=part,
             uut_serial="RTY-SN003",

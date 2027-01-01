@@ -14,7 +14,7 @@
         "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
         "query": "SELECT DISTINCT event_type FROM events ORDER BY event_type",
         "includeAll": true,
-        "allValue": "%",
+        "allValue": "'%'",
         "current": { "text": "All", "value": "$__all" },
         "multi": true
       }
@@ -29,7 +29,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT date_trunc('hour', occurred_at) AS time, split_part(event_type, '.', 1) AS category, count(*) AS cnt FROM events WHERE occurred_at BETWEEN '${__from:date}' AND '${__to:date}' AND (event_type LIKE '${event_type}' OR '${event_type}' = '%') GROUP BY 1, 2 ORDER BY 1",
+          "rawSql": "SELECT date_trunc('hour', occurred_at) AS time, split_part(event_type, '.', 1) AS category, count(*) AS cnt FROM events WHERE occurred_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${event_type:sqlstring}) OR event_type IN (${event_type:sqlstring})) GROUP BY 1, 2 ORDER BY 1",
           "format": "table"
         }
       ],
@@ -39,6 +39,7 @@
       "id": 2,
       "title": "Event Type Breakdown",
       "type": "piechart",
+      "options": { "reduceOptions": { "values": true, "calcs": ["lastNotNull"], "fields": "" } },
       "gridPos": { "h": 8, "w": 8, "x": 0, "y": 10 },
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [

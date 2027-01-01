@@ -47,7 +47,8 @@ Tools shipped (22 + 1 prompt):
   outcome, attempt and limit set
 - ``testerkit_input_set_days`` — The same cells one station day at a time (a cell's trend)
 - ``testerkit_input_sets`` — The input sets of one measurement: code and full set
-- ``testerkit_measurement_identities`` — Measurement identities seen on each part and station
+- ``testerkit_measurement_identities`` — Measurement identities seen on each part, hostname and
+  station definition
 - ``testerkit_station_day_label`` — The label for the station days of the runs in view
 - ``testerkit_input_set_values`` — Raw rows of one cell
 - ``testerkit_runs`` — Query the runs summary table
@@ -80,6 +81,8 @@ from testerkit.api.params import (
     EntityTypeText,
     HostnameFilter,
     IncludeIncomplete,
+    InstrumentRoleFilter,
+    InstrumentSerialFilter,
     Limit,
     LotFilter,
     MetricsActionText,
@@ -982,6 +985,7 @@ def create_mcp_server() -> FastMCP:
         action: Annotated[MetricsActionText, Field(description="What to compute.")],
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -998,12 +1002,13 @@ def create_mcp_server() -> FastMCP:
 
         Fast analytics without loading all data into Python. Supports:
         - yield: FPY, final yield, total yield, runs per unit, run counts, duration stats,
-          one row per part, station, phase, sequence and period
+          one row per part, hostname, station definition, phase, sequence and period
         - pareto: Top failure modes by count
         - ppk: Process performance (Ppk/Pp) per step, set of conditions and measurement
         - trend: Yield trend over time
-        - retest: Retested units and retest rate per part, station, phase and period; a unit is
-          in the row of its first run, and a further run of the same sequence is a retest
+        - retest: Retested units and retest rate per part, hostname, station definition, phase and
+          period; a unit is in the row of its first run, and a further run of the same sequence is a
+          retest
         - time_loss: Time lost to failures and errors
         """
         return _marked(
@@ -1011,6 +1016,7 @@ def create_mcp_server() -> FastMCP:
                 action,
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
+                station_definition=station_definition,
                 test_phase=test_phase,
                 since=since,
                 until=until,
@@ -1062,6 +1068,8 @@ def create_mcp_server() -> FastMCP:
         outcome: OutcomeFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
+        instrument_role: InstrumentRoleFilter = None,
+        instrument_serial_number: InstrumentSerialFilter = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
         cursor: RunsCursor = None,
@@ -1091,6 +1099,8 @@ def create_mcp_server() -> FastMCP:
                 outcome=outcome,
                 profile_id=profile_id,
                 sequence_id=sequence_id,
+                instrument_role=instrument_role,
+                instrument_serial_number=instrument_serial_number,
                 since=since,
                 until=until,
                 cursor=cursor,

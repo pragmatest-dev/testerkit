@@ -224,6 +224,7 @@ class YieldRow(RefusesOldNames):
 
     uut_part_number: str
     station_hostname: str
+    station_definition: str | None = None
     test_phase: str
     sequence_id: str  # "(no sequence)" for runs that have none
     period: object  # date from DuckDB — typed as object to accept date/str
@@ -270,6 +271,7 @@ class ParetoRow(RefusesOldNames):
 
     uut_part_number: str
     station_hostname: str
+    station_definition: str | None = None
     step_path: str | None = None
     step_name: str | None = None
     step_target: str | None = None
@@ -291,16 +293,26 @@ class ParetoRow(RefusesOldNames):
 
 def pareto_buckets(rows: list[ParetoRow]) -> list[dict[str, Any]]:
     """The rows in the shared failure-pareto display shape, the file added to the buckets that
-    two files share."""
+    two files share, and the hostname and station definition to those that two stations of one
+    part share."""
     buckets = with_file_buckets([row.to_bucket_dict() for row in rows])
     # Two classes of one file can hold one test and reading name: those rows add the target.
     read = [
-        (r.uut_part_number, r.station_hostname, b["bucket"])
+        (r.uut_part_number, r.station_hostname, r.station_definition, b["bucket"])
         for r, b in zip(rows, buckets, strict=True)
     ]
     for row, key, bucket in zip(rows, read, buckets, strict=True):
         if read.count(key) > 1 and row.step_target:
             bucket["bucket"] = f"{bucket['bucket']} [{row.step_target}]"
+    # One station's rows and another's, or they would read the same.
+    stations: dict[tuple[str, str], set[str]] = {}
+    named = [" · ".join(v for v in (r.station_hostname, r.station_definition) if v) for r in rows]
+    for row, bucket, station in zip(rows, buckets, named, strict=True):
+        stations.setdefault((row.uut_part_number, str(bucket["bucket"])), set()).add(station)
+    shared = {key for key, found in stations.items() if len(found) > 1}
+    for row, bucket, station in zip(rows, buckets, named, strict=True):
+        if (row.uut_part_number, str(bucket["bucket"])) in shared:
+            bucket["bucket"] = f"{bucket['bucket']} ({station})"
     return buckets
 
 
@@ -321,6 +333,7 @@ class PpkRow(RefusesOldNames):
 
     uut_part_number: str
     station_hostname: str
+    station_definition: str | None = None
     measurement_name: str
     characteristic: str | None = None
     uut_pin: str | None = None
@@ -342,12 +355,13 @@ class PpkRow(RefusesOldNames):
 
 class TrendRow(RefusesOldNames):
     """One row from :meth:`MeasurementsQuery.trend` — one (uut_part_number, station_hostname,
-    test_phase, sequence_id, period)."""
+    station_definition, test_phase, sequence_id, period)."""
 
     renamed_fields: ClassVar[Mapping[str, str]] = _PART_STATION_PHASE_SEQUENCE
 
     uut_part_number: str
     station_hostname: str
+    station_definition: str | None = None
     test_phase: str
     sequence_id: str
     period: object  # date from DuckDB — typed as object to accept date/str
@@ -358,12 +372,13 @@ class TrendRow(RefusesOldNames):
 
 class RetestRow(RefusesOldNames):
     """One row from :meth:`MeasurementsQuery.retest` — one (uut_part_number, station_hostname,
-    test_phase, period), holding the units first run there."""
+    station_definition, test_phase, period), holding the units first run there."""
 
     renamed_fields: ClassVar[Mapping[str, str]] = _PART_STATION_PHASE
 
     uut_part_number: str
     station_hostname: str
+    station_definition: str | None = None
     test_phase: str
     period: object  # date from DuckDB — typed as object to accept date/str
     total_serials: int
@@ -374,12 +389,13 @@ class RetestRow(RefusesOldNames):
 
 class TimeLossRow(RefusesOldNames):
     """One row from :meth:`MeasurementsQuery.time_loss` — one (uut_part_number, station_hostname,
-    test_phase, period)."""
+    station_definition, test_phase, period)."""
 
     renamed_fields: ClassVar[Mapping[str, str]] = _PART_STATION_PHASE
 
     uut_part_number: str
     station_hostname: str
+    station_definition: str | None = None
     test_phase: str
     period: object  # date from DuckDB — typed as object to accept date/str
     total_time_seconds: float | None = None
@@ -534,8 +550,14 @@ MEASUREMENT_FACETS: list[FacetSpec] = [
         column="station_hostname",
         param="station",
         kind=FacetKind.STRING,
-        label="Station",
-        description="Hostname of the station that ran the test",
+        label="Hostname",
+        description="Network name of the computer that ran the test",
+    ),
+    FacetSpec(
+        column="station_definition",
+        kind=FacetKind.STRING,
+        label="Station definition",
+        description="Station file that the run used, by its name without `.yaml`",
     ),
     FacetSpec(
         column="test_phase",

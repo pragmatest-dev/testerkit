@@ -82,7 +82,9 @@ from testerkit.data._event_json import read_event_json
 from testerkit.data._events_prune import event_file_order
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._run_refusals import (
+    DISK_IS_FULL,
     IN_MOMENT_GAPS,
+    REAL_END_NOT_SAVED,
     UNSAVED_PREFIX,
     FailureKind,
     RefusalReason,
@@ -91,6 +93,7 @@ from testerkit.data._run_refusals import (
     RunFileFailure,
     RunIdentity,
     classify_failure,
+    disk_is_full,
     identity_from_file_name,
     is_cloud_placeholder,
     next_auto_retry,
@@ -708,24 +711,33 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
         )
     """)
     # Why a file was refused, as data (never parsed back out of ``error``'s wording):
-    # ``older_format`` (with the stamp it carried) or ``unreadable``. NULL on ``ok`` rows.
+    # ``older_format`` (with the stamp it carried) or ``damaged_file``. NULL on ``ok`` rows.
     conn.execute("ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS reason VARCHAR")
     conn.execute("ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS refused_version VARCHAR")
     # Who a refused run is, recorded once at refusal so pages read only the record
     # (Y218 162), and the saved backoff for start-time automatic tries (Y218 160):
     # ``attempts`` automatic tries so far, ``next_retry_at`` NULL when not to be retried
     # automatically. ``reason`` is one of RefusalReason (older_format / newer_format /
-    # unreadable / not_stored).
+    # damaged_file / other).
     for col_def in (
         "run_id VARCHAR",
         "started_at TIMESTAMPTZ",
         "uut_serial_number VARCHAR",
         "project_name VARCHAR",
         "station_name VARCHAR",
+        "station_definition VARCHAR",
+        "station_serial_number VARCHAR",
+        "station_hostname VARCHAR",
         "attempts INTEGER DEFAULT 0",
         "next_retry_at TIMESTAMPTZ",
     ):
         conn.execute(f"ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS {col_def}")
+    # Entries saved under the codes these had before (Y430).
+    for old, new in (
+        ("unreadable", RefusalReason.DAMAGED_FILE),
+        ("not_stored", RefusalReason.OTHER),
+    ):
+        conn.execute("UPDATE _ingested SET reason = ? WHERE reason = ?", [str(new), old])
     # The daemon's FLAT measurement-fact projection — built at ingest by
     # UNNESTing the nested ``measurements`` list off each at-rest step/vector
     # row. The at-rest parquet has NO ``record_type='measurement'`` rows (only
@@ -1121,7 +1133,8 @@ def _identity_of(conn: duckdb.DuckDBPyConnection, path_str: str, stat: _Stamp) -
     if from_file is not None:
         return from_file
     row = conn.execute(
-        "SELECT run_id, started_at, uut_serial_number, project_name, station_name "
+        "SELECT run_id, started_at, uut_serial_number, project_name, station_name, "
+        "station_definition, station_serial_number, station_hostname "
         "FROM _ingested WHERE path = ? AND mtime = ? AND size = ? AND status = 'quarantined' "
         "AND (run_id IS NOT NULL OR uut_serial_number IS NOT NULL OR started_at IS NOT NULL)",
         [path_str, stat.st_mtime, stat.st_size],
@@ -1133,6 +1146,9 @@ def _identity_of(conn: duckdb.DuckDBPyConnection, path_str: str, stat: _Stamp) -
             uut_serial_number=row[2],
             project_name=row[3],
             station_name=row[4],
+            station_definition=row[5],
+            station_serial_number=row[6],
+            station_hostname=row[7],
         )
     return identity_from_file_name(path_str)
 
@@ -1155,7 +1171,7 @@ def _mark_ingested(
     A quarantined file records why (``reason``, one of :class:`RefusalReason`) and which run
     it is (``identity``, read from the file or its name at refusal). An explicit ``reason``
     wins; otherwise a ``refusal`` (the data-format stamp was refused) is ``newer_format`` when
-    deferrable and ``older_format`` when not, and any other quarantine is ``unreadable``.
+    deferrable and ``older_format`` when not, and any other quarantine is ``damaged_file``.
     ``attempts`` / ``next_retry_at`` are the saved backoff for the automatic start-time retry.
     """
     resolved: str | None = None
@@ -1164,7 +1180,7 @@ def _mark_ingested(
         if reason is not None:
             resolved = str(reason)
         elif refusal is None:
-            resolved = str(RefusalReason.UNREADABLE)
+            resolved = str(RefusalReason.DAMAGED_FILE)
         elif refusal.deferrable:
             resolved = str(RefusalReason.NEWER_FORMAT)
         else:
@@ -1174,15 +1190,19 @@ def _mark_ingested(
         "INSERT INTO _ingested "
         "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempted_at, "
         "run_id, started_at, uut_serial_number, project_name, station_name, "
+        "station_definition, station_serial_number, station_hostname, "
         "attempts, next_retry_at) "
-        "VALUES (?, ?, ?, 0, ?, ?, ?, ?, now(), ?, ?, ?, ?, ?, ?, ?) "
+        "VALUES (?, ?, ?, 0, ?, ?, ?, ?, now(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (path) DO UPDATE SET "
         "mtime=excluded.mtime, size=excluded.size, row_count=excluded.row_count, "
         "status=excluded.status, error=excluded.error, reason=excluded.reason, "
         "refused_version=excluded.refused_version, last_attempted_at=now(), "
         "run_id=excluded.run_id, started_at=excluded.started_at, "
         "uut_serial_number=excluded.uut_serial_number, project_name=excluded.project_name, "
-        "station_name=excluded.station_name, attempts=excluded.attempts, "
+        "station_name=excluded.station_name, "
+        "station_definition=excluded.station_definition, "
+        "station_serial_number=excluded.station_serial_number, "
+        "station_hostname=excluded.station_hostname, attempts=excluded.attempts, "
         "next_retry_at=excluded.next_retry_at",
         [
             path_str,
@@ -1197,6 +1217,9 @@ def _mark_ingested(
             ident.uut_serial_number,
             ident.project_name,
             ident.station_name,
+            ident.station_definition,
+            ident.station_serial_number,
+            ident.station_hostname,
             attempts,
             next_retry_at,
         ],
@@ -1216,9 +1239,10 @@ def _mark_ingested_ok(
         "INSERT INTO _ingested "
         "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempted_at, "
         "run_id, started_at, uut_serial_number, project_name, station_name, "
+        "station_definition, station_serial_number, station_hostname, "
         "attempts, next_retry_at) "
         "SELECT path, mtime, size, 0, 'ok', NULL, NULL, NULL, now(), "
-        "NULL, NULL, NULL, NULL, NULL, 0, NULL "
+        "NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL "
         "FROM (SELECT unnest(?::VARCHAR[]) AS path, unnest(?::DOUBLE[]) AS mtime, "
         "unnest(?::BIGINT[]) AS size) "
         "ON CONFLICT (path) DO UPDATE SET "
@@ -1227,7 +1251,10 @@ def _mark_ingested_ok(
         "refused_version=excluded.refused_version, last_attempted_at=now(), "
         "run_id=excluded.run_id, started_at=excluded.started_at, "
         "uut_serial_number=excluded.uut_serial_number, project_name=excluded.project_name, "
-        "station_name=excluded.station_name, attempts=excluded.attempts, "
+        "station_name=excluded.station_name, "
+        "station_definition=excluded.station_definition, "
+        "station_serial_number=excluded.station_serial_number, "
+        "station_hostname=excluded.station_hostname, attempts=excluded.attempts, "
         "next_retry_at=excluded.next_retry_at",
         [
             [e[0] for e in entries],
@@ -1415,7 +1442,7 @@ def _retry_refused_duplicates(conn: duckdb.DuckDBPyConnection, run_ids: list[str
             for r in conn.execute(
                 "SELECT path FROM _ingested WHERE status = 'quarantined' AND reason = ? "
                 f"AND run_id IN ({marks}) ORDER BY path",
-                [str(RefusalReason.NOT_STORED), *part],
+                [str(RefusalReason.OTHER), *part],
             ).fetchall()
         ]
         for path_str in paths:
@@ -1707,7 +1734,10 @@ def _bulk_insert_runs(
     # it from here onto measurement rows as ``run_outcome``.
     conn.execute(f"""
         INSERT INTO runs_materialized BY NAME
-        SELECT * REPLACE ({_done_when_ended_sql("outcome", "ended_at")} AS outcome)
+        SELECT * REPLACE (
+            {_done_when_ended_sql("outcome", "ended_at")} AS outcome,
+            NULLIF(station_definition, '') AS station_definition
+        )
         FROM ({runs_projection_with_config_select(source)})
         WHERE true
         ON CONFLICT (run_id) DO UPDATE SET
@@ -2116,7 +2146,7 @@ def _retry_not_added_runs(conn: duckdb.DuckDBPyConnection, lock: threading.Lock)
         due = conn.execute(
             "SELECT path, attempts FROM _ingested WHERE status = 'quarantined' "
             "AND reason = ? AND next_retry_at IS NOT NULL AND next_retry_at <= ?",
-            [str(RefusalReason.NOT_STORED), datetime.now(UTC)],
+            [str(RefusalReason.OTHER), datetime.now(UTC)],
         ).fetchall()
     for path_str, attempts in due:
         if is_cloud_placeholder(path_str):
@@ -2431,6 +2461,10 @@ class RunSaver:
         lines = str(exc).strip().splitlines()
         cause = f"{type(exc).__name__}: {lines[0]}" if lines else type(exc).__name__
         cause = "".join(f"{where}: " for where in getattr(exc, "__notes__", [])) + cause
+        if disk_is_full(exc):
+            cause = f"{DISK_IS_FULL}: {cause}"
+        if self._indexed(run_id) is not None:  # listed as aborted: only its end is missing
+            cause = f"{REAL_END_NOT_SAVED}: {cause}"
         logger.warning("Run %s could not be saved: %s", run_id, cause)
         started = acc._run_started
         identity = RunIdentity(run_id=run_id)
@@ -2440,7 +2474,10 @@ class RunSaver:
                 started_at=started.occurred_at,
                 uut_serial_number=started.uut_serial_number,
                 project_name=started.project_name,
-                station_name=started.station_name or started.station_hostname,
+                station_name=started.station_name,
+                station_definition=started.station_definition,
+                station_serial_number=started.station_serial_number,
+                station_hostname=started.station_hostname,
             )
         self._pool.hide(run_id)
         if self._list_unsaved(run_id, cause, identity):
@@ -2938,7 +2975,7 @@ def _mark_duplicate(
 ) -> None:
     """Record a duplicate run id as "not added". It is tried again when the stored copy goes."""
     logger.warning("Not adding %s: %s", path_str, message)
-    _mark_ingested(conn, path_str, stat, "quarantined", message, reason=RefusalReason.NOT_STORED)
+    _mark_ingested(conn, path_str, stat, "quarantined", message, reason=RefusalReason.OTHER)
 
 
 def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
@@ -2990,7 +3027,7 @@ def _handle_ingest_failure(
     attempt when ``retries`` is given — about 10 over a minute — and recorded only when the
     last one fails. A vanished file is re-checked once, then not recorded (and any old
     refusal for it is cleared). Anything else is recorded now with the real cause: damaged
-    contents as ``unreadable``, the rest as ``not_stored``. Must run outside the run's
+    contents as ``damaged_file``, the rest as ``other``. Must run outside the run's
     transaction (after its rollback). ``attempt`` = in-the-moment tries made so far;
     ``attempts`` = automatic start-time tries so far. Raises ``exc`` when the database
     itself has died (:func:`database_is_dead`).

@@ -23,6 +23,7 @@ from testerkit.api.params import (
     ComparatorText,
     DaySince,
     DayUntil,
+    Definitions,
     EventRole,
     EventsCursor,
     EventSession,
@@ -35,6 +36,7 @@ from testerkit.api.params import (
     FileUriFilter,
     HistoryMeasurement,
     Hostnames,
+    IdentityDefinition,
     IdentityHostname,
     IdentityPart,
     IncludeIncomplete,
@@ -234,7 +236,7 @@ def files(
 
     Returns catalog rows newest-first — each carrying its ``file://``
     URI, name, format, session_id, run_id, and created_at. Fetch an
-    artifact's bytes separately via its URI (HTTP ``GET /files?uri=``).
+    artifact's bytes separately via its URI (HTTP ``GET /files/content?uri=``).
     """
     return _tools().files_tool(uri, session_id, run_id, limit, project, cursor)
 
@@ -269,7 +271,11 @@ def input_set_cells(
     ] = None,
     uut_part_number: Annotated[str | None, Field(description="Only this part number.")] = None,
     station_hostname: Annotated[
-        str | None, Field(description="Only the station with this computer name.")
+        str | None, Field(description="Only the computer with this name.")
+    ] = None,
+    station_definition: Annotated[
+        str | None,
+        Field(description="Only this station definition, by its file name without `.yaml`."),
     ] = None,
     test_phase: Annotated[
         list[str] | None,
@@ -301,8 +307,9 @@ def input_set_cells(
     """Cells of one measurement over a window of station days (each station's local
     calendar date; ``since`` and ``until`` are those dates, passed through unconverted).
 
-    A cell is the measurements sharing one input set, scope (part, station, phase,
-    sequence), outcome, attempt and limit set; it carries its ``input_set_code`` and
+    A cell is the measurements sharing one input set, scope (part, hostname,
+    station definition, phase, sequence), outcome, attempt and limit set; it carries its
+    ``input_set_code`` and
     statistics (n, mean, m2, min, max). No default phase filter. ``characteristic`` and
     ``uut_pin`` match exactly: leave them out to match measurements that have none.
     """
@@ -316,6 +323,7 @@ def input_set_cells(
         uut_pin=uut_pin,
         uut_part_number=uut_part_number,
         station_hostname=station_hostname,
+        station_definition=station_definition,
         test_phase=test_phase,
         sequence_id=sequence_id,
         input_set_codes=input_set_codes,
@@ -354,7 +362,11 @@ def input_set_days(
     ] = None,
     uut_part_number: Annotated[str | None, Field(description="Only this part number.")] = None,
     station_hostname: Annotated[
-        str | None, Field(description="Only the station with this computer name.")
+        str | None, Field(description="Only the computer with this name.")
+    ] = None,
+    station_definition: Annotated[
+        str | None,
+        Field(description="Only this station definition, by its file name without `.yaml`."),
     ] = None,
     test_phase: Annotated[
         list[str] | None,
@@ -402,6 +414,7 @@ def input_set_days(
         uut_pin=uut_pin,
         uut_part_number=uut_part_number,
         station_hostname=station_hostname,
+        station_definition=station_definition,
         test_phase=test_phase,
         sequence_id=sequence_id,
         input_set_codes=input_set_codes,
@@ -458,25 +471,31 @@ def input_sets(
 def measurement_identities(
     uut_part_number: IdentityPart = None,
     station_hostname: IdentityHostname = None,
+    station_definition: IdentityDefinition = None,
     project: ProjectFolder = None,
 ) -> dict[str, Any]:
-    """The measurement identities (step, name, characteristic ID, pin) seen on each part
-    and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
+    """The measurement identities (step, name, characteristic ID, pin) seen on each part,
+    hostname and station definition, narrowed to ``uut_part_number``, ``station_hostname`` and
+    ``station_definition`` when given.
     """
     return _tools().measurement_identities_tool(
-        uut_part_number=uut_part_number, station_hostname=station_hostname, project=project
+        uut_part_number=uut_part_number,
+        station_hostname=station_hostname,
+        station_definition=station_definition,
+        project=project,
     )
 
 
 def station_day_label(
     uut_part_number: PartNumbers = None,
     station_hostname: Hostnames = None,
+    station_definition: Definitions = None,
     since: DaySince = None,
     until: DayUntil = None,
     project: ProjectFolder = None,
 ) -> dict[str, Any]:
-    """The label for the station days of the runs of ``uut_part_number`` and
-    ``station_hostname``.
+    """The label for the station days of the runs of ``uut_part_number``,
+    ``station_hostname`` and ``station_definition``.
 
     Summary days are each station's local calendar date. The label names the zone of the
     stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
@@ -490,6 +509,7 @@ def station_day_label(
     return _tools().station_day_label_tool(
         uut_part_number=uut_part_number,
         station_hostname=station_hostname,
+        station_definition=station_definition,
         since=since,
         until=until,
         project=project,
@@ -536,7 +556,11 @@ def input_set_values(
     ] = None,
     uut_part_number: Annotated[str | None, Field(description="Only this part number.")] = None,
     station_hostname: Annotated[
-        str | None, Field(description="Only the station with this computer name.")
+        str | None, Field(description="Only the computer with this name.")
+    ] = None,
+    station_definition: Annotated[
+        str | None,
+        Field(description="Only this station definition, by its file name without `.yaml`."),
     ] = None,
     test_phase: Annotated[
         list[str] | None,
@@ -580,7 +604,8 @@ def input_set_values(
         Field(
             description=(
                 "One row of `testerkit_input_set_cells` exactly as returned, in place of the "
-                "separate filters. `uut_part_number`, `station_hostname`, `test_phase`, "
+                "separate filters. `uut_part_number`, `station_hostname`, `station_definition`, "
+                "`test_phase`, "
                 "`sequence_id`, `include_retried`, `measurement_outcome` and the limit "
                 "parameters must "
                 "then be left out; its identity fields must equal this call's `step_path`, "
@@ -601,9 +626,10 @@ def input_set_values(
 ) -> dict[str, Any]:
     """Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row.
 
-    Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, station,
-    phase, outcome, attempt and limit set all matched exactly, null included). Or, for a
-    hand-written query, pass the separate filters (``measurement_outcome``, the limit set,
+    Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, hostname,
+    station definition, phase, outcome, attempt and limit set all matched exactly, null
+    included). Or, for a hand-written query, pass the separate filters
+    (``measurement_outcome``, the limit set,
     ...); each row says whether it is the ``final`` or a ``retried`` attempt. No default
     phase filter. ``characteristic`` and ``uut_pin`` match exactly: leave them out to match
     measurements that have none.
@@ -620,6 +646,7 @@ def input_set_values(
         uut_pin=uut_pin,
         uut_part_number=uut_part_number,
         station_hostname=station_hostname,
+        station_definition=station_definition,
         test_phase=test_phase,
         sequence_id=sequence_id,
         include_retried=include_retried,

@@ -19,8 +19,8 @@ The command starts at [midnight in your time zone](metrics.md#filters). Use the 
 ## Yield
 
 ```text
-Period       Part     Station       Sequence  Runs  Pass  Fail    FPY  Final  Total Runs/unit    RTY     DPMO  Avg(s)
-2026-12-30   PB-100   BENCH-PC-001  board       12     9     2  80.0%  90.0%  75.0%      1.20  76.4%    58824     1.6
+Period       Part number Hostname      Station definition  Sequence  Runs  Pass  Fail    FPY  Final  Total Runs/unit    RTY     DPMO  Avg(s)
+2026-12-30   PB-100      BENCH-PC-001  bench_01            board       12     9     2  80.0%  90.0%  75.0%      1.20  76.4%    58824     1.6
 ```
 
 Start with first-pass yield, `FPY`: 8 of 10 boards passed their first run. `Final` is higher, because one board passed when it was tested again.
@@ -54,11 +54,11 @@ A failed run is about the board, or how it was measured: go on with [Failed unit
 
 ```text
 $ testerkit metrics ppk --test-phase production
-Measurement              Characteristic   Pin        Unit       N Left out       Mean      Sigma     Ppk      Pp  Step, conditions
----------------------------------------------------------------------------------------------------------------------------------
-ripple                   -                -          mV        10        1    38.9600     7.4897   0.491     N/A  ripple, (no inputs)
-v_rail                   -                -          V         10        2     3.2846     0.0432   0.652   0.771  output_voltage, (no inputs)
-i_idle                   -                -          mA        10        1    12.1000     0.2160   4.475     N/A  idle_current, (no inputs)
+Measurement              Characteristic   Pin        Unit       N Left out       Mean      Sigma     Ppk      Pp Hostname         Station definition  Step, conditions
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ripple                   -                -          mV        10        1    38.9600     7.4897   0.491     N/A BENCH-PC-001     bench_01            ripple, (no inputs)
+v_rail                   -                -          V         10        2     3.2846     0.0432   0.652   0.771 BENCH-PC-001     bench_01            output_voltage, (no inputs)
+i_idle                   -                -          mA        10        1    12.1000     0.2160   4.475     N/A BENCH-PC-001     bench_01            idle_current, (no inputs)
 Readings of each unit: first.
 ```
 

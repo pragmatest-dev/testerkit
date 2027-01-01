@@ -3,8 +3,9 @@ run page (issue 110)."""
 
 from __future__ import annotations
 
+from contextlib import suppress
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from click.testing import CliRunner
@@ -173,8 +174,14 @@ async def test_a_run_that_is_not_saved_names_its_mocks(tmp_path: Path) -> None:
                 )
         store.flush()
         data_dir = str(resolve_data_dir())
+
+        def has_instruments(run_id: UUID) -> bool:
+            with suppress(FileNotFoundError):  # the index doesn't have the run yet
+                return bool(load_run_data(str(run_id), data_dir).instruments)
+            return False
+
         wait_until(
-            lambda: load_run_data(str(right), data_dir).instruments,
+            lambda: all(has_instruments(run_id) for run_id in (left, right)),
             timeout=30,
             what="the events of the run",
         )

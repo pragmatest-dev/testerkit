@@ -728,7 +728,7 @@ def _prune_runs(
                     if refused and run_file.resolve() not in in_index:
                         # Not in the list of refused runs: it may only be unreadable right now.
                         continue
-                    if refusal is RefusalReason.NOT_STORED and not refused:
+                    if refusal is RefusalReason.OTHER and not refused:
                         not_added.append((run_file, folder))
                         continue
                     if refusal is not None and not refused:
@@ -740,7 +740,7 @@ def _prune_runs(
                         if notes is not None:
                             notes.kept_runs.setdefault(reason, []).append(run_file)
                         continue
-                    if RefusalReason.NOT_STORED in in_index.values():
+                    if RefusalReason.OTHER in in_index.values():
                         removed_runs.add(_run_id_in(run_file) or "")
                     _remove_run_file(run_file, folder, dry_run=dry_run)
                     removed.append(run_file)
@@ -750,7 +750,7 @@ def _prune_runs(
             run_id = _run_id_in(run_file)
             if run_id is None or run_id not in removed_runs:
                 if notes is not None:
-                    notes.refused_runs.setdefault(RefusalReason.NOT_STORED, []).append(run_file)
+                    notes.refused_runs.setdefault(RefusalReason.OTHER, []).append(run_file)
                 continue
             reason = None if state is None else _why_kept(run_file, state=state)
             if reason is not None:

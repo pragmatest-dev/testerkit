@@ -4,7 +4,7 @@ Code:
 - src/testerkit/ui/pages/explore.py
 - src/testerkit/ui/pages/explore_model.py
 - src/testerkit/ui/pages/explore_chart.py
-Decisions: none
+Decisions: none, Y408
 Claims:
 - what a cell draws: src/testerkit/ui/pages/explore_chart.py, module docstring
 - margin, worst first: src/testerkit/ui/pages/explore_model.py, margin, worst_first

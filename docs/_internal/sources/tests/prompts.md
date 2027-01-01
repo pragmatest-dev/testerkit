@@ -13,7 +13,7 @@ Code:
 - src/testerkit/api/prompts/service.py
 - src/testerkit/cli/prompts_cmd.py
 - src/testerkit/ui/shared/dialogs.py
-- src/testerkit/ui/pages/live.py
+- src/testerkit/ui/pages/results/live_parts.py
 Decisions: Y75, Y159, Y218 (83, 86, 107, 112, 120, 121), Y227
 Claims:
 - "waits for the answer and saves it": src/testerkit/prompts/core.py, ask, record_answer

@@ -15,6 +15,10 @@ from testerkit.data._daemon_lifecycle import DaemonManager, _installed_version, 
 from testerkit.data._flight_query import probe_sql
 from testerkit.data.channels.models import CHANNEL_SCHEMA_VERSION
 
+# Raised with a change to what a query may ask, so that two checkouts of one version don't share
+# a service that ignores part of it: 1 reads ``sample_count``.
+_QUERY_FORMAT = 1
+
 
 class FlightDaemonManager(DaemonManager):
     """Manages the Arrow Flight channel streaming service."""
@@ -35,9 +39,13 @@ class FlightDaemonManager(DaemonManager):
         self._port = port
 
     def _daemon_identity(self) -> dict[str, Any]:
-        """The testerkit version plus the channels schema stamp, so a daemon
-        started under another schema epoch is not reused."""
-        return {"testerkit_version": _installed_version(), "schema_version": CHANNEL_SCHEMA_VERSION}
+        """The testerkit version, the channels schema stamp, so a daemon started under another
+        schema epoch is not reused, and the query format it understands."""
+        return {
+            "testerkit_version": _installed_version(),
+            "schema_version": CHANNEL_SCHEMA_VERSION,
+            "query_format": _QUERY_FORMAT,
+        }
 
     def _is_newer(self, running_state: dict[str, Any]) -> bool:
         """The version decides; at the same version number, the higher schema stamp."""
@@ -48,10 +56,13 @@ class FlightDaemonManager(DaemonManager):
         return _version_tuple(stamp) > _version_tuple(CHANNEL_SCHEMA_VERSION)
 
     def _can_reuse(self, running_state: dict[str, Any]) -> bool:
-        """The version ratchet, and the running daemon's schema stamp must equal
-        ours. A daemon without a stamp predates the epoch and is replaced."""
-        return running_state.get("schema_version") == CHANNEL_SCHEMA_VERSION and super()._can_reuse(
-            running_state
+        """The version ratchet, the running daemon's schema stamp must equal ours, and it must
+        understand our queries. A daemon without a stamp or a query format predates it and is
+        replaced."""
+        return (
+            running_state.get("schema_version") == CHANNEL_SCHEMA_VERSION
+            and running_state.get("query_format", 0) >= _QUERY_FORMAT
+            and super()._can_reuse(running_state)
         )
 
     def _spawn_cmd(self) -> list[str]:

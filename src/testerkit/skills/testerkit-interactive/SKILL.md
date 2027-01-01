@@ -159,8 +159,7 @@ channel_data("dmm.voltage").subscribe(
 
 Once a page paints more than one element per sample (a table of channels, a
 chart), stop mutating from the callback — write a plain holder instead and
-let a single `ui.timer` render at a capped rate. Reference implementation:
-`src/testerkit/ui/components/channel_values.py`. Full recipe + the
+let a single `ui.timer` render at a capped rate. Full recipe + the
 subscribe-vs-raw-thread distinction: `references/live-ui-patterns.md`.
 
 **Anti-pattern — do not teach or write this:**

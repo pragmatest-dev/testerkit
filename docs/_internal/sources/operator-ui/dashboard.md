@@ -2,7 +2,7 @@
 Checked: f1fa48c8
 Code:
 - src/testerkit/ui/pages/dashboard.py
-Decisions: none
+Decisions: none, Y408
 Claims:
 - a station card claims nothing about the instruments: src/testerkit/ui/pages/dashboard.py, _station_card
 - the command that checks a station: src/testerkit/cli/station.py, station_check

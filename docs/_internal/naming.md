@@ -79,6 +79,8 @@ A word that an open issue is about is not checked until the issue is decided (#2
 | definition | The file for one model or design | catalog_ref, family | whole names | Y60, Y64, #239 |
 | asset | One physical instrument, station or fixture | | | Y59, Y60, #239 |
 | resource name | The text a driver uses to reach a device | address, resource | whole names | Y57, Y102 |
+| Station | The station someone set up: its name with its serial number, else the name of its file; empty without a station file | "Station" for a computer's name | | Y359, Y408 |
+| Hostname | The network name of the computer that ran the run, which every run has | "Station" | | Y408 |
 | mock | What a run uses in place of real hardware | | | Y73, Y270, #233 |
 | sweep | The values to loop over, as written | | | Y3 |
 | vector | One set of values that a step runs with | point | | Y3, Y11, #235 |

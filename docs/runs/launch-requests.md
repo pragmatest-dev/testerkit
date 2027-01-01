@@ -84,7 +84,7 @@ uut_serial: Extra inputs are not permitted
 
 ## Launch result
 
-The answer comes at once, before the tests start. It holds the `run_id` and, while a TesterKit server runs, the address of the run's live page. Ask for the status with that ID. Some fields are left out:
+The answer comes at once, before the tests start. It holds the `run_id` and, while a TesterKit server runs, the address of the run's page. Ask for the status with that ID. Some fields are left out:
 
 ```text
 $ curl http://localhost:8000/api/runs/6d6aa35b-f963-4b43-b0c8-afddb1fb3380/status

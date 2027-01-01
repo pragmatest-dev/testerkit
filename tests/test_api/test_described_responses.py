@@ -21,7 +21,7 @@ from testerkit.mcp.tools import steps_tool
 
 # Routes whose 200 answer is not one JSON shape.
 _UNDESCRIBED = {
-    "/api/files": "the artifact's own bytes",
+    "/api/files/content": "the artifact's own bytes",
     "/api/runs/{run_id}/ref": "the referenced value: raw bytes or whatever JSON it holds",
 }
 

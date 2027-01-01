@@ -17,7 +17,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
-from testerkit.data._run_refusals import RefusalReason
+from testerkit.data._run_refusals import RefusalReason, only_its_end_is_missing
 from testerkit.data.event_store import EventStore
 from testerkit.data.run_store import RunStore
 
@@ -35,6 +35,7 @@ class TryAddingAgainOutcome(StrEnum):
     ADDED = "added"
     STILL_NOT_ADDED = "still_not_added"
     NO_LONGER_ON_DISK = "no_longer_on_disk"
+    END_NOT_SAVED = "end_not_saved"
 
 
 class TryAddingAgainRun(BaseModel):
@@ -56,6 +57,7 @@ class TryAddingAgainResult(BaseModel):
     added: int = 0
     still_not_added: int = 0
     no_longer_on_disk: int = 0
+    end_not_saved: int = 0
     runs: list[TryAddingAgainRun] = []
 
 
@@ -115,7 +117,10 @@ def try_adding_refused_runs_again(*, data_dir: Path | str | None = None) -> TryA
     result = TryAddingAgainResult()
     for run in before:
         still = after.get(run.file_path)
-        if still is not None:
+        if still is not None and only_its_end_is_missing(still.error):
+            outcome = TryAddingAgainOutcome.END_NOT_SAVED
+            result.end_not_saved += 1
+        elif still is not None:
             outcome = TryAddingAgainOutcome.STILL_NOT_ADDED
             result.still_not_added += 1
         elif run.file_path in saved or (

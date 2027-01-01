@@ -9,7 +9,7 @@ Code:
 - src/testerkit/api/app.py
 - src/testerkit/mcp/tools.py
 - src/testerkit/ui/pages/metrics_page.py
-Decisions: none recorded for the formulas on main
+Decisions: none recorded for the formulas on main, Y408
 Claims:
 - what fails and the total: pareto in the three query modules
 - the measurement row has no part or station in the command: measurement_facets.py, ParetoRow.to_bucket_dict

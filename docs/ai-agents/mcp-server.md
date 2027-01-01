@@ -103,7 +103,7 @@ The two differ here:
 
 - **One run:** `GET /api/runs/{run_id}` and `testerkit_runs` with `action="get"` return the same: the run with its steps, readings and TesterKit's [warnings](../data/events.md#warnings) during it. `testerkit_steps` returns the steps alone.
 - **Creating a project** is possible only with the tool.
-- **Adding [refused runs](../data/refused-runs.md#adding-again) again** is possible only with the HTTP API.
+- **Trying [refused runs](../data/refused-runs.md#trying-again) again** is possible only with the HTTP API.
 
 Each tool that reads results also has a command of the same name. `testerkit history` prints the data of `testerkit_history`, and with `--json` in the form the tool returns.
 

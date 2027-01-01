@@ -1529,93 +1529,98 @@ def _format_range(r: dict[str, Any], unit: str = "") -> str:
     return ""
 
 
+def _accuracy_words(accuracy: dict[str, Any], unit: str) -> str:
+    parts = []
+    if accuracy.get("pct_reading") is not None:
+        parts.append(f"±{accuracy['pct_reading']}% of reading")
+    if accuracy.get("pct_range") is not None:
+        parts.append(f"±{accuracy['pct_range']}% of range")
+    if accuracy.get("absolute") is not None:
+        parts.append(f"±{accuracy['absolute']} {accuracy.get('unit') or unit}".strip())
+    return f"accuracy {' '.join(parts)}" if parts else ""
+
+
+def _resolution_words(resolution: dict[str, Any], unit: str) -> str:
+    if resolution.get("digits") is not None:
+        return f"{resolution['digits']} digits"
+    if resolution.get("bits") is not None:
+        return f"{resolution['bits']}-bit"
+    if resolution.get("value") is not None:
+        return f"resolution {resolution['value']} {resolution.get('unit') or unit}".strip()
+    return ""
+
+
+def _condition_words(condition: dict[str, Any]) -> str:
+    """What a band's condition names: one value, a list of values, or a range."""
+    unit = condition.get("unit") or ""
+    if condition.get("value") is not None:
+        return f"{format_number(condition['value'])} {unit}".strip()
+    if condition.get("values"):
+        found = ", ".join(str(format_number(v)) for v in condition["values"])
+        return f"{found} {unit}".strip()
+    return _format_range(condition)
+
+
+def _when_words(when: dict[str, Any]) -> str:
+    """The conditions a band holds under: ``temperature 85, load 0.1–1 A``."""
+    parts = []
+    for name, value in when.items():
+        words = _condition_words(value) if isinstance(value, dict) else value
+        parts.append(f"{name} {words}")
+    return f"at {', '.join(parts)}" if parts else ""
+
+
+def value_words(entry: dict[str, Any], unit: str = "") -> str:
+    """Everything one signal, condition, control, attribute or band says, each number with
+    its unit, on one line."""
+    unit = entry.get("unit") or unit
+    parts = [_when_words(entry.get("when") or {})]
+    for key in ("low", "nominal", "high", "typical", "value"):
+        if entry.get(key) is not None:
+            word = "" if key == "value" else f"{key} "
+            parts.append(f"{word}{entry[key]} {unit}".strip())
+    if entry.get("range"):
+        parts.append(_format_range(entry["range"], unit))
+    if entry.get("options"):
+        parts.append(f"{', '.join(str(o) for o in entry['options'])} {unit}".strip())
+    if entry.get("default") is not None:
+        parts.append(f"default {entry['default']} {unit}".strip())
+    if entry.get("accuracy"):
+        parts.append(_accuracy_words(entry["accuracy"], unit))
+    if entry.get("resolution"):
+        parts.append(_resolution_words(entry["resolution"], unit))
+    if entry.get("qualifier"):
+        parts.append(str(entry["qualifier"]))
+    return " · ".join(p for p in parts if p)
+
+
 def render_capability_detail(cap: dict[str, Any]) -> None:
-    """Render read-only detail view for a capability's signals, conditions, controls, attributes.
+    """Render a capability's signals, conditions, controls, attributes and bands, one line each.
 
     Args:
-        cap: Capability dict (from model_dump or raw YAML) with optional keys:
-             signals, conditions, controls, attributes, specs, unit.
+        cap: A part characteristic or instrument capability, as ``model_dump(mode="json")``.
     """
-    unit = cap.get("unit", "")
+    unit = cap.get("unit") or ""
 
-    # Signals
-    signals = cap.get("signals", {})
-    if signals:
-        ui.label("Signals").classes("text-xs text-muted font-semibold mt-2")
-        for name, sig in signals.items():
-            parts = [name]
-            if isinstance(sig, dict):
-                r = sig.get("range")
-                if r and isinstance(r, dict):
-                    fmt = _format_range(r, unit)
-                    if fmt:
-                        parts.append(fmt)
-                v = sig.get("value")
-                if v is not None:
-                    parts.append(f"= {v}")
-                acc = sig.get("accuracy")
-                if acc and isinstance(acc, dict):
-                    acc_parts = []
-                    if acc.get("pct_reading") is not None:
-                        acc_parts.append(f"±{acc['pct_reading']}% rdg")
-                    if acc.get("pct_range") is not None:
-                        acc_parts.append(f"±{acc['pct_range']}% rng")
-                    if acc.get("absolute") is not None:
-                        acc_parts.append(f"±{acc['absolute']}")
-                    if acc_parts:
-                        parts.append(f"({', '.join(acc_parts)})")
-                res = sig.get("resolution")
-                if res and isinstance(res, dict):
-                    if res.get("digits") is not None:
-                        parts.append(f"{res['digits']}½ digits")
-                    elif res.get("bits") is not None:
-                        parts.append(f"{res['bits']}-bit")
-            ui.label(" · ".join(parts)).classes("text-sm font-mono ml-2")
+    def line(text: str, indent: str = "ml-2") -> None:
+        ui.label(text).classes(f"text-sm font-mono break-words max-w-full {indent}")
 
-    # Conditions
-    conditions = cap.get("conditions", {})
-    if conditions:
-        ui.label("Conditions").classes("text-xs text-muted font-semibold mt-2")
-        for name, cond in conditions.items():
-            if isinstance(cond, dict):
-                r = cond.get("range")
-                if r and isinstance(r, dict):
-                    fmt = _format_range(r)
-                    if fmt:
-                        ui.label(f"  {name}: {fmt}").classes("text-sm font-mono ml-2")
-                else:
-                    ui.label(f"  {name}: {cond}").classes("text-sm font-mono ml-2")
+    def bands(found: list[dict[str, Any]], own: str, indent: str) -> None:
+        for band in found:
+            line(value_words(band, own), indent)
 
-    # Controls
-    controls = cap.get("controls", {})
-    if controls:
-        ui.label("Controls").classes("text-xs text-muted font-semibold mt-2")
-        for name, ctrl in controls.items():
-            if isinstance(ctrl, dict):
-                parts = [name]
-                if ctrl.get("default") is not None:
-                    parts.append(f"default={ctrl['default']}")
-                r = ctrl.get("range")
-                if r and isinstance(r, dict):
-                    fmt = _format_range(r)
-                    if fmt:
-                        parts.append(fmt)
-                opts = ctrl.get("options")
-                if opts:
-                    parts.append(f"options={opts}")
-                ui.label(" · ".join(parts)).classes("text-sm font-mono ml-2")
-
-    # Attributes
-    attributes = cap.get("attributes", {})
-    if attributes:
-        ui.label("Attributes").classes("text-xs text-muted font-semibold mt-2")
-        for name, attr in attributes.items():
-            if isinstance(attr, dict):
-                val = attr.get("value", "")
-                u = attr.get("unit", "")
-                ui.label(f"  {name}: {val} {u}".strip()).classes("text-sm font-mono ml-2")
-            else:
-                ui.label(f"  {name}: {attr}").classes("text-sm font-mono ml-2")
+    for section in ("signals", "conditions", "controls", "attributes"):
+        entries = cap.get(section) or {}
+        if not entries:
+            continue
+        ui.label(section.capitalize()).classes("text-xs text-muted font-semibold mt-2")
+        for name, entry in entries.items():
+            own = entry.get("unit") or (entry.get("range") or {}).get("unit") or unit
+            line(" · ".join(filter(None, (name, value_words(entry, own)))))
+            bands(entry.get("bands") or [], own, "ml-6")
+    if cap.get("bands"):
+        ui.label("Bands").classes("text-xs text-muted font-semibold mt-2")
+        bands(cap["bands"], unit, "ml-2")
 
 
 # ---------------------------------------------------------------------------
@@ -1718,7 +1723,7 @@ def attach_status_chip(
     When ``with_prompt_badge=True``, the cell also renders a ``warn``
     bell + numeric badge to the right of the chip whenever the row
     carries ``prompt_count > 0``. The bell is clickable: it navigates
-    straight to ``/live/{full_run_id}`` so the operator can answer
+    straight to ``/results/{full_run_id}`` so the operator can answer
     the prompt in one click without first opening the run detail
     page. Adds a fourth required row field:
 
@@ -1744,7 +1749,7 @@ def attach_status_chip(
     if with_prompt_badge:
         badge = (
             '<a v-if="props.row.prompt_count > 0" '
-            ':href="`/live/${props.row.full_run_id}`" '
+            ':href="`/results/${props.row.full_run_id}`" '
             'class="inline-flex items-center gap-1 ml-2 text-warn '
             'hover:text-warn cursor-pointer" '
             'title="Operator prompt waiting — click to answer">'

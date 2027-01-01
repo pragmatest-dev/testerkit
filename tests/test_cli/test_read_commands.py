@@ -40,6 +40,8 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
         "outcome": [("runs", "outcome")],
         "profile_id": [("runs", "profile_id")],
         "sequence_id": [("runs", "sequence_id")],
+        "instrument_role": [("runs", "instrument_role")],
+        "instrument_serial_number": [("runs", "instrument_serial_number")],
         "since": [("runs", "since")],
         "until": [("runs", "until")],
         "cursor": [("runs", "cursor")],
@@ -58,6 +60,7 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
             for name, option in (
                 ("uut_part_number", "part"),
                 ("station_hostname", "station"),
+                ("station_definition", "definition"),
                 ("test_phase", "phase"),
                 ("since", "since"),
                 ("until", "until_date"),

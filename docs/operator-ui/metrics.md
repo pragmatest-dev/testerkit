@@ -24,7 +24,7 @@ The Metrics screen shows how a product or a line is doing over many runs. Open i
 
 ## Filters
 
-**Phase**, **Sequence**, **Part**, **Station**, **Profile**, **Lot**, **Since** and **Until** apply to every tab except **Assets**, which uses only the dates, as days in the time zone of the computer that runs `testerkit serve`. Both days are included. The screen opens with the last 30 days.
+**Phase**, **Sequence**, **Part**, **Hostname**, **Station definition**, **Profile**, **Lot**, **Since** and **Until** apply to every tab except **Assets**, which uses only the dates, as days in the time zone of the computer that runs `testerkit serve`. Both days are included. The screen opens with the last 30 days.
 
 **[Rehearsals](../profiles/rehearsals.md) are always left out. Development runs are left out when the data has runs of another phase.** A note, **development hidden**, says so, and a click on it includes them. If all runs are development, they are shown.
 
@@ -32,7 +32,7 @@ The Metrics screen shows how a product or a line is doing over many runs. Open i
 
 **Sequence** is shown when the runs hold at least two choices; runs without a sequence are the choice `(no sequence)`. **Phase** offers `development`, the phases under `phases:` in `testerkit.yaml` and the phases found in the runs.
 
-On the **Yield** tab, **Station**, **Profile**, **Lot**, **Since** and **Until** choose [which first attempts count](../analysis/yield.md#first-attempt). The **Retest** tab does the same.
+On the **Yield** tab, **Hostname**, **Station definition**, **Profile**, **Lot**, **Since** and **Until** choose [which first attempts count](../analysis/yield.md#first-attempt). The **Retest** tab does the same.
 
 The address keeps the filters and the tab.
 

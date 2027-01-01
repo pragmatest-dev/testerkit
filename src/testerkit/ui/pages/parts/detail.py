@@ -152,9 +152,6 @@ def _render_characteristics_tab(characteristics: dict):
                             with ui.column().classes("gap-0"):
                                 ui.label("Units").classes("text-xs text-muted")
                                 ui.label(char.get("unit", "—")).classes("font-mono")
-                            with ui.column().classes("gap-0"):
-                                ui.label("SpecBands").classes("text-xs text-muted")
-                                ui.label(str(len(char.get("specs", [])))).classes("font-mono")
                         render_capability_detail(char)
     else:
         ui.label("No characteristics defined.").classes("text-muted italic")

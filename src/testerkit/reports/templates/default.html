@@ -74,6 +74,7 @@
     <h3>Station</h3>
     <dl>
       <dt>Station</dt><dd>{{ data.station or '—' }}</dd>
+      <dt>Hostname</dt><dd>{{ data.station_hostname or '—' }}</dd>
       {% if data.station_definition and data.station_definition != data.station %}<dt>Definition</dt><dd>{{ data.station_definition }}</dd>{% endif %}
       {% if data.station_location %}<dt>Location</dt><dd>{{ data.station_location }}</dd>{% endif %}
       {% if data.part_definition %}<dt>Part</dt><dd>{{ data.part_definition }}{% if data.part_name %} — {{ data.part_name }}{% endif %}</dd>{% endif %}

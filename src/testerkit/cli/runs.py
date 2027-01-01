@@ -11,6 +11,8 @@ from pydantic import TypeAdapter, ValidationError
 
 from testerkit.api.params import (
     HostnameFilter,
+    InstrumentRoleFilter,
+    InstrumentSerialFilter,
     Limit,
     LotFilter,
     OutcomeFilter,
@@ -90,6 +92,8 @@ _RUN_FILTERS = (
     "outcome",
     "profile_id",
     "sequence_id",
+    "instrument_role",
+    "instrument_serial_number",
 )
 
 # ``ctx.meta`` key carrying ``testerkit runs --data-dir X`` to its subcommands.
@@ -131,6 +135,8 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
     ),
 )
 @click.option("--uut-serial-number", default=None, help=help_of(SerialFilter))
+@click.option("--instrument-role", default=None, help=help_of(InstrumentRoleFilter))
+@click.option("--instrument-serial-number", default=None, help=help_of(InstrumentSerialFilter))
 @click.option("--uut-part-number", default=None, help=help_of(PartFilter))
 @click.option("--uut-lot-number", default=None, help=help_of(LotFilter))
 @click.option("--station-definition", default=None, help=help_of(StationFilter))
@@ -147,7 +153,7 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
 @click.option(
     "--refused",
     is_flag=True,
-    help="List the runs the index could not show (older or newer format, damaged, not added, "
+    help="List the runs the index could not show (older or newer format, damaged, not listed, "
     "not saved) with the reason for each. Cannot be combined with --limit, --cursor, --since, "
     "--until or a filter.",
 )
@@ -162,6 +168,8 @@ def runs(
     until: str | None,
     utc_mode: bool,
     uut_serial_number: str | None,
+    instrument_role: str | None,
+    instrument_serial_number: str | None,
     uut_part_number: str | None,
     uut_lot_number: str | None,
     station_definition: str | None,
@@ -178,7 +186,7 @@ def runs(
         # The group's --data-dir applies to the subcommand too.
         ctx.meta[_GROUP_DATA_DIR] = data_dir
         return
-    from testerkit.analysis.runs_query import RunRow, RunsQuery
+    from testerkit.analysis.runs_query import RunRow, RunsQuery, no_match_hint
     from testerkit.data._flight_errors import FlightPermanentError
     from testerkit.data.page_cursor import CursorError
     from testerkit.data.refused_runs import refused_runs_report
@@ -224,6 +232,8 @@ def runs(
             since=since_utc,
             until=until_utc,
             uut_serial_number=uut_serial_number,
+            instrument_role=instrument_role,
+            instrument_serial_number=instrument_serial_number,
             uut_part_number=uut_part_number,
             uut_lot_number=uut_lot_number,
             station_definition=station_definition,
@@ -243,7 +253,10 @@ def runs(
     if as_json:
         click.echo(json.dumps(answer, indent=2))
     elif not answer["runs"]:
-        click.echo("No test runs found.")
+        given = click.get_current_context().params
+        filters = {name: given[name] for name in (*_RUN_FILTERS, "since", "until")}
+        hint = None if cursor else no_match_hint(filters)
+        click.echo(hint or "No test runs found.")
     else:
         _echo_runs_table([RunRow(**run) for run in answer["runs"]], utc_mode)
 
@@ -271,10 +284,13 @@ def add_again(ctx: click.Context, data_dir: str | None) -> None:
         elif run.outcome is TryAddingAgainOutcome.NO_LONGER_ON_DISK:
             gone = "file" if run.file else "events"
             click.echo(f"{who}: {gone} no longer on disk, removed from the list")
+        elif run.outcome is TryAddingAgainOutcome.END_NOT_SAVED:
+            click.echo(f"{who}: end not saved: {run.error}")
         else:
             click.echo(f"{who}: still not shown: {run.error or 'no reason recorded'}")
+    ends = f"{result.end_not_saved} end not saved, " if result.end_not_saved else ""
     click.echo(
-        f"{result.added} added, {result.still_not_added} still not shown, "
+        f"{result.added} now listed, {result.still_not_added} still not shown, {ends}"
         f"{result.no_longer_on_disk} no longer on disk."
     )
 
@@ -286,16 +302,17 @@ def _echo_refused_table(refused_runs: list[Any], utc_mode: bool) -> None:
         return
     click.echo(
         f"{'Run ID':<14} {'Started':<26} {'UUT Serial':<15} {'Project':<20} "
-        f"{'Station':<20} {'Reason':<13} Detail"
+        f"{'Station':<20} {'Hostname':<16} {'Reason':<13} Detail"
     )
-    click.echo("-" * 124)
+    click.echo("-" * 141)
     for run in refused_runs:
         started = format_ts(run.started_at, utc=utc_mode) if run.started_at else ""
         detail = (run.error or "").splitlines()[0] if run.error else ""
         click.echo(
             f"{short_run_id(run.run_id):<14} {started:<26} {run.uut_serial_number or '':<15} "
-            f"{run.project_name or '-':<20} {run.station_name or '':<20} "
-            f"{run.reason_label:<13} {detail}" + (f"  [{run.file}]" if run.file else "")
+            f"{run.project_name or '-':<20} {run.station_label:<20} "
+            f"{run.station_hostname or '':<16} {run.reason_label:<13} {detail}"
+            + (f"  [{run.file}]" if run.file else "")
         )
 
 
@@ -306,17 +323,18 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
             name=run.station_name,
             definition=run.station_definition,
             serial_number=run.station_serial_number,
-            hostname=run.station_hostname,
         )
         for run in test_runs
     ]
     width = max([20, *map(len, stations)])
+    host = max([16, *(len(run.station_hostname or "") for run in test_runs)])
 
     click.echo(
         f"{'Run ID':<14} {'Started':<26} {'UUT Serial':<15} "
-        f"{'Project':<20} {'Station':<{width}} {'Outcome':<10} {'Phase':<16}"
+        f"{'Project':<20} {'Station':<{width}} {'Hostname':<{host}} {'Outcome':<10} "
+        f"{'Phase':<16}"
     )
-    click.echo("-" * (107 + width))
+    click.echo("-" * (108 + width + host))
 
     for run, station in zip(test_runs, stations, strict=True):
         run_id = short_run_id(run.run_id)
@@ -325,7 +343,8 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
         project = run.project_name or "-"
         outcome = run.outcome or "RUNNING"
         click.echo(
-            f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<{width}} {outcome:<10} "
+            f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<{width}} "
+            f"{run.station_hostname or '':<{host}} {outcome:<10} "
             f"{phase_label(run.test_phase, run.run_rehearsal):<16}"
         )
 
@@ -444,6 +463,7 @@ def show(
     click.echo(f"Test Run: {data.run_id}")
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
     click.echo(f"  Station: {data.station}")
+    click.echo(f"  Hostname: {data.station_hostname}")
     if data.mock_roles:
         click.echo(f"  Mock instruments: {', '.join(data.mock_roles)}")
     click.echo(f"  Outcome: {data.outcome or 'running'}")

@@ -8,7 +8,7 @@ A failure late in a long test costs more station time than one in the first step
 
 The time of a run is from its start to its end on the clock. Waiting for an answer from an operator during the run is included.
 
-`testerkit metrics time-loss` adds up these times by outcome, for each part, station, [phase](../profiles/phases.md) and period:
+`testerkit metrics time-loss` adds up these times by outcome, for each part, hostname, station definition, [phase](../profiles/phases.md) and period:
 
 | Column | Runs |
 |---|---|
@@ -37,9 +37,9 @@ These are the ten boards from [Yield](yield.md#example), with 12 runs:
 
 ```text
 $ testerkit metrics time-loss --test-phase production
-Period           Total(s)    Pass(s)    Fail(s)   Error(s)
-----------------------------------------------------------
-2026-12-25           19.3       15.2        3.1        1.0
+Period         Hostname         Station definition   Total(s)    Pass(s)    Fail(s)   Error(s)
+----------------------------------------------------------------------------------------------
+2026-12-25     BENCH-PC-001     bench_01                 19.3       15.2        3.1        1.0
 ```
 
 The loss is 3.1 + 1.0 = 4.1 s, or 21% of the total. The average run took 19.3 / 12 = 1.6 s, as in the `Avg(s)` column of `yield`. The average hides that one passed run took 2.94 s; `yield --json` gives it as `max_duration_seconds`.

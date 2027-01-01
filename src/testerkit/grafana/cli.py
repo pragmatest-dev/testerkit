@@ -159,30 +159,33 @@ def _create_or_find_datasource(
     pgwire_port: int,
     auth: dict,
 ) -> str:
-    """Return the UID of the TesterKit datasource, creating it if absent."""
+    """Return the UID of the TesterKit datasource, creating it if absent. A datasource
+    with another address gets this one."""
+    address = f"{pgwire_host}:{pgwire_port}"
+    body = {
+        "name": "TesterKit",
+        "type": "grafana-postgresql-datasource",
+        "url": address,
+        "access": "proxy",
+        "database": "testerkit",
+        "user": "testerkit",
+        "secureJsonData": {"password": "testerkit"},
+        "jsonData": {"sslmode": "disable", "postgresVersion": 1500},
+    }
     datasources = _grafana_request(url, "/api/datasources", **auth)
     for ds in datasources:
         if ds.get("name") == "TesterKit":
             uid = ds["uid"]
-            click.echo(f"Found existing datasource: {uid}")
+            if ds.get("url") == address:
+                click.echo(f"Found existing datasource: {uid}")
+            else:
+                _grafana_request(
+                    url, f"/api/datasources/uid/{uid}", method="PUT", body=body, **auth
+                )
+                click.echo(f"Updated datasource {uid}: address {ds.get('url')} is now {address}")
             return uid
 
-    ds = _grafana_request(
-        url,
-        "/api/datasources",
-        method="POST",
-        body={
-            "name": "TesterKit",
-            "type": "grafana-postgresql-datasource",
-            "url": f"{pgwire_host}:{pgwire_port}",
-            "access": "proxy",
-            "database": "testerkit",
-            "user": "testerkit",
-            "secureJsonData": {"password": "testerkit"},
-            "jsonData": {"sslmode": "disable", "postgresVersion": 1500},
-        },
-        **auth,
-    )
+    ds = _grafana_request(url, "/api/datasources", method="POST", body=body, **auth)
     uid = ds["datasource"]["uid"]
     click.echo(f"Created datasource: {uid}")
     return uid

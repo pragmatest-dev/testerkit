@@ -7,8 +7,8 @@ sentence and one next step (the sentences live in
 
 * ``older_format`` / ``newer_format`` - the file's data-format stamp is not one this
   TesterKit reads.
-* ``unreadable`` ("damaged") - the file's *contents* are not a valid run file.
-* ``not_stored`` ("not added") - TesterKit could not add the run: a fault while storing
+* ``damaged_file`` ("damaged") - the file's *contents* are not a valid run file.
+* ``other`` ("not listed") - TesterKit could not list the run: a fault while storing
   it, a file that stayed unavailable (in use, access denied, network, cloud sync), or a
   run id already stored from another file.
 * ``not_saved`` ("not saved") - the run's file could not be written. There is no file; the
@@ -54,8 +54,8 @@ class RefusalReason(StrEnum):
 
     OLDER_FORMAT = "older_format"
     NEWER_FORMAT = "newer_format"
-    UNREADABLE = "unreadable"
-    NOT_STORED = "not_stored"
+    DAMAGED_FILE = "damaged_file"
+    OTHER = "other"
     NOT_SAVED = "not_saved"
 
 
@@ -63,8 +63,8 @@ class RefusalReason(StrEnum):
 REASON_WORDS: dict[RefusalReason, str] = {
     RefusalReason.OLDER_FORMAT: "older format",
     RefusalReason.NEWER_FORMAT: "newer format",
-    RefusalReason.UNREADABLE: "damaged",
-    RefusalReason.NOT_STORED: "not added",
+    RefusalReason.DAMAGED_FILE: "damaged",
+    RefusalReason.OTHER: "not listed",
 }
 
 
@@ -77,7 +77,7 @@ def unreadable_run(path: str | Path) -> tuple[RefusalReason, str] | None:
     try:
         metadata = pq.ParquetFile(path).schema_arrow.metadata
     except Exception as exc:  # noqa: BLE001 - any read failure means a damaged file
-        return RefusalReason.UNREADABLE, str(exc)
+        return RefusalReason.DAMAGED_FILE, str(exc)
     try:
         dispatch(SchemaStore.RUNS, stamp_from_arrow_metadata(metadata))
     except SchemaVersionRefused as exc:
@@ -144,16 +144,63 @@ _ERRNO_VANISHED = {errno.ENOENT, errno.ENOTDIR}
 _ERRNO_BLOCKED = {errno.ENAMETOOLONG: "file name too long"}
 
 
+DISK_IS_FULL = "the disk is full"
+# How the cause starts for a run that is listed, as aborted, and whose real end is not.
+REAL_END_NOT_SAVED = "Its real end could not be saved"
+
+# Windows: ERROR_HANDLE_DISK_FULL, ERROR_DISK_FULL.
+_WIN_DISK_FULL = {39, 112}
+
+
+def only_its_end_is_missing(error: str | None) -> bool:
+    """Whether the cause is that of a run that is listed, and only its real end is not."""
+    return (error or "").startswith(REAL_END_NOT_SAVED)
+
+
+def disk_is_full(exc: BaseException) -> bool:
+    """Whether the operating system says there is no room left. DuckDB and pyarrow pass its
+    words on without its code."""
+    return (
+        getattr(exc, "errno", None) == errno.ENOSPC
+        or getattr(exc, "winerror", None) in _WIN_DISK_FULL
+        or "No space left on device" in str(exc)
+    )
+
+
+_PERMISSION = re.compile(r"PermissionError|Errno 13\b|WinError 5\b|^permission denied")
+# The Python class and the system's code in front of a message.
+_PYTHON_FRONT = re.compile(r"\b\w+(?:Error|Exception|Invalid): |\[(?:Errno|WinError) -?\d+\] ")
+# A full path, in quotes (it may hold spaces) or not.
+_PATH = re.compile(
+    r"""\s*:?\s*(?:(['"])(?:[A-Za-z]:[\\/]|\\\\|/)[^'"]*\1"""
+    r"""|(?<![\w.])(?:[A-Za-z]:\\|\\\\|/)[^\s'",:;]+)"""
+)
+
+
+def plain_cause(cause: str, *, writing: bool) -> str:
+    """A recorded cause in words for a page: no Python class names and no full path.
+    ``writing`` says the run file was being written, not read."""
+    if DISK_IS_FULL in cause:
+        return DISK_IS_FULL
+    if _PERMISSION.search(cause):
+        if writing:
+            return "no permission to write in the runs folder"
+        return "no permission to read the file"
+    return _PATH.sub("", _PYTHON_FRONT.sub("", cause)).strip(" :.")
+
+
 def _failure(
     kind: FailureKind,
     text: str,
     exc: BaseException,
     *,
-    reason: RefusalReason = RefusalReason.NOT_STORED,
+    reason: RefusalReason = RefusalReason.OTHER,
     in_moment: bool = False,
     auto: bool = False,
 ) -> RunFileFailure:
     detail = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+    if disk_is_full(exc):
+        text = DISK_IS_FULL
     return RunFileFailure(
         kind=kind,
         reason=reason,
@@ -172,7 +219,7 @@ def classify_failure(exc: BaseException, path: str | Path | None = None) -> RunF
     retried: running it again would repeat it.
     """
     if isinstance(exc, pa.ArrowInvalid):
-        return _failure(FailureKind.DAMAGED, "damaged file", exc, reason=RefusalReason.UNREADABLE)
+        return _failure(FailureKind.DAMAGED, "damaged file", exc, reason=RefusalReason.DAMAGED_FILE)
     if isinstance(exc, duckdb.Error) and path is not None:
         return _classify_duckdb_error(exc, Path(path))
     if isinstance(exc, duckdb.IOException):
@@ -240,7 +287,7 @@ def _classify_os_error(exc: OSError) -> RunFileFailure:
         return _failure(FailureKind.UNKNOWN_OS, "could not be opened", exc, in_moment=True)
     code = exc.errno
     if code is None:
-        return _failure(FailureKind.DAMAGED, "damaged file", exc, reason=RefusalReason.UNREADABLE)
+        return _failure(FailureKind.DAMAGED, "damaged file", exc, reason=RefusalReason.DAMAGED_FILE)
     if code in _ERRNO_IN_USE:
         return _failure(
             FailureKind.IN_USE, "in use by another program", exc, in_moment=True, auto=True
@@ -373,10 +420,13 @@ class RunIdentity(BaseModel):
     uut_serial_number: str | None = None
     project_name: str | None = None
     station_name: str | None = None
+    station_definition: str | None = None
+    station_serial_number: str | None = None
+    station_hostname: str | None = None
 
 
 _NAME_PATTERN = re.compile(r"^(\d{8}T\d{6}Z)_([0-9a-fA-F]{8})(?:_(.+))?$")
-_IDENTITY_COLUMNS = ("run_id", "started_at", "uut_serial_number", "project_name", "station_name")
+_IDENTITY_COLUMNS = tuple(RunIdentity.model_fields)
 
 
 def identity_from_file_name(path: str | Path) -> RunIdentity:

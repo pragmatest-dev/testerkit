@@ -385,6 +385,7 @@ class StepsQuery:
         test_phase: str | list[str] | None = None,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         uut_lot_number: str | list[str] | None = None,
@@ -419,6 +420,7 @@ class StepsQuery:
             test_phase=test_phase,
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             since=since,
             until=until,
             uut_lot_number=uut_lot_number,
@@ -454,6 +456,7 @@ class StepsQuery:
         test_phase: str | list[str] | None = None,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         uut_lot_number: str | list[str] | None = None,
@@ -466,6 +469,7 @@ class StepsQuery:
             test_phase=test_phase,
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             since=since,
             until=until,
             uut_lot_number=uut_lot_number,
@@ -489,6 +493,7 @@ class StepsQuery:
         test_phase: str | list[str] | None,
         uut_part_number: str | list[str] | None,
         station_hostname: str | list[str] | None,
+        station_definition: str | list[str] | None,
         since: str | None,
         until: str | None,
         uut_lot_number: str | list[str] | None,
@@ -497,14 +502,13 @@ class StepsQuery:
     ) -> list[str]:
         """The ``WHERE`` clauses that pick the steps of a Pareto."""
         run_filters = ["runs.ended_at IS NOT NULL"]
-        # Operator-facing filters — see
-        # feedback_operator_facing_identifiers.md (universal rule:
-        # match against ``station_hostname``, never ``station_definition``).
+        # The station's computer and its station file, each by its own column.
         run_filters.extend(
             multi_filter_clauses(
                 {
                     "runs.uut_part_number": uut_part_number,
                     "runs.station_hostname": station_hostname,
+                    "runs.station_definition": station_definition,
                     "runs.uut_lot_number": uut_lot_number,
                     "runs.profile_id": profile_id,
                     sequence_expr("runs.sequence_id"): sequence_id,
@@ -522,6 +526,7 @@ class StepsQuery:
                 self._query_dicts,
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
+                station_definition=station_definition,
                 since=since,
                 until=until,
                 uut_lot_number=uut_lot_number,

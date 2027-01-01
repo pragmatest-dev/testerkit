@@ -217,7 +217,7 @@ def test_uploading_bench_keeps_a_damaged_run_file(data: Path) -> None:
     _watermark(data, date.today())
     result, notes = _prune(data)
     assert result["runs"] == [] and damaged.exists()
-    assert notes.refused_runs == {RefusalReason.UNREADABLE: [damaged]}
+    assert notes.refused_runs == {RefusalReason.DAMAGED_FILE: [damaged]}
 
 
 def test_extract_refs_reports_an_unreadable_run(data: Path) -> None:
@@ -877,7 +877,7 @@ def test_a_bench_that_never_uploads_keeps_a_damaged_run(
     assert damaged.exists() and not good.exists()
     assert result["runs"] == [good]
     assert notes.kept_runs == {}
-    assert notes.refused_runs == {RefusalReason.UNREADABLE: [damaged]}
+    assert notes.refused_runs == {RefusalReason.DAMAGED_FILE: [damaged]}
 
 
 def _restamp(run: Path, version: str) -> None:
@@ -904,8 +904,8 @@ def _old_runs_of_every_kind(data: Path) -> tuple[Path, dict[RefusalReason, Path]
     return good, {
         RefusalReason.OLDER_FORMAT: older,
         RefusalReason.NEWER_FORMAT: newer,
-        RefusalReason.UNREADABLE: damaged,
-        RefusalReason.NOT_STORED: duplicate,
+        RefusalReason.DAMAGED_FILE: damaged,
+        RefusalReason.OTHER: duplicate,
     }
 
 
@@ -953,7 +953,7 @@ def test_refused_keeps_a_run_that_only_this_read_failed_on(
     data: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = _daemon_run(data)
-    failed = (RefusalReason.UNREADABLE, "the drive is away")
+    failed = (RefusalReason.DAMAGED_FILE, "the drive is away")
     monkeypatch.setattr(retention, "unreadable_run", lambda _path: failed)
     result = prune_all(data, "30d", data_types=("runs",), refused=True)
     assert result["runs"] == [] and run.exists()

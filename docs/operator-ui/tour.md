@@ -28,7 +28,7 @@ The sidebar has these groups:
 **Navigation**: start tests and read results.
 
 - [Dashboard](dashboard.md): stations and the latest runs.
-- [Launch](launch.md): start a run, which opens its [live page](live.md).
+- [Launch](launch.md): start a run, which opens its [run page](run-page.md).
 - [Results](results.md): the list of runs. Each opens its [run page](run-page.md).
 - [Metrics](metrics.md): yield, failures and time.
 - [Measurements](measurements.md): one measurement across runs.

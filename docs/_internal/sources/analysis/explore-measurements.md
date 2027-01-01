@@ -4,7 +4,7 @@ Code:
 - src/testerkit/ui/pages/explore.py
 - src/testerkit/ui/pages/explore_model.py
 - src/testerkit/ui/pages/explore_chart.py
-Decisions: none
+Decisions: none, Y408
 Claims:
 - default window, phases, attempts: explore.py, window_of, _fetch_view; explore_model.py, development_view
 - cells: explore_model.py, merge_cells; margin: margin; order: worst_first

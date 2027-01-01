@@ -20,7 +20,7 @@ The list has the latest 100 events that match, newest first.
 - A click on a row opens the whole event.
 - **Refresh** reads the list again. It doesn't update by itself.
 
-To follow a run while it goes on, use its [live page](live.md).
+To follow a run while it goes on, use its [run page](run-page.md).
 
 ## Filters
 

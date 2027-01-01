@@ -59,8 +59,9 @@
 .testerkit-data-table:has(tbody tr:nth-child(6)) { --rows: 5.4; }  /* part of the next row shows */
 /* The run page's tabs keep room for such a table, and its summary scrolls away with the page. */
 .testerkit-run > .q-tab-panels { min-height: 20rem; }
+.testerkit-run .q-tabs .q-tab { padding: 0 10px; }  /* ten tabs on one line */
 @media (max-height: 600px) {
-  .testerkit-run .testerkit-run-summary { position: static !important; }
+  .testerkit-run .testerkit-run-summary { position: relative !important; }
 }
 
 /* A frame's blocks keep their height; what fills the rest of the page has flex-1. */
@@ -480,3 +481,9 @@ body.body--dark :is(.mermaid, .testerkit-diagram, .mermaid-overlay) > svg { filt
   .docs-nav { display: none; position: static; height: auto; width: 100%; border-right: 0; }
   .docs-nav.docs-nav-open { display: flex; }
 }
+
+/* Results: a launch with several sites, its line and its boards. */
+.testerkit-data-table tr:has(.testerkit-launch-line, .testerkit-launch-board) > td:first-child {
+  box-shadow: inset 3px 0 0 var(--tk-accent);
+}
+.testerkit-data-table tr:has(.testerkit-launch-line) > td { background: var(--tk-accent-soft); }

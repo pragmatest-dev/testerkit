@@ -1587,7 +1587,7 @@ directions) or run separately?
 
 The first cut of the Events / Channels browser is poll-and-refresh:
 hit the page, scan the table, click Refresh to re-query. The
-existing `/live/{run_id}` page already proves that live tailing
+existing `/results/{run_id}` page already proves that live tailing
 works (`EventStore.on_event` / `ChannelStore.on_channel` +
 `ui_subscribe` thread-safe bridge in
 ``ui/shared/event_binding.py``), it just isn't wired into the

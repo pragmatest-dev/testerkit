@@ -33,17 +33,15 @@ equivalent for it yet), you own the marshaling — see the holder+timer recipe
 below, and never write to a widget from inside `live`/`window`/`latest`'s
 callback itself.
 
-## The holder + `ui.timer` recipe (reference implementation)
+## The holder + `ui.timer` recipe
 
-Read `src/testerkit/ui/components/channel_values.py` before writing a new
-multi-element live view — it is the shipped canonical case, not a toy:
+For a live view with more than one element:
 
 1. One dataclass per row/element holds the latest values plus a `dirty` bool.
    No `ui.label`/`ui.*` mutation happens in step 2.
 2. The sample callback (`channel_data(id).subscribe(...)`) writes only into
    the holder and flips `dirty = True`. Even though this callback is already
-   loop-marshaled and *could* mutate directly, `channel_values.py` still
-   batches through a holder — at sample-flood rates, one DOM write per
+   loop-marshaled and *could* mutate directly, batch through a holder — at sample-flood rates, one DOM write per
    sample is the wrong trade even when it's technically safe.
 3. A single `ui.timer(interval, render_fn)` is the *only* code that calls
    `.set_text()` / `.update()` / etc., and only for rows where `dirty` is
@@ -61,7 +59,7 @@ acquisition per sample, with no holder — that's the same "single element,
 direct mutation" shape as the one-label case above, just for a chart instead
 of a label; it is not the holder+timer shape. If a waveform channel in your
 project fires faster than one DOM update per sample is worth, throttle it
-through a holder + timer the same way `channel_values.py` does.
+through a holder + timer as above.
 
 ## The broken example, and why
 

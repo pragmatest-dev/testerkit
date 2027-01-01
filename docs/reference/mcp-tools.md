@@ -208,6 +208,8 @@ Query the runs table — denormalized run-level summaries, newest first.
 | <a id="testerkit_runs-action"></a>`action` | string | `list` | `list`, `get`, `refused` | What to do; `refused` lists the runs that could not be shown. |
 | <a id="testerkit_runs-cursor"></a>`cursor` | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 | <a id="testerkit_runs-include_incomplete"></a>`include_incomplete` | boolean | `false` |  | Also gives the steps that are running or have not started. |
+| <a id="testerkit_runs-instrument_role"></a>`instrument_role` | string |  |  | Only runs that recorded an instrument under this role, such as `dmm`. |
+| <a id="instrument_serial_number"></a>`instrument_serial_number` | string |  |  | Only runs that recorded an instrument with this serial number; mocks are left out. |
 | <a id="testerkit_runs-limit"></a>`limit` | integer | `50` |  | How many entries the answer has at most; the newest ones are given. |
 | <a id="outcome"></a>`outcome` | object |  |  | Only runs with this result: `passed`, `failed`, `errored`, `skipped`, `done`, `terminated` or `aborted`. |
 | <a id="profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |
@@ -216,12 +218,12 @@ Query the runs table — denormalized run-level summaries, newest first.
 | <a id="sequence_id"></a>`sequence_id` | string |  |  | Only runs of this sequence. |
 | <a id="testerkit_runs-since"></a>`since` | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_runs-station_definition"></a>`station_definition` | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
-| <a id="station_hostname"></a>`station_hostname` | string |  |  | Only runs on the station with this computer name. |
+| <a id="station_hostname"></a>`station_hostname` | string |  |  | Only runs from the computer with this name. |
 | <a id="testerkit_runs-test_phase"></a>`test_phase` | string |  |  | Only runs of this phase. |
 | <a id="testerkit_runs-until"></a>`until` | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="testerkit_runs-uut_lot_number"></a>`uut_lot_number` | string |  |  | Only runs of this lot. |
 | <a id="testerkit_runs-uut_part_number"></a>`uut_part_number` | string |  |  | Only runs of this part number. |
-| <a id="testerkit_runs-uut_serial_number"></a>`uut_serial_number` | string |  |  | Only runs of this unit. |
+| <a id="testerkit_runs-uut_serial_number"></a>`uut_serial_number` | string |  |  | Only runs of the unit with this serial number. |
 
 ### `testerkit_sessions`
 
@@ -262,7 +264,8 @@ Query manufacturing-test analytics.
 | <a id="readings"></a>`readings` | string | `first` | `first`, `last`, `all` | Which readings count when a unit was measured more than once: its `first` ever, its `last` or `all`. |
 | <a id="testerkit_metrics-sequence_id"></a>`sequence_id` | string |  |  | Only runs of this sequence. |
 | <a id="testerkit_metrics-since"></a>`since` | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
-| <a id="testerkit_metrics-station_hostname"></a>`station_hostname` | string |  |  | Only runs on the station with this computer name. |
+| <a id="testerkit_metrics-station_definition"></a>`station_definition` | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
+| <a id="testerkit_metrics-station_hostname"></a>`station_hostname` | string |  |  | Only runs from the computer with this name. |
 | <a id="testerkit_metrics-test_phase"></a>`test_phase` | string |  |  | Only runs of this phase, or `all` for every phase. |
 | <a id="top_n"></a>`top_n` | integer | `10` |  | How many of the most frequent failures are listed. |
 | <a id="testerkit_metrics-until"></a>`until` | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
@@ -286,7 +289,8 @@ Cells of one measurement over a window of station days (each station's local cal
 | <a id="testerkit_input_set_cells-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_input_set_cells-sequence_id"></a>`sequence_id` | string |  |  | Only this sequence. |
 | <a id="testerkit_input_set_cells-since"></a>`since` | string | required |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |
-| <a id="testerkit_input_set_cells-station_hostname"></a>`station_hostname` | string |  |  | Only the station with this computer name. |
+| <a id="testerkit_input_set_cells-station_definition"></a>`station_definition` | string |  |  | Only this station definition, by its file name without `.yaml`. |
+| <a id="testerkit_input_set_cells-station_hostname"></a>`station_hostname` | string |  |  | Only the computer with this name. |
 | <a id="step_path"></a>`step_path` | string | required |  | Path of the step that has the measurement, such as `rail/check`. |
 | <a id="step_target"></a>`step_target` | string |  |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="testerkit_input_set_cells-test_phase"></a>`test_phase` | list of string |  |  | Only these phases; left out or empty, every phase. |
@@ -307,7 +311,8 @@ The cells of `testerkit_input_set_cells` one station day at a time, oldest first
 | <a id="testerkit_input_set_days-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_input_set_days-sequence_id"></a>`sequence_id` | string |  |  | Only this sequence. |
 | <a id="testerkit_input_set_days-since"></a>`since` | string | required |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |
-| <a id="testerkit_input_set_days-station_hostname"></a>`station_hostname` | string |  |  | Only the station with this computer name. |
+| <a id="testerkit_input_set_days-station_definition"></a>`station_definition` | string |  |  | Only this station definition, by its file name without `.yaml`. |
+| <a id="testerkit_input_set_days-station_hostname"></a>`station_hostname` | string |  |  | Only the computer with this name. |
 | <a id="testerkit_input_set_days-step_path"></a>`step_path` | string | required |  | Path of the step that has the measurement, such as `rail/check`. |
 | <a id="testerkit_input_set_days-step_target"></a>`step_target` | string |  |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="testerkit_input_set_days-test_phase"></a>`test_phase` | list of string |  |  | Only these phases; left out or empty, every phase. |
@@ -335,7 +340,8 @@ Raw measurement rows of one cell, from a `testerkit_input_set_cells` row.
 | <a id="testerkit_input_set_values-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_input_set_values-sequence_id"></a>`sequence_id` | string |  |  | Only this sequence. |
 | <a id="testerkit_input_set_values-since"></a>`since` | string | required |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |
-| <a id="testerkit_input_set_values-station_hostname"></a>`station_hostname` | string |  |  | Only the station with this computer name. |
+| <a id="testerkit_input_set_values-station_definition"></a>`station_definition` | string |  |  | Only this station definition, by its file name without `.yaml`. |
+| <a id="testerkit_input_set_values-station_hostname"></a>`station_hostname` | string |  |  | Only the computer with this name. |
 | <a id="testerkit_input_set_values-step_path"></a>`step_path` | string | required |  | Path of the step that has the measurement, such as `rail/check`. |
 | <a id="testerkit_input_set_values-step_target"></a>`step_target` | string |  |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="testerkit_input_set_values-test_phase"></a>`test_phase` | list of string |  |  | Only these phases; left out or empty, every phase. |
@@ -358,23 +364,25 @@ The input sets seen on one measurement.
 
 ### `testerkit_measurement_identities`
 
-The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to `uut_part_number` and `station_hostname` when given.
+The measurement identities (step, name, characteristic ID, pin) seen on each part, hostname and station definition, narrowed to `uut_part_number`, `station_hostname` and `station_definition` when given.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="testerkit_measurement_identities-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
-| <a id="testerkit_measurement_identities-station_hostname"></a>`station_hostname` | string |  |  | Only measurements from the station with this computer name. |
+| <a id="testerkit_measurement_identities-station_definition"></a>`station_definition` | string |  |  | Only measurements on this station definition, by its file name without `.yaml`. |
+| <a id="testerkit_measurement_identities-station_hostname"></a>`station_hostname` | string |  |  | Only measurements from the computer with this name. |
 | <a id="testerkit_measurement_identities-uut_part_number"></a>`uut_part_number` | string |  |  | Only measurements of this part number. |
 
 ### `testerkit_station_day_label`
 
-The label for the station days of the runs of `uut_part_number` and `station_hostname`.
+The label for the station days of the runs of `uut_part_number`, `station_hostname` and `station_definition`.
 
 | Parameter | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="testerkit_station_day_label-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
 | <a id="testerkit_station_day_label-since"></a>`since` | string |  |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |
-| <a id="testerkit_station_day_label-station_hostname"></a>`station_hostname` | string or list of string |  |  | Only runs on the station with this computer name, or on one in a list; left out, every station. |
+| <a id="testerkit_station_day_label-station_definition"></a>`station_definition` | string or list of string |  |  | Only runs on this station definition, by its file name without `.yaml`, or on one in a list; left out, every one. |
+| <a id="testerkit_station_day_label-station_hostname"></a>`station_hostname` | string or list of string |  |  | Only runs from the computer with this name, or from one in a list; left out, every computer. |
 | <a id="testerkit_station_day_label-until"></a>`until` | string |  |  | Last station day, `YYYY-MM-DD`, itself included. |
 | <a id="testerkit_station_day_label-uut_part_number"></a>`uut_part_number` | string or list of string |  |  | Only runs of this part number, or of one in a list; left out, every part. |
 <!-- GENERATED:mcp-tools:end -->

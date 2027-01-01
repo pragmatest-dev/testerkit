@@ -92,6 +92,7 @@ from testerkit.ui.pages.explore_model import (
     set_label,
     state_from_query,
     state_to_params,
+    station_group_columns,
     trend_prompt,
     value_options,
     varying_inputs,
@@ -248,15 +249,22 @@ def _fetch_catalog(data_dir: str, asked: Sequence[str] = ()):
     return CatalogData(identities=identities, phases=phase_options(phases, asked))
 
 
+def _definition_text(definition: str) -> str:
+    """The station definition in the "no readings" sentence, when the page filters by one."""
+    return f", station definition {definition}" if definition else ""
+
+
 def identity_rows_for(
-    rows: list[MeasurementCombinationsCatalogRow], part: str, station: str
+    rows: list[MeasurementCombinationsCatalogRow], part: str, hostname: str, definition: str
 ) -> list[MeasurementCombinationsCatalogRow]:
-    """The catalog rows recorded under ``part`` and ``station`` (either may be empty)."""
+    """The catalog rows recorded under ``part``, ``hostname`` and ``definition`` (each may be
+    empty)."""
     return [
         r
         for r in rows
         if (not part or r.uut_part_number == part)
-        and (not station or r.station_hostname == station)
+        and (not hostname or r.station_hostname == hostname)
+        and (not definition or r.station_definition == definition)
     ]
 
 
@@ -281,7 +289,8 @@ def cells_request(
         since=date.fromisoformat(window[0]),
         until=date.fromisoformat(window[1]) if window[1] else None,
         uut_part_number=state.part or None,
-        station_hostname=state.station or None,
+        station_hostname=state.station_hostname or None,
+        station_definition=state.station_definition or None,
         test_phase=phases,
         include_retried=state.include_retried,
     )
@@ -310,7 +319,8 @@ def _fetch_view(data_dir: str, state: ExploreState, today: date | None = None) -
         sets = {s.code: s for s in map(parse_input_set, catalog)}
         day_label = q.station_day_label(
             uut_part_number=state.part or None,
-            station_hostname=state.station or None,
+            station_hostname=state.station_hostname or None,
+            station_definition=state.station_definition or None,
             since=window[0],
             until=window[1],
         ).label
@@ -362,6 +372,7 @@ def raw_request(
         "until": base.until,
         "uut_part_number": base.uut_part_number,
         "station_hostname": base.station_hostname,
+        "station_definition": base.station_definition,
         "test_phase": base.test_phase,
         "include_retried": base.include_retried,
         "input_set_code": cell.code,
@@ -374,11 +385,12 @@ def raw_request(
     }
     if cell.group is not None and cell.group != NO_VALUE:
         group = {
-            "station": "station_hostname",
             "part": "uut_part_number",
             "outcome": "measurement_outcome",
         }.get(group_by)
-        if group:
+        if group_by == "station":
+            fields.update(station_group_columns(cell.group))
+        elif group:
             fields[group] = cell.group
         elif group_by == "phase":
             fields["test_phase"] = [cell.group]
@@ -540,7 +552,11 @@ async def explore_page(request: Request):  # noqa: PLR0915
     if not identity_options(catalog.identities):
         _render_no_measurements_state()
         return
-    options = identity_options(identity_rows_for(catalog.identities, state.part, state.station))
+    options = identity_options(
+        identity_rows_for(
+            catalog.identities, state.part, state.station_hostname, state.station_definition
+        )
+    )
     chosen = pick_identity(state, options)
     if chosen is None:  # the URL's part and station recorded no measurement
         options = identity_options(catalog.identities)
@@ -550,7 +566,8 @@ async def explore_page(request: Request):  # noqa: PLR0915
     state.step_target = chosen.step_target or ""
     state.characteristic, state.uut_pin = chosen.characteristic, chosen.uut_pin
     parts = sorted({r.uut_part_number for r in catalog.identities if r.uut_part_number})
-    stations = sorted({r.station_hostname for r in catalog.identities if r.station_hostname})
+    hostnames = sorted({r.station_hostname for r in catalog.identities if r.station_hostname})
+    definitions = sorted({r.station_definition for r in catalog.identities if r.station_definition})
     include_options: dict[str, FieldRef] = {}
     try:
         include_options = await run.io_bound(_fetch_include_options, data_dir)
@@ -629,7 +646,9 @@ async def explore_page(request: Request):  # noqa: PLR0915
             _render_empty_window(data)
             return
         varying = varying_inputs(in_view)
-        stations_in_view = {r.station_hostname for r in data.rows if r.station_hostname}
+        stations_in_view = {
+            (r.station_hostname, r.station_definition) for r in data.rows if r.station_hostname
+        }
         availability = preset_availability(varying, len(stations_in_view), len(in_view))
         preset = resolve_preset(state.preset, varying, availability)
         _sync_presets(preset, availability)
@@ -789,9 +808,10 @@ async def explore_page(request: Request):  # noqa: PLR0915
             reason=(
                 f"{since} to {until or 'now'}"
                 f"{', part ' + state.part if state.part else ''}"
-                f"{', station ' + state.station if state.station else ''}. "
-                "Widen Since, clear Part or Station, pick Phase 'all', or turn on "
-                "Include retried attempts."
+                f"{', hostname ' + state.station_hostname if state.station_hostname else ''}"
+                f"{_definition_text(state.station_definition)}. "
+                "Widen Since, clear Part, Hostname or Station definition, pick Phase 'all', "
+                "or turn on Include retried attempts."
             ),
             icon="search_off",
         )
@@ -1145,16 +1165,25 @@ async def explore_page(request: Request):  # noqa: PLR0915
         _narrow_identities()
         await _reload()
 
-    async def _on_station(e: Any) -> None:
-        state.station = str(e.value or "")
+    async def _on_hostname(e: Any) -> None:
+        state.station_hostname = str(e.value or "")
+        _narrow_identities()
+        await _reload()
+
+    async def _on_definition(e: Any) -> None:
+        state.station_definition = str(e.value or "")
         _narrow_identities()
         await _reload()
 
     def _narrow_identities() -> None:
-        """The picker follows Part and Station, from the catalog rows already loaded (no
-        read): it keeps the measurement when it is still offered, else takes the first by
-        label."""
-        opts = identity_options(identity_rows_for(catalog.identities, state.part, state.station))
+        """The picker follows Part, Hostname and Station definition, from the catalog rows
+        already loaded (no read): it keeps the measurement when it is still offered, else takes
+        the first by label."""
+        opts = identity_options(
+            identity_rows_for(
+                catalog.identities, state.part, state.station_hostname, state.station_definition
+            )
+        )
         identity_select.options = opts
         if identity_key(state_identity(state)) not in opts and opts:
             _switch_identity(identity_from_key(next(iter(opts))))
@@ -1268,11 +1297,22 @@ async def explore_page(request: Request):  # noqa: PLR0915
                     on_change=_on_part,
                 ).classes("w-48")
                 ui.select(
-                    stations,
-                    value=state.station if state.station in stations else None,
-                    label="Station",
+                    hostnames,
+                    value=state.station_hostname if state.station_hostname in hostnames else None,
+                    label="Hostname",
                     clearable=True,
-                    on_change=_on_station,
+                    on_change=_on_hostname,
+                ).classes("w-48")
+                ui.select(
+                    definitions,
+                    value=(
+                        state.station_definition
+                        if state.station_definition in definitions
+                        else None
+                    ),
+                    label="Station definition",
+                    clearable=True,
+                    on_change=_on_definition,
                 ).classes("w-48")
                 phase_filter = multi_select_filter(
                     "Phase",

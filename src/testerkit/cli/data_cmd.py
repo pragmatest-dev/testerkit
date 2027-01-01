@@ -187,7 +187,7 @@ def data_prune(
     uploads prunes runs by age. A bench that uploads keeps every run older than the cutoff
     unless it is known to have reached the server, and prints what it kept and why. That rule
     holds for every run, also one saved with TesterKitClient: once uploaded, it is deleted. A
-    run that this version can't show (older or newer format, damaged, not added) is kept and
+    run that this version can't show (older or newer format, damaged, not listed) is kept and
     counted;
     ``--refused`` deletes those runs instead, and no other. If any
     run file cannot be read, files and channels pruning delete nothing and name that run,
@@ -531,7 +531,7 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         except RunFileUnreadable as exc:
             # Nothing can be said about what a damaged run uses, so nothing is held back for it.
             refs = _RunRefs(set(), set(), set())
-            unreadable = unreadable or (RefusalReason.UNREADABLE, exc.reason)
+            unreadable = unreadable or (RefusalReason.DAMAGED_FILE, exc.reason)
         if unreadable is not None:
             left_behind.append((src, REASON_WORDS[unreadable[0]], unreadable[1]))
             skipped_refs.append(refs)

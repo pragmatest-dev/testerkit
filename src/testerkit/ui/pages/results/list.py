@@ -4,22 +4,36 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+from fastapi import Request
 from nicegui import run, ui
 
 from testerkit.analysis.measurements_query import ATTEMPT_OUTCOMES
-from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles
+from testerkit.analysis.runs_query import (
+    NO_MATCH,
+    RefusedRun,
+    RefusedRunFiles,
+    no_match_hint,
+)
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
+from testerkit.data._run_refusals import (
+    REAL_END_NOT_SAVED,
+    only_its_end_is_missing,
+    plain_cause,
+)
 from testerkit.data.data_dir import display_data_dir, resolve_data_dir
 from testerkit.data.refused_runs import TryAddingAgainResult
 from testerkit.execution.phase_policy import phase_label
+from testerkit.ui.pages.results.launch_lines import LaunchLines, site_fields
 from testerkit.ui.shared.components import (
     TableSort,
     attach_status_chip,
     data_table,
     display_status,
+    filter_row,
     format_datetime,
     format_percent,
+    multi_select_filter,
     page_header,
     page_layout,
     push_url_state,
@@ -28,6 +42,7 @@ from testerkit.ui.shared.components import (
     sort_from_url,
     sort_url_params,
     stat_card,
+    station_date_input,
     status_chip_classes,
     subscribe_with_refresh,
     table_sort,
@@ -38,6 +53,7 @@ from testerkit.ui.shared.services import (
     get_recent_runs,
     get_refused_run_files,
     get_refused_runs,
+    get_runs_filter_options,
     step_counts,
     try_refused_runs_again,
 )
@@ -62,12 +78,22 @@ _SORT_KEYS = {
 
 
 @ui.page("/results")
-async def results_page(sort: str = "", dir: str = "") -> None:  # noqa: A002 — the URL's name
+async def results_page(
+    request: Request,
+    uut_serial_number: str = "",
+    instrument_serial_number: str = "",
+    since: str = "",
+    until: str = "",
+    sort: str = "",
+    dir: str = "",  # noqa: A002 — the URL's name
+) -> None:
     """Results listing — every run-level column the detail page shows."""
     create_layout("Test Results")
+    asked_roles = request.query_params.getlist("instrument_role")
 
     with page_layout():
         page_header("Test Results", icon="history")
+        filter_holder = filter_row().props('data-testid="results-filters"')
 
         # data-testid attributes are stable selectors for the
         # screenshot-regeneration script (scripts/regenerate-ui-
@@ -90,17 +116,26 @@ async def results_page(sort: str = "", dir: str = "") -> None:  # noqa: A002 —
 
         # The refused-file set changes only when a run is ingested, so it is read once, on page
         # load, not on every live refresh.
-        state: dict[str, Any] = {"table": None, "notice": None, "show_runs": False, "refused": []}
+        state: dict[str, Any] = {
+            "table": None,
+            "notice": None,
+            "missing": 0,
+            "show_runs": False,
+            "refused": [],
+        }
+
+        launches = LaunchLines()
 
         def _fetch_notice() -> list[str]:
-            return _old_data_banner_lines(
-                get_refused_run_files(), display_data_dir(resolve_data_dir())
-            )
+            refused = get_refused_run_files()
+            state["missing"] = refused.total
+            return _old_data_banner_lines(refused, display_data_dir(resolve_data_dir()))
 
         def _draw_notice(*, lines: bool) -> None:
             _render_notice(
                 notice_holder,
                 state["notice"],
+                missing=state["missing"],
                 refused=state["refused"],
                 expanded=state["show_runs"],
                 on_toggle=_toggle_refused,
@@ -129,16 +164,43 @@ async def results_page(sort: str = "", dir: str = "") -> None:  # noqa: A002 —
         ) -> tuple[list[dict[str, Any]], int]:
             per_page = rpp if rpp > 0 else _DEFAULT_RPP
             offset = (page - 1) * per_page
+            filters = _filters()
             rows = get_recent_runs(
                 limit=per_page,
                 offset=offset,
                 include_incomplete=True,
                 sort=(_SORT_KEYS[sort[0]], sort[1]) if sort else None,
+                **filters,
             )
-            total = count_recent_runs(include_incomplete=True)
+            total = count_recent_runs(include_incomplete=True, **filters)
             prompts = get_prompt_counts_by_run()
             steps = step_counts([r.run_id for r in rows if r.run_id])
             return [_row_for_run(r, prompts, steps) for r in rows], total
+
+        def _filters() -> dict[str, Any]:
+            """The filters as set, by the names the run query takes; empty ones left out."""
+            given = {
+                "serial": (serial_input.value or "").strip(),
+                "instrument_role": list(role_filter.value or []),
+                "instrument_serial_number": (instrument_input.value or "").strip(),
+                "since": since_filter.value,
+                "until": until_filter.value,
+            }
+            return {name: value for name, value in given.items() if value}
+
+        def _url(order: TableSort | None) -> None:
+            filters = _filters()
+            serial = filters.pop("serial", "")
+            push_url_state(
+                "/results", {"uut_serial_number": serial, **filters, **sort_url_params(order)}
+            )
+
+        async def _filter_changed(_: Any = None) -> None:
+            table = state["table"]
+            if table is not None:
+                table.pagination["page"] = 1
+            _url(table_sort(table) if table is not None else None)
+            await refresh()
 
         def _asked(table: ui.table | None) -> tuple[int, int, TableSort | None]:
             """The page, rows per page and sort the viewer is looking at."""
@@ -148,6 +210,12 @@ async def results_page(sort: str = "", dir: str = "") -> None:  # noqa: A002 —
             rpp = int(table.pagination.get("rowsPerPage", _DEFAULT_RPP) or _DEFAULT_RPP)
             return page, rpp, table_sort(table)
 
+        def _fetch_grouped(
+            page: int, rpp: int, sort: TableSort | None
+        ) -> tuple[list[dict[str, Any]], int]:
+            rows, total = _fetch_page(page, rpp, sort)
+            return launches.group(rows), total
+
         async def refresh() -> None:
             table = state["table"]
             try:
@@ -155,6 +223,8 @@ async def results_page(sort: str = "", dir: str = "") -> None:  # noqa: A002 —
                 # Run the blocking Flight queries off the event loop so
                 # the page handler stays responsive (otherwise NiceGUI's
                 # WebSocket heartbeat times out at 3s).
+                filters = _filters()
+                launches.filtered = bool(filters)
                 new_rows, total = await run.io_bound(_fetch_page, page, rpp, order)
                 if state["notice"] is None:
                     state["notice"] = await run.io_bound(_fetch_notice)
@@ -169,11 +239,28 @@ async def results_page(sort: str = "", dir: str = "") -> None:  # noqa: A002 —
                 logger.warning("Failed to load results (keeping current view): %s", exc)
                 return
 
-            if table is not None and _asked(table) != (page, rpp, order):
+            if filters != _filters() or (table is not None and _asked(table) != (page, rpp, order)):
                 await refresh()  # clicked during the query: these rows are of the old view
                 return
 
             if not new_rows:
+                if filters:
+                    stats_holder.clear()
+                    table_holder.clear()
+                    state["table"] = None
+                    empty_holder.clear()
+                    _draw_notice(lines=True)
+                    asked = dict(filters)
+                    if "serial" in asked:
+                        asked["uut_serial_number"] = asked.pop("serial")
+                    hint = no_match_hint(asked) or NO_MATCH
+                    render_no_data_card(
+                        empty_holder,
+                        title="No matching runs",
+                        reason=f"{hint} Change or clear one." if hint == NO_MATCH else hint,
+                        icon="search_off",
+                    )
+                    return
                 if table is None:
                     _render_stats(stats_holder, [], 0)
                     empty_holder.clear()
@@ -199,15 +286,55 @@ async def results_page(sort: str = "", dir: str = "") -> None:  # noqa: A002 —
 
             _draw_notice(lines=True)
             _render_stats(stats_holder, new_rows, total)
+            new_rows = await run.io_bound(launches.group, new_rows)
             empty_holder.clear()
 
             if table is None:
                 with table_holder:
-                    state["table"] = _build_table(new_rows, total, _fetch_page, order)
+                    state["table"] = _build_table(new_rows, total, _fetch_grouped, order, _url)
+                    launches.attach(state["table"])
                 return
 
             table.pagination.update({"rowsNumber": total})
             table.update_rows(new_rows)
+
+        options = await run.io_bound(get_runs_filter_options)
+        with filter_holder:
+            serial_input = (
+                ui.input(
+                    label="Serial number",
+                    value=uut_serial_number,
+                    placeholder="A-1 or A-1*",
+                    on_change=_filter_changed,
+                )
+                .classes("w-48")
+                .props("debounce=500 clearable")
+            )
+            roles = sorted({*options.get("instrument_role", []), *asked_roles})
+            role_filter = multi_select_filter(
+                "Instrument role",
+                roles,
+                asked_roles,
+                on_change=_filter_changed,
+                classes="w-48",
+                placeholder="All roles",
+            )
+            instrument_input = (
+                ui.input(
+                    label="Instrument serial number",
+                    value=instrument_serial_number,
+                    placeholder="SN-7 or SN-*",
+                    on_change=_filter_changed,
+                )
+                .classes("w-56")
+                .props("debounce=500 clearable")
+            )
+            since_filter = station_date_input(
+                "Since", value=since or None, on_change=_filter_changed, classes="w-40"
+            )
+            until_filter = station_date_input(
+                "Until", value=until or None, on_change=_filter_changed, classes="w-40"
+            )
 
         drawn_at = datetime.now(UTC)  # the snapshot instant, for the subscribe below
         await refresh()
@@ -238,6 +365,8 @@ async def results_page(sort: str = "", dir: str = "") -> None:  # noqa: A002 —
             counts = get_prompt_counts_by_run()
             changed = False
             for row in table.rows:
+                if row.get("launch_line"):
+                    continue
                 rid = row.get("full_run_id") or ""
                 new_count = counts.get(rid, 0)
                 if row.get("prompt_count") != new_count:
@@ -247,6 +376,10 @@ async def results_page(sort: str = "", dir: str = "") -> None:  # noqa: A002 —
                 table.update()
 
         ui.timer(1.0, _patch_prompt_counts)
+
+
+# Left out on a phone, so that the serial number and the reason fit.
+_NOT_PHONE = {"classes": "gt-xs", "headerClasses": "gt-xs"}
 
 
 def _old_data_banner_lines(refused: RefusedRunFiles, where: str) -> list[str]:
@@ -268,21 +401,37 @@ def _refused_rows(refused: list[RefusedRun]) -> list[dict[str, Any]]:
             "key": r.file or f"{r.run_id}",
             "serial": r.uut_serial_number or "",
             "project": r.project_name or "—",
-            "station": r.station_name or "",
+            "station": r.station_label,
+            "hostname": r.station_hostname or "",
             "started": format_datetime(r.started_at) if r.started_at else "",
-            "reason": r.reason_label,
+            "reason": _reason_words(r),
         }
         for r in refused
     ]
 
 
+def _reason_words(run: RefusedRun) -> str:
+    """The Reason column: the cause itself where the code alone says nothing."""
+    cause = run.error or ""
+    if only_its_end_is_missing(cause):
+        rest = cause.removeprefix(REAL_END_NOT_SAVED).lstrip(": ")
+        return f"{REAL_END_NOT_SAVED}: {plain_cause(rest, writing=True)}"
+    if cause and str(run.reason) == "not_saved":
+        return f"Could not be saved: {plain_cause(cause, writing=True)}"
+    if cause and str(run.reason) == "other":
+        return plain_cause(cause, writing=False)
+    return run.reason_label
+
+
 def _try_again_message(result: TryAddingAgainResult) -> str:
-    """One sentence for the toast after "Try adding again"."""
+    """One sentence for the toast after "Try again"."""
     if not result.runs:
-        return "No refused runs to add."
-    parts = [f"{result.added} added"]
+        return "No missing runs to try again."
+    parts = [f"{result.added} now listed"]
     if result.still_not_added:
-        parts.append(f"{result.still_not_added} still not added")
+        parts.append(f"{result.still_not_added} still missing")
+    if result.end_not_saved:
+        parts.append(f"{result.end_not_saved} end not saved")
     if result.no_longer_on_disk:
         parts.append(f"{result.no_longer_on_disk} no longer on disk")
     return ", ".join(parts) + "."
@@ -292,6 +441,7 @@ def _render_notice(
     slot: ui.column,
     notice: list[str],
     *,
+    missing: int,
     refused: list[RefusedRun],
     expanded: bool,
     on_toggle: Any,
@@ -301,12 +451,15 @@ def _render_notice(
     """Banner above the table; nothing when there is no notice.
 
     One sentence per reason, a "Show runs" link that expands the refused runs in place, and
-    a "Try adding again" button beside the expanded table.
+    a "Try again" button beside the expanded table.
     """
     slot.clear()
     if not notice:
         return
     with slot, ui.card().classes("w-full bg-warn-soft border border-warn"):
+        if missing:
+            runs = "1 run is" if missing == 1 else f"{missing} runs are"
+            ui.label(f"{runs} missing from this list").classes("font-semibold text-warn")
         if show_lines:
             for line in notice:
                 ui.label(line).classes("text-sm text-warn")
@@ -316,20 +469,49 @@ def _render_notice(
             'data-testid="results-show-refused"'
         )
         if expanded:
-            ui.button("Try adding again", icon="refresh", on_click=on_try_again).classes(
+            ui.button("Try again", icon="refresh", on_click=on_try_again).classes(
                 "testerkit-button"
             ).props("dense no-caps").props('data-testid="results-try-adding-again"')
             data_table(
                 columns=[
                     {"name": "serial", "label": "Serial", "field": "serial", "align": "left"},
-                    {"name": "project", "label": "Project", "field": "project", "align": "left"},
-                    {"name": "station", "label": "Station", "field": "station", "align": "left"},
-                    {"name": "started", "label": "Started", "field": "started", "align": "left"},
+                    {
+                        "name": "project",
+                        "label": "Project",
+                        "field": "project",
+                        "align": "left",
+                        **_NOT_PHONE,
+                    },
+                    {
+                        "name": "station",
+                        "label": "Station",
+                        "field": "station",
+                        "align": "left",
+                        **_NOT_PHONE,
+                    },
+                    {
+                        "name": "hostname",
+                        "label": "Hostname",
+                        "field": "hostname",
+                        "align": "left",
+                        **_NOT_PHONE,
+                    },
+                    {
+                        "name": "started",
+                        "label": "Started",
+                        "field": "started",
+                        "align": "left",
+                        **_NOT_PHONE,
+                    },
                     {"name": "reason", "label": "Reason", "field": "reason", "align": "left"},
                 ],
                 rows=_refused_rows(refused),
                 row_key="key",
                 time_columns=["started"],
+            ).add_slot(
+                "body-cell-reason",
+                '<q-td :props="props" :title="props.value" class="ellipsis" '
+                'style="max-width: 420px">{{ props.value }}</q-td>',
             )
 
 
@@ -368,6 +550,7 @@ def _row_for_run(
     run_id = r.run_id or ""
     return {
         "full_run_id": run_id,
+        **site_fields(r),
         "outcome": status,
         "outcome_class": status_chip_classes(status),
         "serial": r.uut_serial_number or "",
@@ -392,7 +575,8 @@ def _build_table(
     rows: list[dict[str, Any]],
     total: int,
     fetch_page: Any,
-    sort: TableSort | None = None,
+    sort: TableSort | None,
+    on_sort: Any,
 ) -> ui.table:
     columns: list[dict[str, Any]] = [
         {"name": "outcome", "label": "Outcome", "field": "outcome", "align": "center"},
@@ -423,12 +607,16 @@ def _build_table(
         columns=columns,
         rows=rows,
         row_key="full_run_id",
-        on_row_click=lambda r: ui.navigate.to(f"/results/{r['full_run_id']}"),
+        on_row_click=lambda r: ui.navigate.to(
+            f"/results/{r['open_id']}?site=all"
+            if r.get("launch_line")
+            else f"/results/{r['full_run_id']}"
+        ),
         time_columns=["started", "ended"],
         total_rows=total,
         fetch_page=fetch_page,
         sort=sort,
-        on_sort=lambda s: push_url_state("/results", sort_url_params(s)),
+        on_sort=on_sort,
     )
     attach_status_chip(table, "outcome", with_prompt_badge=True)
     return table

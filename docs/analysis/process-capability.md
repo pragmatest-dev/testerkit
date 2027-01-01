@@ -33,7 +33,7 @@ Choose other readings with `--readings`, or **Readings of each unit** on the scr
 
 The result names the choice, and `Left out` counts the readings of each row that weren't used.
 
-**Each step and set of conditions has its own row.** Readings go into one row if they have the same part, station, step, conditions, measurement name, [characteristic](../parts/characteristics.md), pin, unit and limits. The conditions are the inputs the reading was taken at, such as each load of a [sweep](../tests/sweeps.md). A characteristic is the property of the part that was measured. A row needs at least 10 readings, or as many as you set with `--min-samples`. A row with fewer isn't in the table, even if one of them failed. An input that is different every time, such as a time of day, gives every reading its own row.
+**Each step and set of conditions has its own row.** Readings go into one row if they have the same part, hostname, station definition, step, conditions, measurement name, [characteristic](../parts/characteristics.md), pin, unit and limits. The conditions are the inputs the reading was taken at, such as each load of a [sweep](../tests/sweeps.md). A characteristic is the property of the part that was measured. A row needs at least 10 readings, or as many as you set with `--min-samples`. A row with fewer isn't in the table, even if one of them failed. An input that is different every time, such as a time of day, gives every reading its own row.
 
 Readings and limits are converted to the unit of the latest reading first, so 3301 mV and 3.3 V are in one row, in the unit that the `Unit` column names. A reading in a unit that doesn't [convert](../reference/units.md), such as A among volts, has a row of its own. A reading without a unit goes with the others if they are all of one quantity. [`testerkit history`](diagnosis.md) converts in the same way.
 
@@ -49,11 +49,11 @@ Ppk is the smaller of the first two, 0.65:
 
 ```text
 $ testerkit metrics ppk --test-phase production
-Measurement              Characteristic   Pin        Unit       N Left out       Mean      Sigma     Ppk      Pp  Step, conditions
----------------------------------------------------------------------------------------------------------------------------------
-ripple                   -                -          mV        10        1    38.9600     7.4897   0.491     N/A  ripple, (no inputs)
-v_rail                   -                -          V         10        2     3.2846     0.0432   0.652   0.771  output_voltage, (no inputs)
-i_idle                   -                -          mA        10        1    12.1000     0.2160   4.475     N/A  idle_current, (no inputs)
+Measurement              Characteristic   Pin        Unit       N Left out       Mean      Sigma     Ppk      Pp Hostname         Station definition  Step, conditions
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ripple                   -                -          mV        10        1    38.9600     7.4897   0.491     N/A BENCH-PC-001     bench_01            ripple, (no inputs)
+v_rail                   -                -          V         10        2     3.2846     0.0432   0.652   0.771 BENCH-PC-001     bench_01            output_voltage, (no inputs)
+i_idle                   -                -          mA        10        1    12.1000     0.2160   4.475     N/A BENCH-PC-001     bench_01            idle_current, (no inputs)
 Readings of each unit: first.
 ```
 
@@ -73,7 +73,7 @@ The lowest Ppk comes first. `ripple` is in mV with a high limit of 50 mV, and `i
 
 ## Screens and commands
 
-- **Command line:** `testerkit metrics ppk`. `--readings` chooses the readings of each unit. `--json` adds the part, station, limits and code of the conditions of each row.
+- **Command line:** `testerkit metrics ppk`. `--readings` chooses the readings of each unit. `--json` adds the part, hostname, station definition, limits and code of the conditions of each row.
 - **[Metrics screen](../operator-ui/metrics.md):** the **Ppk** tab lists the 15 lowest, always with at least 10 readings.
 - **[HTTP API](../reference/http-api.md):** `GET /api/metrics/ppk`.
 

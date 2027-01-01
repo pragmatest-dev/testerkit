@@ -13,11 +13,11 @@ testerkit metrics yield --test-phase production
 ```
 
 ```text
-Period       Part     Station       Sequence  Runs  Pass  Fail    FPY  Final  Total Runs/unit    RTY     DPMO  Avg(s)
-2026-12-30   PB-100   BENCH-PC-001  board       12     9     2  80.0%  90.0%  75.0%      1.20  76.4%    58824     1.6
+Period       Part number Hostname      Station definition  Sequence  Runs  Pass  Fail    FPY  Final  Total Runs/unit    RTY     DPMO  Avg(s)
+2026-12-30   PB-100      BENCH-PC-001  bench_01            board       12     9     2  80.0%  90.0%  75.0%      1.20  76.4%    58824     1.6
 ```
 
-Some columns are left out or narrowed. `Total` is the total yield. `Station` is the name of the computer, not the one in the station file, which `testerkit runs` shows. The twelfth run [errored](../runs/outcomes.md), which has no column. These pages explain the others:
+Some columns are left out or narrowed. `Total` is the total yield. `Hostname` is the network name of the computer that ran the test. `Station definition` is the name of the station file the run used, `—` without one. Every metric counts by both, so two station files on one computer have their own rows. The twelfth run [errored](../runs/outcomes.md), which has no column. These pages explain the others:
 
 | Metric | Question | Command |
 |---|---|---|
@@ -37,7 +37,8 @@ Every command takes these options. They compare with what the run saved, not wit
 |---|---|
 | `--test-phase` | one phase, or `all` |
 | `--uut-part-number` | the part number; `*` and `?` are wildcards |
-| `--station-hostname` | the name of the station's computer; `*` and `?` are wildcards |
+| `--station-hostname` | the hostname, the network name of the computer that ran the test; `*` and `?` are wildcards |
+| `--station-definition` | the name of the station file the run used; `*` and `?` are wildcards |
 | `--uut-lot-number` | the lot, written exactly |
 | `--profile-id` | the [profile](../profiles/profiles.md) the run used |
 | `--sequence-id` | the [sequence](../sequences/sequences.md) the run ran; `(no sequence)` selects the runs without one |
@@ -80,7 +81,7 @@ A unit is a part number and a serial number together. A run without a serial num
 ## Screens and commands
 
 - **[Metrics screen](../operator-ui/metrics.md):** it opens with the last 30 days, while the commands use all days. Its Phase filter lists `all`, `development` and the phases found in the runs.
-- **Command line:** `yield`, `trend`, `retest` and `time-loss` print a row for each part, station, phase and period; `yield` and `trend` also for each sequence. `--json` has the columns that the tables leave out.
+- **Command line:** `yield`, `trend`, `retest` and `time-loss` print a row for each part, hostname, station definition, phase and period; `yield` and `trend` also for each sequence. `--json` has the columns that the tables leave out.
 - **[HTTP API](../reference/http-api.md):** `GET /api/metrics/yield` and the other command names. Here, in the MCP tool and on the screen, a date in `since` or `until` is the station's day, itself included.
 - **[MCP tools](../reference/mcp-tools.md), for AI agents:** `testerkit_metrics`.
 

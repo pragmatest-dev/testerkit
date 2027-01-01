@@ -6,7 +6,7 @@ NO direct YAML parsing or Path I/O here — all persistence goes through testerk
 import logging
 import os
 from collections import Counter
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -57,13 +57,17 @@ from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import DEVELOPMENT, ProfileEntry, ProjectConfig
 from testerkit.models.station import StationDefinition
-from testerkit.models.test_config import FixtureDefinition, PromptConfig
+from testerkit.models.test_config import FixtureConnection, FixtureDefinition, PromptConfig
 from testerkit.prompts import PromptUnavailableError
 from testerkit.store import (
     asset_file_stem,
+    check_fixture_fit,
     declared_bases,
     definition_files,
     find_definition_file,
+    fixture_fits_station,
+    fixture_parts_to_check,
+    get_part_paths,
     get_station_paths,
     instrument_definition_chain,
     kind_yaml_files,
@@ -73,10 +77,12 @@ from testerkit.store import (
     load_project_config,
     load_project_file,
     load_station,
+    part_base_chain,
     scan_assets,
     scan_catalog_entries,
     scan_fixtures,
     scan_stations,
+    station_base_chain,
     station_templates,
 )
 from testerkit.store import (
@@ -140,7 +146,7 @@ def discover_parts(scan: DefinitionScan[PartDefinition] | None = None) -> list[d
                 for key, pin in p.pins.items()
             ],
             "characteristics": {
-                name: char.model_dump(exclude={"resolved_pins"})
+                name: char.model_dump(mode="json", exclude={"resolved_pins"})
                 for name, char in p.characteristics.items()
             },
         }
@@ -408,6 +414,69 @@ def launch_mock_default(test_profile: str | None, *, no_profile: bool = False) -
     name = resolve_default_profile(test_profile, no_profile, project)
     profile = project.profiles.get(name) if name else None
     return mock_instruments_default(profile, project)
+
+
+def launch_sites(part_id: str, station_id: str, test_profile: str) -> list[tuple[str, str]]:
+    """The sites of the fixture a launch would use, as ``(key, label)``, when it has several.
+
+    The fixture is chosen as a run chooses it (Y96): the profile's, else
+    ``default_fixture``, else the only one that fits the part and the station. *key* is
+    what the launch takes a serial number by.
+    """
+    root = served_project_root()
+    project = load_project_defaults()
+    name = resolve_default_profile(test_profile or None, not test_profile, project)
+    profile = project.profiles.get(name) if name else None
+    fixtures = scan_fixtures(project_root=root).items
+    chosen = (profile.fixture if profile else None) or project.default_fixture
+    if chosen:
+        fitting = [f for f in fixtures if f.id == chosen]
+    else:
+        fitting = _fixtures_that_fit(fixtures, part_id, station_id, root)
+    if len(fitting) != 1 or len(fitting[0].sites or []) < 2:
+        return []
+    return [
+        (site.name or str(index), site_label(site.name, index))
+        for index, site in enumerate(fitting[0].sites or [])
+    ]
+
+
+def _fixtures_that_fit(
+    fixtures: list[FixtureDefinition], part_id: str, station_id: str, root: Path
+) -> list[FixtureDefinition]:
+    """The *fixtures* that fit the part and the station."""
+
+    def path_of(folders: list[Path], value: str) -> Path | None:
+        hits = (find_definition_file(folder, value) for folder in folders)
+        return next((hit for hit in hits if hit is not None), None)
+
+    try:
+        station_path = path_of(get_station_paths(root), station_id) if station_id else None
+        part_path = path_of(get_part_paths(root), part_id) if part_id else None
+        station = load_station(station_path) if station_path else None
+        station_chain = station_base_chain(station_path) if station_path else []
+        part = store_get_part(part_id, project_root=root) if part_path else None
+        part_chain = part_base_chain(part_path) if part_path else []
+    except (OSError, ValueError, yaml.YAMLError):  # the launch reports it
+        return []
+    fitting: list[FixtureDefinition] = []
+    for fixture in fixtures:
+        if fixture.stations is not None and not fixture_fits_station(fixture, station_chain):
+            continue
+        if fixture.parts is not None and not part_chain:
+            continue
+        try:
+            check_fixture_fit(
+                fixture,
+                fixture_parts_to_check(fixture, part, project_root=root),
+                station,
+                part_chain=part_chain or None,
+                project_root=root,
+            )
+        except ConfigError:
+            continue
+        fitting.append(fixture)
+    return fitting
 
 
 class _LaunchFlags:
@@ -1273,7 +1342,7 @@ def fixtures_with_provenance(
                 name=fixture.name or "",
                 part=part_label,
                 revision=fixture.revision or "",
-                connections=len(fixture.connections or {}),
+                connections=len(fixture_connections(fixture)),
                 runs=runs,
                 passed=stats.get("passed", 0),
                 failed=stats.get("failed", 0),
@@ -1310,6 +1379,17 @@ def get_fixtures_for_part(part_id: str):
     return [f for f in all_fixtures if part_id in (f.parts or [])]
 
 
+def fixture_connections(fixture: FixtureDefinition) -> dict[str, FixtureConnection]:
+    """Every connection of the fixture; with several sites, as ``<site>/<connection>``."""
+    if not fixture.sites:
+        return dict(fixture.connections)
+    return {
+        f"{site.name or index}/{name}": connection
+        for index, site in enumerate(fixture.sites)
+        for name, connection in fixture.site_connections(index).items()
+    }
+
+
 def get_compatible_stations_for_fixture(fixture_id: str, stations: list[StationDefinition]):
     """The *stations* that have all instruments referenced by a fixture."""
     fixture = load_fixture_config(fixture_id)
@@ -1317,7 +1397,7 @@ def get_compatible_stations_for_fixture(fixture_id: str, stations: list[StationD
         return []
 
     required_instruments = {
-        c.instrument_role for c in fixture.connections.values() if c.instrument_role
+        c.instrument_role for c in fixture_connections(fixture).values() if c.instrument_role
     }
 
     compatible = []
@@ -1355,6 +1435,9 @@ def get_recent_runs(
     since: str | None = None,
     until: str | None = None,
     sort: tuple[str, bool] | None = None,
+    serial: str | list[str] | None = None,
+    instrument_role: str | list[str] | None = None,
+    instrument_serial_number: str | list[str] | None = None,
 ) -> list[RunSummary]:
     """Return one page of recent runs as RunSummary rows.
 
@@ -1381,6 +1464,9 @@ def get_recent_runs(
         since=since,
         until=until,
         sort=sort,
+        serial=serial,
+        instrument_role=instrument_role,
+        instrument_serial_number=instrument_serial_number,
     )
 
 
@@ -1395,6 +1481,9 @@ def count_recent_runs(
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    serial: str | list[str] | None = None,
+    instrument_role: str | list[str] | None = None,
+    instrument_serial_number: str | list[str] | None = None,
 ) -> int:
     """Total run count under the same filters as ``get_recent_runs``.
 
@@ -1413,6 +1502,9 @@ def count_recent_runs(
             uut_lot_number=lot,
             profile_id=profile,
             outcome=outcome,
+            uut_serial_number=serial,
+            instrument_role=instrument_role,
+            instrument_serial_number=instrument_serial_number,
             since=since,
             until=until,
         )
@@ -1433,7 +1525,7 @@ def get_refused_runs() -> list[RefusedRun]:
 
 
 def try_refused_runs_again() -> TryAddingAgainResult:
-    """Re-read every refused run file once (the /results "Try adding again" button).
+    """Re-read every refused run file once (the /results "Try again" button).
 
     The same service the HTTP route and the MCP action call.
     """
@@ -1461,7 +1553,7 @@ def get_runs_filter_options() -> dict[str, list[str]]:
     """Return distinct filter values for the /results filter strip.
 
     Keys: ``test_phase``, ``uut_part_number``, ``station_hostname``,
-    ``uut_lot_number``. Each maps to the sorted distinct values
+    ``uut_lot_number``, ``instrument_role``. Each maps to the sorted distinct values
     present in the runs table — so the dropdowns only show options
     that have at least one matching run.
 
@@ -1562,6 +1654,32 @@ def get_run_vectors(run_id: str) -> list[StepRow]:
         return q.list_vectors_for_run(run_id, include_incomplete=True)
 
 
+def input_key(row: Mapping[str, Any], name: str) -> tuple:
+    """The vector an input was recorded on, and its name; the same for a reading's row."""
+    vector = row.get("vector_index")
+    return (
+        row.get("step_path") or "",
+        row.get("step_target"),
+        row.get("step_retry") or 0,
+        row.get("vector_outer_index"),
+        vector,
+        None if vector is None else row.get("vector_retry") or 0,
+        name,
+    )
+
+
+def get_run_input_units(run_id: str) -> dict[tuple, str]:
+    """The unit of each input that has one, by :func:`input_key`."""
+    sql = (
+        "SELECT step_path, step_target, step_retry, vector_outer_index, vector_index, "
+        "vector_retry, name, unit FROM inputs "
+        f"WHERE run_id = '{sql_escape(run_id)}' AND unit IS NOT NULL"
+    )
+    with StepsQuery(_data_dir=resolve_data_dir()) as q:
+        rows = q._query_dicts(sql)  # noqa: SLF001 — documented escape hatch
+    return {input_key(r, r["name"]): r["unit"] for r in rows}
+
+
 def get_run_instruments(run_id: str) -> list[dict[str, Any]]:
     """The instruments the run recorded, also while it is still going."""
     with RunsQuery(_data_dir=resolve_data_dir()) as rq:
@@ -1612,7 +1730,7 @@ def get_run_warnings(run_ids: list[str]) -> list[dict[str, Any]]:
 
 
 def warnings_text(count: int) -> str:
-    """How many warnings, as the result and the live page say it."""
+    """How many warnings, as the run's page says it."""
     return f"{count} warning{'' if count == 1 else 's'}"
 
 
@@ -1652,7 +1770,7 @@ def resolve_link_notice(uri: str) -> LinkNotice | None:
 
 
 class LaunchSite(BaseModel):
-    """One site of a launch, as the live page's sites table shows it."""
+    """One site of a launch, as the run's page shows it."""
 
     run_id: str
     site: str
@@ -1662,12 +1780,13 @@ class LaunchSite(BaseModel):
     ended_at: datetime | None = None
     outcome: str | None = None
     current_step: str = ""
+    running_step: str = ""  # the step in flight, "" between steps
     steps_done: int = 0
     steps_total: int = 0
 
 
 def get_launch_sites(launch_id: str) -> list[LaunchSite]:
-    """The runs of one launch, one per site, in site order (``/live/<launch id>``).
+    """The runs of one launch, one per site, in site order.
 
     A launch is its session: every site's run carries the launch id as its session id. The
     current step is the one in flight, else the last one that ended; progress counts the
@@ -1681,6 +1800,16 @@ def get_launch_sites(launch_id: str) -> list[LaunchSite]:
     with StepsQuery() as sq:
         steps = sq.list_for_session(launch_id, include_incomplete=True)
     return _launch_sites(runs, steps)
+
+
+def get_runs_of_launches(launch_ids: list[str]) -> list[RunRow]:
+    """Every run of these launches, running ones included; one read for all."""
+    if not launch_ids:
+        return []
+    ids = ", ".join(f"'{sql_escape(i)}'" for i in launch_ids)
+    with RunsQuery() as rq:
+        found = rq._query_dicts(f"SELECT * FROM runs WHERE session_id IN ({ids})")  # noqa: SLF001
+    return [RunRow(**r) for r in found]
 
 
 def get_running_sites(run_ids: list[str]) -> list[LaunchSite]:
@@ -1728,12 +1857,12 @@ def _launch_sites(runs: list[RunRow], steps: list[StepRow]) -> list[LaunchSite]:
                     name=run.station_name,
                     definition=run.station_definition,
                     serial_number=run.station_serial_number,
-                    hostname=run.station_hostname,
                 ),
                 started_at=run.started_at,
                 ended_at=run.ended_at,
                 outcome=run.outcome,
                 current_step=(current.step_name or "") if current else "",
+                running_step=(running.step_name or "") if running else "",
                 steps_done=len(done),
                 steps_total=len(logical),
             )
@@ -1748,19 +1877,6 @@ def get_running_runs() -> list[tuple[str, str]]:
     with RunsQuery() as q:
         rows = q._query_dicts(sql)  # noqa: SLF001 — documented escape hatch
     return [(str(r["run_id"]), str(r["session_id"] or "")) for r in rows]
-
-
-def resolve_launch_id(any_id: str) -> str:
-    """The launch (session) *any_id* belongs to: itself, or the session of the run it names.
-
-    ``/live/<id>`` is the live page of a launch; an operator may arrive with a launch id or
-    with one site's run id (the bell on the Results list links by run).
-    """
-    with RunsQuery() as rq:
-        if rq.list_for_session(any_id, include_incomplete=True):
-            return any_id
-        run = rq.get(any_id)
-    return run.session_id if run is not None and run.session_id else any_id
 
 
 def step_counts(run_ids: list[str]) -> dict[str, int]:
@@ -1801,6 +1917,8 @@ def list_all_runs(
     serial: str | list[str] | None = None,
     without_part: bool = False,
     sort: tuple[str, bool] | None = None,
+    instrument_role: str | list[str] | None = None,
+    instrument_serial_number: str | list[str] | None = None,
 ) -> list[RunSummary]:
     """List a page of runs for cross-run views (UUT history etc.).
 
@@ -1828,6 +1946,8 @@ def list_all_runs(
             since=since,
             until=until,
             uut_serial_number=serial,
+            instrument_role=instrument_role,
+            instrument_serial_number=instrument_serial_number,
             without_part=without_part,
             _sort=sort,
         )

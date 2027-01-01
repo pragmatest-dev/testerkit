@@ -1927,7 +1927,7 @@ def channels_query(
     except ValueError as exc:
         return problem(422, str(exc))
     try:
-        return query_channel_streams(
+        result = query_channel_streams(
             channel_id,
             session_id,
             since,
@@ -1942,9 +1942,23 @@ def channels_query(
             ),
             kind,
             data_dir=data_dir,
-        ).to_json()
+        )
     except ChannelTypeError as exc:
         return problem(409, str(exc))
+    # An empty answer is for a channel that exists: a name nothing was recorded under is not one.
+    if not result.data and not result.streams and not _channel_exists(channel_id, data_dir):
+        return problem(404, f"Channel '{channel_id}' not found")
+    return result.to_json()
+
+
+def _channel_exists(channel_id: str, data_dir: Path | None) -> bool:
+    """Whether the store knows a channel of this name (it had a sample or an open stream)."""
+    base = data_dir if data_dir else _resolve_data_dir(None)
+    if not channels_folder(base).exists():
+        return False
+    return any(d.channel_id == channel_id for d in list_channel_streams(data_dir=base)) or bool(
+        list_stream_kinds(channel_id, data_dir=base)
+    )
 
 
 def files_query(
@@ -2390,6 +2404,8 @@ def runs_tool(
     outcome: Outcome | None = None,
     profile_id: str | None = None,
     sequence_id: str | None = None,
+    instrument_role: str | None = None,
+    instrument_serial_number: str | None = None,
     since: str | None = None,
     until: str | None = None,
     cursor: str | None = None,
@@ -2406,9 +2422,11 @@ def runs_tool(
             run has.
         limit: Cap on rows returned by ``list`` (default 50).
         project: Project root path.
-        uut_serial_number, uut_part_number, uut_lot_number, station_definition,
-            station_hostname, test_phase, outcome, profile_id, sequence_id: Filters of
-            ``list``, each a run column matched exactly, as on ``GET /runs``.
+        uut_part_number, uut_lot_number, station_definition, station_hostname, test_phase,
+            outcome, profile_id, sequence_id: Filters of ``list``, each a run column matched
+            exactly, as on ``GET /runs``.
+        uut_serial_number, instrument_role, instrument_serial_number: Filters of ``list``: the
+            whole number or role, ``*`` for any characters (``A-1*``).
         since, until: Filters of ``list``: the first and last day or time of the period.
         cursor: The ``next_cursor`` of an earlier ``list``, for the runs that follow it.
         include_incomplete: For ``get``: also the steps that are running or have not started.
@@ -2423,6 +2441,8 @@ def runs_tool(
         "outcome": outcome,
         "profile_id": profile_id,
         "sequence_id": sequence_id,
+        "instrument_role": instrument_role,
+        "instrument_serial_number": instrument_serial_number,
         "since": since,
         "until": until,
     }
@@ -2557,6 +2577,7 @@ def metrics_tool(
     action: str,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    station_definition: str | None = None,
     test_phase: str | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -2573,12 +2594,14 @@ def metrics_tool(
 
     Args:
         action: One of: yield, pareto, ppk, trend, retest, time_loss.
-            ``yield`` returns yield rows per (part, station, phase, sequence, period)
+            ``yield`` returns yield rows per (part, hostname,
+            station definition, phase, sequence, period)
             with FPY, final yield, total yield (passes per run), runs per unit, run
             counts, duration stats, RTY (rolled throughput yield) and DPMO (defects
             per million measurement opportunities).
         uut_part_number: Filter by part number.
-        station_hostname: Filter by station hostname.
+        station_hostname: Filter by the computer's name.
+        station_definition: Filter by the station file's id.
         uut_lot_number: Filter by lot number.
         profile_id: Filter by the test profile the run used.
         sequence_id: Filter by sequence. "(no sequence)" selects the runs that have none.
@@ -2608,6 +2631,7 @@ def metrics_tool(
     kwargs: dict[str, Any] = {
         "uut_part_number": uut_part_number,
         "station_hostname": station_hostname,
+        "station_definition": station_definition,
         "test_phase": test_phase,
         "since": since,
         "until": until,
@@ -2655,6 +2679,7 @@ def input_set_cells_tool(
     step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    station_definition: str | None = None,
     test_phase: list[str] | None = None,
     sequence_id: str | None = None,
     input_set_codes: list[str] | None = None,
@@ -2666,9 +2691,10 @@ def input_set_cells_tool(
     """Cells of one measurement over a window of station days (each station's local calendar
     date; ``since`` and ``until`` are those dates, passed through unconverted).
 
-    A cell is the measurements sharing one input set, scope (part, station, phase,
-    sequence), outcome, attempt and limit set. ``characteristic`` and ``uut_pin`` match
-    exactly: leave them out to match measurements that have none.
+    A cell is the measurements sharing one input set, scope (part, hostname,
+    station definition, phase, sequence), outcome, attempt and limit set.
+    ``characteristic`` and ``uut_pin`` match exactly: leave them out to match measurements that
+    have none.
 
     Args:
         step_path: Step path of the measurement.
@@ -2680,7 +2706,8 @@ def input_set_cells_tool(
         characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
-        station_hostname: Narrow to one station hostname.
+        station_hostname: Narrow to one hostname.
+        station_definition: Narrow to one station definition.
         test_phase: Narrow to these test phases, a list (no default phase filter; an empty
             list or none means every phase).
         sequence_id: Narrow to one sequence.
@@ -2707,6 +2734,7 @@ def input_set_cells_tool(
                 "until": until,
                 "uut_part_number": uut_part_number,
                 "station_hostname": station_hostname,
+                "station_definition": station_definition,
                 "test_phase": test_phase,
                 "sequence_id": sequence_id,
                 "input_set_codes": input_set_codes,
@@ -2730,6 +2758,7 @@ def input_set_days_tool(
     step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    station_definition: str | None = None,
     test_phase: list[str] | None = None,
     sequence_id: str | None = None,
     input_set_codes: list[str] | None = None,
@@ -2756,7 +2785,8 @@ def input_set_days_tool(
         characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
-        station_hostname: Narrow to one station hostname.
+        station_hostname: Narrow to one hostname.
+        station_definition: Narrow to one station definition.
         test_phase: Narrow to these test phases, a list (an empty list or none means every
             phase).
         sequence_id: Narrow to one sequence.
@@ -2784,6 +2814,7 @@ def input_set_days_tool(
                 "until": until,
                 "uut_part_number": uut_part_number,
                 "station_hostname": station_hostname,
+                "station_definition": station_definition,
                 "test_phase": test_phase,
                 "sequence_id": sequence_id,
                 "input_set_codes": input_set_codes,
@@ -2845,23 +2876,28 @@ def input_sets_tool(
 def measurement_identities_tool(
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    station_definition: str | None = None,
     project: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """The measurement identities (step, name, characteristic ID, pin) seen on each part and
-    station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
+    station, narrowed to ``uut_part_number``, ``station_hostname`` and
+    ``station_definition`` when given.
 
     Args:
         uut_part_number: Narrow to one part number.
-        station_hostname: Narrow to one station hostname.
+        station_hostname: Narrow to one hostname.
+        station_definition: Narrow to one station definition.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
     with MeasurementsQuery(_data_dir=data_dir or _resolve_data_dir(project)) as store:
         rows = store.measurement_identities(
-            uut_part_number=uut_part_number, station_hostname=station_hostname
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            station_definition=station_definition,
         )
         return {"data": [r.model_dump(mode="json") for r in rows]}
 
@@ -2869,14 +2905,15 @@ def measurement_identities_tool(
 def station_day_label_tool(
     uut_part_number: str | list[str] | None = None,
     station_hostname: str | list[str] | None = None,
+    station_definition: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
     project: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """The label for the station days of the runs of ``uut_part_number`` and
-    ``station_hostname``.
+    """The label for the station days of the runs of ``uut_part_number``,
+    ``station_hostname`` and ``station_definition``.
 
     Summary days are each station's local calendar date. The label names the zone of the
     stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
@@ -2890,7 +2927,7 @@ def station_day_label_tool(
     Args:
         uut_part_number: Narrow to one part number or a list of them (an empty list or none
             means every part).
-        station_hostname: Narrow to one station hostname or a list of them (an empty list or
+        station_hostname: Narrow to one hostname or a list of them (an empty list or
             none means every station).
         since: First station day, ``YYYY-MM-DD`` (inclusive).
         until: Last station day, ``YYYY-MM-DD`` (inclusive).
@@ -2915,6 +2952,7 @@ def station_day_label_tool(
         label = store.station_day_label(
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             since=first,
             until=last,
         )
@@ -2933,6 +2971,7 @@ def input_set_values_tool(
     step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    station_definition: str | None = None,
     test_phase: list[str] | None = None,
     sequence_id: str | None = None,
     include_retried: bool = False,
@@ -2948,7 +2987,8 @@ def input_set_values_tool(
 ) -> dict[str, Any]:
     """Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row.
 
-    Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, station, phase,
+    Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, hostname, station
+    definition, phase,
     outcome, attempt and limit set all matched exactly, null included). Or, for a hand-written
     query, pass the separate filters (``measurement_outcome``, the limit set, ...); each row
     says whether it is the ``final`` or a ``retried`` attempt. ``characteristic`` and
@@ -2966,7 +3006,8 @@ def input_set_values_tool(
         characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
-        station_hostname: Narrow to one station hostname.
+        station_hostname: Narrow to one hostname.
+        station_definition: Narrow to one station definition.
         test_phase: Narrow to these test phases, a list (no default phase filter; an empty
             list or none means every phase).
         sequence_id: Narrow to one sequence.
@@ -2981,7 +3022,8 @@ def input_set_values_tool(
         limit_high: The cell's upper limit (see ``limit_low``).
         limit_comparator: The cell's limit comparator (see ``limit_low``).
         cell: One row of ``testerkit_input_set_cells`` exactly as returned. Replaces
-            ``uut_part_number``, ``station_hostname``, ``test_phase``, ``sequence_id``,
+            ``uut_part_number``, ``station_hostname``, ``station_definition``,
+            ``test_phase``, ``sequence_id``,
             ``include_retried``, ``measurement_outcome`` and the limit fields, which must
             then be left out; its identity fields must equal this call's ``step_path``,
             ``measurement_name``, ``characteristic``, ``uut_pin`` and ``input_set_code``.
@@ -3011,6 +3053,7 @@ def input_set_values_tool(
                 "input_set_code": input_set_code,
                 "uut_part_number": uut_part_number,
                 "station_hostname": station_hostname,
+                "station_definition": station_definition,
                 "test_phase": test_phase,
                 "sequence_id": sequence_id,
                 "include_retried": include_retried,

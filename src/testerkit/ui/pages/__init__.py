@@ -15,7 +15,6 @@ from testerkit.ui.pages import (
     fixtures,  # noqa: F401
     instruments,  # noqa: F401
     launch,  # noqa: F401
-    live,  # noqa: F401
     metrics_page,  # noqa: F401
     parts,  # noqa: F401
     profiles,  # noqa: F401

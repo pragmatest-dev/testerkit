@@ -141,7 +141,7 @@ class TestCatalogRowPush:
 
 
 class TestFileRangeRead:
-    """GET /api/files honors HTTP Range so consumers range-read a large
+    """GET /api/files/content honors HTTP Range so consumers range-read a large
     or still-growing artifact without re-fetching the whole file.
     """
 
@@ -161,17 +161,17 @@ class TestFileRangeRead:
         uri = store.write(f"range.{uuid4().hex[:8]}", b"0123456789", session_id=sid)
         client = self._client()
 
-        full = client.get("/api/files", params={"uri": uri})
+        full = client.get("/api/files/content", params={"uri": uri})
         assert full.status_code == 200
         assert full.content == b"0123456789"
         assert full.headers["accept-ranges"] == "bytes"
 
-        part = client.get("/api/files", params={"uri": uri}, headers={"Range": "bytes=2-5"})
+        part = client.get("/api/files/content", params={"uri": uri}, headers={"Range": "bytes=2-5"})
         assert part.status_code == 206
         assert part.content == b"2345"
         assert part.headers["content-range"] == "bytes 2-5/10"
 
-        tail = client.get("/api/files", params={"uri": uri}, headers={"Range": "bytes=7-"})
+        tail = client.get("/api/files/content", params={"uri": uri}, headers={"Range": "bytes=7-"})
         assert tail.status_code == 206
         assert tail.content == b"789"
 
@@ -180,5 +180,7 @@ class TestFileRangeRead:
         sid = uuid4().hex
         uri = store.write(f"range.{uuid4().hex[:8]}", b"short", session_id=sid)
         client = self._client()
-        resp = client.get("/api/files", params={"uri": uri}, headers={"Range": "bytes=100-200"})
+        resp = client.get(
+            "/api/files/content", params={"uri": uri}, headers={"Range": "bytes=100-200"}
+        )
         assert resp.status_code == 416

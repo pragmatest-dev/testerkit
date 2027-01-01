@@ -69,9 +69,12 @@ from testerkit.api.params import (
     FileUriFilter,
     HistoryMeasurement,
     HostnameFilter,
+    IdentityDefinition,
     IdentityHostname,
     IdentityPart,
     IncludeIncomplete,
+    InstrumentRoleFilter,
+    InstrumentSerialFilter,
     IsoTime,
     LastN,
     Limit,
@@ -633,12 +636,15 @@ def create_api_router() -> APIRouter:
         outcome: OutcomeFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
+        instrument_role: InstrumentRoleFilter = None,
+        instrument_serial_number: InstrumentSerialFilter = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
         cursor: RunsCursor = None,
     ):
-        """List test runs, newest first. Each filter but ``since`` and ``until`` is a run
-        column, matched exactly.
+        """List test runs, newest first. Each filter but the two of the instruments, ``since``
+        and ``until`` is a run column, matched exactly; in ``uut_serial_number`` and the
+        instrument filters ``*`` stands for any characters.
 
         A blank filter counts as not given."""
         from testerkit.mcp.tools import runs_query
@@ -656,6 +662,8 @@ def create_api_router() -> APIRouter:
             outcome=outcome,
             profile_id=profile_id,
             sequence_id=sequence_id,
+            instrument_role=instrument_role,
+            instrument_serial_number=instrument_serial_number,
             since=since,
             until=until,
         )
@@ -823,7 +831,7 @@ def create_api_router() -> APIRouter:
         return _serialize_ref(result)
 
     @router.get(
-        "/files/catalog",
+        "/files",
         response_model=FilesCatalogResponse,
         response_model_exclude_unset=True,
     )
@@ -846,7 +854,7 @@ def create_api_router() -> APIRouter:
             data_dir=data_dir,
         )
 
-    @router.get("/files")
+    @router.get("/files/content")
     def get_file(
         uri: Annotated[
             FileUri,
@@ -1379,6 +1387,7 @@ def create_api_router() -> APIRouter:
     def metrics_yield(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1388,7 +1397,7 @@ def create_api_router() -> APIRouter:
         period: MetricsPeriod = "day",
     ):
         """Yield — FPY, final yield, total yield, runs per unit, RTY, DPMO per
-        (part, station, phase, sequence, period)."""
+        (part, hostname, station definition, phase, sequence, period)."""
         with _measurements_query() as q:
             return {
                 "data": [
@@ -1396,6 +1405,7 @@ def create_api_router() -> APIRouter:
                     for r in q.yield_summary(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1417,6 +1427,7 @@ def create_api_router() -> APIRouter:
     def metrics_pareto(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1433,6 +1444,7 @@ def create_api_router() -> APIRouter:
                     for r in q.pareto(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1451,6 +1463,7 @@ def create_api_router() -> APIRouter:
     def metrics_ppk(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1468,6 +1481,7 @@ def create_api_router() -> APIRouter:
                     for r in q.ppk(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1487,6 +1501,7 @@ def create_api_router() -> APIRouter:
     def metrics_trend(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1503,6 +1518,7 @@ def create_api_router() -> APIRouter:
                     for r in q.trend(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1521,6 +1537,7 @@ def create_api_router() -> APIRouter:
     def metrics_retest(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1537,6 +1554,7 @@ def create_api_router() -> APIRouter:
                     for r in q.retest(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1632,12 +1650,16 @@ def create_api_router() -> APIRouter:
     def metrics_measurement_identities(
         uut_part_number: IdentityPart = None,
         station_hostname: IdentityHostname = None,
+        station_definition: IdentityDefinition = None,
     ):
-        """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given."""
+        """The measurement identities (step, name, characteristic ID, pin) seen on each part,
+        hostname and station definition, narrowed to ``uut_part_number``, ``station_hostname`` and
+        ``station_definition`` when given."""
         with _measurements_query() as q:
             rows = q.measurement_identities(
-                uut_part_number=uut_part_number, station_hostname=station_hostname
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                station_definition=station_definition,
             )
             return {"data": [r.model_dump(mode="json") for r in rows]}
 
@@ -1653,16 +1675,19 @@ def create_api_router() -> APIRouter:
         station_hostname: Annotated[
             list[str] | None,
             Query(
-                description=(
-                    "Only runs on the station with this computer name; repeat it for several."
-                )
+                description=("Only runs from the computer with this name; repeat it for several.")
             ),
+        ] = None,
+        station_definition: Annotated[
+            list[str] | None,
+            Query(description="Only runs on this station definition; repeat it for several."),
         ] = None,
         since: DaySince = None,
         until: DayUntil = None,
     ):
-        """The label for the station days of the runs of ``uut_part_number`` and
-        ``station_hostname`` (each repeatable, as ``?station_hostname=a&station_hostname=b``;
+        """The label for the station days of the runs of ``uut_part_number``,
+        ``station_hostname`` and ``station_definition`` (each repeatable, as
+        ``?station_hostname=a&station_hostname=b``;
         each narrows when given) whose station day
         falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive,
         station days like the view's window): ``Day (station time, America/Los_Angeles)`` for
@@ -1676,6 +1701,7 @@ def create_api_router() -> APIRouter:
             label = q.station_day_label(
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
+                station_definition=station_definition,
                 since=since,
                 until=until,
             )
@@ -1711,6 +1737,7 @@ def create_api_router() -> APIRouter:
     def metrics_time_loss(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1727,6 +1754,7 @@ def create_api_router() -> APIRouter:
                     for r in q.time_loss(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1742,7 +1770,7 @@ def create_api_router() -> APIRouter:
     # MCP parity endpoints (testerkit_discover, testerkit_open, testerkit_schema, save)
     # -------------------------------------------------------------------------
 
-    @router.get("/discover", response_model=DiscoverResponse)
+    @router.post("/discover", response_model=DiscoverResponse)
     def discover_instruments(
         protocols: Annotated[
             list[str] | None,

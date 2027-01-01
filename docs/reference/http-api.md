@@ -35,7 +35,7 @@ Get an asset by file name, or by serial number when only one asset has it.
 
 Returns: an object with `id`, `kind`, `serial_number`, `location`, `instrument`, `fixture`, `station`, `hostname`, `uut_resource_name`, `resource_name`, `sites`, `instruments`, `cal_due`, `cal_last`, `cal_certificate`, `cal_lab`, `version`.
 
-### `GET /api/discover`
+### `POST /api/discover`
 
 Scan for connected instruments across all protocols.
 
@@ -301,15 +301,17 @@ List test runs, newest first.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="limit"></a>`limit` | query | integer | `50` |  | How many entries the answer has at most; the newest ones are given. |
-| <a id="uut_serial_number"></a>`uut_serial_number` | query | string |  |  | Only runs of this unit. |
+| <a id="uut_serial_number"></a>`uut_serial_number` | query | string |  |  | Only runs of the unit with this serial number. |
 | <a id="uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
 | <a id="uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apiruns-station_definition"></a>`station_definition` | query | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
-| <a id="station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
+| <a id="station_hostname"></a>`station_hostname` | query | string |  |  | Only runs from the computer with this name. |
 | <a id="get-apiruns-test_phase"></a>`test_phase` | query | string |  |  | Only runs of this phase. |
 | <a id="outcome"></a>`outcome` | query | object |  |  | Only runs with this result: `passed`, `failed`, `errored`, `skipped`, `done`, `terminated` or `aborted`. |
 | <a id="get-apiruns-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
+| <a id="instrument_role"></a>`instrument_role` | query | string |  |  | Only runs that recorded an instrument under this role, such as `dmm`. |
+| <a id="instrument_serial_number"></a>`instrument_serial_number` | query | string |  |  | Only runs that recorded an instrument with this serial number; mocks are left out. |
 | <a id="since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
@@ -334,7 +336,7 @@ Returns: an object with `summary`, `runs`.
 
 Try every refused run once and report what happened to each.
 
-Returns: an object with `added`, `still_not_added`, `no_longer_on_disk`, `runs`.
+Returns: an object with `added`, `still_not_added`, `no_longer_on_disk`, `end_not_saved`, `runs`.
 
 ### `GET /api/runs/{run_id}`
 
@@ -478,7 +480,7 @@ Query channel data.
 | <a id="get-apichannelschannel_id-until"></a>`until` | query | string |  |  | Only samples up to this time, as an ISO 8601 time. |
 | <a id="get-apichannelschannel_id-last_n"></a>`last_n` | query | integer |  |  | Only the newest samples, at most this many. |
 | <a id="max_points"></a>`max_points` | query | integer |  |  | Reduce the answer to at most this many samples that keep the shape of the curve. |
-| <a id="instrument_role"></a>`instrument_role` | query | string |  |  | Only samples that the instrument with this role read. |
+| <a id="get-apichannelschannel_id-instrument_role"></a>`instrument_role` | query | string |  |  | Only samples that the instrument with this role read. |
 | <a id="instrument_channel"></a>`instrument_channel` | query | string |  |  | Only samples from this channel of the instrument. |
 | <a id="uut_pin"></a>`uut_pin` | query | string |  |  | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
 | <a id="site_index"></a>`site_index` | query | integer or string |  |  | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
@@ -504,25 +506,25 @@ Returns: an object with `total`, `next_cursor`, `events`.
 
 ### `GET /api/files`
 
-Serve a FileStore artifact directly by `file://` URI.
-
-| Parameter | In | Type | Default | Allowed | Meaning |
-|---|---|---|---|---|---|
-| <a id="get-apifiles-uri"></a>`uri` | query | string | required |  | Address of the file, as `file://<date>/<session id>/<file name>`. |
-
-### `GET /api/files/catalog`
-
 List FileStore artifacts from the catalog.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
-| <a id="get-apifilescatalog-uri"></a>`uri` | query | string |  |  | Only the file with this `file://` address. |
-| <a id="get-apifilescatalog-session_id"></a>`session_id` | query | string |  |  | Only files that this session saved. |
-| <a id="get-apifilescatalog-run_id"></a>`run_id` | query | string |  |  | Only files of this run. |
-| <a id="get-apifilescatalog-limit"></a>`limit` | query | integer | `50` |  | How many entries the answer has at most; the newest ones are given. |
-| <a id="get-apifilescatalog-cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
+| <a id="get-apifiles-uri"></a>`uri` | query | string |  |  | Only the file with this `file://` address. |
+| <a id="get-apifiles-session_id"></a>`session_id` | query | string |  |  | Only files that this session saved. |
+| <a id="get-apifiles-run_id"></a>`run_id` | query | string |  |  | Only files of this run. |
+| <a id="get-apifiles-limit"></a>`limit` | query | integer | `50` |  | How many entries the answer has at most; the newest ones are given. |
+| <a id="get-apifiles-cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 
 Returns: an object with `total`, `next_cursor`, `files`.
+
+### `GET /api/files/content`
+
+Serve a FileStore artifact directly by `file://` URI.
+
+| Parameter | In | Type | Default | Allowed | Meaning |
+|---|---|---|---|---|---|
+| <a id="get-apifilescontent-uri"></a>`uri` | query | string | required |  | Address of the file, as `file://<date>/<session id>/<file name>`. |
 
 ### `GET /api/sessions`
 
@@ -591,12 +593,13 @@ Returns: an object with `data`.
 
 ### `GET /api/metrics/measurement-identities`
 
-The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to `uut_part_number` and `station_hostname` when given.
+The measurement identities (step, name, characteristic ID, pin) seen on each part, hostname and station definition, narrowed to `uut_part_number`, `station_hostname` and `station_definition` when given.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apimetricsmeasurement-identities-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only measurements of this part number. |
-| <a id="get-apimetricsmeasurement-identities-station_hostname"></a>`station_hostname` | query | string |  |  | Only measurements from the station with this computer name. |
+| <a id="get-apimetricsmeasurement-identities-station_hostname"></a>`station_hostname` | query | string |  |  | Only measurements from the computer with this name. |
+| <a id="get-apimetricsmeasurement-identities-station_definition"></a>`station_definition` | query | string |  |  | Only measurements on this station definition, by its file name without `.yaml`. |
 
 Returns: an object with `data`.
 
@@ -607,7 +610,8 @@ Top failure modes.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apimetricspareto-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
-| <a id="get-apimetricspareto-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
+| <a id="get-apimetricspareto-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs from the computer with this name. |
+| <a id="get-apimetricspareto-station_definition"></a>`station_definition` | query | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
 | <a id="get-apimetricspareto-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricspareto-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricspareto-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
@@ -625,7 +629,8 @@ Process performance.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apimetricsppk-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
-| <a id="get-apimetricsppk-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
+| <a id="get-apimetricsppk-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs from the computer with this name. |
+| <a id="get-apimetricsppk-station_definition"></a>`station_definition` | query | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
 | <a id="get-apimetricsppk-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsppk-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricsppk-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
@@ -644,7 +649,8 @@ Retest rates.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apimetricsretest-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
-| <a id="get-apimetricsretest-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
+| <a id="get-apimetricsretest-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs from the computer with this name. |
+| <a id="get-apimetricsretest-station_definition"></a>`station_definition` | query | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
 | <a id="get-apimetricsretest-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsretest-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricsretest-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
@@ -657,12 +663,13 @@ Returns: an object with `data`.
 
 ### `GET /api/metrics/station-day-label`
 
-The label for the station days of the runs of `uut_part_number` and `station_hostname` (each repeatable, as `?station_hostname=a&station_hostname=b`; each narrows when given) whose station day falls in `since` ..
+The label for the station days of the runs of `uut_part_number`, `station_hostname` and `station_definition` (each repeatable, as `?station_hostname=a&station_hostname=b`; each narrows when given) whose station day falls in `since` ..
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apimetricsstation-day-label-uut_part_number"></a>`uut_part_number` | query | list of string |  |  | Only runs of this part number; repeat it for several. |
-| <a id="get-apimetricsstation-day-label-station_hostname"></a>`station_hostname` | query | list of string |  |  | Only runs on the station with this computer name; repeat it for several. |
+| <a id="get-apimetricsstation-day-label-station_hostname"></a>`station_hostname` | query | list of string |  |  | Only runs from the computer with this name; repeat it for several. |
+| <a id="get-apimetricsstation-day-label-station_definition"></a>`station_definition` | query | list of string |  |  | Only runs on this station definition; repeat it for several. |
 | <a id="get-apimetricsstation-day-label-since"></a>`since` | query | string |  |  | First station day, `YYYY-MM-DD`: the calendar date at the station. |
 | <a id="get-apimetricsstation-day-label-until"></a>`until` | query | string |  |  | Last station day, `YYYY-MM-DD`, itself included. |
 
@@ -675,7 +682,8 @@ Time lost to failures/errors.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apimetricstime-loss-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
-| <a id="get-apimetricstime-loss-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
+| <a id="get-apimetricstime-loss-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs from the computer with this name. |
+| <a id="get-apimetricstime-loss-station_definition"></a>`station_definition` | query | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
 | <a id="get-apimetricstime-loss-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricstime-loss-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricstime-loss-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
@@ -693,7 +701,8 @@ Yield trend.
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apimetricstrend-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
-| <a id="get-apimetricstrend-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
+| <a id="get-apimetricstrend-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs from the computer with this name. |
+| <a id="get-apimetricstrend-station_definition"></a>`station_definition` | query | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
 | <a id="get-apimetricstrend-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricstrend-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricstrend-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
@@ -706,12 +715,13 @@ Returns: an object with `data`.
 
 ### `GET /api/metrics/yield`
 
-Yield — FPY, final yield, total yield, runs per unit, RTY, DPMO per (part, station, phase, sequence, period).
+Yield — FPY, final yield, total yield, runs per unit, RTY, DPMO per (part, hostname, station definition, phase, sequence, period).
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
 | <a id="get-apimetricsyield-uut_part_number"></a>`uut_part_number` | query | string |  |  | Only runs of this part number. |
-| <a id="get-apimetricsyield-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs on the station with this computer name. |
+| <a id="get-apimetricsyield-station_hostname"></a>`station_hostname` | query | string |  |  | Only runs from the computer with this name. |
+| <a id="get-apimetricsyield-station_definition"></a>`station_definition` | query | string |  |  | Only runs on this station definition, by its file name without `.yaml`. |
 | <a id="get-apimetricsyield-uut_lot_number"></a>`uut_lot_number` | query | string |  |  | Only runs of this lot. |
 | <a id="get-apimetricsyield-profile_id"></a>`profile_id` | query | string |  |  | Only runs with this test profile. |
 | <a id="get-apimetricsyield-sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
@@ -755,6 +765,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="row_count"></a>`row_count` | int | required | Number of readings, also those without a usable number. |
 | <a id="run_rehearsal"></a>`run_rehearsal` | bool or None |  | True for a rehearsal; empty for every other run. |
 | <a id="inputsetcell-sequence_id"></a>`sequence_id` | str or None |  | Sequence of the runs; empty for runs without one. |
+| <a id="inputsetcell-station_definition"></a>`station_definition` | str or None |  | Station definition that the runs used: its file name without `.yaml`. |
 | <a id="inputsetcell-station_hostname"></a>`station_hostname` | str or None |  | Name of the station's computer. |
 | <a id="step_path"></a>`step_path` | str or None |  | Path of the step that has the measurement, such as `rail/check`. |
 | <a id="step_target"></a>`step_target` | str or None |  | What the step runs, such as a test function with its file. |
@@ -784,7 +795,8 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="inputsetcellsrequest-measurement_name"></a>`measurement_name` | str | required | Name of the measurement. |
 | <a id="inputsetcellsrequest-sequence_id"></a>`sequence_id` | str or None |  | Only this sequence. |
 | <a id="inputsetcellsrequest-since"></a>`since` | date | required | First day of the period, `YYYY-MM-DD`, in the local time of each station. |
-| <a id="inputsetcellsrequest-station_hostname"></a>`station_hostname` | str or None |  | Only the station with this computer name. |
+| <a id="inputsetcellsrequest-station_definition"></a>`station_definition` | str or None |  | Only this station definition, by its file name without `.yaml`. |
+| <a id="inputsetcellsrequest-station_hostname"></a>`station_hostname` | str or None |  | Only the computer with this name. |
 | <a id="inputsetcellsrequest-step_path"></a>`step_path` | str | required | Path of the step that has the measurement, such as `rail/check`. |
 | <a id="inputsetcellsrequest-step_target"></a>`step_target` | str or None |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="inputsetcellsrequest-test_phase"></a>`test_phase` | list[str] or None |  | Only these phases; left out, all phases. |
@@ -812,7 +824,8 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="inputsetvaluesrequest-measurement_outcome"></a>`measurement_outcome` | str or None |  | Only readings with this result. |
 | <a id="inputsetvaluesrequest-sequence_id"></a>`sequence_id` | str or None |  | Only this sequence. |
 | <a id="inputsetvaluesrequest-since"></a>`since` | date | required | First day of the period, `YYYY-MM-DD`, in the local time of each station. |
-| <a id="inputsetvaluesrequest-station_hostname"></a>`station_hostname` | str or None |  | Only the station with this computer name. |
+| <a id="inputsetvaluesrequest-station_definition"></a>`station_definition` | str or None |  | Only this station definition, by its file name without `.yaml`. |
+| <a id="inputsetvaluesrequest-station_hostname"></a>`station_hostname` | str or None |  | Only the computer with this name. |
 | <a id="inputsetvaluesrequest-step_path"></a>`step_path` | str | required | Path of the step that has the measurement, such as `rail/check`. |
 | <a id="inputsetvaluesrequest-step_target"></a>`step_target` | str or None |  | Only the test of this file and function, as a row's `step_target` names it; left out, every test of the step. |
 | <a id="inputsetvaluesrequest-test_phase"></a>`test_phase` | list[str] or None |  | Only these phases; left out, all phases. |

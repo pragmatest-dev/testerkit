@@ -448,16 +448,18 @@ See [Runs](../runs/runs.md).
 | `--since` | `text` | Show runs started at or after this time. |
 | `--until` | `text` | Show runs started at or before this time; a date alone includes that day. |
 | `--utc` | `flag` | Display timestamps in UTC (trailing Z) and interpret bare --since/--until values as UTC. |
-| `--uut-serial-number` | `text` | Only runs of this unit. |
+| `--uut-serial-number` | `text` | Only runs of the unit with this serial number. |
+| `--instrument-role` | `text` | Only runs that recorded an instrument under this role, such as dmm. |
+| `--instrument-serial-number` | `text` | Only runs that recorded an instrument with this serial number; mocks are left out. |
 | `--uut-part-number` | `text` | Only runs of this part number. |
 | `--uut-lot-number` | `text` | Only runs of this lot. |
 | `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
-| `--station-hostname` | `text` | Only runs on the station with this computer name. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
 | `--test-phase` | `text` | Only runs of this phase. |
 | `--outcome` | `{passed, failed, skipped, errored, terminated, aborted, done}` | Only runs with this result: passed, failed, errored, skipped, done, terminated or aborted. |
 | `--profile-id` | `text` | Only runs with this test profile. |
 | `--sequence-id` | `text` | Only runs of this sequence. |
-| `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not added, not saved) with the reason for each. |
+| `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not listed, not saved) with the reason for each. |
 | `--json` | `flag` | Output as JSON |
 
 #### `testerkit runs add-again`
@@ -690,7 +692,8 @@ Cells of one measurement over a window of station days (each station's local cal
 | `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
 | `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
 | `--uut-part-number` | `text` | Only this part number. |
-| `--station-hostname` | `text` | Only the station with this computer name. |
+| `--station-hostname` | `text` | Only the computer with this name. |
+| `--station-definition` | `text` | Only this station definition, by its file name without .yaml. |
 | `--test-phase` | `text` | Only these phases; left out or empty, every phase. |
 | `--sequence-id` | `text` | Only this sequence. |
 | `--input-set-codes` | `text` | Only these input sets, by their input_set_code from testerkit_input_sets. |
@@ -714,7 +717,8 @@ The cells of testerkit_input_set_cells one station day at a time, oldest first.
 | `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
 | `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
 | `--uut-part-number` | `text` | Only this part number. |
-| `--station-hostname` | `text` | Only the station with this computer name. |
+| `--station-hostname` | `text` | Only the computer with this name. |
+| `--station-definition` | `text` | Only this station definition, by its file name without .yaml. |
 | `--test-phase` | `text` | Only these phases; left out or empty, every phase. |
 | `--sequence-id` | `text` | Only this sequence. |
 | `--input-set-codes` | `text` | Input sets to follow over the days, one to ten, by their input_set_code from testerkit_input_sets. |
@@ -740,7 +744,8 @@ Raw measurement rows of one cell, from a testerkit_input_set_cells row.
 | `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
 | `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
 | `--uut-part-number` | `text` | Only this part number. |
-| `--station-hostname` | `text` | Only the station with this computer name. |
+| `--station-hostname` | `text` | Only the computer with this name. |
+| `--station-definition` | `text` | Only this station definition, by its file name without .yaml. |
 | `--test-phase` | `text` | Only these phases; left out or empty, every phase. |
 | `--sequence-id` | `text` | Only this sequence. |
 | `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
@@ -774,12 +779,13 @@ See [Comparable results](../analysis/comparable-results.md).
 
 ### `testerkit measurement-identities`
 
-The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to uut_part_number and station_hostname when given.
+The measurement identities (step, name, characteristic ID, pin) seen on each part, hostname and station definition, narrowed to uut_part_number, station_hostname and station_definition when given.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--uut-part-number` | `text` | Only measurements of this part number. |
-| `--station-hostname` | `text` | Only measurements from the station with this computer name. |
+| `--station-hostname` | `text` | Only measurements from the computer with this name. |
+| `--station-definition` | `text` | Only measurements on this station definition, by its file name without .yaml. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -802,7 +808,8 @@ Top failures (Pareto).
 | `--sequence-id` | `text` | Only runs of this sequence. |
 | `--profile-id` | `text` | Only runs with this test profile. |
 | `--uut-lot-number` | `text` | Only runs of this lot. |
-| `--station-hostname` | `text` | Only runs on the station with this computer name. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
 | `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
@@ -822,7 +829,8 @@ Process performance (Ppk/Pp) per measurement.
 | `--sequence-id` | `text` | Only runs of this sequence. |
 | `--profile-id` | `text` | Only runs with this test profile. |
 | `--uut-lot-number` | `text` | Only runs of this lot. |
-| `--station-hostname` | `text` | Only runs on the station with this computer name. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
 | `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
@@ -842,7 +850,8 @@ Retest rates: units run more than once with the same sequence.
 | `--sequence-id` | `text` | Only runs of this sequence. |
 | `--profile-id` | `text` | Only runs with this test profile. |
 | `--uut-lot-number` | `text` | Only runs of this lot. |
-| `--station-hostname` | `text` | Only runs on the station with this computer name. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
 | `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
@@ -861,7 +870,8 @@ Time lost to failures and errors.
 | `--sequence-id` | `text` | Only runs of this sequence. |
 | `--profile-id` | `text` | Only runs with this test profile. |
 | `--uut-lot-number` | `text` | Only runs of this lot. |
-| `--station-hostname` | `text` | Only runs on the station with this computer name. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
 | `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
@@ -880,7 +890,8 @@ Yield trend over time.
 | `--sequence-id` | `text` | Only runs of this sequence. |
 | `--profile-id` | `text` | Only runs with this test profile. |
 | `--uut-lot-number` | `text` | Only runs of this lot. |
-| `--station-hostname` | `text` | Only runs on the station with this computer name. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
 | `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
@@ -899,7 +910,8 @@ Yield: FPY, final yield, total yield, runs per unit, RTY, DPMO, duration stats.
 | `--sequence-id` | `text` | Only runs of this sequence. |
 | `--profile-id` | `text` | Only runs with this test profile. |
 | `--uut-lot-number` | `text` | Only runs of this lot. |
-| `--station-hostname` | `text` | Only runs on the station with this computer name. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
 | `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
@@ -909,12 +921,13 @@ Yield: FPY, final yield, total yield, runs per unit, RTY, DPMO, duration stats.
 
 ### `testerkit station-day-label`
 
-The label for the station days of the runs of uut_part_number and station_hostname.
+The label for the station days of the runs of uut_part_number, station_hostname and station_definition.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--uut-part-number` | `text` | Only runs of this part number, or of one in a list; left out, every part. |
-| `--station-hostname` | `text` | Only runs on the station with this computer name, or on one in a list; left out, every station. |
+| `--station-hostname` | `text` | Only runs from the computer with this name, or from one in a list; left out, every computer. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml, or on one in a list; left out, every one. |
 | `--since` | `text` | First station day, YYYY-MM-DD: the calendar date at the station. |
 | `--until` | `text` | Last station day, YYYY-MM-DD, itself included. |
 | `--data-dir` | `text` | Results directory |

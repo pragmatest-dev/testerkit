@@ -612,7 +612,7 @@ def run_context_from_run_started(
             "part_definition": None,
             "part_name": None,
             "part_revision": None,
-            "station_definition": "unknown",
+            "station_definition": None,
             "station_name": None,
             "station_location": None,
             "station_hostname": None,

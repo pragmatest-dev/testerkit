@@ -66,13 +66,22 @@ saved becomes `last_attempted_at`. Not covered: whole days (`since`, `until`, `d
 wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open.
 
 **Y359 – "Station" is the station's name with its serial number (2026-12-29),** such as
-`Power bench · BENCH-1-SIM`, in every table, page, answer of the metrics and terminal output. Without a name it
-is the name of the station's file, and without a station file the hostname, so a first `pytest` on a laptop
-shows the laptop. The serial number is added whenever there is one. The metrics count by the same value. The
-hostname has its own heading, "Hostname", never "Station". The saved run is unchanged: its station name stays
-empty until someone sets one. *Why:* the dashboard and the metrics showed the hostname also for a named
-station, and two benches built from one design looked the same. Accepted: two benches of one design without
-serial numbers count as one, and naming a bench later starts a new row. *Not built yet: #144.*
+`Power bench · BENCH-1-SIM`, in every table, page and terminal output that describes a run. Without a name it
+is the name of the station's file, and without a station file it is empty. The serial number is added whenever
+there is one. The hostname has its own heading, "Hostname", never "Station". The saved run is unchanged: its
+station name stays empty until someone sets one. *Why:* the dashboard and the metrics showed the hostname also
+for a named station, and two benches built from one design looked the same. *Amended on 2026-12-30 (Y408):*
+the metrics don't count by this value, and the hostname never stands in under "Station". *Built with #144.*
+
+**Y408 – A hostname is only ever called "Hostname", and "Station" is only ever the station someone set up
+(2026-12-30).** It holds for the whole product. Whatever counts, groups or filters runs or readings by where
+they ran (the metrics and the Measurements page) uses two saved fields, always both, neither a substitute
+for the other: `station_hostname`, which every run has, and `station_definition`, which is empty without a
+station file. Their headings are "Hostname" and "Station definition", and each has its own filter. The
+station's name and serial number don't affect the count. Whatever describes one run says "Station" as in Y359
+and shows the hostname separately. *Why:* the hostname is the one thing always known about a machine, and one
+rule holds for everybody. *Accepted:* a bench with a new computer starts a new row, and two benches of one
+design on one computer share one. *Built with #144.*
 
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,

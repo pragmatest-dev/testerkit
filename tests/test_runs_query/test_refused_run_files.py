@@ -8,13 +8,14 @@ from typing import Any
 
 import duckdb
 
-from testerkit.analysis.runs_query import RefusedRunFiles, RunsQuery
+from testerkit.analysis.runs_query import RefusedRun, RefusedRunFiles, RunsQuery
 from testerkit.data import _runs_duckdb_daemon as daemon
+from testerkit.data._run_refusals import RefusalReason
 from testerkit.data.schema_dispatch import SchemaStore, SchemaVersionRefused
 
 _OLD = {"reason": "older_format", "refused_version": "0.1"}
 _UNSTAMPED = {"reason": "older_format", "refused_version": None}
-_BAD = {"reason": "unreadable", "refused_version": None}
+_BAD = {"reason": "damaged_file", "refused_version": None}
 
 
 def _query_returning(rows: list[dict[str, Any]]) -> tuple[RunsQuery, list[str]]:
@@ -35,7 +36,7 @@ def test_refused_files_counts_old_format_and_unreadable_separately() -> None:
     refused = query.refused_files()
 
     assert refused.older_format == 3
-    assert refused.unreadable == 1
+    assert refused.damaged_file == 1
     assert refused.older_versions == ["0.1"]
     assert "quarantined" in sql[0]
 
@@ -63,7 +64,7 @@ def test_one_old_run_reads_singular() -> None:
 
 
 def test_damaged_files_get_their_own_line_naming_the_list_command() -> None:
-    refused = RefusedRunFiles(older_format=1, older_versions=["0.1"], unreadable=2)
+    refused = RefusedRunFiles(older_format=1, older_versions=["0.1"], damaged_file=2)
 
     lines = refused.notice_lines("data")
 
@@ -75,7 +76,7 @@ def test_damaged_files_get_their_own_line_naming_the_list_command() -> None:
 
 
 def test_one_damaged_file_reads_singular() -> None:
-    line = RefusedRunFiles(unreadable=1).notice_lines("data")[0]
+    line = RefusedRunFiles(damaged_file=1).notice_lines("data")[0]
 
     assert line == (
         "1 run file in data is damaged and cannot be opened. It is still on disk. "
@@ -102,24 +103,24 @@ def test_one_newer_run_reads_singular_and_omits_an_unknown_format() -> None:
 
 
 def test_not_added_notice_names_the_list_and_the_try_again_commands() -> None:
-    refused = RefusedRunFiles(not_stored=3)
+    refused = RefusedRunFiles(other=3)
 
     assert refused.notice_lines("data") == [
-        "3 runs in data could not be added to the results list. They are still on disk. "
+        "3 runs in data could not be listed. They are still on disk. "
         "`testerkit runs --refused` shows why; `testerkit runs add-again` tries them again."
     ]
 
 
 def test_every_reason_has_its_own_line_in_a_fixed_order() -> None:
     refused = RefusedRunFiles(
-        older_format=1, newer_format=1, unreadable=1, not_stored=1, older_versions=["0.1"]
+        older_format=1, newer_format=1, damaged_file=1, other=1, older_versions=["0.1"]
     )
 
     lines = refused.notice_lines("data")
-    assert ["older TesterKit", "newer TesterKit", "damaged", "could not be added"] == [
+    assert ["older TesterKit", "newer TesterKit", "damaged", "could not be listed"] == [
         next(
             m
-            for m in ("older TesterKit", "newer TesterKit", "damaged", "could not be added")
+            for m in ("older TesterKit", "newer TesterKit", "damaged", "could not be listed")
             if m in ln
         )
         for ln in lines
@@ -132,8 +133,8 @@ def test_refused_files_counts_all_four_reasons_and_their_versions() -> None:
         {"reason": "older_format", "refused_version": "0.1"},
         {"reason": "newer_format", "refused_version": "0.3"},
         {"reason": "newer_format", "refused_version": "0.3"},
-        {"reason": "unreadable", "refused_version": None},
-        {"reason": "not_stored", "refused_version": None},
+        {"reason": "damaged_file", "refused_version": None},
+        {"reason": "other", "refused_version": None},
         {"reason": "something_new", "refused_version": None},
     ]
     query, _ = _query_returning(rows)
@@ -141,14 +142,14 @@ def test_refused_files_counts_all_four_reasons_and_their_versions() -> None:
     refused = query.refused_files()
 
     assert (refused.older_format, refused.newer_format) == (1, 2)
-    assert (refused.unreadable, refused.not_stored) == (2, 1)
+    assert (refused.damaged_file, refused.other) == (2, 1)
     assert refused.older_versions == ["0.1"] and refused.newer_versions == ["0.3"]
 
 
 def test_refused_runs_read_only_the_record_and_hide_the_data_directory() -> None:
     row = {
         "path": "/home/me/proj/data/runs/2026-12-01/20261201T101500Z_ab12cd34_SN-7.parquet",
-        "reason": "not_stored",
+        "reason": "other",
         "error": "permission denied: [Errno 13] Permission denied",
         "refused_version": None,
         "last_attempted_at": None,
@@ -157,6 +158,9 @@ def test_refused_runs_read_only_the_record_and_hide_the_data_directory() -> None
         "uut_serial_number": "SN-7",
         "project_name": "demo",
         "station_name": "bench-1",
+        "station_definition": "bench_1",
+        "station_serial_number": "BENCH-1",
+        "station_hostname": "bench-pc-1",
     }
     query, sql = _query_returning([row])
 
@@ -164,15 +168,16 @@ def test_refused_runs_read_only_the_record_and_hide_the_data_directory() -> None
 
     assert "_ingested" in sql[0] and "read_parquet" not in sql[0]
     assert run.file == "2026-12-01/20261201T101500Z_ab12cd34_SN-7.parquet"
-    assert run.reason_label == "Not added"
+    assert run.reason_label == "Not listed"
     assert run.uut_serial_number == "SN-7"
+    assert (run.station_label, run.station_hostname) == ("bench-1 · BENCH-1", "bench-pc-1")
     dumped = run.model_dump(mode="json")
     assert "file_path" not in dumped and "/home/me" not in str(dumped)
 
 
 def test_the_ledger_records_the_reason_as_data_not_as_wording(tmp_path: Path) -> None:
     """The count comes from the structured reason the daemon writes, so a change to the
-    refusal's English cannot turn every old file into an "unreadable" one."""
+    refusal's English cannot turn every old file into a "damaged file" one."""
     path = tmp_path / "run.parquet"
     path.write_bytes(b"x")
     stat = os.stat(path)
@@ -188,7 +193,26 @@ def test_the_ledger_records_the_reason_as_data_not_as_wording(tmp_path: Path) ->
     ).fetchall()
 
     assert rows == [
-        ("bad", "unreadable", None),
+        ("bad", "damaged_file", None),
         ("good", None, None),
         ("old", "older_format", "0.1"),
     ]
+
+
+def test_a_run_missing_only_its_real_end_is_counted_apart() -> None:
+    cause = "Its real end could not be saved: OSError: no room"
+    query, _ = _query_returning(
+        [
+            {"reason": "not_saved", "error": cause, "refused_version": None},
+            {"reason": "not_saved", "error": "OSError: no room", "refused_version": None},
+        ]
+    )
+
+    refused = query.refused_files()
+
+    assert (refused.not_saved, refused.end_not_saved, refused.total) == (1, 1, 1)
+    assert refused.notice_lines("data")[-1] == (
+        "1 run is listed as aborted because its real end could not be saved."
+    )
+    run = RefusedRun(reason=RefusalReason.NOT_SAVED, error=cause, file="")
+    assert run.reason_label == "End not saved"

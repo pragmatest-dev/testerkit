@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from functools import partial
 
 from nicegui import ui
 from nicegui.elements.mixins.validation_element import ValidationElement
@@ -34,6 +35,7 @@ from testerkit.ui.shared.services import (
     launch_mock_default,
     launch_profile_choice,
     launch_required_inputs,
+    launch_sites,
     launch_station_choice,
 )
 
@@ -48,6 +50,7 @@ def launch_page(
     mock: str = "",
     rehearse: str = "",
     test_phase: str = "",
+    test: str = "",
 ):
     """Test launch page.
 
@@ -62,6 +65,7 @@ def launch_page(
             the value the run would use.
         rehearse: ``1`` pre-selects a rehearsal.
         test_phase: ``development`` pre-selects a development run.
+        test: Pre-fill the test path, from the Launch button of a test's page.
     """
     create_layout("Launch Test")
 
@@ -117,7 +121,7 @@ def launch_page(
     form = {
         "part_id": part,
         "uut_serial": "",
-        "test_path": "",
+        "test_path": test,
         "sequence": "",
         "station_id": station or (station_choice[0] if station_choice else ""),
         "test_profile": test_profile,
@@ -133,6 +137,9 @@ def launch_page(
     # An explicit mock choice (a ``mock`` URL parameter, or the operator's toggle) stops the
     # box following the profile.
     mock_state = {"explicit": mock_explicit}
+    # A fixture with several sites takes a serial number for each, by the site's key.
+    sites: list[tuple[str, str]] = []
+    site_serials: dict[str, str] = {}
     sequence_select = None
     profile_sequences = {p.name: p.sequence for p in profiles}
     steps_only = {p.name for p in profiles if not p.sequence and p.steps_count}
@@ -207,6 +214,38 @@ def launch_page(
         render_definition_error(exc)
         return
 
+    @ui.refreshable
+    def serial_fields() -> None:
+        if not sites:
+            _labeled_input(form, "uut_serial", "UUT Serial Number (optional)", "e.g., DPB001-0001")
+            return
+        with ui.column().classes("gap-1 w-full").props('data-testid="site-serials"'):
+            ui.label("UUT Serial Numbers (optional)").classes("text-sm font-medium text-text")
+            with ui.grid().classes("w-full grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2"):
+                fields: list[ui.input] = []
+                for key, label in sites:
+                    check = partial(_given_twice, site_serials, sites, key)
+                    field = ui.input(label, validation=check).bind_value(site_serials, key)
+                    fields.append(field.classes("w-full"))
+        for field in fields:
+            field.on_value_change(lambda: [other.validate(return_result=False) for other in fields])
+        # Enter, as a barcode scanner sends it, goes on to the next site.
+        for field, after in zip(fields, fields[1:]):
+            field.on("keydown.enter", partial(after.run_method, "focus"))
+
+    def update_sites() -> None:
+        """Show a serial number field per site of the fixture the form would use."""
+        try:
+            now = launch_sites(form["part_id"], form["station_id"], form["test_profile"] or "")
+        except ConfigError as exc:
+            render_definition_error(exc)
+            return
+        if now != sites:
+            sites[:] = now
+            for key, _ in now:
+                site_serials.setdefault(key, "")
+            serial_fields.refresh()
+
     def _mirror_to_url() -> None:
         """Mirror the current form's URL-shareable fields back to the URL.
 
@@ -225,6 +264,7 @@ def launch_page(
             "rehearse": "1" if form["run_as"] == "rehearse" else "",
             "test_phase": "development" if form["run_as"] == "development" else "",
         }
+        params["test"] = test if form["test_path"] == test else ""
         if mock_state["explicit"]:
             params["mock"] = "1" if form["mock"] else "0"
         # The default stays out of the URL; an empty value then says "no profile".
@@ -312,11 +352,19 @@ def launch_page(
             ui.notify("Please fill in required fields", type="warning")
             return
 
+        serials = {key: site_serials[key].strip() for key, _ in sites}
+        if any(serials.values()) and not all(serials.values()):
+            ui.notify("Give a serial number for every site, or for none", type="warning")
+            return
+        if any(_given_twice(site_serials, sites, key, serials[key]) for key, _ in sites):
+            return  # the form already says which field
+
         chosen = next((p for p in parts if p["id"] == form["part_id"]), None)
         request = LaunchRequest(
             uut_part_number=chosen["part_number"] if chosen else None,
             uut_revision=(chosen["revision"] or None) if chosen else None,
-            uut_serial_number=form["uut_serial"] or None,
+            uut_serial_number=None if sites else form["uut_serial"] or None,
+            uut_serial_numbers=serials if any(serials.values()) else None,
             station_definition=form["station_id"] or None,
             test_path=form["test_path"] or None,
             sequence=form["sequence"] or None,
@@ -337,7 +385,7 @@ def launch_page(
             logger.exception("Failed to start test run")
             ui.notify(f"Failed to start test run: {exc}", type="negative")
             return
-        ui.navigate.to(f"/live/{launched.run_id}")
+        ui.navigate.to(f"/results/{launched.run_id}")
 
     # data-testid attribute is a stable selector for the
     # screenshot-regeneration script (scripts/regenerate-ui-
@@ -356,7 +404,7 @@ def launch_page(
                     ui.select(
                         options={p["id"]: p["name"] for p in parts},
                     ).bind_value(form, "part_id").on_value_change(
-                        lambda _: (update_station_options(), _mirror_to_url())
+                        lambda _: (update_station_options(), update_sites(), _mirror_to_url())
                     ).classes("w-full").props("" if parts else "clearable")
                     if unknown_part:
                         ui.markdown(
@@ -365,9 +413,7 @@ def launch_page(
                     definition_problem_lines(part_scan.problems)
 
                 # 2. UUT Serial
-                _labeled_input(
-                    form, "uut_serial", "UUT Serial Number (optional)", "e.g., DPB001-0001"
-                )
+                serial_fields()
 
                 with ui.column().classes("gap-1"):
                     ui.label("Run as").classes("text-sm font-medium text-text")
@@ -395,7 +441,8 @@ def launch_page(
                 with ui.column().classes("gap-1"):
                     ui.label("Test Path (optional)").classes("text-sm font-medium text-text")
                     ui.select(
-                        options={t["path"]: f"{t['name']} ({t['path']})" for t in tests},
+                        options={t["path"]: f"{t['name']} ({t['path']})" for t in tests}
+                        | ({test: test} if test else {}),
                     ).bind_value(form, "test_path").classes("w-full").props("clearable")
 
                 ui.separator().classes("my-2")
@@ -408,7 +455,7 @@ def launch_page(
                             options=station_options,
                         )
                         .bind_value(form, "station_id")
-                        .on_value_change(lambda _: _mirror_to_url())
+                        .on_value_change(lambda _: (update_sites(), _mirror_to_url()))
                         .classes("w-full")
                     )
                     station_hint = ui.label(
@@ -439,7 +486,12 @@ def launch_page(
                     ui.select(options=profile_options).bind_value(
                         form, "test_profile"
                     ).on_value_change(
-                        lambda _: (apply_profile(), check_inputs(), _mirror_to_url())
+                        lambda _: (
+                            apply_profile(),
+                            check_inputs(),
+                            update_sites(),
+                            _mirror_to_url(),
+                        )
                     ).classes("w-full").props("" if default_profile else "clearable")
                 apply_profile()
 
@@ -479,6 +531,19 @@ def launch_page(
                     .props("color=primary")
                 )
     check_inputs()
+    update_sites()
+
+
+def _given_twice(
+    serials: dict[str, str], sites: list[tuple[str, str]], key: str, value: str
+) -> str | None:
+    """What is wrong when an earlier site has this serial number."""
+    for other, label in sites:
+        if other == key:
+            return None
+        if value.strip() and serials[other].strip() == value.strip():
+            return f"Same serial number as site {label}"
+    return None
 
 
 def _required_input(

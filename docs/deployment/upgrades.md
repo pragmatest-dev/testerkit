@@ -42,7 +42,7 @@ No test runs found.
 
 The first three lines are normal after an upgrade: TesterKit restarts the background service that lists the runs, and waits while it [builds the new index](../data/manage-data.md#index-rebuild). "The upgrade notes" are this page.
 
-These are refused runs: runs that this version can't show. `testerkit runs --refused` lists them with their serial numbers. They are missing from the metrics too, and [adding them again](../data/refused-runs.md#adding-again) doesn't help. **No command converts them.** `testerkit data prune` [keeps them](../data/manage-data.md#pruning) unless you add `--refused`. To look at them, install the old version in a virtual environment of its own, and use it in the project folder:
+These are refused runs: runs that this version can't show. `testerkit runs --refused` lists them with their serial numbers. They are missing from the metrics too, and [trying them again](../data/refused-runs.md#trying-again) doesn't help. **No command converts them.** `testerkit data prune` [keeps them](../data/manage-data.md#pruning) unless you add `--refused`. To look at them, install the old version in a virtual environment of its own, and use it in the project folder:
 
 ```bash
 python3 -m venv old-testerkit
@@ -270,8 +270,16 @@ vout.instrument.measure_dc_voltage(vout.instrument_channel)
 | `testerkit_runs` action `get` | `{"run": {...}}` | the run with its steps and readings, as `GET /api/runs/{run_id}` returns it; an unknown run is an error |
 | `testerkit metrics pareto` | `--top` | `--top-n` |
 | the raw readings of a cell (`input-set-values`) | `outcome`, `--outcome` | `measurement_outcome`, `--measurement-outcome` |
+| the list of files over HTTP | `GET /api/files/catalog` | `GET /api/files` |
+| a file over HTTP, also a `Range` of it | `GET /api/files?uri=...` | `GET /api/files/content?uri=...` |
+
+`GET /api/files/catalog` answers with the new address. **`GET /api/files?uri=...` doesn't: it now lists the entry of that file instead of sending the file,** so look for it in your programs.
+
+In the serial number of a run filter, `*` now stands for any characters, as in `A-1*`.
 
 An old option or parameter is an error that gives the new one.
+
+The **Live Run** page of `testerkit serve` is gone: a run's page, under **Results**, shows it while it goes on, and an old `/live/<id>` address leads there. A page of your own that used `create_channel_values_panel` or `create_event_timeline` from `testerkit.ui.components` has to draw its own.
 
 ### Same file, different behaviour
 
@@ -452,6 +460,15 @@ Figures from the same runs can differ. Don't compare them with figures from 0.7:
 - `--since` and `--until` count runs by when they started, and an `--until` date includes its day. For the old result of `testerkit runs --until`, give the time, such as `2026-12-28T00:00:00`.
 - **Connected (s)** on the Assets tab counts each connection once. **UUT History** lists runs with the same serial number and part number.
 
+A computer's name is called **Hostname**, and **Station** is only a station that someone set up:
+
+- The [metrics](../analysis/metrics.md) and the **Measurements** screen count by the hostname and the station definition, so two station files on one computer have a row each. Runs without a station file have an empty station definition.
+- In `testerkit metrics yield` the column **Station** is now **Hostname**, with **Station definition** beside it. The other metrics tables have both too.
+- Lists of runs, the run page, `testerkit show` and reports leave **Station** empty for a run without a station, and show the computer's name as **Hostname**.
+- A cell for the raw readings that you saved has no `station_definition`: choose it again from the answer of `input-set-cells`.
+
+The Grafana dashboards change when you run [`testerkit grafana setup`](../integrations/grafana.md#setup) again: the line of **First-Pass Yield Over Time** is now the first-pass yield, and **Overall Yield** is called **Pass Rate**. Save your own changes to a dashboard under another name first.
+
 Programs that read exports and reports:
 
 - A program that reads runs itself leaves out those with `run_rehearsal` true.
@@ -488,6 +505,8 @@ A sweep over numpy integers or `float32` values starts a new history once: older
 | `/api/dialogs`, `.../respond`, `testerkit_dialogs` | `/api/prompts`, `.../answer`, `testerkit_prompts` |
 | `auto_confirm` in a launch request | `use_auto_answers` |
 | `testerkit_runs` action `try_adding_again` | `testerkit runs add-again` |
+| `GET /api/discover` | `POST /api/discover` |
+| an empty answer for a channel that doesn't exist | `404`, and an error in MCP |
 
 - `cancelled` in an answer is `stopped`. A step that calls a sequence has `kind: sequence`. The sources of profile settings have underscores, such as `profile_default`.
 - A save needs the `version` that `get` returns, and changes only the fields you send; `null` removes one.

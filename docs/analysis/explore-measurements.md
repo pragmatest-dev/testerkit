@@ -6,7 +6,7 @@ The example is `v_rail`, the 3.3 V supply rail of a board. A [sweep](../tests/sw
 
 ## Selection
 
-Open [**Measurements**](../operator-ui/measurements.md) and choose `v_rail`. Choose the part too: products with the same step and measurement names are otherwise drawn together. You can also narrow the readings by station, [phase](../profiles/phases.md) (the stage of testing), outcome and date.
+Open [**Measurements**](../operator-ui/measurements.md) and choose `v_rail`. Choose the part too: products with the same step and measurement names are otherwise drawn together. You can also narrow the readings by hostname, station definition, [phase](../profiles/phases.md) (the stage of testing), outcome and date.
 
 By default, the screen leaves these out:
 
@@ -41,7 +41,7 @@ The table below the chart lists the cells, worst first. Some are left out here:
 
 The second row is a run after the low limit was raised to 3.25 V. Readings with different limits are never in one cell.
 
-A command prints the cells as text, with separate lines for each part, station, phase and outcome. The output is shortened to the rows for 4.5 V and to some columns:
+A command prints the cells as text, with separate lines for each part, hostname, station definition, phase and outcome. The output is shortened to the rows for 4.5 V and to some columns:
 
 ```bash
 testerkit input-set-cells --step-path rail_across_input --measurement-name v_rail --since 2026-12-25

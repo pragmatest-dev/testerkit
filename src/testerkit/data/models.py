@@ -9,7 +9,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.test_config import Limit
@@ -556,13 +556,13 @@ def station_label(
     name: str | None = None,
     definition: str | None = None,
     serial_number: str | None = None,
-    hostname: str | None = None,
 ) -> str:
     """What every list calls the station of a run, such as ``Power bench · BENCH-1`` (Y359).
 
-    The station's name, else the name of its file, else the hostname; then its serial number.
+    The station's name, else the name of its file; then its serial number. Empty without a
+    station file: the computer's name is the hostname, never the station (Y408).
     """
-    return " · ".join(part for part in (name or definition or hostname, serial_number) if part)
+    return " · ".join(part for part in (name or definition, serial_number) if part)
 
 
 class RunSummary(RefusesOldNames):
@@ -606,7 +606,6 @@ class RunSummary(RefusesOldNames):
             name=self.station_name,
             definition=self.station_definition,
             serial_number=self.station_serial_number,
-            hostname=self.station_hostname,
         )
 
 
@@ -645,6 +644,12 @@ class TestRun(RefusesOldNames):
     # name unless given, however the run is saved, so every run is
     # traceable to a machine.
     station_definition: str | None = None
+
+    @field_validator("station_definition")
+    @classmethod
+    def _empty_definition_is_none(cls, value: str | None) -> str | None:
+        return value or None
+
     station_name: str | None = None
     station_location: str | None = None
     station_hostname: str | None = Field(default_factory=socket.gethostname)

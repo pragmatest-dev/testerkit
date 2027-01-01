@@ -18,7 +18,10 @@ OPTIONS = {
 }
 
 METRICS_ACTIONS = {"summary": "yield"}  # of the MCP tool ``testerkit_metrics`` (Y381)
-ROUTES = {"/metrics/summary": "/metrics/yield"}  # of the HTTP API, under its prefix (Y381)
+ROUTES = {  # of the HTTP API, under its prefix (Y381, Y428)
+    "/metrics/summary": "/metrics/yield",
+    "/files/catalog": "/files",
+}
 
 # The policies of a phase, renamed to ``require_`` and the thing required (Y270, Y382, Y386).
 POLICIES = {

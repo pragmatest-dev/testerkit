@@ -82,7 +82,7 @@ testerkit metrics yield
 Without some columns:
 
 ```text
-Period       Part             Runs  Pass  Fail    FPY  Final
+Period       Part number      Runs  Pass  Fail    FPY  Final
 2026-12-26   PB-100              5     4     1  75.0% 100.0%
 ```
 
