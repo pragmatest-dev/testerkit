@@ -1,10 +1,16 @@
 """Grouped segment ingest leaves the same channel index as one segment at a time (#357).
 
 The same files go through both; any difference in what the index holds is a failure.
+
+The ``_old_*`` functions are the one-file-at-a-time ingest that the groups replaced, kept
+as the thing to agree with.
 """
 
 from __future__ import annotations
 
+import errno
+import json
+import re
 import shutil
 from pathlib import Path
 from typing import Any
@@ -24,10 +30,118 @@ from testerkit.data.channels.store import ChannelStore
 pytestmark = pytest.mark.filterwarnings("ignore:Channel segment")
 
 
+def _old_ingest_segment(index: ChannelIndex, arrow_file: Path) -> bool:
+    """Read one closed segment into the index (idempotent via the ledger).
+
+    Returns True when the segment is now in the index. A torn / still-open or
+    schema-refused segment is left out of the ledger so a later pass re-reads it.
+    """
+    path_str = str(arrow_file)
+    m = index_module.SEGMENT_STEM_RE.match(arrow_file.stem)
+    if not m:
+        return False
+    try:
+        reader = ipc.open_stream(pa.OSFile(path_str, "rb"))
+        table = reader.read_all()
+    except (pa.ArrowInvalid, OSError) as exc:
+        index_module.warn(
+            f"Channel segment not read, cut off or damaged: {path_str}: {exc}", stacklevel=2
+        )
+        return False
+    try:
+        return _old_index_segment(index, arrow_file, table, m)
+    except index_module._index_epoch.NOT_THE_FILE:
+        raise  # the disk or the index, not this segment: the scan tries again
+    except Exception as exc:  # noqa: BLE001 - one bad segment must not stop the scan
+        index_module.warn(f"Channel segment skipped, {path_str}: {exc}", stacklevel=2)
+        return False
+
+
+def _old_index_segment(
+    index: ChannelIndex, arrow_file: Path, table: pa.Table, m: re.Match[str]
+) -> bool:
+    path_str = str(arrow_file)
+    try:
+        adapter = index_module.dispatch(
+            index_module.SchemaStore.CHANNELS,
+            index_module.stamp_from_arrow_metadata(table.schema.metadata),
+        )
+    except index_module.SchemaVersionRefused as exc:
+        # Surface it (permanent → warn-once; deferrable → debug), then skip
+        # WITHOUT ledgering so a deferrable (newer) segment is re-read next
+        # scan and a newer daemon ingests it (#43).
+        index_module.report_schema_refusal(exc, path_str)
+        return False
+    table = adapter(table)
+    name = m["name"]
+    desc = index.absorb_descriptor(name, table.schema)
+    # The descriptor names the wiring; the file's tag is the fallback. An
+    # existing role-only file ``{name}_{session8}.arrow`` thereby gets the same
+    # tag as new files of that wiring.
+    wiring = desc.stream_key.tag if desc is not None else (m["wiring"] or "")
+    if desc is not None and "received_at" in table.column_names:
+        recv = [t for t in table.column("received_at").to_pylist() if t is not None]
+        if recv:
+            index.bump_last_updated(desc.stream_key, desc.session_id, max(recv))
+    rows = index._segment_rows_to_index(name, table, wiring)
+    _old_insert_index_rows(index, rows, "channel_index", ledger_path=path_str)
+    return True
+
+
+def _old_insert_index_rows(
+    index: ChannelIndex,
+    rows: list[dict[str, Any]],
+    table: str,
+    *,
+    ledger_path: str | None = None,
+) -> None:
+    """Insert index rows under the write lock (single writer).
+
+    ``table`` is ``channel_index`` (durable, segment-scanned) or
+    ``live.channel_live`` (ephemeral overlay). ``ledger_path``, when
+    given, records the source segment in ``_ingested`` in the SAME
+    transaction as the insert, so a crash can't half-record a segment.
+    Column-explicit (not ``SELECT *``), like ``files/catalog.py``'s
+    ``_UPSERT_SQL``, so a table carrying an orphaned column from an older
+    code version still aligns by name instead of a positional
+    column-count ``BinderException``.
+    """
+    if index._index_db is None:
+        return
+    if not rows:
+        # An empty segment still needs its ledger mark so it isn't
+        # re-read on every restart.
+        if ledger_path is not None:
+            with index._index_lock:
+                index._index_db.execute(
+                    "INSERT OR IGNORE INTO _ingested (path, row_count) VALUES (?, 0)",
+                    [ledger_path],
+                )
+        return
+    tbl = pa.Table.from_pylist(rows, schema=index._INDEX_ARROW_SCHEMA)
+    with index._index_lock:
+        # The writer's notify and the catch-up scan can read one segment at once.
+        if ledger_path is not None and index_module._index_epoch.known_paths(
+            index._index_db, "_ingested", [ledger_path]
+        ):
+            return
+        index._index_db.register("_incoming", tbl)
+        index._index_db.execute(
+            f"INSERT INTO {table} ({index._INDEX_COLUMN_NAMES}) "
+            f"SELECT {index._INDEX_COLUMN_NAMES} FROM _incoming"
+        )
+        index._index_db.unregister("_incoming")
+        if ledger_path is not None:
+            index._index_db.execute(
+                "INSERT OR IGNORE INTO _ingested (path, row_count) VALUES (?, ?)",
+                [ledger_path, len(rows)],
+            )
+
+
 def _channel_files(data_dir: Path) -> list[Path]:
     """Real segments of two sessions, with integers that become floats, lists and dicts,
     plus a second copy of one segment (two rows of one sample within a group), a garbage
-    file and a torn one."""
+    file and two torn ones, cut in the header and in the body."""
     for n in range(2):
         store = ChannelStore(data_dir, uuid4(), flush_threshold=2)
         for i in range(6):
@@ -44,6 +158,7 @@ def _channel_files(data_dir: Path) -> list[Path]:
     shutil.copy(copied, day / f"{copied.stem}_900.arrow")
     (day / "bad_00000000.arrow").write_bytes(b"not an arrow file")
     (day / "torn_00000000.arrow").write_bytes(files[0].read_bytes()[:40])
+    (day / "torn_00000001.arrow").write_bytes(files[0].read_bytes()[:-100])
     return sorted(day.glob("*.arrow"))
 
 
@@ -59,15 +174,14 @@ def _not_convertible(folder: Path) -> Path:
     return path
 
 
-def _not_storable(folder: Path, like: Path) -> Path:
-    """A segment that reads and converts, with a value the registry cannot hold."""
+def _rewritten(like: Path, name: str, change: dict[str, Any]) -> Path:
+    """A copy of ``like`` named ``name`` whose descriptor JSON has ``change`` in it."""
     table = ipc.open_stream(pa.OSFile(str(like), "rb")).read_all()
     meta = dict(table.schema.metadata)
-    desc = ChannelDescriptor.model_validate_json(meta[b"testerkit.channel_descriptor"])
-    huge = desc.model_copy(update={"site_index": 2**70})
-    meta[b"testerkit.channel_descriptor"] = huge.model_dump_json().encode()
+    desc = json.loads(meta[b"testerkit.channel_descriptor"])
+    meta[b"testerkit.channel_descriptor"] = json.dumps(desc | change).encode()
     table = table.replace_schema_metadata(meta)
-    path = folder / "huge_00000000.arrow"
+    path = like.parent / name
     with pa.OSFile(str(path), "wb") as sink, ipc.new_stream(sink, table.schema) as writer:
         writer.write_table(table)
     return path
@@ -102,7 +216,7 @@ def _one_at_a_time(channels_dir: Path, files: list[Path]) -> dict[str, Any]:
     index = _open(channels_dir)
     try:
         for f in files:
-            index._ingest_segment(f)
+            _old_ingest_segment(index, f)
         return _contents(index)
     finally:
         index.close()
@@ -121,6 +235,10 @@ def _grouped(channels_dir: Path, files: list[Path], *, notified: int = 0) -> dic
         index.close()
 
 
+def _volts(files: list[Path]) -> Path:
+    return next(f for f in files if f.stem.startswith("volts_"))
+
+
 def _record_groups(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     groups: list[list[str]] = []
     real = ChannelIndex._write_group
@@ -135,7 +253,7 @@ def _record_groups(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
 @pytest.mark.parametrize(
     ("limit", "value"),
-    [(None, 0), ("GROUP_ROWS", 1), ("GROUP_ROWS", 3), ("GROUP_FILES", 2)],
+    [(None, 0), ("_GROUP_BYTES", 1), ("_GROUP_BYTES", 300), ("GROUP_FILES", 2)],
 )
 def test_grouped_ingest_matches_one_at_a_time(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str | None, value: int
@@ -144,11 +262,12 @@ def test_grouped_ingest_matches_one_at_a_time(
     channels_dir = tmp_path / "channels"
     single = _one_at_a_time(channels_dir, files)
     if limit:
-        monkeypatch.setattr(index_module._index_epoch, limit, value)
+        where = index_module if limit == "_GROUP_BYTES" else index_module._index_epoch
+        monkeypatch.setattr(where, limit, value)
     groups = _record_groups(monkeypatch)
     assert _grouped(channels_dir, files) == single
 
-    assert len(single["ledger"]) == len(files) - 2  # all but the bad and the torn file
+    assert len(single["ledger"]) == len(files) - 3  # all but the bad and the torn files
     assert sum(row[1] for row in single["ledger"]) == len(single["rows"])
     assert any("float" in row for row in single["registry"])
     assert [r["value"] for r in single["queries"]["count"]].count(4.5) == 2
@@ -165,7 +284,7 @@ def test_a_segment_the_notify_already_ingested_is_not_ingested_again(tmp_path: P
     files = _channel_files(tmp_path)
     channels_dir = tmp_path / "channels"
     single = _one_at_a_time(channels_dir, files)
-    # The bad and the torn file sort first and are never ledgered.
+    # The first four are the garbage file, which is never ledgered, and three segments.
     assert _grouped(channels_dir, files, notified=4) == single
 
 
@@ -177,10 +296,105 @@ def test_a_damaged_file_in_a_group_is_left_out_alone(tmp_path: Path, damage: str
     bad = (
         _not_convertible(files[0].parent)
         if damage == "not convertible"
-        else _not_storable(files[0].parent, next(f for f in files if f.stem.startswith("volts_")))
+        else _rewritten(_volts(files), "huge_00000000.arrow", {"site_index": 2**70})
     )
     with pytest.warns(UserWarning, match=bad.name):
         assert _grouped(channels_dir, [bad, *files]) == good
+
+
+def test_a_saved_time_without_an_offset_does_not_stop_the_scan(tmp_path: Path) -> None:
+    files = _channel_files(tmp_path)
+    channels_dir = tmp_path / "channels"
+    volts = _volts(files)
+    naive = _rewritten(volts, f"{volts.stem}_950.arrow", {"first_seen_at": "2999-01-01T00:00:00"})
+    files = sorted([*files, naive])
+    old = _one_at_a_time(channels_dir, files)
+    assert _grouped(channels_dir, files) == old
+    assert str(naive) in [row[0] for row in old["ledger"]]
+    assert len(old["ledger"]) == len(files) - 3
+
+
+def test_a_file_that_fails_inside_the_group_write_is_left_out_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = _channel_files(tmp_path)
+    channels_dir = tmp_path / "channels"
+    good = _one_at_a_time(channels_dir, files)
+    volts = _volts(files)
+    bad = _rewritten(volts, f"{volts.stem}_960.arrow", {"unit": "boom"})
+    real = ChannelIndex._list_descriptor
+
+    def refuse(self: ChannelIndex, desc: ChannelDescriptor) -> None:
+        if desc.unit == "boom":
+            raise TypeError("cannot compare")
+        real(self, desc)
+
+    monkeypatch.setattr(ChannelIndex, "_list_descriptor", refuse)
+    with pytest.warns(UserWarning, match=bad.name):
+        assert _grouped(channels_dir, sorted([*files, bad])) == good
+
+
+def test_a_group_of_large_samples_is_cut_by_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ChannelStore(tmp_path, uuid4(), flush_threshold=1)
+    for i in range(6):
+        store.write("wave", [i + 0.5] * 10_000)
+    store.close()
+    files = sorted((tmp_path / "channels").glob("*/*.arrow"))
+    index = _open(tmp_path / "channels")
+    try:
+        segment = index._read_segment(files[0])
+        assert segment is not None
+        size = segment.rows.nbytes
+        assert size > 10_000
+        monkeypatch.setattr(index_module, "_GROUP_BYTES", int(2.5 * size))
+        groups = _record_groups(monkeypatch)
+        index._ingest_segments(files)
+        assert [len(g) for g in groups] == [2, 2, 2]
+    finally:
+        index.close()
+
+
+def test_a_missing_file_is_left_out(tmp_path: Path) -> None:
+    files = _channel_files(tmp_path)
+    channels_dir = tmp_path / "channels"
+    good = _grouped(channels_dir, files)
+    gone = files[0].with_name("gone_00000000.arrow")
+    with pytest.warns(UserWarning, match=gone.name):
+        assert _grouped(channels_dir, [gone, *files]) == good
+
+
+@pytest.mark.parametrize("code", [errno.EACCES, errno.EIO, errno.EMFILE])
+def test_a_file_the_system_cannot_read_ends_the_scan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    files = _channel_files(tmp_path)
+    channels_dir = tmp_path / "channels"
+    good = _one_at_a_time(channels_dir, files)
+    locked = next(f for f in files if f.stem.startswith("trace_"))
+    real = pa.OSFile
+
+    def refuse(path: str, mode: str) -> Any:
+        if path == str(locked):
+            raise OSError(code, "refused")
+        return real(path, mode)
+
+    index = _open(channels_dir)
+    try:
+        assert index._index_db is not None
+        with monkeypatch.context() as patched:
+            patched.setattr(pa, "OSFile", refuse)
+            with pytest.raises(OSError, match="refused"):
+                index._scan_disk()
+        assert index_module._index_epoch.get_scan_watermark(index._index_db) is None
+        before = {row[0] for row in _contents(index)["ledger"]}
+        assert before and str(locked) not in before  # the files before it are indexed
+        index._scan_disk()
+        assert sorted(_contents(index)["ledger"]) == good["ledger"]
+        assert len(_contents(index)["rows"]) == len(good["rows"])
+    finally:
+        index.close()
 
 
 class _FailsAtTheLedger:
@@ -199,7 +413,10 @@ class _FailsAtTheLedger:
         return getattr(self._real, name)
 
 
-@pytest.mark.parametrize("error", [duckdb.Error("database gone"), OSError("disk full")])
+@pytest.mark.parametrize(
+    "error",
+    [duckdb.Error("database gone"), OSError("disk full"), MemoryError(), pa.ArrowMemoryError()],
+)
 def test_a_group_that_fails_after_its_rows_leaves_nothing_and_is_scanned_again(
     tmp_path: Path, error: Exception
 ) -> None:

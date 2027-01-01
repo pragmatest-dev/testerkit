@@ -18,6 +18,7 @@ read filters by a ``session_id`` query parameter, never an instance field.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import threading
@@ -71,11 +72,19 @@ from testerkit.data.schema_versions import (
 
 
 def _is_the_files(exc: Exception) -> bool:
-    """Whether *exc* is about one segment's content, which leaves that segment out. A
-    database or disk error is not: it ends the scan, which is then run again."""
-    if isinstance(exc, duckdb.DataError):  # a value the index cannot convert
-        return True
-    return not isinstance(exc, (duckdb.Error, OSError))
+    """Whether *exc*, raised while a segment already read is converted or written, is about
+    its content, which leaves that segment out. A database, disk or memory error is not: it
+    ends the scan, which is then run again."""
+    if isinstance(exc, duckdb.Error):
+        return isinstance(exc, duckdb.DataError)  # a value the index cannot convert
+    return not isinstance(exc, (OSError, MemoryError))
+
+
+# A catch-up's group of segments is also cut before the rows it holds pass this many bytes:
+# one full segment of 10,000-point waveforms (100 samples of about 200 KB), the most that
+# ingest one file at a time held for such data. Measured on waveform segments, a larger
+# group is not faster. Bytes, not rows: a sample is from a few bytes to megabytes.
+_GROUP_BYTES = 20_000_000
 
 
 @dataclass(frozen=True)
@@ -472,21 +481,28 @@ class ChannelIndex:
     def _ingest_segments(self, files: list[Path]) -> None:
         """Ingest ``files`` in order, in groups, with the result of one at a time."""
         group: list[_Segment] = []
-        rows = 0
+        held = 0
         for arrow_file in files:
-            segment = self._read_segment(arrow_file)
+            try:
+                segment = self._read_segment(arrow_file)
+            except Exception:
+                self._write_segments(group)  # the files before it are indexed
+                raise
             self.build.advance(1)
-            if segment is not None:
-                group.append(segment)
-                rows += segment.rows.num_rows
-            if len(group) >= _index_epoch.GROUP_FILES or rows >= _index_epoch.GROUP_ROWS:
+            if segment is None:
+                continue
+            size = segment.rows.nbytes
+            if len(group) >= _index_epoch.GROUP_FILES or held + size > _GROUP_BYTES:
                 self._write_segments(group)
-                group, rows = [], 0
+                group, held = [], 0
+            group.append(segment)
+            held += size
         self._write_segments(group)
 
     def _read_segment(self, arrow_file: Path) -> _Segment | None:
         """Read and convert one segment, writing nothing. ``None`` for a file that is
-        left out: not a segment, torn / still open, refused, or not convertible."""
+        left out: not a segment, gone, torn / still open, refused, or not convertible.
+        Raises when the system cannot read it (permissions, disk, open files)."""
         m = SEGMENT_STEM_RE.match(arrow_file.stem)
         if not m:
             return None
@@ -495,6 +511,9 @@ class ChannelIndex:
             reader = ipc.open_stream(pa.OSFile(path_str, "rb"))
             table = reader.read_all()
         except (pa.ArrowInvalid, OSError) as exc:
+            # pyarrow's OSError for a cut-off body has no errno; the system's has one.
+            if isinstance(exc, OSError) and exc.errno not in (None, errno.ENOENT):
+                raise
             warn(f"Channel segment not read, cut off or damaged: {path_str}: {exc}", stacklevel=2)
             return None
         try:
@@ -518,7 +537,10 @@ class ChannelIndex:
             newest = None
             if desc is not None and "received_at" in table.column_names:
                 received = table.column("received_at").to_pylist()
-                newest = max((t for t in received if t is not None), default=None)
+                newest = max(
+                    (t.replace(tzinfo=t.tzinfo or UTC) for t in received if t is not None),
+                    default=None,
+                )
             rows = pa.Table.from_pylist(
                 self._segment_rows_to_index(name, table, wiring), schema=self._INDEX_ARROW_SCHEMA
             )
@@ -530,11 +552,13 @@ class ChannelIndex:
         return _Segment(arrow_file, desc, newest, rows)
 
     def _write_segments(self, group: list[_Segment]) -> bool:
-        """Write ``group``; True when all of it is in the index. A value the index cannot
-        convert leaves out its own segment: the group is then written one by one."""
+        """Write ``group``; True when all of it is in the index. A group that fails on a
+        segment's content is written one by one, which leaves that segment out alone."""
         try:
             self._write_group(group)
-        except duckdb.DataError as exc:
+        except Exception as exc:  # noqa: BLE001 - one bad segment must not stop the scan
+            if not _is_the_files(exc):
+                raise
             if len(group) == 1:
                 warn(f"Channel segment skipped, {group[0].path}: {exc}", stacklevel=2)
                 return False
@@ -737,7 +761,13 @@ class ChannelIndex:
     @staticmethod
     def _descriptor_of(schema: pa.Schema) -> ChannelDescriptor | None:
         meta = (schema.metadata or {}).get(b"testerkit.channel_descriptor")
-        return ChannelDescriptor.model_validate_json(meta) if meta else None
+        if not meta:
+            return None
+        desc = ChannelDescriptor.model_validate_json(meta)
+        # A time saved without an offset is UTC, and compares with the others.
+        if desc.first_seen_at.tzinfo is None:
+            desc.first_seen_at = desc.first_seen_at.replace(tzinfo=UTC)
+        return desc
 
     def _absorb(self, desc: ChannelDescriptor) -> None:
         # Registry row is per (stream, session): establish it even when the listing
