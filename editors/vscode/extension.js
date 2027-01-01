@@ -168,6 +168,7 @@ class Project {
     this.stopped = new Set();  // Those of them stopped from here.
     this.ending = null;
     this.whole = new Map();  // By run: how to start its whole sequence, when only some steps were picked.
+    this.pages = new Map();  // The open tabs: page address to tab.
     this.stepRows = [];
     this.lastRuns = '';
     this.chosen = context.workspaceState.get('next', {});
@@ -905,14 +906,22 @@ class Project {
 
   /** One of TesterKit's own pages, in a tab of its own. A click never splits the editor: that halves the width of both. */
   async openPage(title, where) {
-    const panel = vscode.window.createWebviewPanel('testerkit.page', title, vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
-    panel.webview.html = '<body style="font-family:var(--vscode-font-family);padding:2em">Opening…</body>';
+    let panel = this.pages.get(where);
+    if (panel) {
+      panel.reveal();
+    } else {
+      panel = vscode.window.createWebviewPanel('testerkit.page', title, vscode.ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true });
+      panel.webview.html = '<body style="font-family:var(--vscode-font-family);padding:2em">Opening…</body>';
+      this.pages.set(where, panel);
+      panel.onDidDispose(() => this.pages.delete(where));
+    }
     try {
       const port = await this.server();
       // The outside address of the server: WSL, Codespaces and a browser each give their own.
       const outside = await vscode.env.asExternalUri(vscode.Uri.parse(`http://127.0.0.1:${port}/`));
       const url = outside.toString(true).replace(/\/?$/, '/') + where;
       log('page: ' + url);
+      // For a tab that is open already this is the same text and does nothing, unless the server is a new one.
       panel.webview.html = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${outside.scheme}://${outside.authority}; style-src 'unsafe-inline'"></head><body style="padding:0;margin:0;height:100vh;overflow:hidden"><iframe src="${url.replace(/"/g, '&quot;')}" style="border:0;width:100%;height:100%"></iframe></body></html>`;
     } catch (e) {
       panel.dispose();

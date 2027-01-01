@@ -25,7 +25,7 @@ const vscode = {
   DecorationRangeBehavior: {}, TaskRevealKind: {}, TaskPanelKind: {}, ConfigurationTarget: { Workspace: 2, WorkspaceFolder: 3 },
   Uri: { file: (fsPath) => ({ fsPath }), parse: (text) => ({ text }) },
   commands: { registerCommand() {}, async executeCommand(name, ...args) { if (name === 'setContext') state.contexts[args[0]] = args[1]; } },
-  env: { get appName() { return state.app; } },
+  env: { get appName() { return state.app; }, asExternalUri: async (uri) => ({ scheme: 'http', authority: 'outside', toString: () => uri.text }) },
   extensions: { getExtension: (id) => (state.installed.includes(id) ? { id } : undefined), onDidChange() {} },
   McpStdioServerDefinition: class { constructor(label, command, args, env, version) { Object.assign(this, { label, command, args, env, version }); } },
   tasks: {
@@ -35,7 +35,7 @@ const vscode = {
   window: {
     visibleTextEditors: [], terminals: [],
     createOutputChannel: () => ({ appendLine() {}, show() {} }), onDidChangeVisibleTextEditors() {},
-    createWebviewPanel: (type, title, column) => { state.panels.push({ title, column }); return { webview: {}, dispose() {} }; },
+    createWebviewPanel: (type, title, column) => { const closed = new Emitter(); const panel = { title, column, shown: 1, webview: {}, reveal() { panel.shown += 1; }, onDidDispose: closed.event, dispose: () => closed.fire() }; state.panels.push(panel); return panel; },
     createTreeView: () => ({}), createTextEditorDecorationType: () => ({}), createStatusBarItem: () => ({ show() {} }),
     showInputBox: async (options) => { state.shown.push({ kind: 'input', options }); return state.answers.shift(); },
     showErrorMessage: say('error'), showInformationMessage: say('info'), showQuickPick: say('pick'),

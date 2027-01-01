@@ -398,10 +398,24 @@ test('the Step view shows what the paused step is working with', async () => {
   assert.equal(state.contexts['testerkit.paused'], false);
 });
 
-test('a page opens as a tab where the user is, never in a split', async () => {
-  project.server = async () => { throw new Error('no server in a test'); };
+test('a page opens as a tab where the user is, never in a split, and only once', async () => {
+  const tabs = () => state.panels.map((p) => [p.title, p.column, p.shown]);
+  project.server = async () => 8000;
   await project.openPage('Results', 'results');
-  assert.deepEqual(state.panels, [{ title: 'Results', column: -1 }]);
+  assert.deepEqual(tabs(), [['Results', -1, 1]]);
+  await project.openPage('SN-1', 'results/1');
+  await project.openPage('Results', 'results');
+  assert.deepEqual(tabs(), [['Results', -1, 2], ['SN-1', -1, 1]], 'the open tab comes to the front');
+  state.panels[0].dispose();
+  await project.openPage('Results', 'results');
+  assert.deepEqual(tabs().slice(2), [['Results', -1, 1]], 'a closed one opens again');
+});
+
+test('a page that did not open leaves no tab, so the next click tries again', async () => {
+  project.server = async () => { throw new Error('no server'); };
+  await project.openPage('Results', 'results');
+  assert.equal(state.shown.at(-1).text, 'The page did not open: no server');
+  assert.equal(project.pages.size, 0);
 });
 
 test('the Step view reads only what TesterKit answers', () => {
