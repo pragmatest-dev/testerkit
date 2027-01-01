@@ -617,12 +617,18 @@ def test_an_outside_definition_with_a_base_and_an_inline_sequence_are_read(
     )
     assert (sections["sequence"].state, sections["sequence"].problem) == ("inline", None)
 
-    # A run with no commit is listed by its saved files alone.
-    runs.append(_group(row.model_copy(update={"git_commit": None}), station_definition="rig"))
+    # The run's commit resolves, and holds no file of this name.
+    runs.append(_group(row, station_definition="rig"))
     history = _load(project, data, "rig")
     [version] = history.versions
     detail = describe_versions(history, [version.key], project_dir=project)[version.key]
-    assert (detail.problem, version.runs) == (None, 1)
+    assert (history.git, version.source, detail.problem, version.runs) == (
+        "found",
+        "saved",
+        None,
+        1,
+    )
+    assert (version.uncommitted_runs, version.missing_commit) == (0, None)
     assert "instruments.dmm.driver" in [s.setting for s in detail.settings]
 
 

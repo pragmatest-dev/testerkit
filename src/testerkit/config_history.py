@@ -765,7 +765,9 @@ def load_history(kind: SectionKind, name: str, *, project_dir: Path, data_dir: P
     sources: dict[tuple[str, str], SectionSource | None] = {}
     for run in used:
         sha = git.resolved.get(run.commit) if git else None
-        if git and sha:
+        # No commit holds a file saved from outside the project: its saved key is all it has,
+        # and whether it was committed is not known.
+        if git and sha and OUTSIDE_FOLDER not in PurePosixPath(run.section.path).parts:
             text = (sha, _digest(run.files))
             if text not in sources:
                 sources[text] = source_at(run.files, commit_reader(git.top, sha, prefix))
@@ -950,6 +952,10 @@ class _Placing:
             stored = Version(
                 key=digest, source="saved", path=runs[0].section.path, saved_files=runs[0].files
             )
+            if OUTSIDE_FOLDER in PurePosixPath(stored.path or "").parts:
+                # Not a file of the project, so no row of one holds it.
+                left.setdefault((digest, missing), []).extend(runs)
+                continue
             settings = contents.fingerprint(stored)
             # The commit the runs name comes first: the same settings may be at others too.
             sha = git.resolved.get(runs[0].commit) if git else None
