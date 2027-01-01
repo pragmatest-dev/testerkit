@@ -79,9 +79,12 @@ from testerkit.data._duckdb_flight_server import (
     start_flight_server_in_daemon,
 )
 from testerkit.data._event_json import read_event_json
+from testerkit.data._events_prune import event_file_order
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data._run_refusals import (
+    DISK_IS_FULL,
     IN_MOMENT_GAPS,
+    REAL_END_NOT_SAVED,
     UNSAVED_PREFIX,
     FailureKind,
     RefusalReason,
@@ -90,6 +93,7 @@ from testerkit.data._run_refusals import (
     RunFileFailure,
     RunIdentity,
     classify_failure,
+    disk_is_full,
     identity_from_file_name,
     is_cloud_placeholder,
     next_auto_retry,
@@ -101,9 +105,12 @@ from testerkit.data._schema_keys import (
     VECTORS_KEY,
     primary_key_ddl_columns,
 )
+from testerkit.data._sql_helpers import IO_VALUE_TYPE
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.backends._event_accumulator import EventAccumulator
+from testerkit.data.backends._row_helpers import typed_value
 from testerkit.data.backends.parquet import materialize_run_to_parquet, run_file_path
+from testerkit.data.data_dir import events_folder
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
 from testerkit.data.events import (
     KEEPS_RUN_OPEN,
@@ -550,7 +557,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     # _create_views) reconstructs it via JOIN. Same for the step's
     # inputs/outputs — no ``dynamic_attrs`` column; the view derives
     # ``inputs_map``/``outputs_map`` from the ``inputs``/``outputs`` tables.
-    # Full snowflake (0.3.1 phase 6): the swept condition points ('vector'
+    # Full snowflake (0.3.1 phase 6): the swept vectors ('vector'
     # rows) SPLIT OUT into ``vectors_materialized`` — this table now holds ONE
     # row per LOGICAL step (record_type='step', vector_index always NULL at
     # rest), never a vector. PK includes ``vector_outer_index`` because a
@@ -587,9 +594,9 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     for col, sql_type in _STEPS_PERSISTED_COLUMNS:
         conn.execute(f"ALTER TABLE steps_materialized ADD COLUMN IF NOT EXISTS {col} {sql_type}")
 
-    # ── vectors_materialized (swept condition points only) ─────────────
+    # ── vectors_materialized (swept vectors only) ─────────────
     # Full snowflake (0.3.1 phase 6): SPLIT OUT of the old dual-grain
-    # steps table. One row per condition point ('vector' at rest — a sweep
+    # steps table. One row per vector ('vector' at rest — a sweep
     # variant / in-body loop iteration). PK = the enclosing step's key +
     # (vector_index, vector_retry), both always concrete on a vector. NO
     # step-grain data (step_name / step_index) — the ``vectors`` VIEW
@@ -704,24 +711,33 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
         )
     """)
     # Why a file was refused, as data (never parsed back out of ``error``'s wording):
-    # ``older_format`` (with the stamp it carried) or ``unreadable``. NULL on ``ok`` rows.
+    # ``older_format`` (with the stamp it carried) or ``damaged_file``. NULL on ``ok`` rows.
     conn.execute("ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS reason VARCHAR")
     conn.execute("ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS refused_version VARCHAR")
     # Who a refused run is, recorded once at refusal so pages read only the record
     # (Y218 162), and the saved backoff for start-time automatic tries (Y218 160):
     # ``attempts`` automatic tries so far, ``next_retry_at`` NULL when not to be retried
     # automatically. ``reason`` is one of RefusalReason (older_format / newer_format /
-    # unreadable / not_stored).
+    # damaged_file / other).
     for col_def in (
         "run_id VARCHAR",
         "started_at TIMESTAMPTZ",
         "uut_serial_number VARCHAR",
         "project_name VARCHAR",
         "station_name VARCHAR",
+        "station_definition VARCHAR",
+        "station_serial_number VARCHAR",
+        "station_hostname VARCHAR",
         "attempts INTEGER DEFAULT 0",
         "next_retry_at TIMESTAMPTZ",
     ):
         conn.execute(f"ALTER TABLE _ingested ADD COLUMN IF NOT EXISTS {col_def}")
+    # Entries saved under the codes these had before (Y430).
+    for old, new in (
+        ("unreadable", RefusalReason.DAMAGED_FILE),
+        ("not_stored", RefusalReason.OTHER),
+    ):
+        conn.execute("UPDATE _ingested SET reason = ? WHERE reason = ?", [str(new), old])
     # The daemon's FLAT measurement-fact projection — built at ingest by
     # UNNESTing the nested ``measurements`` list off each at-rest step/vector
     # row. The at-rest parquet has NO ``record_type='measurement'`` rows (only
@@ -889,6 +905,7 @@ _RUNS_PERSISTED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("station_timezone", "VARCHAR"),
     ("machine_id", "VARCHAR"),
     ("config_hash", "VARCHAR"),
+    ("run_config_uri", "VARCHAR"),
     ("fixture_definition", "VARCHAR"),
     ("fixture_serial_number", "VARCHAR"),
     ("fixture_manufacturer", "VARCHAR"),
@@ -1116,7 +1133,8 @@ def _identity_of(conn: duckdb.DuckDBPyConnection, path_str: str, stat: _Stamp) -
     if from_file is not None:
         return from_file
     row = conn.execute(
-        "SELECT run_id, started_at, uut_serial_number, project_name, station_name "
+        "SELECT run_id, started_at, uut_serial_number, project_name, station_name, "
+        "station_definition, station_serial_number, station_hostname "
         "FROM _ingested WHERE path = ? AND mtime = ? AND size = ? AND status = 'quarantined' "
         "AND (run_id IS NOT NULL OR uut_serial_number IS NOT NULL OR started_at IS NOT NULL)",
         [path_str, stat.st_mtime, stat.st_size],
@@ -1128,6 +1146,9 @@ def _identity_of(conn: duckdb.DuckDBPyConnection, path_str: str, stat: _Stamp) -
             uut_serial_number=row[2],
             project_name=row[3],
             station_name=row[4],
+            station_definition=row[5],
+            station_serial_number=row[6],
+            station_hostname=row[7],
         )
     return identity_from_file_name(path_str)
 
@@ -1150,7 +1171,7 @@ def _mark_ingested(
     A quarantined file records why (``reason``, one of :class:`RefusalReason`) and which run
     it is (``identity``, read from the file or its name at refusal). An explicit ``reason``
     wins; otherwise a ``refusal`` (the data-format stamp was refused) is ``newer_format`` when
-    deferrable and ``older_format`` when not, and any other quarantine is ``unreadable``.
+    deferrable and ``older_format`` when not, and any other quarantine is ``damaged_file``.
     ``attempts`` / ``next_retry_at`` are the saved backoff for the automatic start-time retry.
     """
     resolved: str | None = None
@@ -1159,7 +1180,7 @@ def _mark_ingested(
         if reason is not None:
             resolved = str(reason)
         elif refusal is None:
-            resolved = str(RefusalReason.UNREADABLE)
+            resolved = str(RefusalReason.DAMAGED_FILE)
         elif refusal.deferrable:
             resolved = str(RefusalReason.NEWER_FORMAT)
         else:
@@ -1169,15 +1190,19 @@ def _mark_ingested(
         "INSERT INTO _ingested "
         "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempted_at, "
         "run_id, started_at, uut_serial_number, project_name, station_name, "
+        "station_definition, station_serial_number, station_hostname, "
         "attempts, next_retry_at) "
-        "VALUES (?, ?, ?, 0, ?, ?, ?, ?, now(), ?, ?, ?, ?, ?, ?, ?) "
+        "VALUES (?, ?, ?, 0, ?, ?, ?, ?, now(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (path) DO UPDATE SET "
         "mtime=excluded.mtime, size=excluded.size, row_count=excluded.row_count, "
         "status=excluded.status, error=excluded.error, reason=excluded.reason, "
         "refused_version=excluded.refused_version, last_attempted_at=now(), "
         "run_id=excluded.run_id, started_at=excluded.started_at, "
         "uut_serial_number=excluded.uut_serial_number, project_name=excluded.project_name, "
-        "station_name=excluded.station_name, attempts=excluded.attempts, "
+        "station_name=excluded.station_name, "
+        "station_definition=excluded.station_definition, "
+        "station_serial_number=excluded.station_serial_number, "
+        "station_hostname=excluded.station_hostname, attempts=excluded.attempts, "
         "next_retry_at=excluded.next_retry_at",
         [
             path_str,
@@ -1192,6 +1217,9 @@ def _mark_ingested(
             ident.uut_serial_number,
             ident.project_name,
             ident.station_name,
+            ident.station_definition,
+            ident.station_serial_number,
+            ident.station_hostname,
             attempts,
             next_retry_at,
         ],
@@ -1211,9 +1239,10 @@ def _mark_ingested_ok(
         "INSERT INTO _ingested "
         "(path, mtime, size, row_count, status, error, reason, refused_version, last_attempted_at, "
         "run_id, started_at, uut_serial_number, project_name, station_name, "
+        "station_definition, station_serial_number, station_hostname, "
         "attempts, next_retry_at) "
         "SELECT path, mtime, size, 0, 'ok', NULL, NULL, NULL, now(), "
-        "NULL, NULL, NULL, NULL, NULL, 0, NULL "
+        "NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL "
         "FROM (SELECT unnest(?::VARCHAR[]) AS path, unnest(?::DOUBLE[]) AS mtime, "
         "unnest(?::BIGINT[]) AS size) "
         "ON CONFLICT (path) DO UPDATE SET "
@@ -1222,7 +1251,10 @@ def _mark_ingested_ok(
         "refused_version=excluded.refused_version, last_attempted_at=now(), "
         "run_id=excluded.run_id, started_at=excluded.started_at, "
         "uut_serial_number=excluded.uut_serial_number, project_name=excluded.project_name, "
-        "station_name=excluded.station_name, attempts=excluded.attempts, "
+        "station_name=excluded.station_name, "
+        "station_definition=excluded.station_definition, "
+        "station_serial_number=excluded.station_serial_number, "
+        "station_hostname=excluded.station_hostname, attempts=excluded.attempts, "
         "next_retry_at=excluded.next_retry_at",
         [
             [e[0] for e in entries],
@@ -1410,7 +1442,7 @@ def _retry_refused_duplicates(conn: duckdb.DuckDBPyConnection, run_ids: list[str
             for r in conn.execute(
                 "SELECT path FROM _ingested WHERE status = 'quarantined' AND reason = ? "
                 f"AND run_id IN ({marks}) ORDER BY path",
-                [str(RefusalReason.NOT_STORED), *part],
+                [str(RefusalReason.OTHER), *part],
             ).fetchall()
         ]
         for path_str in paths:
@@ -1474,7 +1506,7 @@ def _io_insert(
 # The INFLIGHT side passes its own ``inputs_map`` / ``outputs_map`` through, so
 # a LIVE run's inputs/outputs render before its parquet exists (the finalized
 # join yields nothing until ingest; StepsQuery COALESCEs the two).
-_EMPTY_MAP = "MAP([]::VARCHAR[], []::VARCHAR[])"
+_EMPTY_MAP = f"MAP([]::VARCHAR[], []::{IO_VALUE_TYPE}[])"
 
 
 # Nested measurement-struct field → flat fact column for the measurement
@@ -1702,7 +1734,10 @@ def _bulk_insert_runs(
     # it from here onto measurement rows as ``run_outcome``.
     conn.execute(f"""
         INSERT INTO runs_materialized BY NAME
-        SELECT * REPLACE ({_done_when_ended_sql("outcome", "ended_at")} AS outcome)
+        SELECT * REPLACE (
+            {_done_when_ended_sql("outcome", "ended_at")} AS outcome,
+            NULLIF(station_definition, '') AS station_definition
+        )
         FROM ({runs_projection_with_config_select(source)})
         WHERE true
         ON CONFLICT (run_id) DO UPDATE SET
@@ -1725,6 +1760,7 @@ def _bulk_insert_runs(
             station_timezone = excluded.station_timezone,
             machine_id = excluded.machine_id,
             config_hash = excluded.config_hash,
+            run_config_uri = excluded.run_config_uri,
             fixture_definition = excluded.fixture_definition,
             fixture_serial_number = excluded.fixture_serial_number,
             fixture_manufacturer = excluded.fixture_manufacturer,
@@ -1818,7 +1854,7 @@ def _bulk_insert_steps(
         reasoning as `measurement_projection.steps_projection_select` — kept
         in lockstep with that shared-projection SQL so the two stay parity-
         tested rather than silently diverging).
-      * ``vectors_materialized`` — one row per condition point, drawn ONLY from
+      * ``vectors_materialized`` — one row per vector, drawn ONLY from
         ``record_type='vector'`` rows, each carrying its own timing / outcome.
 
     No run identity, no step-grain data on vectors, no ``dynamic_attrs`` (star
@@ -2110,7 +2146,7 @@ def _retry_not_added_runs(conn: duckdb.DuckDBPyConnection, lock: threading.Lock)
         due = conn.execute(
             "SELECT path, attempts FROM _ingested WHERE status = 'quarantined' "
             "AND reason = ? AND next_retry_at IS NOT NULL AND next_retry_at <= ?",
-            [str(RefusalReason.NOT_STORED), datetime.now(UTC)],
+            [str(RefusalReason.OTHER), datetime.now(UTC)],
         ).fetchall()
     for path_str, attempts in due:
         if is_cloud_placeholder(path_str):
@@ -2235,7 +2271,7 @@ def _put_run_files(
     for row in rows:
         fpath = str(row.get("file_path", ""))
         if fpath.startswith(UNSAVED_PREFIX):
-            if _events_daemon_alive(saver._runs_dir.parent / "events"):
+            if _events_daemon_alive(events_folder(saver._runs_dir.parent)):
                 try_attach()
             saver.save(fpath.removeprefix(UNSAVED_PREFIX))
     with write_lock:
@@ -2425,6 +2461,10 @@ class RunSaver:
         lines = str(exc).strip().splitlines()
         cause = f"{type(exc).__name__}: {lines[0]}" if lines else type(exc).__name__
         cause = "".join(f"{where}: " for where in getattr(exc, "__notes__", [])) + cause
+        if disk_is_full(exc):
+            cause = f"{DISK_IS_FULL}: {cause}"
+        if self._indexed(run_id) is not None:  # listed as aborted: only its end is missing
+            cause = f"{REAL_END_NOT_SAVED}: {cause}"
         logger.warning("Run %s could not be saved: %s", run_id, cause)
         started = acc._run_started
         identity = RunIdentity(run_id=run_id)
@@ -2434,7 +2474,10 @@ class RunSaver:
                 started_at=started.occurred_at,
                 uut_serial_number=started.uut_serial_number,
                 project_name=started.project_name,
-                station_name=started.station_name or started.station_hostname,
+                station_name=started.station_name,
+                station_definition=started.station_definition,
+                station_serial_number=started.station_serial_number,
+                station_hostname=started.station_hostname,
             )
         self._pool.hide(run_id)
         if self._list_unsaved(run_id, cause, identity):
@@ -2606,7 +2649,11 @@ class RunSaver:
         # could not be added: that file is added, not written a second time.
         if not (parquet_path is not None and parquet_path.exists() and self._was_given_up(run_id)):
             parquet_path = materialize_run_to_parquet(
-                acc, self._runs_dir, outcome=outcome, run_ended_at=acc.run_ended_at
+                acc,
+                self._runs_dir.parent,
+                outcome=outcome,
+                run_ended_at=acc.run_ended_at,
+                runs_dir=self._runs_dir,
             )
         if parquet_path is None:
             # Nothing to write (no RunStarted seen, or empty run). Mark it
@@ -2722,7 +2769,7 @@ class AwaitingIngest:
         if outcome is IngestOutcome.ADDED:
             self._announce(acc, run_id, path)
         else:
-            logger.warning("Run %s was not added to the index: %s", run_id, outcome)
+            logger.warning("Run %s could not be listed: %s", run_id, outcome)
             self._mark_failed(acc, run_id)
 
     def has(self, run_id: str) -> bool:
@@ -2928,7 +2975,7 @@ def _mark_duplicate(
 ) -> None:
     """Record a duplicate run id as "not added". It is tried again when the stored copy goes."""
     logger.warning("Not adding %s: %s", path_str, message)
-    _mark_ingested(conn, path_str, stat, "quarantined", message, reason=RefusalReason.NOT_STORED)
+    _mark_ingested(conn, path_str, stat, "quarantined", message, reason=RefusalReason.OTHER)
 
 
 def _index_unified_parquet(conn: duckdb.DuckDBPyConnection, fkey: str) -> None:
@@ -2980,7 +3027,7 @@ def _handle_ingest_failure(
     attempt when ``retries`` is given — about 10 over a minute — and recorded only when the
     last one fails. A vanished file is re-checked once, then not recorded (and any old
     refusal for it is cleared). Anything else is recorded now with the real cause: damaged
-    contents as ``unreadable``, the rest as ``not_stored``. Must run outside the run's
+    contents as ``damaged_file``, the rest as ``other``. Must run outside the run's
     transaction (after its rollback). ``attempt`` = in-the-moment tries made so far;
     ``attempts`` = automatic start-time tries so far. Raises ``exc`` when the database
     itself has died (:func:`database_is_dead`).
@@ -3237,9 +3284,9 @@ def _create_inflight_tables(conn: duckdb.DuckDBPyConnection) -> None:
         ("inflight_steps", EMPTY_INFLIGHT_STEPS),
         ("inflight_measurements", EMPTY_INFLIGHT_MEASUREMENTS),
     ):
-        conn.from_arrow(_maps_as_text(empty)).create(f"overlay.{name}_rows")
+        conn.from_arrow(empty).create(f"overlay.{name}_rows")
         maps = ", ".join(
-            f"""from_json({col}, '"MAP(VARCHAR, VARCHAR)"') AS {col}""" for col in _IO_MAPS
+            f"""from_json({col}, '"MAP(VARCHAR, {IO_VALUE_TYPE})"') AS {col}""" for col in _IO_MAPS
         )
         conn.execute(
             f"CREATE VIEW overlay.{name} AS SELECT * REPLACE ({maps}) FROM overlay.{name}_rows"
@@ -3249,16 +3296,22 @@ def _create_inflight_tables(conn: duckdb.DuckDBPyConnection) -> None:
 _IO_MAPS = ("inputs_map", "outputs_map")
 
 
-def _maps_as_text(table: pa.Table) -> pa.Table:
-    """``table`` with its inputs and outputs maps as JSON text, the form the live tables hold."""
-    for col in _IO_MAPS:
-        text = [
-            None if pairs is None else json.dumps(dict(pairs)) for pairs in table[col].to_pylist()
-        ]
-        table = table.set_column(
-            table.schema.get_field_index(col), col, pa.array(text, pa.string())
-        )
-    return table
+def _map_as_text(values: dict[str, Any]) -> str:
+    """Name to the value's type and the one field that holds it, as the run file has them."""
+    typed: dict[str, dict[str, Any]] = {}
+    for name, value in values.items():
+        value_type, field, stored = typed_value(value)
+        typed[name] = {"value_type": value_type, field: stored}
+    # ``default=str``: a date and time is written as text, which the view casts back.
+    return json.dumps(typed, default=str)
+
+
+def _maps_as_text(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``rows`` with their inputs and outputs maps as JSON text, the form the live tables hold."""
+    return [
+        {**row, **{c: _map_as_text(row[c]) for c in _IO_MAPS if row.get(c) is not None}}
+        for row in rows
+    ]
 
 
 def insert_live_rows(
@@ -3277,7 +3330,7 @@ def insert_live_rows(
         (measurements, INFLIGHT_MEASUREMENTS_SCHEMA, "overlay.inflight_measurements_rows"),
     ):
         if rows:
-            table = _maps_as_text(pa.Table.from_pylist(rows, schema=schema))
+            table = pa.Table.from_pylist(_maps_as_text(rows), schema=schema)
             cur.from_arrow(table).insert_into(name)
 
 
@@ -3542,7 +3595,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
             station_definition, station_name, station_hostname,
             station_serial_number, station_manufacturer, station_model,
             station_utc_offset_minutes, station_timezone,
-            machine_id, config_hash, station_location,
+            machine_id, config_hash, run_config_uri, station_location,
             fixture_definition, fixture_serial_number, fixture_manufacturer, fixture_model,
             TRY_CAST(outcome AS outcome_kind) AS outcome, message,
             started_at, ended_at,
@@ -3560,7 +3613,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
     #                   ``steps_materialized``. Aggregators (yield, pareto,
     #                   dashboards) and the flat step list read this; a
     #                   swept step is ONE row.
-    #   * ``vectors`` — one row per condition point (vector_index 0..N). Over
+    #   * ``vectors`` — one row per vector (vector_index 0..N). Over
     #                   ``vectors_materialized`` (X_materialized naming rule,
     #                   see module docstring — suffix stripped for the public
     #                   view name); JOINs ``steps_materialized`` for the
@@ -3965,7 +4018,7 @@ def daemon_run(runs_dir: Path) -> None:
     # ── Events-daemon attach loop ────────────────────────────────────
     def _attach_loop() -> None:
         """Poll for a live events daemon; subscribe on first sight."""
-        events_dir = runs_dir.parent / "events"
+        events_dir = events_folder(runs_dir.parent)
         while not stop_event.is_set():
             if _events_daemon_alive(events_dir):
                 if _try_attach():
@@ -4021,7 +4074,7 @@ def daemon_run(runs_dir: Path) -> None:
             if es is None:
                 continue  # not yet attached; nothing to emit through
             try:
-                _sweep_once(es, pool, runs_dir.parent / "events", orphan_timeout)
+                _sweep_once(es, pool, events_folder(runs_dir.parent), orphan_timeout)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("Orphan sweep failed: %s", exc)
 
@@ -4133,7 +4186,7 @@ def daemon_run(runs_dir: Path) -> None:
         busy=lambda: (
             len(retries) > 0
             or len(awaiting) > 0
-            or (saver.waiting > 0 and _events_daemon_alive(runs_dir.parent / "events"))
+            or (saver.waiting > 0 and _events_daemon_alive(events_folder(runs_dir.parent)))
         )
     )
 
@@ -4182,7 +4235,7 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
     """Emit ``RunEnded(outcome="aborted")`` for each open run whose producer is gone.
 
     "Open" is this daemon's view, which lags the event log, so a run is only ended here once
-    the events daemon has read the producer's own event files and they hold no end for it
+    the events daemon has read its session's event files and they hold no end for it
     (:func:`_files_read_without_end`). Otherwise the run's own end is still on its way.
     """
     if not es.caught_up():
@@ -4201,7 +4254,6 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
                 es,
                 events_dir,
                 session_id=started.session_id,
-                pid=started.pid or run.pid,  # names the files, alive or not
                 run_id=run.run_id,
             ):
                 continue
@@ -4221,22 +4273,15 @@ def _sweep_once(es: Any, pool: AccumulatorPool, events_dir: Path, orphan_timeout
             logger.warning("Failed to emit synthetic RunEnded for %s: %s", run.run_id, exc)
 
 
-def _files_read_without_end(
-    es: Any, events_dir: Path, *, session_id: UUID, pid: int | None, run_id: str
-) -> bool:
-    """Whether the events daemon has read the producer's own event files to their end and
-    they hold no end for *run_id*.
+def _files_read_without_end(es: Any, events_dir: Path, *, session_id: UUID, run_id: str) -> bool:
+    """Whether the events daemon has read the session's event files to their end and they
+    hold no end for *run_id*.
 
-    The files are ``{date}/{session_id}-{pid}.arrow`` and their rotated segments. A torn
-    tail reads up to its last complete batch. Reading them in the daemon also delivers any
-    row its index never got, the run's own end included.
+    The files are ``{date}/{session_id}-*.arrow``, every writer's, the dead producer's among
+    them. A torn tail reads up to its last complete batch. Reading them in the daemon also
+    delivers any row its index never got, the run's own end included.
     """
-    stem = f"{session_id}-{pid}"
-    paths = sorted(
-        path
-        for pattern in (f"*/{stem}.arrow", f"*/{stem}_*.arrow")
-        for path in events_dir.glob(pattern)
-    )
+    paths = sorted(events_dir.glob(f"*/{session_id}-*.arrow"), key=event_file_order)
     if not paths:
         return True  # nothing on this machine to read
     if not es.ingest_files(paths):

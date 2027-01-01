@@ -663,7 +663,7 @@ class TestStopsThatMustNotBeLost:
                     pass
 
     def test_the_output_a_site_wrote_before_it_ended_is_still_shown(self) -> None:
-        runner = SiteRunner([ResolvedSite(site_index=0)], {0: UUT(serial="A")})
+        runner = SiteRunner([ResolvedSite(site_index=0)], {0: UUT(uut_serial_number="A")})
         # a child of the site keeps the pipe open after the site is gone
         script = (
             "import subprocess, sys;"
@@ -699,7 +699,7 @@ class TestStopsThatMustNotBeLost:
         started: list[object] = []
         real_popen = subprocess.Popen
         sites = [ResolvedSite(site_index=i) for i in range(3)]
-        runner = SiteRunner(sites, {i: UUT(serial=f"S{i}") for i in range(3)})
+        runner = SiteRunner(sites, {i: UUT(uut_serial_number=f"S{i}") for i in range(3)})
 
         def popen(*args, **kwargs):
             proc = real_popen(*args, **kwargs)
@@ -1528,7 +1528,7 @@ class TestTheOrchestratorForwardsBeforeItPrints:
             up.release()
 
         runner = SiteRunner(
-            [ResolvedSite(site_index=0)], {0: UUT(serial="A")}, child_grace_seconds=3
+            [ResolvedSite(site_index=0)], {0: UUT(uut_serial_number="A")}, child_grace_seconds=3
         )
         with pytest.raises(KeyboardInterrupt):
             runner.run(
@@ -1626,7 +1626,7 @@ os._exit(0)
 """
         said = threading.Semaphore(0)  # up, then each stop it got: the next one waits for that
         _signal_self_when(said, signal.SIGTERM, times=3)
-        runner = SiteRunner([ResolvedSite(site_index=0)], {0: UUT(serial="A")})
+        runner = SiteRunner([ResolvedSite(site_index=0)], {0: UUT(uut_serial_number="A")})
         with pytest.raises(KeyboardInterrupt):
             runner.run(
                 [sys.executable, "-c", script],
@@ -1636,7 +1636,7 @@ os._exit(0)
         assert seen.read_text() == "xxx"
 
     def test_a_stop_that_comes_while_one_is_forwarded_is_forwarded_too(self, monkeypatch) -> None:
-        runner = SiteRunner([ResolvedSite(site_index=0)], {0: UUT(serial="A")})
+        runner = SiteRunner([ResolvedSite(site_index=0)], {0: UUT(uut_serial_number="A")})
         done = threading.Event()
         site = threading.Thread(target=done.wait, args=(10,), daemon=True)
         forwarded: list[int] = []
@@ -1677,7 +1677,7 @@ class TestPausedOutput:
 
         _signal_self_when(up, signal.SIGQUIT)
         runner = SiteRunner(
-            [ResolvedSite(site_index=0)], {0: UUT(serial="A")}, child_grace_seconds=3
+            [ResolvedSite(site_index=0)], {0: UUT(uut_serial_number="A")}, child_grace_seconds=3
         )
         try:
             with pytest.raises(KeyboardInterrupt):

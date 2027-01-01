@@ -59,14 +59,14 @@ def realistic_test_run() -> TestRun:
       - UUT with all fields, instrument_records
     """
     return TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 3, 4, 10, 5, 0, tzinfo=UTC),
         uut=UUT(
-            serial="UUT-001",
-            part_number="PN-200",
-            revision="B",
-            lot_number="LOT-42",
+            uut_serial_number="UUT-001",
+            uut_part_number="PN-200",
+            uut_revision="B",
+            uut_lot_number="LOT-42",
         ),
         station_definition="station_alpha",
         station_name="Alpha Bench",
@@ -128,8 +128,8 @@ def realistic_test_run() -> TestRun:
                     TestVector(
                         index=0,
                         retry=0,
-                        params={"vin": 5.0, "load": 100.0},
-                        observations={"temp_ambient": 24.8},
+                        inputs={"vin": 5.0, "load": 100.0},
+                        outputs={"temp_ambient": 24.8},
                         outcome=Outcome.PASSED,
                         started_at=datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC),
                         ended_at=datetime(2026, 3, 4, 10, 0, 30, tzinfo=UTC),
@@ -179,8 +179,8 @@ def realistic_test_run() -> TestRun:
                     TestVector(
                         index=1,
                         retry=0,
-                        params={"vin": 12.0, "load": 200.0},
-                        observations={"temp_ambient": 25.1},
+                        inputs={"vin": 12.0, "load": 200.0},
+                        outputs={"temp_ambient": 25.1},
                         outcome=Outcome.PASSED,
                         started_at=datetime(2026, 3, 4, 10, 0, 30, tzinfo=UTC),
                         ended_at=datetime(2026, 3, 4, 10, 1, 0, tzinfo=UTC),
@@ -218,7 +218,7 @@ def realistic_test_run() -> TestRun:
                     TestVector(
                         index=0,
                         retry=0,
-                        params={"vin": 5.0},
+                        inputs={"vin": 5.0},
                         outcome=Outcome.FAILED,
                         started_at=datetime(2026, 3, 4, 10, 1, 0, tzinfo=UTC),
                         ended_at=datetime(2026, 3, 4, 10, 2, 0, tzinfo=UTC),
@@ -313,7 +313,7 @@ def _replay_events(
     )
 
     session_id = test_run.session_id
-    run_id = test_run.id
+    run_id = test_run.run_id
 
     # RunStarted
     subscriber.on_event(
@@ -324,10 +324,10 @@ def _replay_events(
             station_definition=test_run.station_definition,
             station_name=test_run.station_name,
             station_location=test_run.station_location,
-            uut_serial_number=test_run.uut.serial,
-            uut_part_number=test_run.uut.part_number,
-            uut_revision=test_run.uut.revision,
-            uut_lot_number=test_run.uut.lot_number,
+            uut_serial_number=test_run.uut.uut_serial_number,
+            uut_part_number=test_run.uut.uut_part_number,
+            uut_revision=test_run.uut.uut_revision,
+            uut_lot_number=test_run.uut.uut_lot_number,
             part_definition=test_run.part_definition,
             part_name=test_run.part_name,
             part_revision=test_run.part_revision,
@@ -382,8 +382,8 @@ def _replay_events(
                         instrument_role=meas.instrument_role,
                         instrument_channel=meas.instrument_channel,
                         fixture_connection=meas.fixture_connection,
-                        inputs=vector.params,
-                        outputs=vector.observations,
+                        inputs=vector.inputs,
+                        outputs=vector.outputs,
                     )
                 )
 

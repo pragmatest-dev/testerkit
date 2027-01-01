@@ -52,8 +52,8 @@ def _rail(value: float, *, load: float, index: int, retry: int = 0) -> _Meas:
 
 def _ppk(part: str, **kwargs) -> dict[tuple[str, str | None], PpkRow]:
     with MeasurementsQuery() as q:
-        rows = q.ppk(part=part, phase="all", **kwargs)
-    return {(r.station, r.conditions): r for r in rows}
+        rows = q.ppk(uut_part_number=part, test_phase="all", **kwargs)
+    return {(r.station_hostname, r.conditions): r for r in rows}
 
 
 def _numbers(row: PpkRow) -> tuple[int, int, float | None, float | None]:
@@ -120,7 +120,7 @@ def test_a_retry_and_a_filter_never_make_a_later_reading_the_first() -> None:
     assert {key: (row.n, row.mean) for key, row in first.items()} == {
         ("bench-a", "load=0"): (1, 3.31)
     }
-    assert _ppk(part, min_samples=1, station="bench-b") == {}
+    assert _ppk(part, min_samples=1, station_hostname="bench-b") == {}
     assert _ppk(part, min_samples=1, since="2026-04-07") == {}
     last = _ppk(part, min_samples=1, readings="last")
     assert {key: (row.n, row.mean) for key, row in last.items()} == {

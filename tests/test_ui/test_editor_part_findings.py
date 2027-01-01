@@ -128,7 +128,9 @@ class _Query:
     def __exit__(self, *_args: object) -> None:
         return None
 
-    def measurement_identities(self, *, part: str) -> list[MeasurementCombinationsCatalogRow]:
+    def measurement_identities(
+        self, *, uut_part_number: str
+    ) -> list[MeasurementCombinationsCatalogRow]:
         return [
             MeasurementCombinationsCatalogRow(
                 step_path="a", measurement_name="v", characteristic="rail"
@@ -570,3 +572,19 @@ async def test_undo_names_the_other_file_and_a_new_part_number_is_read(
         await user.should_see("+ Add a spec", retries=50)
         _click(user, "", label="Undo")
         await user.should_see("Took back a change to parts/board.yaml", retries=50)
+
+
+@pytest.mark.parametrize(
+    ("unit", "header"),
+    [
+        ("%/V", "Min (%/V)\tMax (%/V)"),
+        ("%/V", "Min %/V\tMax [%/V]"),
+        ("ppm/degC", "Min (ppm/°C)\tMax (ppm/°C, 25°C)"),
+    ],
+)
+def test_a_heading_takes_a_unit_with_a_slash_as_one(tmp_path: Path, unit: str, header: str) -> None:
+    ws = _board(tmp_path, _THREE.replace("unit: V", f"unit: '{unit}'"))
+
+    _editor(ws).paste("rail", 0, f"{header}\n3\t4")
+
+    assert _rows(ws)["rail", 0]

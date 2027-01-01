@@ -42,7 +42,8 @@ class IndexStatus(NamedTuple):
 
     ``files_looked`` counts every step of the present attempt over a file or folder, so that a
     slow one shows that it goes on; ``files_found`` counts each file once, as it is listed.
-    ``error`` is what the service last met.
+    ``error`` is what the service last met. ``unreadable`` names the files the system did not
+    let it read, which it goes past and tries again; it stays when the index is built.
     """
 
     built: bool
@@ -51,6 +52,16 @@ class IndexStatus(NamedTuple):
     files_looked: int = 0
     error: str = ""
     files_found: int = 0
+    unreadable: str = ""
+
+    def unreadable_advice(self) -> str:
+        """What to tell about the files in ``unreadable``; empty without any."""
+        if not self.unreadable:
+            return ""
+        return (
+            f" The system cannot read {self.unreadable}. Fix what stops it, such as the file's "
+            "permissions, and the file is read."
+        )
 
     def counts(self) -> str:
         if self.files_total is None:
@@ -73,10 +84,13 @@ class IndexNotReadyError(RuntimeError):
         self.files_read = status.files_read
         self.files_total = status.files_total
         met = f" The service met this error: {status.error}." if status.error else ""
-        super().__init__(
-            f"The {store} index is not ready: {status.counts()}.{met} The data is not affected. "
-            f"Try again later; if the count does not move, run `testerkit service stop {store}`: "
+        advice = status.unreadable_advice() or (
+            f" Try again later; if the count does not move, run `testerkit service stop {store}`: "
             "the service starts again by itself and goes on building."
+        )
+        super().__init__(
+            f"The {store} index is not ready: {status.counts()}.{met} The data is not affected."
+            f"{advice}"
         )
 
 
@@ -130,6 +144,11 @@ class IndexBuild:
     def failed(self, cause: str) -> None:
         with self._lock:
             self._status = self._status._replace(error=cause)
+
+    def cannot_read(self, files: str) -> None:
+        """The files the system did not let a scan read; empty when it read them all."""
+        with self._lock:
+            self._status = self._status._replace(unreadable=files)
 
     def listed(self, *, total: int, already_read: int = 0) -> None:
         """The build has listed its files. Ignored once built: later scans only catch up."""

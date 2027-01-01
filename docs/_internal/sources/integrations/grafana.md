@@ -5,18 +5,14 @@ Code:
 - src/testerkit/grafana/server.py
 - src/testerkit/grafana/bootstrap.py
 - src/testerkit/grafana/dashboards
-Decisions: none recorded; point 18 (no hand-written queries)
+Decisions: Y408, Y420; point 18 (no hand-written queries)
 Claims:
-- keeps the data source: grafana/cli.py, _create_or_find_datasource
+- a data source with another address is updated: grafana/cli.py, _create_or_find_datasource
 - replaces the dashboards: grafana/cli.py, _import_dashboards
-- share of all runs: grafana/dashboards/yield_overview.json, First-Pass Yield Over Time
+- pass rate and first-pass yield: grafana/dashboards/yield_overview.json; tests/test_grafana_dashboards.py
 - file setup: grafana/bootstrap.py, render_provisioning, copy_dashboards
-Runs (one project, simulated instruments):
-- serve and setup against Grafana 12.4.1, with user and password: the output on the page (address changed)
-- every dashboard opened in a browser: panels had data with All
-- Yield Overview with a phase or a station, Event Log with an event type, Asset Utilization with an instrument: query error, No data
-- Failure Pareto with a phase: data
-- setup again with another port: Found existing datasource
-- serve without python-dateutil: ModuleNotFoundError
-- export, setup --grafana-home on an empty folder
-- not run: a token
+Runs (five runs with a retest and an error, Grafana 12.4.1 in Docker):
+- setup with one port, then with another: Updated datasource, address changed
+- every dashboard opened in a browser: no query error
+- Yield Overview with All, one phase, and two phases with a part and a station
+- not run: a token, export, setup --grafana-home

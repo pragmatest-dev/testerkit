@@ -39,10 +39,10 @@ from tests.test_runs_query.test_runs_query import _wait_for_ingest, _write_in_fl
 def _make_run(*, run_id, step_specs):
     """Build a TestRun with one TestStep per ``step_specs`` entry."""
     return TestRun(
-        id=run_id,
+        run_id=run_id,
         started_at=datetime(2026, 5, 2, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 5, 2, 12, 1, 0, tzinfo=UTC),
-        uut=UUT(serial="SN-001"),
+        uut=UUT(uut_serial_number="SN-001"),
         outcome=Outcome.PASSED,
         steps=[
             TestStep(

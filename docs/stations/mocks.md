@@ -118,7 +118,24 @@ ERROR: phase 'production': the run does not start:
 
 `mock: true` on a role the run uses and `mocks` on a step are refused in the same way. A mocked role that a test asks for only while it runs, with TesterKit's fixture `instrument`, as in `instrument("dmm")`, stops the run at that step. A `Mock` that your own code makes without asking `mock_instruments` isn't noticed.
 
-Each run saves which instruments were mocked.
+## Which instruments were mocks
+
+Each run saves which instruments were mocks. `testerkit show`, the [run page](../operator-ui/run-page.md) and the HTML and PDF report name the mocks that the run used, each site's own. The report's table of instruments also says **(mock)** beside each one. A mock instrument that the station declares and the run never connected is not named.
+
+When the run also used real instruments, `(mock: dmm)` follows each measurement that is known to come from that mock: one saved with its [connection](../fixtures/connections.md#pins-in-results). A measurement without a connection has no such note, so read the list for the run. When every instrument the run used is a mock, the list alone says so.
+
+A role that the run used both as a mock and as the real instrument, such as through `testerkit.connect()`, is named as a mock for the whole run, and so are all its measurements.
+
+The list is there while the run goes on too, and for a run that was killed. Runs saved by 0.7 show it too.
+
+Before a test runs, only what your files declare is known. `pytest` then says so in these lines, also with `-q`:
+
+```text
+testerkit: mock instruments on this station: dmm
+testerkit: mocked methods in these tests: psu (measure_current)
+```
+
+The second line names the methods that `mocks` on a step, or the marker, replace in an instrument of the station. **`testerkit show`, the run's page and the report don't name these replaced methods.**
 
 ## Related pages
 

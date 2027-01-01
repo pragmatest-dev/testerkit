@@ -20,7 +20,7 @@ A channel that the instrument's definition calls `1` is drawn as CH1. The fixtur
 - Choose a **Part** and a **Station**, or click **Load Fixture** to start from an existing fixture.
 - Click a pin, then a terminal of a channel, such as HI or LO, to wire them. Any pin can go to any terminal, so check the result yourself.
 - Click a line, then **Delete Connection**, to remove it.
-- Click **Auto-Match** to fill in connections for the pins that have none, or **Clear All** to remove every connection.
+- Click **Clear All** to remove every connection.
 - Click **Add Instrument** to try an instrument the station doesn't have. The station file isn't changed.
 
 To keep the wiring, copy it from **YAML Preview** into a file in `fixtures/`, and [check the fixture](../fixtures/wire-a-fixture.md) before you connect a unit.

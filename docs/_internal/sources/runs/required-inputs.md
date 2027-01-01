@@ -17,6 +17,7 @@ Code:
 - src/testerkit/ui/shared/dialogs.py
 Decisions: Y33, Y180, Y181, Y202, Y223, Y236
 Claims:
+- "`image:` adds a picture": src/testerkit/models/test_config.py, PromptConfig.image; src/testerkit/pytest_plugin/hooks.py, _resolve_identity
 - "Listing uut_serial, uut_part_number or uut_revision here is an error": src/testerkit/models/project.py, REFUSED_INPUT_KEYS, _check_required_input_keys
 - "every phase except development requires all of them": src/testerkit/models/project.py, DEFAULT_ON, PhasePolicy.setting; Y202, Y223
 - "plain pytest doesn't ask", "It saves a value you give", order of the sources, "An empty answer": src/testerkit/execution/profiles.py, resolve_required_inputs

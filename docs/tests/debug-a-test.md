@@ -98,7 +98,7 @@ With the [TesterKit extension](../integrations/vs-code.md) and Microsoft's Pytho
 2. Click **Debug** above the step.
 3. Check the title of the box that opens. If it says REAL and you didn't intend that, press Escape. Otherwise type a made-up serial number, such as `DEBUG`.
 
-While the run is paused, the **Step** view shows the step's inputs, limits and observations. **Stop** ends the step, and the cleanup steps run.
+While the run is paused, the **Step** view shows the step's inputs, limits and outputs. **Stop** ends the step, and the cleanup steps run.
 
 ## Timeouts while debugging
 

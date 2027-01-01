@@ -43,7 +43,7 @@ def _measure(path, limit, value=5.0):
         harness = TestHarness(config={"vectors": [{"_limits": {"v_3v3": limit}} if limit else {}]})
         with harness.run_vector(harness.vectors[0]) as record:
             try:
-                harness.measure("v_3v3", value)
+                harness.verify("v_3v3", value)
             except ConfigError as exc:
                 refused = exc
         (reading,) = record.measurements
@@ -54,9 +54,9 @@ def _measure(path, limit, value=5.0):
         with run.step("rails") as step:
             if path == "vector":
                 with step.vector(vin=5) as vector:
-                    vector.measure("v_3v3", value, **limit)
+                    vector.verify("v_3v3", value, **limit)
             else:
-                step.measure("v_3v3", value, **limit)
+                step.verify("v_3v3", value, **limit)
     except ConfigError as exc:
         refused = exc
     (saved,) = run._test_run.steps
@@ -105,8 +105,8 @@ def test_the_harness_refuses_a_limit_object_however_it_is_given(how, limit):
         limits={"v_3v3": limit} if how == "limits" else None,
     )
     with harness.run_vector(harness.vectors[0]) as record:
-        with pytest.raises(ConfigError, match=r"the limit of measure\('v_3v3', \.\.\.\)"):
-            harness.measure("v_3v3", 5.0, limit=limit if how == "call" else None)
+        with pytest.raises(ConfigError, match=r"the limit of verify\('v_3v3', \.\.\.\)"):
+            harness.verify("v_3v3", 5.0, limit=limit if how == "call" else None)
     assert [m.outcome for m in record.measurements] == [Outcome.ERRORED]
 
 
@@ -114,7 +114,7 @@ def test_the_harness_refuses_a_limit_object_however_it_is_given(how, limit):
 def test_a_plain_dictionary_in_the_harness_limits_judges(limit, expected):
     harness = TestHarness(limits={"v_3v3": limit} if limit else {})
     with harness.run_vector(harness.vectors[0]):
-        assert harness.measure("v_3v3", 5.0).outcome == expected
+        assert harness.verify("v_3v3", 5.0).outcome == expected
 
 
 @pytest.mark.parametrize("how", ["limits", "call", "vector", "vector dictionary"])
@@ -128,5 +128,5 @@ def test_the_harness_keeps_the_unit_of_a_refused_limit(how):
     )
     with harness.run_vector(harness.vectors[0]) as record:
         with pytest.raises(ConfigError):
-            harness.measure("v_3v3", 5.0, limit=limit if how == "call" else None)
+            harness.verify("v_3v3", 5.0, limit=limit if how == "call" else None)
     assert [m.unit for m in record.measurements] == ["V"]

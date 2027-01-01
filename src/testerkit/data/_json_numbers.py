@@ -116,6 +116,11 @@ def plain_json(text: str) -> str:
     return json.dumps(spell_floats(loads_numbers(text)), allow_nan=False)
 
 
+def nested_text(value: list[Any] | dict[str, Any]) -> str:
+    """A list or dict as a person reads it: the JSON it is saved as, with no wrapping."""
+    return plain_json(dumps_numbers(value, default=str))
+
+
 def plain_json_sql(column: str) -> str:
     """:func:`plain_json` in DuckDB SQL. A regex is safe here: inside a JSON string every
     quote is escaped, so these patterns match only the structure."""

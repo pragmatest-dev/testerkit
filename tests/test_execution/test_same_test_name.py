@@ -6,10 +6,12 @@ a part number of its own.
 
 from __future__ import annotations
 
+import csv
 import json
 import textwrap
 import uuid
 from datetime import date
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -82,7 +84,7 @@ def test_two_files_give_two_steps_and_two_histories(pytester: pytest.Pytester) -
 
     with StepsQuery() as query:
         vectors = query.list_vectors_for_run(run_id)
-        failing = query.pareto(part=part)
+        failing = query.pareto(uut_part_number=part)
     assert {(v.step_target, v.outputs.get("seen")) for v in vectors if v.outputs} == {
         (a.step_target, 9.0),
         (b.step_target, 3.3),
@@ -102,7 +104,7 @@ def test_two_files_give_two_steps_and_two_histories(pytester: pytest.Pytester) -
     _the_input_set_reads_take_a_row_of_one_test(part, a.step_target, b.step_target)
 
     with MeasurementsQuery() as query:
-        rows = query.ppk("v_out", part=part, min_samples=1)
+        rows = query.ppk("v_out", uut_part_number=part, min_samples=1)
     assert {(r.step_target, r.mean) for r in rows} == {(a.step_target, 9.0), (b.step_target, 3.3)}
     ppk = CliRunner().invoke(
         main, ["metrics", "ppk", "--uut-part-number", part, "--min-samples", "1"]
@@ -120,10 +122,12 @@ def test_two_files_give_two_steps_and_two_histories(pytester: pytest.Pytester) -
 def _the_input_set_reads_take_a_row_of_one_test(part: str, *targets: str | None) -> None:
     """A catalog row, copied whole into a request, reads that file's test alone."""
     with MeasurementsQuery() as query:
-        rows = query.measurement_identities(part=part)
+        rows = query.measurement_identities(uut_part_number=part)
         assert {r.step_target for r in rows} == set(targets)
         for row, value in zip(sorted(rows, key=lambda r: r.step_target or ""), (9.0, 3.3)):
-            identity = row.model_dump(exclude={"uut_part_number", "station_hostname"})
+            identity = row.model_dump(
+                exclude={"uut_part_number", "station_hostname", "station_definition"}
+            )
             window = {**identity, "since": date(2000, 1, 1), "uut_part_number": part}
             request = InputSetCellsRequest(**window)
             cells = query.input_set_cells(request)
@@ -146,3 +150,35 @@ def _the_input_set_reads_take_a_row_of_one_test(part: str, *targets: str | None)
     )
     assert shown.exit_code == 0, shown.output
     assert {c["step_target"] for c in json.loads(shown.output)["data"]} == {target}
+
+
+def test_the_csv_and_json_exports_say_which_file_a_reading_is_from(
+    pytester: pytest.Pytester, tmp_path: Path
+) -> None:
+    _project(pytester)
+    run_id = _run(pytester, f"PN-{uuid.uuid4().hex[:12]}")
+    for fmt in ("csv", "json"):
+        exported = CliRunner().invoke(main, ["export", run_id, "-f", fmt, "-o", str(tmp_path)])
+        assert exported.exit_code == 0, exported.output
+    a = "tests/test_a.py::TestRail::test_voltage"
+    b = "tests/test_b.py::TestRail::test_voltage"
+
+    (csv_file,) = tmp_path.glob("*.csv")
+    with csv_file.open(newline="") as f:
+        reader = csv.DictReader(f)
+        columns = list(reader.fieldnames or [])
+        rows = list(reader)
+    # Last of the fixed columns, so the others keep their names and places.
+    assert columns[columns.index("run_rehearsal") + 1] == "step_target"
+    assert columns.index("step_target") == 23
+    assert {(row["step_target"], float(row["value"])) for row in rows} == {(a, 9.0), (b, 3.3)}
+
+    (json_file,) = tmp_path.glob("*.json")
+    steps = json.loads(json_file.read_text())["steps"]
+    read = {
+        (step["step_target"], step["step_path"], measurement["value"])
+        for step in steps
+        for vector in step["vectors"]
+        for measurement in vector["measurements"]
+    }
+    assert read == {(a, "TestRail/test_voltage", 9.0), (b, "TestRail/test_voltage", 3.3)}

@@ -124,46 +124,38 @@ def _render_instrument_detail(instrument_type: str, entry):
     ui.link("← Back to Instruments", "/instruments").classes("text-accent hover:underline mt-4")
 
 
+_SECTIONS = ("signals", "conditions", "controls", "attributes")
+
+
 def _render_capabilities_tab(capabilities: list):
     """Render the capabilities tab as a table — one row per capability.
 
     Click a row to open the typed-detail dialog showing the
-    capability's full schema (specs, qualifiers, parameters).
+    capability's values, accuracies and bands.
     """
     if not capabilities:
         ui.label("No capabilities defined.").classes("text-muted italic")
         return
 
     rows: list[dict] = []
-    detail_by_name: dict[str, dict] = {}
-    for cap in capabilities:
-        if hasattr(cap, "function"):
-            function = cap.function.value
-            direction = cap.direction.value
-            cap_dict = cap.model_dump()
-            description = ""
-        else:
-            function = cap.get("function", "")
-            direction = cap.get("direction", "")
-            cap_dict = cap
-            description = cap.get("description") or ""
+    # By position: two capabilities can share a function and a direction.
+    detail: list[tuple[str, dict]] = []
+    for position, cap in enumerate(capabilities):
+        cap_dict = cap.model_dump(mode="json")
+        function, direction = cap_dict["function"], cap_dict["direction"]
         name = f"{function}_{direction}"
-        # Count specs/qualifiers/parameters for an at-a-glance density column.
-        specs = cap_dict.get("specs") or []
-        qualifiers = cap_dict.get("qualifiers") or []
-        parameters = cap_dict.get("parameters") or []
+        channels = ", ".join(cap.resolved_channels)
         rows.append(
             {
+                "position": position,
                 "name": name,
+                "channels": channels,
                 "function": function,
                 "direction": direction,
-                "specs": len(specs),
-                "qualifiers": len(qualifiers),
-                "parameters": len(parameters),
-                "description": description,
+                **{section: len(cap_dict.get(section) or {}) for section in _SECTIONS},
             }
         )
-        detail_by_name[name] = cap_dict
+        detail.append((f"{name}, channels {channels}" if channels else name, cap_dict))
 
     columns = [
         {
@@ -187,22 +179,20 @@ def _render_capabilities_tab(capabilities: list):
             "align": "left",
             "sortable": True,
         },
-        {"name": "specs", "label": "Specs", "field": "specs", "align": "right"},
-        {"name": "qualifiers", "label": "Qualifiers", "field": "qualifiers", "align": "right"},
-        {"name": "parameters", "label": "Params", "field": "parameters", "align": "right"},
-        {"name": "description", "label": "Description", "field": "description", "align": "left"},
+        {"name": "channels", "label": "Channels", "field": "channels", "align": "left"},
+        *({"name": n, "label": n.capitalize(), "field": n, "align": "right"} for n in _SECTIONS),
     ]
     data_table(
         columns=columns,
         rows=rows,
-        row_key="name",
-        on_row_click=lambda r: _open_capability_dialog(r["name"], detail_by_name[r["name"]]),
+        row_key="position",
+        on_row_click=lambda r: _open_capability_dialog(*detail[r["position"]]),
     )
 
 
 def _open_capability_dialog(name: str, cap_dict: dict) -> None:
     """Open a dialog with the full capability schema."""
-    with ui.dialog() as dialog, ui.card().classes("min-w-[600px]"):
+    with ui.dialog() as dialog, ui.card().style("min-width: min(600px, 92vw); max-width: 92vw"):
         with ui.card_section():
             with ui.row().classes("items-center justify-between w-full"):
                 ui.label(name).classes("text-lg font-semibold")

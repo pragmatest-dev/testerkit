@@ -12,7 +12,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
-from testerkit.config_errors import ConfigError, ImpossibleValue
+from testerkit.config_errors import (
+    ConfigError,
+    ImpossibleValue,
+    raise_all,
+)
 from testerkit.models.enums import canonical_instrument_type
 
 _ROLE_KEY_REPLACEMENTS = {
@@ -30,13 +34,17 @@ _STATION_KEY_REPLACEMENTS = {
 def _reject_keys(data: Any, replacements: dict[str, str]) -> None:
     if not isinstance(data, dict):
         return
-    for old, new in replacements.items():
-        if old in data:
-            raise ConfigError(
+    raise_all(
+        [
+            ConfigError(
                 field=old,
                 problem=f"`{old}` is no longer a key here",
                 fix=f"use {new}" if old != "name" else new,
             )
+            for old, new in replacements.items()
+            if old in data
+        ]
+    )
 
 
 class StationInstrumentConfig(BaseModel):
@@ -115,7 +123,7 @@ class StationInstrumentConfig(BaseModel):
                 raise ImpossibleValue(
                     field=f"mock_config.{method}.sigma",
                     problem=(
-                        f"`sigma: {sigma:g}` is below zero; the spread of a simulated reading "
+                        f"`sigma: {sigma:g}` is below zero; the spread of a mock reading "
                         "is 0 or more"
                     ),
                     fix=f"write `sigma: {-sigma:g}`, or remove it for the same answer every time",
@@ -145,7 +153,7 @@ class StationInstrumentConfig(BaseModel):
                 "  - resource_name: 'GPIB::1::INSTR' (PyVISA-discovered driver)\n"
                 "  - driver:   'pymeasure.instruments.keithley.Keithley2400'\n"
                 "  - definition: the instruments/ file that gives the driver\n"
-                "  - mock:     true  (simulated instrument; resource/driver optional)"
+                "  - mock:     true  (mock instrument; resource/driver optional)"
             )
         return self
 

@@ -11,7 +11,7 @@ A retest takes time on the station, and it hides in final [yield](yield.md): a b
 
 A retest is a new run of the same unit with the same sequence, on any day and at any station. A [retry](../tests/retries.md) repeats a step inside a run and doesn't count. A unit that ran two sequences once each is not retested. Runs without a sequence are one group.
 
-Both are calculated for each part, station, [phase](../profiles/phases.md) and period.
+Both are calculated for each part, hostname, station definition, [phase](../profiles/phases.md) and period.
 
 ## Counted runs
 
@@ -21,9 +21,9 @@ Runs [without a serial number](metrics.md#unit-of-counting) never count as retes
 
 ## Rows and filters
 
-**A unit is in the row of its first run:** that run's station and period. It counts there once, however many sequences it ran, and its later runs count wherever and whenever they ran. **So the rate of a past day can rise** when a board is retested later.
+**A unit is in the row of its first run:** that run's hostname, station definition and period. It counts there once, however many sequences it ran, and its later runs count wherever and whenever they ran. **So the rate of a past day can rise** when a board is retested later.
 
-`--since`, `--until`, the station, the lot and the profile choose units by their first run, as for [first-pass yield](yield.md#first-attempt).
+`--since`, `--until`, the hostname, the station definition, the lot and the profile choose units by their first run, as for [first-pass yield](yield.md#first-attempt).
 
 ## Example
 
@@ -34,9 +34,9 @@ These are the ten boards from [Yield](yield.md#example). SN004 and SN007 were ea
 
 ```text
 $ testerkit metrics retest --test-phase production
-Period            Units  Retested    Rate  Avg retests
-------------------------------------------------------
-2026-12-30           10         2   20.0%          0.2
+Period         Hostname         Station definition    Units  Retested    Rate  Avg retests
+------------------------------------------------------------------------------------------
+2026-12-30     BENCH-PC-001     bench_01                 10         2   20.0%          0.2
 ```
 
 ## Interpretation

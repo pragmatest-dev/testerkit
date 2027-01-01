@@ -110,7 +110,7 @@ class Project(References):
         )
 
     def openable(self, config: dict[str, Any]) -> bool:
-        """Whether a run has something to open: a role that is not simulated needs a
+        """Whether a run has something to open: a role that is not a mock needs a
         driver, its own or its definition's, or an address."""
         if config.get("mock"):
             return True
@@ -224,7 +224,7 @@ class Project(References):
 
 
 class Reading(BaseModel):
-    """One simulated reading: what a method answers, and how far it spreads."""
+    """One mock reading: what a method answers, and how far it spreads."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -316,7 +316,7 @@ class Editor(FileEditor):
             else:
                 entry.pop("mock", None)
 
-        said = f"{role} is always simulated" if on else f"{role} is used for real"
+        said = f"{role} is always mocked" if on else f"{role} is used for real"
         stated = as_map(self.own.get("instruments"))
         own = as_map(stated.get(role))
         base = self.station.base_roles.get(role)
@@ -341,7 +341,7 @@ class Editor(FileEditor):
 
         self.change_entry(f"{role}: instrument changed", "instruments", role, change)
 
-    # -- simulated readings ----------------------------------------------------
+    # -- mock readings ----------------------------------------------------------
 
     def _readings(self, role: str, label: str, change: Any) -> None:
         def to(entry: dict[str, Any]) -> None:

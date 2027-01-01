@@ -2,7 +2,7 @@
 Checked: f1fa48c8
 Code:
 - src/testerkit/ui/pages/metrics_page.py
-Decisions: none
+Decisions: none, Y408
 Claims:
 - tabs and cards: src/testerkit/ui/pages/metrics_page.py, _render_summary_cards, _render_ppk_table, _render_retest_body, _render_time_loss_body, _render_assets_body
 - the filters of each tab: src/testerkit/ui/pages/metrics_page.py, _filter_args, _load_assets

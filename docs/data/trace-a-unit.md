@@ -20,13 +20,13 @@ The command shows the unit's latest runs; set `--limit` to see more. You can als
 
 In the operator UI, the [UUTs screen](../operator-ui/uuts.md) has one row for each serial number, with its part number, lot, number of runs, passed and failed runs, and last run. On the page of a run, the **UUT History** tab lists the newest 100 other runs with the same serial number and part number. A run without a part number lists those without one. The tab says when there are more.
 
-In Python, give the serial number as `serial`. You get the latest 50 runs of the unit; set `limit` to get more:
+In Python, give the serial number as `uut_serial_number`. You get the latest 50 runs of the unit; set `limit` to get more:
 
 ```python
 from testerkit.queries import RunsQuery
 
 with RunsQuery() as runs:
-    for run in runs.list_recent(serial="SN001"):
+    for run in runs.list_recent(uut_serial_number="SN001"):
         print(run.run_id, run.started_at, run.outcome, run.git_commit)
 ```
 
@@ -102,7 +102,7 @@ SBOM written to sbom.json
 
 The list holds the packages that were installed when the run started, not when you run this command. For a run without `packages.json` the command says `No package list was saved with this run.`, writes no file and ends with exit code 1.
 
-[Pruning old files](manage-data.md#pruning) deletes `packages.json` even if you keep the run. To keep the list, create the SBOM first.
+[Pruning old files](manage-data.md#pruning) keeps `packages.json` as long as you keep the run.
 
 ## Related pages
 

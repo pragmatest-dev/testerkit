@@ -6,7 +6,7 @@ This page covers what all of them do. An editor page names the kind of file it s
 
 ## Saving
 
-Changes are not written to the files as you type. **Save** shows what will change in each file, and writes only when you press Save again. If the changes are no longer what the dialog showed, it shows them again and asks again. The fields take nothing while the files are written.
+Changes are not written to the files as you type. **Save** shows what will change in each file, and writes only when you press Save again. If the changes are no longer what the window showed, it shows them again and asks again. The fields take nothing while the files are written.
 
 **Save** is off while nothing has changed, or while your changes add a problem that [`testerkit validate`](../configuration/validation.md) would report. Pressing it then says why. The **left** button lists what is still needed.
 
@@ -24,7 +24,7 @@ If the connection to `testerkit serve` drops and is back within about three seco
 
 ## Undo
 
-**Undo** and **Redo** take back and repeat one change at a time. Ctrl+Z and Ctrl+Shift+Z do the same, except while a dialog is open. When a step changes a file other than the one shown, the note names it.
+**Undo** and **Redo** take back and repeat one change at a time. Ctrl+Z and Ctrl+Shift+Z do the same, except while a window is open. When a step changes a file other than the one shown, the note names it.
 
 ## New files
 

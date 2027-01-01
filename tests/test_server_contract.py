@@ -69,6 +69,8 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
     ),
     "testerkit.data._accumulator_pool": ("AccumulatorPool",),
     "testerkit.data._catalog_keys": ("EVENTS_KEY", "FILES_KEY", "file_storage_key"),
+    "testerkit.data._index_epoch": ("all_run_files",),
+    "testerkit.data._input_sets": ("parse_input_set", "set_label"),
     "testerkit.data._schema_keys": (
         "IO_KEY",
         "MEASUREMENT_FACTS_KEY",
@@ -150,6 +152,7 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
         "table_from_rows",
     ),
     "testerkit.execution.verify": ("_compute_outcome",),
+    "testerkit.models.config_problem": ("problem",),
     "testerkit.models.test_config": ("Limit",),
     "testerkit.queries": ("RunsQuery",),
     "testerkit.replication": (
@@ -168,6 +171,7 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
     # wire models and projection (never redefined server-side).
     # Live files (docs/48 D24): the server's forward-contract test builds bench pushes
     # with these (production server code imports nothing from this module).
+    "testerkit.data.index_wait": ("SERVER",),
     "testerkit.data.live_channels": ("ChannelsOutbox", "descriptor_from_registry"),
     "testerkit.data.live_events": (
         "EventsOutbox",
@@ -193,6 +197,7 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
     # The cloud Channels view's session labels are a TypeScript port of these;
     # the server's parity test runs them against a shared fixture.
     "testerkit.ui.shared": ("components",),
+    "testerkit.ui.shared.timestamps": ("TIME_ZONE_COOKIE", "browser_zone"),
 }
 
 

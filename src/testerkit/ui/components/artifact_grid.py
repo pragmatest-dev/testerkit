@@ -72,14 +72,12 @@ def captures_by_step(rows: list[StepRow]) -> SavedGroups:
     :func:`files_by_step`. A link to a whole channel is not one capture."""
     return _by_step(
         rows,
-        lambda uri: (
-            uri.startswith("channel://") and parse_channel_uri(uri).sample_offset is not None
-        ),
+        lambda uri: (uri.startswith("channel://") and parse_channel_uri(uri).one_sample),
     )
 
 
 class SavedBy(NamedTuple):
-    """The step execution and condition point that saved a file or took a measurement."""
+    """The step execution and vector that saved a file or took a measurement."""
 
     step: str
     step_retry: int
@@ -269,7 +267,7 @@ def _file_sparkline(payload: bytes) -> str:
 def _channel_sparkline(run_id: str, uri: str) -> str:
     """The curve of the one capture *uri* names; empty for a whole channel, which is never
     read for a preview, and for a sample that is not a capture."""
-    if parse_channel_uri(uri).sample_offset is None:
+    if not parse_channel_uri(uri).one_sample:
         return ""
     table = load_artifact_ref(run_id, uri)
     if not isinstance(table, pa.Table) or table.num_rows != 1 or "value" not in table.column_names:

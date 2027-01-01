@@ -175,7 +175,7 @@ class _Bench:
         return row[0]
 
     def files(self) -> list[Path]:
-        return sorted(self.runs_dir.glob("runs/*/*.parquet"))
+        return sorted(self.runs_dir.glob("*/*.parquet"))
 
 
 @pytest.fixture
@@ -240,7 +240,7 @@ def test_a_run_that_cannot_be_written_is_listed(
     assert listed.run_id == run
     assert listed.uut_serial_number == "SN-1"
     assert listed.project_name == "demo"
-    assert listed.station_name == "bench-01"
+    assert (listed.station_label, listed.station_hostname) == ("", "bench-01")
     assert listed.started_at == _AT
     assert listed.error == "OverflowError: Value too large"
     assert listed.file == ""
@@ -376,7 +376,7 @@ def test_an_old_failed_run_with_a_refused_file_is_not_written_again(
 
     assert path.read_bytes() == b"not a run file"
     [listed] = bench.query().refused_runs()
-    assert listed.reason is RefusalReason.UNREADABLE
+    assert listed.reason is RefusalReason.DAMAGED_FILE
     assert bench.events.open_runs() == []
 
 
@@ -453,7 +453,7 @@ def test_add_again_saves_an_unsaved_run_and_adds_a_refused_file(
     [file] = bench.files()
     daemon._delete_file_rows(bench.conn, str(file))
     daemon._mark_ingested(
-        bench.conn, str(file), file.stat(), "quarantined", "x", reason=RefusalReason.NOT_STORED
+        bench.conn, str(file), file.stat(), "quarantined", "x", reason=RefusalReason.OTHER
     )
     unwritable["cause"] = "Value too large"
     run = _finished_run(bench.events)
@@ -797,6 +797,10 @@ def test_a_run_saved_as_aborted_whose_real_end_cannot_be_written_is_tried_again(
     first.saver.save(run)
 
     assert events.open_runs() == [run]
+    [(cause,)] = first.conn.execute(
+        "SELECT error FROM _ingested WHERE status = 'quarantined'"
+    ).fetchall()
+    assert cause.startswith("Its real end could not be saved: ")
     unwritable["cause"] = None
     first.attach()
     row = first.conn.execute("SELECT outcome FROM runs_materialized").fetchall()
@@ -896,13 +900,11 @@ def test_an_end_that_cannot_be_read_does_not_keep_a_run_open(tmp_path: Path) -> 
     )
     with pa.OSFile(str(path), "wb") as sink, pa.ipc.new_stream(sink, table.schema) as writer:
         writer.write_table(table)
-    pid = int(path.stem.rsplit("-", 1)[1])
 
     assert daemon._files_read_without_end(
         SimpleNamespace(ingest_files=lambda _paths: True),
         tmp_path,
         session_id=session,
-        pid=pid,
         run_id=str(run),
     )
 

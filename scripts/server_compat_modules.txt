@@ -17,6 +17,8 @@ testerkit.config_errors
 testerkit.data
 testerkit.data._accumulator_pool
 testerkit.data._catalog_keys
+testerkit.data._index_epoch
+testerkit.data._input_sets
 testerkit.data._schema_keys
 testerkit.data._sql_helpers
 testerkit.data.backends._event_accumulator
@@ -30,6 +32,7 @@ testerkit.data.events
 testerkit.data.files.catalog
 testerkit.data.files.models
 testerkit.data.files.store
+testerkit.data.index_wait
 testerkit.data.live_channels
 testerkit.data.live_events
 testerkit.data.live_files
@@ -44,8 +47,10 @@ testerkit.data.schema_dispatch
 testerkit.data.schema_versions
 testerkit.data.schemas
 testerkit.execution.verify
+testerkit.models.config_problem
 testerkit.models.test_config
 testerkit.queries
 testerkit.replication
 testerkit.store
 testerkit.ui.shared
+testerkit.ui.shared.timestamps

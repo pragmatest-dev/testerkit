@@ -98,7 +98,7 @@ class TestStdfSubscriber:
         sub.open()
         replay(test_run, sub)
         sub.close()
-        run_id = str(test_run.id)[:8]
+        run_id = str(test_run.run_id)[:8]
         return tmp_path / "exports" / "stdf" / f"{run_id}.stdf"
 
     def test_creates_file(

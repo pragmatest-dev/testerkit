@@ -63,6 +63,7 @@ from testerkit.instruments.pool import (
 )
 from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.instruments.server import InstrumentServer
+from testerkit.instruments.switch import RouteConflictError
 from testerkit.instruments.visa_library import connect_error_text
 from testerkit.models.instrument import (
     SERVED_IDENTITIES,
@@ -107,13 +108,13 @@ def _build_site_env(
     # A launcher's run id names the launched run; every site records its own run.
     env.pop("_TESTERKIT_RUN_ID", None)
     env["_TESTERKIT_SITE_INDEX"] = str(site_index)
-    env["TESTERKIT_UUT_SERIAL_NUMBER"] = uut.serial
-    if uut.part_number:
-        env["TESTERKIT_UUT_PART_NUMBER"] = uut.part_number
-    if uut.revision:
-        env["TESTERKIT_UUT_REVISION"] = uut.revision
-    if uut.lot_number:
-        env["TESTERKIT_UUT_LOT_NUMBER"] = uut.lot_number
+    env["TESTERKIT_UUT_SERIAL_NUMBER"] = uut.uut_serial_number
+    if uut.uut_part_number:
+        env["TESTERKIT_UUT_PART_NUMBER"] = uut.uut_part_number
+    if uut.uut_revision:
+        env["TESTERKIT_UUT_REVISION"] = uut.uut_revision
+    if uut.uut_lot_number:
+        env["TESTERKIT_UUT_LOT_NUMBER"] = uut.uut_lot_number
     return env
 
 
@@ -528,7 +529,7 @@ class SiteRunner:
                 logger.info(
                     "Spawning site %d (UUT %s): %s",
                     site.site_index,
-                    uut.serial,
+                    uut.uut_serial_number,
                     " ".join(cmd),
                 )
 
@@ -555,7 +556,7 @@ class SiteRunner:
                             session_id=self._session_id,
                             site_index=site.site_index,
                             site_name=site.site_name,
-                            uut_serial_number=uut.serial,
+                            uut_serial_number=uut.uut_serial_number,
                         )
                     )
 
@@ -961,6 +962,10 @@ def _recover_switch_orphans(
         )
     except ConfigError:
         raise
+    except RouteConflictError as exc:  # a message for the person, not a traceback
+        import pytest
+
+        raise pytest.UsageError(f"instruments.{role}: {exc}") from exc
     except Exception as exc:
         raise RuntimeError(
             f"Failed to open orphaned channels on shared switch {role!r}: {exc}"
@@ -1060,7 +1065,7 @@ def _run_subprocess_mode(
 
     # A mocked shared role is served too, but only for its turns: the server holds its own
     # reservation (`mock:<role>`), the sites take turns on it as on a real instrument, and each
-    # site keeps its own stand-in, so a faked method never leaves its site.
+    # site keeps its own mock, so a faked method never leaves its site.
     served_roles: set[str] = set()
     turn_stand_ins: dict[str, Any] = {}
     identities: dict[str, ServedIdentity] = {}
@@ -1075,7 +1080,7 @@ def _run_subprocess_mode(
             if inst_cfg is None:
                 continue
             if inst_cfg.is_mocked(mock_all):
-                turn_stand_ins[role] = Mock()  # never called: a site uses its own stand-in
+                turn_stand_ins[role] = Mock()  # never called: a site uses its own mock
                 served_roles.add(role)
                 if is_switch(role, inst_cfg, fixture):
                     concurrent_roles.add(role)

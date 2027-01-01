@@ -1,21 +1,26 @@
 """The forwarder reads a window of recent date folders, not the whole history.
 
 A pass costs the recent days: folders are looked up by name from a per-store
-watermark, files in older folders are not opened, and a cursor entry older than the
-window is dropped so the cursor file stays bounded.
+watermark, files in older folders are not opened, and a cursor entry is dropped
+when its date folder is gone.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pyarrow as pa
+import pyarrow.ipc as ipc
 import pytest
+from click.testing import CliRunner
 
 from testerkit import replication
 from testerkit.cli import forward_cmd
+from testerkit.data.files import store as files_store
 from testerkit.data.retention import request_full_forward_check
 from testerkit.replication import read_new_file_records, read_new_run_artifacts
 from tests.test_cli.test_forward_runs import _materialize_one_run
@@ -157,6 +162,123 @@ def test_a_full_check_on_a_bench_with_no_marks_writes_only_the_token(tmp_path: P
     assert set(saved) == {"check_token"}
 
 
+def test_a_session_of_several_days_has_its_later_signals_sent(tmp_path: Path, monkeypatch) -> None:
+    """Its files go into the folder of its first day (the later ones once went nowhere)."""
+    for name in ("events", "channels", "files", "runs"):
+        (tmp_path / name).mkdir()
+
+    def segment(day: str, stream: str, seq: int) -> None:
+        folder = tmp_path / "channels" / day
+        folder.mkdir(exist_ok=True)
+        suffix = f"_{seq:03d}" if seq else ""
+        table = pa.table({"value": [1.0], "sample_offset": pa.array([seq], type=pa.int64())})
+        with ipc.new_stream(str(folder / f"{stream}{suffix}.arrow"), table.schema) as writer:
+            writer.write_table(table)
+
+    posted: list[tuple[str, list[int]]] = []
+
+    def post(url, token, channel_id, table, *, rel_path, timeout):
+        posted.append((channel_id, table.column("sample_offset").to_pylist()))
+        return {"row_count": 1}
+
+    monkeypatch.setattr(forward_cmd, "_post_channel_segment", post)
+    argv = ["--once", "--url", "http://x", "--token", "t", "--data-dir", str(tmp_path)]
+
+    def forward() -> list[tuple[str, list[int]]]:
+        posted.clear()
+        result = CliRunner().invoke(forward_cmd.forward, argv)
+        assert result.exit_code == 0, result.output
+        return list(posted)
+
+    segment(_day(-5), "long_0123abcd", 0)
+    os.utime(tmp_path / "channels" / _day(-5), (0, 0))
+    segment(_day(0), "other_89abcdef", 0)
+    assert len(forward()) == 2
+    assert forward() == []  # an idle bench sends nothing
+
+    segment(_day(-5), "long_0123abcd", 1)
+    assert forward() == [("long", [1])]  # only the new one
+    assert forward() == []
+
+
+def test_a_recording_of_several_days_is_sent_once_it_is_closed(tmp_path: Path, monkeypatch) -> None:
+    """It is filed under the day it started, which the upload has stopped reading."""
+
+    class FiveDaysAgo(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) - timedelta(days=5)
+
+    posted: list[str] = []
+    monkeypatch.setattr(
+        forward_cmd,
+        "_post_file_blob",
+        lambda url, token, rec, *, timeout: posted.append(rec.name) or {},
+    )
+    argv = ["--once", "--url", "http://x", "--token", "t", "--data-dir", str(tmp_path)]
+
+    def forward() -> list[str]:
+        posted.clear()
+        result = CliRunner().invoke(forward_cmd.forward, argv)
+        assert result.exit_code == 0, result.output
+        return list(posted)
+
+    store = files_store.FileStore(_data_dir=tmp_path)
+    with monkeypatch.context() as started:
+        started.setattr(files_store, "datetime", FiveDaysAgo)
+        sink = store.open_stream("long", format="raw", session_id="sess")
+    sink.write(b"x")
+    for folder in [*(tmp_path / "files").glob("2*"), *(tmp_path / "files").glob("2*/*")]:
+        os.utime(folder, (0, 0))
+    store.write("today", b"y", session_id="other")
+    assert forward() == ["today.bin"]  # still recording
+
+    sink.close()
+
+    assert forward() == ["long.bin"]
+    assert forward() == []
+
+
+def test_a_share_that_refuses_the_folder_time_does_not_break_closing(
+    tmp_path: Path, monkeypatch, caplog
+) -> None:
+    class FiveDaysAgo(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) - timedelta(days=5)
+
+    def refuse(*args, **kwargs):
+        raise PermissionError("not permitted")
+
+    store = files_store.FileStore(_data_dir=tmp_path)
+    with monkeypatch.context() as started:
+        started.setattr(files_store, "datetime", FiveDaysAgo)
+        sink = store.open_stream("long", format="raw", session_id="sess")
+    sink.write(b"x")
+    monkeypatch.setattr(files_store.os, "utime", refuse)
+
+    sink.close()
+
+    assert "testerkit forward` may miss" in caplog.text
+
+
+def test_an_unchanged_sent_list_is_read_once(tmp_path: Path, monkeypatch) -> None:
+    cursor = tmp_path / "c.json"
+    forward_cmd._save_files_cursor(cursor, {"file://2026-01-01/s/a"})
+    reads: list[Path] = []
+    real = forward_cmd._load_json
+    monkeypatch.setattr(forward_cmd, "_load_json", lambda p: reads.append(p) or real(p))
+
+    first = forward_cmd._load_files_cursor(cursor)
+    first.add("changed by the caller")
+    assert forward_cmd._load_files_cursor(cursor) == {"file://2026-01-01/s/a"}
+    assert reads == [cursor]
+
+    forward_cmd._save_files_cursor(cursor, {"file://2026-01-01/s/b"})
+    assert forward_cmd._load_files_cursor(cursor) == {"file://2026-01-01/s/b"}
+    assert reads == [cursor, cursor]
+
+
 def test_file_records_limited_to_window_folders(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
         replication.FileArtifactMetadata, "model_validate_json", lambda _raw: object()
@@ -190,7 +312,7 @@ def test_files_list_is_saved_once_per_pass_and_when_the_second_of_three_posts_fa
     monkeypatch.setattr(
         forward_cmd,
         "_save_files_cursor",
-        lambda path, sent: (saves.append(len(sent)), real_save(path, sent)),
+        lambda path, sent, *checked: (saves.append(len(sent)), real_save(path, sent, *checked)),
     )
     posts: list[str] = []
 

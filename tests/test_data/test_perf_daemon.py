@@ -341,10 +341,10 @@ def parametric_dataset() -> str:
     try:
         for r in range(_PARAM_RUNS):
             run = TestRun(
-                id=uuid4(),
+                run_id=uuid4(),
                 started_at=t0,
                 ended_at=t1,
-                uut=UUT(serial=f"PERF-{r:04d}", part_number=part),
+                uut=UUT(uut_serial_number=f"PERF-{r:04d}", uut_part_number=part),
                 part_definition=part,
                 outcome=Outcome.PASSED,
                 steps=[
@@ -356,7 +356,7 @@ def parametric_dataset() -> str:
                         vectors=[
                             TestVector(
                                 outcome=Outcome.PASSED,
-                                params={
+                                inputs={
                                     "temperature": float(25 + (s % 5) * 10),
                                     "vin": round(3.2 + 0.1 * (r % 3), 2),
                                 },
@@ -513,10 +513,10 @@ def test_ingest_throughput():
 
     runs = [
         TestRun(
-            id=uuid4(),
+            run_id=uuid4(),
             started_at=t0d,
             ended_at=t1d,
-            uut=UUT(serial=f"ING-{r:04d}"),
+            uut=UUT(uut_serial_number=f"ING-{r:04d}"),
             part_definition=part,
             outcome=Outcome.PASSED,
             steps=[
@@ -528,7 +528,7 @@ def test_ingest_throughput():
                     vectors=[
                         TestVector(
                             outcome=Outcome.PASSED,
-                            params={"temperature": float(25 + (s % 5) * 10), "vin": 3.3},
+                            inputs={"temperature": float(25 + (s % 5) * 10), "vin": 3.3},
                             measurements=[
                                 Measurement(
                                     name="vout", value=3.3 + 0.001 * m, outcome=Outcome.PASSED
@@ -597,10 +597,10 @@ def test_ingest_phase_breakdown(tmp_path):
     t0d = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
     t1d = datetime(2026, 6, 1, 12, 1, 0, tzinfo=UTC)
     run = TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=t0d,
         ended_at=t1d,
-        uut=UUT(serial="PHASE-001"),
+        uut=UUT(uut_serial_number="PHASE-001"),
         part_definition="phase",
         outcome=Outcome.PASSED,
         steps=[
@@ -612,7 +612,7 @@ def test_ingest_phase_breakdown(tmp_path):
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        params={"temperature": float((s % 5) * 10), "vin": 3.3},
+                        inputs={"temperature": float((s % 5) * 10), "vin": 3.3},
                         measurements=[
                             Measurement(name="vout", value=3.3 + 0.001 * m, outcome=Outcome.PASSED)
                             for m in range(n_meas)
@@ -661,10 +661,10 @@ def _seed_phase_parquet(tmp_path, n_vec: int, n_meas: int, serial: str = "PHASE-
     t0d = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
     t1d = datetime(2026, 6, 1, 12, 1, 0, tzinfo=UTC)
     run = TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=t0d,
         ended_at=t1d,
-        uut=UUT(serial=serial),
+        uut=UUT(uut_serial_number=serial),
         part_definition="phase",
         outcome=Outcome.PASSED,
         steps=[
@@ -676,7 +676,7 @@ def _seed_phase_parquet(tmp_path, n_vec: int, n_meas: int, serial: str = "PHASE-
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        params={"temperature": float((s % 5) * 10), "vin": 3.3},
+                        inputs={"temperature": float((s % 5) * 10), "vin": 3.3},
                         measurements=[
                             Measurement(name="vout", value=3.3 + 0.001 * m, outcome=Outcome.PASSED)
                             for m in range(n_meas)

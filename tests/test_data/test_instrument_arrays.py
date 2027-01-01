@@ -13,7 +13,7 @@ class TestInstrumentsColumn:
         backend = ParquetBackend(data_dir="/tmp/testerkit_run_row")
 
         test_run = TestRun(
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             station_definition="station_001",
         )
 
@@ -34,7 +34,7 @@ class TestParquetRoundTrip:
         backend = ParquetBackend(data_dir=tmp_path)
 
         test_run = TestRun(
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             station_definition="station_001",
         )
 

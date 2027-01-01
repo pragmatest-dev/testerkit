@@ -92,7 +92,7 @@ def test_every_day_cell_drills_to_exactly_its_row_count_at_a_non_zero_offset(
                     "input_set_code": cell.input_set_code,
                     "day": cell.day,
                     "station_hostname": cell.station_hostname,
-                    "outcome": cell.measurement_outcome,
+                    "measurement_outcome": cell.measurement_outcome,
                 }
             )
             rows = q.input_set_values(request)
@@ -117,20 +117,20 @@ def test_window_bounds_are_station_days_passed_through(zoned_part: str) -> None:
 
 def test_metrics_daily_buckets_follow_station_days(zoned_part: str) -> None:
     with MeasurementsQuery() as q:
-        rows = q.trend(part=zoned_part, phase="all", since="2026-09-20")
+        rows = q.trend(uut_part_number=zoned_part, test_phase="all", since="2026-09-20")
     # Yield trend rows are keyed by (station, day): LA runs on 09-26, Tokyo runs on 09-27.
-    days = {(r.station, str(r.period)) for r in rows}
+    days = {(r.station_hostname, str(r.period)) for r in rows}
     assert days == {("bench-la", "2026-09-26"), ("bench-tokyo", "2026-09-27")}
 
 
 def test_metrics_since_and_until_are_station_days(zoned_part: str) -> None:
     with MeasurementsQuery() as q:
-        la_only = q.trend(part=zoned_part, phase="all", until="2026-09-26")
-        tokyo_only = q.trend(part=zoned_part, phase="all", since="2026-09-27")
-        weekly = q.trend(part=zoned_part, phase="all", period="week")
-        overall = q.yield_overall(part=zoned_part, phase="all", since="2026-09-27")
-    assert {r.station for r in la_only} == {"bench-la"}
-    assert {r.station for r in tokyo_only} == {"bench-tokyo"}
+        la_only = q.trend(uut_part_number=zoned_part, test_phase="all", until="2026-09-26")
+        tokyo_only = q.trend(uut_part_number=zoned_part, test_phase="all", since="2026-09-27")
+        weekly = q.trend(uut_part_number=zoned_part, test_phase="all", period="week")
+        overall = q.yield_overall(uut_part_number=zoned_part, test_phase="all", since="2026-09-27")
+    assert {r.station_hostname for r in la_only} == {"bench-la"}
+    assert {r.station_hostname for r in tokyo_only} == {"bench-tokyo"}
     # 2026-09-26 and 09-27 are a Saturday and a Sunday: one ISO week (Mon 09-21) on station days.
     assert {str(r.period) for r in weekly} == {"2026-09-21"}
     assert overall is not None and overall.total_runs == 3
@@ -139,25 +139,31 @@ def test_metrics_since_and_until_are_station_days(zoned_part: str) -> None:
 def test_pareto_by_part_and_by_step_cut_on_station_days(zoned_part: str) -> None:
     with RunsQuery() as q:
         by_station = q.pareto(
-            group_by="station_hostname", part=zoned_part, phase="all", until="2026-09-26"
+            group_by="station_hostname",
+            uut_part_number=zoned_part,
+            test_phase="all",
+            until="2026-09-26",
         )
         assert {r["bucket"]: r["total"] for r in by_station} == {"bench-la": 3}
         later = q.pareto(
-            group_by="station_hostname", part=zoned_part, phase="all", since="2026-09-27"
+            group_by="station_hostname",
+            uut_part_number=zoned_part,
+            test_phase="all",
+            since="2026-09-27",
         )
         assert {r["bucket"]: r["total"] for r in later} == {"bench-tokyo": 3}
     with StepsQuery() as q:
-        steps = q.pareto(part=zoned_part, phase="all", until="2026-09-26")
+        steps = q.pareto(uut_part_number=zoned_part, test_phase="all", until="2026-09-26")
         assert sum(r["failed_count"] for r in steps) == 3
-        steps = q.pareto(part=zoned_part, phase="all", since="2026-09-27")
+        steps = q.pareto(uut_part_number=zoned_part, test_phase="all", since="2026-09-27")
         assert sum(r["failed_count"] for r in steps) == 3
 
 
 def test_label_names_the_zones_of_the_stations_in_view(zoned_part: str) -> None:
     with MeasurementsQuery() as q:
-        both = q.station_day_label(part=zoned_part)
-        la = q.station_day_label(part=zoned_part, station="bench-la")
-        nowhere = q.station_day_label(part=zoned_part, station="nowhere")
+        both = q.station_day_label(uut_part_number=zoned_part)
+        la = q.station_day_label(uut_part_number=zoned_part, station_hostname="bench-la")
+        nowhere = q.station_day_label(uut_part_number=zoned_part, station_hostname="nowhere")
     assert both.label == "Day (each station's local time)"
     assert la.label == "Day (station time, America/Los_Angeles)"
     assert nowhere.label == "UTC day"
@@ -175,19 +181,23 @@ def test_label_takes_lists_of_stations_and_parts() -> None:
         _ingest(part, started=_LA, offset=offset, zone=zone, host=host)
     _ingest(other, started=_LA, offset=-300, zone="America/Chicago", host="bench-la")
     with MeasurementsQuery() as q:
-        two = q.station_day_label(part=part, station=["bench-la", "bench-tokyo"])
-        one = q.station_day_label(part=part, station=["bench-la"])
+        two = q.station_day_label(
+            uut_part_number=part, station_hostname=["bench-la", "bench-tokyo"]
+        )
+        one = q.station_day_label(uut_part_number=part, station_hostname=["bench-la"])
         assert two.label == "Day (each station's local time)"
         assert one.label == "Day (station time, America/Los_Angeles)"
         # Two stations that share a zone name are one zone: Berlin plus none other.
         assert (
-            q.station_day_label(part=part, station=["bench-berlin", "nowhere"]).label
+            q.station_day_label(
+                uut_part_number=part, station_hostname=["bench-berlin", "nowhere"]
+            ).label
             == "Day (station time, Europe/Berlin)"
         )
         # Parts narrow the same way; an empty list means no filter.
-        both = q.station_day_label(part=[part, other], station="bench-la")
+        both = q.station_day_label(uut_part_number=[part, other], station_hostname="bench-la")
         assert both.label == "Day (each station's local time)"
-        assert q.station_day_label(part=[part], station=[]).label == (
+        assert q.station_day_label(uut_part_number=[part], station_hostname=[]).label == (
             "Day (each station's local time)"
         )
 
@@ -205,17 +215,19 @@ def test_label_is_scoped_to_the_since_until_window() -> None:
     _ingest(part, started=_LA, offset=-420, zone="America/Los_Angeles", host="bench-la")
     zoned = "Day (station time, America/Los_Angeles)"
     with MeasurementsQuery() as q:
-        assert q.station_day_label(part=part).label == f"{zoned[:-1]}; older runs in UTC)"
+        assert (
+            q.station_day_label(uut_part_number=part).label == f"{zoned[:-1]}; older runs in UTC)"
+        )
         # The old run is outside the window: no suffix.
-        assert q.station_day_label(part=part, since="2026-09-20").label == zoned
+        assert q.station_day_label(uut_part_number=part, since="2026-09-20").label == zoned
         # Both inside: the suffix returns.
-        both = q.station_day_label(part=part, since="2026-07-01", until="2026-09-30")
+        both = q.station_day_label(uut_part_number=part, since="2026-07-01", until="2026-09-30")
         assert both.label == f"{zoned[:-1]}; older runs in UTC)"
         # Only the old run in the window: UTC day.
-        assert q.station_day_label(part=part, until="2026-08-31").label == "UTC day"
+        assert q.station_day_label(uut_part_number=part, until="2026-08-31").label == "UTC day"
         # The bounds are station days: 09-26 holds the LA run (UTC date 09-27).
-        assert q.station_day_label(part=part, until="2026-09-26").label.endswith("UTC)")
-        assert q.station_day_label(part=part, since="2026-09-27").label == "UTC day"
+        assert q.station_day_label(uut_part_number=part, until="2026-09-26").label.endswith("UTC)")
+        assert q.station_day_label(uut_part_number=part, since="2026-09-27").label == "UTC day"
 
 
 def test_runs_without_an_offset_stay_on_their_utc_day() -> None:
@@ -224,4 +236,4 @@ def test_runs_without_an_offset_stay_on_their_utc_day() -> None:
     with MeasurementsQuery() as q:
         (cell,) = q.input_set_days(_cells_request(part))
         assert cell.day == date(2026, 9, 27)  # the UTC date of 03:00Z
-        assert q.station_day_label(part=part).label == "UTC day"
+        assert q.station_day_label(uut_part_number=part).label == "UTC day"

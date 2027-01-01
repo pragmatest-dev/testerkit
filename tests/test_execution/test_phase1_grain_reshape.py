@@ -68,8 +68,8 @@ def test_non_swept_step_zero_vector_started() -> None:
 def test_mode1_two_variants_emit_two_vector_started() -> None:
     rs, log = _scope()
 
-    vec0 = TestVector(index=0, params={"v": 0})
-    vec1 = TestVector(index=1, params={"v": 1})
+    vec0 = TestVector(index=0, inputs={"v": 0})
+    vec1 = TestVector(index=1, inputs={"v": 1})
 
     rs.start_step("t_sweep", step_index=0)
     rs.begin_outer_vector(vec0)
@@ -111,7 +111,7 @@ def test_class_outer_method_gets_enclosing_vector_index() -> None:
 
     # Iteration 0: temp=25
     rs.start_step("C", class_name="C")
-    c_vec_0 = TestVector(index=0, params={"temp": 25})
+    c_vec_0 = TestVector(index=0, inputs={"temp": 25})
     rs.begin_outer_vector(c_vec_0)
     rs.start_step("m", class_name="C")
     rs.end_step()
@@ -120,7 +120,7 @@ def test_class_outer_method_gets_enclosing_vector_index() -> None:
 
     # Iteration 1: temp=85
     rs.start_step("C", class_name="C")
-    c_vec_1 = TestVector(index=1, params={"temp": 85})
+    c_vec_1 = TestVector(index=1, inputs={"temp": 85})
     rs.begin_outer_vector(c_vec_1)
     rs.start_step("m", class_name="C")
     rs.end_step()
@@ -157,12 +157,12 @@ def test_inner_vector_inputs_contain_enclosing_condition() -> None:
     rs, log = _scope()
 
     rs.start_step("C", class_name="C")
-    c_vec = TestVector(index=0, params={"temp": 25})
+    c_vec = TestVector(index=0, inputs={"temp": 25})
     rs.begin_outer_vector(c_vec)
 
     # Method m has its own inner parametrize variant; inputs = merged {temp, v}
     rs.start_step("m", class_name="C")
-    m_vec = TestVector(index=0, params={"temp": 25, "v": 0})
+    m_vec = TestVector(index=0, inputs={"temp": 25, "v": 0})
     rs.begin_outer_vector(m_vec)
     rs.end_outer_vector(m_vec)
     rs.end_step()
@@ -187,7 +187,7 @@ def test_non_swept_method_step_carries_enclosing_condition() -> None:
     rs, log = _scope()
 
     rs.start_step("C", class_name="C")
-    c_vec = TestVector(index=0, params={"temp": 25})
+    c_vec = TestVector(index=0, inputs={"temp": 25})
     rs.begin_outer_vector(c_vec)
     rs.start_step("m", class_name="C")  # non-swept method, no own vector
     rs.end_step()

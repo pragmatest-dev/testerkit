@@ -40,7 +40,7 @@ def _save(ended: bool) -> tuple[TestRun, Path]:
     run = TestRun(
         started_at=start,
         ended_at=end,
-        uut=UUT(serial=f"NO-OUTCOME-{uuid4().hex[:8]}"),
+        uut=UUT(uut_serial_number=f"NO-OUTCOME-{uuid4().hex[:8]}"),
         station_definition="st",
         test_phase="development",
         steps=[
@@ -100,7 +100,7 @@ def test_every_reader_gives_the_same_outcome(
     shown: str,
 ) -> None:
     run, path = saved[index]
-    run_id, serial = str(run.id), run.uut.serial
+    run_id, serial = str(run.run_id), run.uut.uut_serial_number
 
     with RunsQuery() as runs:
         row = runs.get(run_id)
@@ -122,7 +122,7 @@ def test_every_reader_gives_the_same_outcome(
 
     only = ("--uut-serial-number", serial)
     assert listed in _cli("runs", *only).split()
-    assert json.loads(_cli("runs", "--json", *only))[0]["outcome"] == stored
+    assert json.loads(_cli("runs", "--json", *only))["runs"][0]["outcome"] == stored
     assert (serial in _cli("runs", "--outcome", "done", *only)) == (stored == "done")
     printed = _cli("show", run_id)
     assert f"  Outcome: {shown}\n" in printed

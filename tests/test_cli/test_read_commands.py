@@ -38,6 +38,14 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
         "station_hostname": [("runs", "station_hostname")],
         "test_phase": [("runs", "test_phase")],
         "outcome": [("runs", "outcome")],
+        "profile_id": [("runs", "profile_id")],
+        "sequence_id": [("runs", "sequence_id")],
+        "instrument_role": [("runs", "instrument_role")],
+        "instrument_serial_number": [("runs", "instrument_serial_number")],
+        "since": [("runs", "since")],
+        "until": [("runs", "until")],
+        "cursor": [("runs", "cursor")],
+        "include_incomplete": [("show", None), ("steps", "include_incomplete")],
     },
     "testerkit_metrics": {
         "action": [
@@ -52,6 +60,7 @@ _ELSEWHERE: dict[str, dict[str, list[tuple[str, str | None]]] | None] = {
             for name, option in (
                 ("uut_part_number", "part"),
                 ("station_hostname", "station"),
+                ("station_definition", "definition"),
                 ("test_phase", "phase"),
                 ("since", "since"),
                 ("until", "until_date"),
@@ -199,7 +208,7 @@ def test_runs_filters_narrow_before_the_limit() -> None:
     RunStore().notify_new_run(path)
     found = _run("runs", "--uut-serial-number", serial, "--limit", "1", "--json")
     assert found.exit_code == 0, found.output
-    assert [r["uut_serial_number"] for r in json.loads(found.stdout)] == [serial]
+    assert [r["uut_serial_number"] for r in json.loads(found.stdout)["runs"]] == [serial]
     refused = _run("runs", "--refused", "--uut-serial-number", serial)
     assert refused.exit_code == 2 and "does not apply" in refused.stderr
 

@@ -36,13 +36,18 @@ def test_soak_temp(stream, psu) -> None:
 `context.stream(...)`) appends one sample and returns its `channel://`
 URI. It never stamps an output on the active vector — `stream` and
 `observe` are strictly orthogonal. To wire a channel to the vector that
-captured it, `observe` the URI:
+captured it, give `observe` the open sink (or the URI that `stream` returned).
+The link covers the samples that this test or vector recorded, not the whole
+channel:
 
 ```python
-observe("iv_curve.i", "channel://iv_curve.i")   # vector association
-for v in [0.0, 0.5, 1.0, 1.5, 2.0]:
-    psu.set_voltage(v)
-    stream("iv_curve.i", dmm.read_current())
+import testerkit.channels
+
+with testerkit.channels.stream("iv_curve.i") as recording:
+    observe("iv_curve.i", recording)   # link it to this vector
+    for v in [0.0, 0.5, 1.0, 1.5, 2.0]:
+        psu.set_voltage(v)
+        recording.write(dmm.read_current())
 ```
 
 For high-rate or multi-chunk capture, open a sink once instead of calling

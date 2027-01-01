@@ -571,10 +571,10 @@ def test_mcp_and_http_get_run_return_the_same_body(project: Path, client: TestCl
     run_uuid = uuid4()
     run_id = str(run_uuid)
     test_run = TestRun(
-        id=run_uuid,
+        run_id=run_uuid,
         started_at=datetime(2026, 5, 2, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 5, 2, 12, 1, 0, tzinfo=UTC),
-        uut=UUT(serial=f"SN-{run_id[:8]}"),
+        uut=UUT(uut_serial_number=f"SN-{run_id[:8]}"),
         outcome=Outcome.PASSED,
         steps=[TestStep(name="s1", outcome=Outcome.PASSED, vectors=[])],
     )

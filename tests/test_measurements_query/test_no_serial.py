@@ -32,9 +32,9 @@ def test_runs_with_no_serial_are_separate_units() -> None:
         store.close()
 
     with MeasurementsQuery() as q:
-        overall = q.yield_overall(part=part)
-        [retest] = q.retest(part=part)
-        [summary] = q.yield_summary(part=part)
+        overall = q.yield_overall(uut_part_number=part)
+        [retest] = q.retest(uut_part_number=part)
+        [summary] = q.yield_summary(uut_part_number=part)
     assert overall is not None
     assert (overall.unique_serials, overall.first_pass_total, overall.final_passed) == (2, 2, 1)
     assert (summary.unique_serials, summary.first_pass_passed, summary.final_passed) == (2, 1, 1)

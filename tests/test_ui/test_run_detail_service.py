@@ -170,7 +170,7 @@ def test_two_runs_sharing_session_is_multi_site(runs_store: RunStore) -> None:
 
 
 def test_launch_sites_lists_every_run_of_the_launch_session(runs_store: RunStore) -> None:
-    from testerkit.ui.shared.services import get_launch_sites, resolve_launch_id
+    from testerkit.ui.shared.services import get_launch_sites
 
     session_id = str(uuid4())
     run_a = str(uuid4())
@@ -190,8 +190,6 @@ def test_launch_sites_lists_every_run_of_the_launch_session(runs_store: RunStore
     sites = get_launch_sites(session_id)
 
     assert [(s.run_id, s.uut_serial) for s in sites] == [(run_a, "SN020"), (run_b, "SN021")]
-    assert resolve_launch_id(session_id) == session_id
-    assert resolve_launch_id(run_b) == session_id
 
 
 def test_a_run_that_is_still_going_shows_the_measurements_taken_so_far() -> None:

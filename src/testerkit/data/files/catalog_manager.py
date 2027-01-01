@@ -21,6 +21,7 @@ from testerkit.config_errors import warn
 from testerkit.data._daemon_lifecycle import (
     DaemonManager,
     _installed_version,
+    _version_tuple,
 )
 from testerkit.data._flight_query import (
     FlightQueryClient,
@@ -31,13 +32,26 @@ from testerkit.data._flight_query import (
 )
 from testerkit.data._flight_subscribe import subscribe
 from testerkit.data._push_relay import PushRelay
+from testerkit.data._sql_helpers import older_than
+from testerkit.data.files._backend import files_place, place_id
 from testerkit.data.files.catalog import (
     CATALOG_ARROW_SCHEMA,
     FRAME_ARROW_SCHEMA,
     FRAMES_DB,
+    LISTING_DB,
+    STREAMS_UNKNOWN,
 )
-from testerkit.data.files.models import FILE_METADATA_SCHEMA_VERSION
-from testerkit.models.data_options import FileOptions
+from testerkit.data.files.models import (
+    FILE_METADATA_SCHEMA_VERSION,
+    FileStream,
+    ListingQuery,
+)
+from testerkit.data.page_cursor import CursorKey
+
+# The live stream-frame relay: how frames are batched on their way to the catalog service.
+_FRAME_BATCH_ROWS = 256  # batch size: a batch is sent when it has this many frames
+_FRAME_MAX_WAIT_SECONDS = 0.05  # longest time a frame waits for its batch to fill
+_FRAME_QUEUE_MAX = 1024  # frames waiting to be sent before the oldest is dropped
 
 
 class FilesCatalogManager(DaemonManager):
@@ -50,20 +64,38 @@ class FilesCatalogManager(DaemonManager):
     _daemon_module = "testerkit.data.files._catalog_daemon"
     _port_file = "_files_catalog_flight_port"
 
+    def __init__(self, daemon_dir: Path, place: str | None = None) -> None:
+        super().__init__(daemon_dir)
+        self._place = place_id(place or files_place(self._dir))
+
     def _daemon_identity(self) -> dict[str, Any]:
-        """The testerkit version plus the files schema stamp, so a daemon
-        started under another schema epoch is not reused."""
+        """The testerkit version, the files schema stamp and the place whose files the
+        service lists, so a service of another schema epoch or place is not reused."""
         return {
             "testerkit_version": _installed_version(),
             "schema_version": FILE_METADATA_SCHEMA_VERSION,
+            "files_place": self._place,
         }
 
+    def serves_place(self, running_state: dict[str, Any]) -> bool:
+        return running_state.get("files_place") == self._place
+
+    def _is_newer(self, running_state: dict[str, Any]) -> bool:
+        """The version decides; at the same version number, the higher schema stamp."""
+        theirs = _version_tuple(running_state.get("testerkit_version", "0.0.0"))
+        if theirs != _version_tuple(_installed_version()):
+            return theirs > _version_tuple(_installed_version())
+        stamp = running_state.get("schema_version", "0")
+        return _version_tuple(stamp) > _version_tuple(FILE_METADATA_SCHEMA_VERSION)
+
     def _can_reuse(self, running_state: dict[str, Any]) -> bool:
-        """The version ratchet, and the running daemon's schema stamp must equal
-        ours. A daemon without a stamp predates the epoch and is replaced."""
-        return running_state.get(
-            "schema_version"
-        ) == FILE_METADATA_SCHEMA_VERSION and super()._can_reuse(running_state)
+        """The version ratchet, and the running daemon's schema stamp and place must equal
+        ours. A daemon without them predates them and is replaced."""
+        return (
+            running_state.get("schema_version") == FILE_METADATA_SCHEMA_VERSION
+            and self.serves_place(running_state)
+            and super()._can_reuse(running_state)
+        )
 
 
 def acquire(files_dir: Path) -> str:
@@ -83,15 +115,23 @@ def release(files_dir: Path) -> None:
     FilesCatalogManager(files_dir).release()
 
 
-def is_running(files_dir: Path) -> bool:
-    """Return True iff a live catalog daemon is serving ``files_dir``.
+def is_running(files_dir: Path, place: str | None = None) -> bool:
+    """Return True iff a live catalog daemon is serving ``files_dir`` and *place* (by
+    default the place where this data folder keeps its files), and this program may
+    send it what it writes: never one of a newer TesterKit that it cannot use.
 
     Inspection only — never spawns. Consumers use this to prefer the
     warm catalog when a daemon is up, and fall back to the local walk
     otherwise (so unit tests with throwaway data dirs don't spawn a
     per-test daemon). Phase E removes the walk fallback entirely.
     """
-    return FilesCatalogManager(files_dir).running() is not None
+    manager = FilesCatalogManager(files_dir, place)
+    if manager.running() is None:
+        return False
+    state = manager.read_state()
+    return manager.serves_place(state) and (
+        manager._can_reuse(state) or not manager._is_newer(state)
+    )
 
 
 def _sql_str(value: str) -> str:
@@ -142,6 +182,33 @@ def list_recent(files_dir: Path, limit: int) -> list[dict[str, Any]]:
     )
 
 
+def list_with_streams(
+    files_dir: Path, query: ListingQuery
+) -> tuple[list[dict[str, Any]], list[FileStream] | None]:
+    """The newest ``query.limit`` catalog rows and the files being streamed, in one answer,
+    so that a file is never in both or in neither (see
+    :func:`~testerkit.data.files.catalog.listing_table`). The streams are ``None`` when they
+    are not known now."""
+    location = acquire(files_dir)
+    try:
+        client = FlightQueryClient(
+            location,
+            LISTING_DB,
+            reacquire=lambda: acquire(files_dir),
+            label="FileCatalog",
+            store="files",
+        )
+        table = client.query_arrow(query.model_dump_json())
+    finally:
+        release(files_dir)
+    rows = table.to_pylist()
+    saved = [r for r in rows if r["file_id"] is None]
+    streams = [
+        FileStream(started_at=r["created_at"], **r) for r in rows if r["file_id"] is not None
+    ]
+    return saved, None if STREAMS_UNKNOWN in (table.schema.metadata or {}) else streams
+
+
 def list_artifacts(
     files_dir: Path,
     *,
@@ -149,14 +216,42 @@ def list_artifacts(
     session_id: str | None = None,
     run_id: str | None = None,
     limit: int = 50,
+    after: CursorKey | None = None,
 ) -> list[dict[str, Any]]:
     """Return catalog rows newest-first, optionally filtered.
 
     ``uri`` returns the single matching artifact; ``session_id`` /
     ``run_id`` filter the listing. SQL is built here, inside the files
     store, so callers (HTTP API, MCP tool) never touch the catalog
-    table directly.
+    table directly. ``after`` gives only the rows after that one in the list: its
+    ``created_at`` and uri.
     """
+    clauses = _artifact_clauses(uri, session_id, run_id)
+    if after is not None:
+        clauses.append(older_than("created_at", "uri", after[0], str(after[1])))
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    return query_catalog(
+        files_dir,
+        f"SELECT * FROM file_catalog {where} "
+        f"ORDER BY created_at DESC NULLS LAST, uri DESC LIMIT {int(limit)}",
+    )
+
+
+def count_artifacts(
+    files_dir: Path,
+    *,
+    uri: str | None = None,
+    session_id: str | None = None,
+    run_id: str | None = None,
+) -> int:
+    """How many catalog rows match the filters of :func:`list_artifacts`."""
+    clauses = _artifact_clauses(uri, session_id, run_id)
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    rows = query_catalog(files_dir, f"SELECT COUNT(*) AS n FROM file_catalog {where}")
+    return int(rows[0]["n"]) if rows else 0
+
+
+def _artifact_clauses(uri: str | None, session_id: str | None, run_id: str | None) -> list[str]:
     clauses = []
     if uri:
         clauses.append(f"uri = '{_sql_str(uri)}'")
@@ -164,28 +259,30 @@ def list_artifacts(
         clauses.append(f"session_id = '{_sql_str(session_id)}'")
     if run_id:
         clauses.append(f"run_id = '{_sql_str(run_id)}'")
-    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
-    return query_catalog(
-        files_dir,
-        f"SELECT * FROM file_catalog {where} ORDER BY created_at DESC LIMIT {int(limit)}",
-    )
+    return clauses
 
 
-def push_artifact(files_dir: Path, row: dict[str, Any]) -> None:
+def push_artifact(
+    files_dir: Path, row: dict[str, Any], place: str, file_id: str | None = None
+) -> None:
     """Push one catalog row to the daemon (best-effort, non-fatal).
 
     Called by ``FileStore.write`` after the blob + sidecar land durably.
     Non-fatal: the sidecar is the durable truth, so a failed push just
     means the artifact isn't in the warm catalog until the next daemon
     restart rescans it. Skips silently when no daemon is running, so
-    plain writes never spawn one.
+    plain writes never spawn one, and when the daemon lists the files of another
+    place than *place*, where this one was written. *file_id* is the stream's, when the
+    file was streamed.
     """
-    if not is_running(files_dir):
+    if not is_running(files_dir, place):
         return
     location = acquire(files_dir)
     try:
         client = _get_pooled_client(location)
         tbl = pa.Table.from_pylist([row], schema=CATALOG_ARROW_SCHEMA)
+        if file_id:
+            tbl = tbl.replace_schema_metadata({"file_id": file_id})
         descriptor = flight.FlightDescriptor.for_command(b"files\0file_catalog")
         writer, reader = client.do_put(descriptor, tbl.schema, options=call_options())
         writer.write_table(tbl)
@@ -277,25 +374,23 @@ class _FrameTransport:
             warn(f"Files frame relay do_put failed (non-fatal): {exc}", stacklevel=2)
 
 
-def open_frame_relay(files_dir: Path, options: FileOptions | None = None) -> PushRelay | None:
+def open_frame_relay(files_dir: Path) -> PushRelay | None:
     """Start a non-blocking frame relay iff a catalog daemon is already serving.
 
     Resolved ONCE per stream (not per chunk). Returns ``None`` when no daemon
     runs — the common no-subscriber / benchmark case — so the writer's hot path
     skips all frame work. Never spawns a daemon. The shared :class:`PushRelay`
     owns the queue + drain + drop-oldest overflow; :class:`_FrameTransport`
-    supplies the frame codec + held ``do_put``. Coalescing tuning comes from
-    ``options`` (testerkit.yaml ``files:``).
+    supplies the frame codec + held ``do_put``.
     """
     if not is_running(files_dir):
         return None
-    opts = options or FileOptions()
     transport = _FrameTransport(acquire(files_dir))
     return PushRelay(
         flush=transport.flush,
-        max_weight=opts.frame_push_max_rows,
-        max_wait=opts.frame_push_max_wait,
-        queue_max=opts.frame_push_queue_max,
+        max_weight=_FRAME_BATCH_ROWS,
+        max_wait=_FRAME_MAX_WAIT_SECONDS,
+        queue_max=_FRAME_QUEUE_MAX,
         thread_name="files-frame-relay",
         on_close=lambda: release(files_dir),
     )

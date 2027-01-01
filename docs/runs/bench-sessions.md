@@ -41,17 +41,15 @@ Inside a test run, and in a script that a run starts, `connect()` uses what the 
 
 ## Recorded data
 
-TesterKit records what you do through the driver, with the session ID. Each `measure_voltage()` above adds a sample to the [channel](../data/channels.md) `dmm.voltage`, a signal recorded over time. Which calls are recorded depends on the driver: see [Recorded driver calls](../stations/recorded-calls.md).
-
-To record a value that no instrument gave you, name the channel yourself:
+A call to your driver records nothing: see [What is recorded](../stations/recorded-calls.md). Save a value in a channel, a signal recorded over time, with the session ID:
 
 ```python
-station.observe("ambient_temp", 23.5, unit="degC")
+station.observe("dmm.voltage", dmm.measure_voltage(), unit="V")
 ```
 
 `station.observe` also takes a [waveform](../tests/waveforms.md), as `observe` does in a test. The channel keeps its samples, sample interval, start time, unit and attributes. A `unit=` that differs from the waveform's own unit raises `ValueError`.
 
-`channels.stream`, after `from testerkit import channels`, records a series of your own values: see [Stream a signal](../tests/stream-a-signal.md). Don't use it for readings that TesterKit already records, or each one is saved twice.
+`channels.stream`, after `from testerkit import channels`, records a series of your own values: see [Stream a signal](../tests/stream-a-signal.md).
 
 A [file](../data/files.md) goes into the session of the block:
 

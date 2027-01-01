@@ -37,7 +37,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import files_folder, resolve_data_dir
 from testerkit.data.files import catalog_manager
 from testerkit.execution._state import (
     get_current_run_scope,
@@ -147,7 +147,7 @@ def _resolve_event_log_and_run_id() -> tuple[EventLog | None, UUID | None]:
     if run_scope is None:
         return None, None
     event_log = getattr(run_scope, "event_log", None)
-    run_id = getattr(getattr(run_scope, "test_run", None), "id", None)
+    run_id = getattr(getattr(run_scope, "test_run", None), "run_id", None)
     return event_log, run_id
 
 
@@ -239,7 +239,7 @@ def index_built() -> bool:
 
     Until then a read of the list of files waits for it.
     """
-    files_dir = resolve_data_dir() / "files"
+    files_dir = files_folder(resolve_data_dir())
     files_dir.mkdir(parents=True, exist_ok=True)
     return catalog_manager.index_built(files_dir)
 

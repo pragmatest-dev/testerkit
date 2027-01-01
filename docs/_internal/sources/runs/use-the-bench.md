@@ -3,7 +3,6 @@ Checked: 9edc7f8b
 Code:
 - src/testerkit/connect.py
 - src/testerkit/instruments/lifecycle.py
-- src/testerkit/instruments/observers/generic.py
 - src/testerkit/channels.py
 - src/testerkit/signals.py
 - src/testerkit/ui/pages/channels/detail.py
@@ -12,7 +11,7 @@ Code:
 Decisions: none recorded (see runs/bench-sessions)
 Claims:
 - drivers are looked for beside the script (Python's own rule; connect adds no path): src/testerkit/connect.py; src/testerkit/instruments/lifecycle.py, require_driver_class
-- dmm.voltage from measure_voltage: src/testerkit/instruments/observers/generic.py, strip_prefix
+- a driver call is not recorded (Y438): src/testerkit/instruments/proxy.py
 - live badge and growing chart: src/testerkit/ui/pages/channels/detail.py, channel_detail_page
 - live and latest: src/testerkit/channels.py, live, latest
 - a session without stop() ends with the process: src/testerkit/signals.py, register_cleanup; src/testerkit/connect.py, _emergency_stop

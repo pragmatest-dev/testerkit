@@ -33,10 +33,7 @@ _PIN_KEY_REPLACEMENTS = {"name": "designator", "role": "type"}
 class PinRole(StrEnum):
     """Role of a physical UUT pin in the test system.
 
-    Distinguishes signal, ground, power, and reference pins so the
-    auto-match algorithm can route them correctly (e.g., ground pins
-    fan out to instrument LO terminals instead of competing for
-    measurement channels).
+    Distinguishes signal, ground, power, and reference pins.
     """
 
     SIGNAL = "signal"  # Measured/stimulated signal

@@ -6,12 +6,15 @@ import csv
 import html
 import io
 import json
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any
 
-from nicegui import ui
+from nicegui import run, ui
 
+from testerkit.data._catalog_keys import CONTENT_FOLDER
 from testerkit.data.files import get_filestore
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.ui.shared.components import (
@@ -42,6 +45,12 @@ _VIDEO_EXTS = {".mp4", ".webm"}
 _TEXT_EXTS = {".txt", ".log", ".md"}
 
 
+@ui.page("/files/_content/{filename}")
+def content_file_page(filename: str) -> None:
+    """A file kept once per project (a prompt's picture): it belongs to no session."""
+    _file_page(f"{CONTENT_FOLDER}/{filename}", filename, None)
+
+
 @ui.page("/files/{date}/{session_id}/{filename}")
 def file_detail_page(date: str, session_id: str, filename: str) -> None:
     """Show one FileStore artifact with metadata + inline viewer + download.
@@ -51,10 +60,12 @@ def file_detail_page(date: str, session_id: str, filename: str) -> None:
     was hand-placed). Falls back to a metadata-only card for binary
     types or files larger than the viewer cap.
     """
+    _file_page(f"{date}/{session_id}/{filename}", filename, session_id)
+
+
+def _file_page(key: str, filename: str, session_id: str | None) -> None:
     create_layout("File")
-    store = get_filestore()
-    uri = f"file://{date}/{session_id}/{filename}"
-    size = store.size(uri)
+    uri = f"file://{key}"
 
     with page_layout():
         page_header(
@@ -65,31 +76,68 @@ def file_detail_page(date: str, session_id: str, filename: str) -> None:
             .classes("testerkit-button")
             .props("flat"),
         )
+        body = ui.column().classes("w-full gap-4")
+        with body:
+            ui.spinner()
 
-        if size is None:
-            with ui.card().classes("w-full p-6"):
-                ui.label(f"File not found: file://{date}/{session_id}/{filename}").classes(
-                    "text-muted"
-                )
-                ui.link("← Back to Files", "/files").classes("text-accent hover:underline")
+    async def load() -> None:
+        # The files can be kept on a share or a server: read off the thread that serves pages.
+        try:
+            found = await run.io_bound(_read_artifact, uri, filename)
+        except OSError as exc:
+            found = str(exc)
+        if body.is_deleted:
             return
+        body.clear()
+        with body:
+            _render_artifact(key, filename, session_id, found)
 
-        # Extension drives the viewer (cheapest reliable signal — the sidecar
-        # mime can be missing). PurePosixPath does string-only suffix parsing,
-        # never a filesystem touch.
-        ext = PurePosixPath(filename).suffix.lower()
-        meta = store.read_attributes(uri) or FileArtifactMetadata(
-            mime="", extension=ext, size_bytes=size, attributes={}
-        )
-        download_url = f"/files-static/{date}/{session_id}/{filename}?download=1"
-        view_url = f"/files-static/{date}/{session_id}/{filename}"
+    ui.timer(0, load, once=True)
 
-        _render_metadata_card(session_id, meta, store.modified_at(uri), download_url)
-        _render_viewer(store, uri, ext, size, view_url)
+
+@dataclass(frozen=True)
+class _Artifact:
+    """What the page reads of one stored file."""
+
+    size: int
+    meta: FileArtifactMetadata
+    modified: datetime | None
+    data: bytes | None  # read only when a viewer in the page shows it
+
+
+def _read_artifact(uri: str, filename: str) -> _Artifact | None:
+    store = get_filestore()
+    size = store.size(uri)
+    if size is None:
+        return None
+    # Extension drives the viewer (cheapest reliable signal — the sidecar
+    # mime can be missing). PurePosixPath does string-only suffix parsing,
+    # never a filesystem touch.
+    ext = PurePosixPath(filename).suffix.lower()
+    meta = store.read_attributes(uri) or FileArtifactMetadata(
+        mime="", extension=ext, size_bytes=size, attributes={}
+    )
+    shown = size <= _VIEWER_SIZE_CAP_BYTES and _content_viewer(ext) is not None
+    return _Artifact(size, meta, store.modified_at(uri), store.read(uri) if shown else None)
+
+
+def _render_artifact(
+    key: str, filename: str, session_id: str | None, found: _Artifact | str | None
+) -> None:
+    if found is None or isinstance(found, str):
+        with ui.card().classes("w-full p-6"):
+            ui.label(found or f"File not found: file://{key}").classes("text-muted")
+            ui.link("← Back to Files", "/files").classes("text-accent hover:underline")
+        return
+    ext = PurePosixPath(filename).suffix.lower()
+    download_url = f"/files-static/{key}?download=1"
+    view_url = f"/files-static/{key}"
+    _render_metadata_card(session_id, found.meta, found.modified, download_url)
+    _render_viewer(ext, found, view_url)
 
 
 def _render_metadata_card(
-    session_id: str,
+    session_id: str | None,
     meta: FileArtifactMetadata,
     modified: datetime | None,
     download_url: str,
@@ -110,16 +158,17 @@ def _render_metadata_card(
             # asymmetry with a regular "(unknown)" string is visible,
             # matching ``session_filter_banner``'s found/not-found
             # state distinction.
-            session_label, session_found = lookup_session_label(session_id)
-            if session_found:
-                info_field("Session", session_label)
-            elif (building := index_being_built("events")) is not None:
-                info_field("Session", f"events index still being built: {building.counts()}")
-            else:
-                info_field(
-                    "Session",
-                    f'<span class="text-warn">{session_label} (session not found)</span>',
-                )
+            if session_id is not None:
+                session_label, session_found = lookup_session_label(session_id)
+                if session_found:
+                    info_field("Session", session_label)
+                elif (building := index_being_built("events")) is not None:
+                    info_field("Session", f"events index still being built: {building.counts()}")
+                else:
+                    info_field(
+                        "Session",
+                        f'<span class="text-warn">{session_label} (session not found)</span>',
+                    )
             ui.button(
                 "Download",
                 icon="download",
@@ -138,18 +187,31 @@ def _render_metadata_card(
                             ui.label(str(value)).classes("text-sm font-mono")
 
 
-def _render_viewer(store: Any, uri: str, ext: str, size: int, view_url: str) -> None:
+def _content_viewer(ext: str) -> Callable[[bytes], None] | None:
+    """The viewer that shows the content of a file with *ext* in the page itself."""
+    viewers = {
+        ".json": _render_json_viewer,
+        ".jsonl": _render_jsonl_viewer,
+        ".ndjson": _render_jsonl_viewer,
+        ".csv": _render_csv_viewer,
+        ".npz": _render_npz_waveform_viewer,
+        ".npy": _render_npy_viewer,
+    }
+    return viewers.get(ext) or (_render_text_viewer if ext in _TEXT_EXTS else None)
+
+
+def _render_viewer(ext: str, found: _Artifact, view_url: str) -> None:
     """Pick a viewer based on file extension. Caps oversized files.
 
     Image/video stream through the ``view_url`` HTTP route (the browser
     fetches them). Content viewers (json/csv/npz/…) parse the whole
-    artifact in-process, so they pull the bytes through the store — never
-    the filesystem, so a remote backend serves them the same way.
+    artifact in-process, from the bytes the store gave — never the
+    filesystem, so a remote backend serves them the same way.
     """
-    if size > _VIEWER_SIZE_CAP_BYTES:
+    if found.size > _VIEWER_SIZE_CAP_BYTES:
         with ui.card().classes("w-full p-6"):
             ui.label(
-                f"File is {format_file_size(size)} — too large for in-page viewer "
+                f"File is {format_file_size(found.size)} — too large for in-page viewer "
                 f"(cap {format_file_size(_VIEWER_SIZE_CAP_BYTES)}). Use Download."
             ).classes("text-muted")
         return
@@ -164,15 +226,7 @@ def _render_viewer(store: Any, uri: str, ext: str, size: int, view_url: str) -> 
             ui.video(view_url, controls=True).classes("w-full")
         return
 
-    content_viewers = {
-        ".json": _render_json_viewer,
-        ".jsonl": _render_jsonl_viewer,
-        ".ndjson": _render_jsonl_viewer,
-        ".csv": _render_csv_viewer,
-        ".npz": _render_npz_waveform_viewer,
-        ".npy": _render_npy_viewer,
-    }
-    viewer = content_viewers.get(ext) or (_render_text_viewer if ext in _TEXT_EXTS else None)
+    viewer = _content_viewer(ext)
     if viewer is None:
         with ui.card().classes("w-full p-6"):
             ui.label(
@@ -180,12 +234,11 @@ def _render_viewer(store: Any, uri: str, ext: str, size: int, view_url: str) -> 
             ).classes("text-muted")
         return
 
-    data = store.read(uri)
-    if data is None:
+    if found.data is None:
         with ui.card().classes("w-full p-4"):
             ui.label("Could not read file contents.").classes("text-fail")
         return
-    viewer(data)
+    viewer(found.data)
 
 
 def _render_json_viewer(data: bytes) -> None:

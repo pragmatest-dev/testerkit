@@ -9,16 +9,11 @@ from collections.abc import Callable
 from typing import Any
 
 import duckdb
-import pyarrow as pa
 import pytest
 
 from testerkit.data import _duckdb_daemon as events_daemon
 from testerkit.data import _runs_duckdb_daemon as runs_daemon
-from testerkit.data._accumulator_pool import (
-    INFLIGHT_MEASUREMENTS_SCHEMA,
-    INFLIGHT_STEPS_SCHEMA,
-    AccumulatorPool,
-)
+from testerkit.data._accumulator_pool import AccumulatorPool
 from testerkit.data._runs_duckdb_daemon import _create_inflight_tables, apply_overlay_delta
 from testerkit.data.channels.index import ChannelIndex
 from testerkit.data.events import InstrumentReserved, StepEnded, StepsDiscovered, StepStarted
@@ -83,11 +78,19 @@ def _held(con: duckdb.DuckDBPyConnection, table: str) -> list[str]:
     return sorted(map(repr, con.table(f"overlay.{table}").fetchall()))
 
 
-def _rebuilt(
-    con: duckdb.DuckDBPyConnection, rows: list[dict[str, Any]], schema: pa.Schema
-) -> list[str]:
-    whole = pa.Table.from_pylist(rows, schema=schema)
-    return sorted(map(repr, con.from_arrow(whole).fetchall()))
+def _rebuilt(table: str, rows: list[dict[str, Any]]) -> list[str]:
+    """What the live *table* holds when *rows* are all written at once."""
+    given: dict[str, list[dict[str, Any]]] = {"inflight_steps": [], "inflight_measurements": []}
+    given[table] = rows
+    with duckdb.connect() as con:
+        _create_inflight_tables(con)
+        runs_daemon.insert_live_rows(
+            con,
+            runs=[],
+            steps=given["inflight_steps"],
+            measurements=given["inflight_measurements"],
+        )
+        return _held(con, table)
 
 
 @pytest.mark.parametrize("batch", [1, 4])
@@ -108,11 +111,9 @@ def test_live_tables_equal_a_whole_rebuild_after_every_batch(batch: int) -> None
             assert acc is not None
             where = f"after {start + batch} events ({events[start]['event_type']})"
             steps, measurements = acc.snapshot_step_rows(), acc.snapshot_measurement_rows()
-            assert _held(con, "inflight_steps") == _rebuilt(con, steps, INFLIGHT_STEPS_SCHEMA), (
-                where
-            )
+            assert _held(con, "inflight_steps") == _rebuilt("inflight_steps", steps), where
             assert _held(con, "inflight_measurements") == _rebuilt(
-                con, measurements, INFLIGHT_MEASUREMENTS_SCHEMA
+                "inflight_measurements", measurements
             ), where
             assert len(con.table("overlay.inflight_runs").fetchall()) == 1
         acc = pool.get(RID)

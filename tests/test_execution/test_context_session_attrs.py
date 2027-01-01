@@ -2,7 +2,7 @@
 
 ``context.run`` / ``context.station`` / ``context.part`` are the
 read-only ambient roll-up tests use without taking ``logger`` /
-``station_config`` / ``part`` as fixture arguments. Each
+``station`` / ``part`` as fixture arguments. Each
 delegates to a ContextVar getter in :mod:`testerkit.execution._state`.
 
 UUT identity intentionally lives at ``context.run.uut`` — a top-level
@@ -38,7 +38,7 @@ def test_context_run_returns_active_test_run(pytester: pytest.Pytester) -> None:
             def test_run_exposes_record(context):
                 assert context.run is not None
                 assert context.run.uut is not None
-                assert context.run.uut.serial == "ABC123"
+                assert context.run.uut.uut_serial_number == "ABC123"
             """
         )
     )

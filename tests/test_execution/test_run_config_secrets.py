@@ -1,28 +1,14 @@
-"""Secrets in the recorded run config: allowlisted env, one redaction pass, hash after it."""
+"""Secrets in configuration: hidden where settings are shown, saved as written."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel
 
-from testerkit.execution.redaction import REDACTED, redact, redact_section, redact_value
-from testerkit.execution.run_config import (
-    ENV_ALLOWLIST,
-    content_hash,
-    launch_env,
-    section_text,
-    store_section,
-)
-from testerkit.models.run_config import LaunchValue, RunConfigManifest
-
-
-class Free(BaseModel):
-    params: dict
-    connections: dict | None = None
-    steps: dict | None = None
-    resource_name: str | None = None
+from testerkit.execution.redaction import REDACTED, redact, redact_section
+from testerkit.execution.run_config import config_files
+from testerkit.store import dump_file_map, parse_file_map
 
 
 class TestKeyNames:
@@ -142,75 +128,26 @@ class TestOnlyWhereTheRulingSays:
     def test_a_secret_shaped_string_outside_free_form_is_kept(self) -> None:
         assert redact_section({"name": "Bearer abc"}) == {"name": "Bearer abc"}
 
-    def test_configs_differing_only_in_a_step_called_test_auth_hash_differently(self) -> None:
-        def cfg(high: int) -> Free:
-            return Free(params={}, steps={"test_auth": {"limits": {"v": {"high": high}}}})
 
-        assert content_hash(cfg(5)) != content_hash(cfg(500))
-
-    def test_configs_differing_only_in_a_test_under_tests_auth_hash_differently(self) -> None:
-        def cfg(node: str) -> Free:
-            return Free(params={}, steps={"tests/auth/test_x.py::test_v": {"node": node}})
-
-        assert content_hash(cfg("a")) != content_hash(cfg("b"))
-
-    def test_a_secret_in_params_never_changes_the_hash(self) -> None:
-        one = Free(
-            params={"password": "a", "t": "Authorization: Bearer x"}, resource_name="tcp://u:a@h"
-        )
-        two = Free(
-            params={"password": "b", "t": "Authorization: Bearer y"}, resource_name="tcp://u:b@h"
-        )
-        assert content_hash(one) == content_hash(two)
+def test_the_saved_file_keeps_what_was_written(tmp_path: Path) -> None:
+    station = tmp_path / "stations" / "s.yaml"
+    station.parent.mkdir()
+    text = "# was here\r\nresource_name: tcp://admin:pw@host\r\nparams: {password: hunter2}\r\n"
+    station.write_bytes(text.encode())
+    saved = dump_file_map(config_files([station], tmp_path))
+    assert parse_file_map(saved) == {"stations/s.yaml": text}
 
 
-class TestHashAfterRedaction:
-    def test_a_different_secret_gives_the_same_hash(self) -> None:
-        one = Free(params={"api_key": "AAA", "n": 1}, connections={"d": "tcp://u:p1@h"})
-        two = Free(params={"api_key": "BBB", "n": 1}, connections={"d": "tcp://u:p2@h"})
-        assert content_hash(one) == content_hash(two)
-        assert "AAA" not in section_text(one) and "p1" not in section_text(one)
-
-    def test_a_different_non_secret_changes_the_hash(self) -> None:
-        assert content_hash(Free(params={"n": 1})) != content_hash(Free(params={"n": 2}))
-
-    def test_the_store_holds_the_redacted_text(self, tmp_path: Path) -> None:
-        digest = store_section(Free(params={"password": "hunter2"}), tmp_path)
-        text = (tmp_path / "files" / "_sections" / digest[:2] / f"{digest}.json").read_text()
-        assert "hunter2" not in text and REDACTED in text
-
-    def test_the_manifest_hash_ignores_a_secret_in_env_launch(self) -> None:
-        def manifest(v: str) -> RunConfigManifest:
-            return RunConfigManifest(env_launch=[redact_value("TESTERKIT_TEST_PROFILE", v)])
-
-        assert manifest("Bearer aaa").config_hash() == manifest("Bearer bbb").config_hash()
+@pytest.mark.parametrize(
+    "text",
+    ["", "a", "a\n", "a\n\n", "  a\nb\n", "a \nb\n", "\ta\n",
+     "a\x85b\n", "a\u2028b\n", "\ufeffa\n"],
+)  # fmt: skip
+def test_a_file_reads_back_exactly(text: str) -> None:
+    assert parse_file_map(dump_file_map({"testerkit.yaml": text})) == {"testerkit.yaml": text}
 
 
-class TestEnvAllowlist:
-    def test_never_a_credential_or_internal_name(self) -> None:
-        assert "TESTERKIT_TOKEN" not in ENV_ALLOWLIST
-        assert not any(n.startswith("_") for n in ENV_ALLOWLIST)
-        assert all(n.startswith("TESTERKIT_") for n in ENV_ALLOWLIST)
-
-    def test_only_allowlisted_names_are_recorded(self) -> None:
-        env = {
-            "TESTERKIT_TEST_PROFILE": "bench",
-            "TESTERKIT_MOCK_INSTRUMENTS": "1",
-            "TESTERKIT_TOKEN": "tok",
-            "_TESTERKIT_SESSION_ID": "x",
-            "AWS_SECRET_ACCESS_KEY": "y",
-            "HOME": "/home/u",
-        }
-        assert launch_env(env) == [
-            LaunchValue(name="TESTERKIT_MOCK_INSTRUMENTS", value="1"),
-            LaunchValue(name="TESTERKIT_TEST_PROFILE", value="bench"),
-        ]
-
-    def test_an_allowlisted_value_is_redacted(self) -> None:
-        env = {"TESTERKIT_TEST_PHASE": "https://u:p@h/"}
-        assert launch_env(env) == [
-            LaunchValue(name="TESTERKIT_TEST_PHASE", value="https://REDACTED:REDACTED@h/")
-        ]
-
-    def test_empty_when_none_set(self) -> None:
-        assert launch_env({"PATH": "/bin"}) == []
+@pytest.mark.parametrize("text", ["- a\n", "a: 1\n", "a: [\n"])
+def test_what_is_not_a_file_map_is_refused(text: str) -> None:
+    with pytest.raises(ValueError):
+        parse_file_map(text)

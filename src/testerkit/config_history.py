@@ -5,21 +5,17 @@ settings that runs saved and git does not have. :func:`load_history` lists them 
 runs of each; :func:`describe_versions` says what differs from the version before, for the
 ones that are shown; :func:`version_text` and :func:`reusable_text` give one version's file.
 
-Settings that runs saved belong to the file on disk, or to a commit's file, when that file
-rebuilt with each group's own phase, site, asset and fixture (the asset and fixture files as
-they are now) gives the same settings; else they are a row of their own.
+Settings that runs saved belong to the file on disk, or to a commit's file, when both hold
+the same settings; else they are a row of their own.
 
 Git is asked a fixed number of times for the list, however many commits and runs there are,
-and each commit's file is rebuilt at most once for each thing the runs applied. One saved
-configuration is read for each different configuration of the runs, never one for each run.
+and each commit's file is loaded at most once. One saved configuration is read for each
+different configuration of the runs, never one for each run.
 """
 
 from __future__ import annotations
 
-import json
-import posixpath
-import sys
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -32,26 +28,34 @@ from testerkit import store
 from testerkit.analysis.runs_query import ConfigurationRuns, RunRow, RunsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.config_versions import (
+    KIND_FOLDERS,
+    MAX_BASES,
+    WITH_BASE,
     CommitInfo,
     CommitNotFound,
     CommitSnapshot,
     GitUnavailable,
-    ManifestUnreadable,
-    RunFacts,
+    RunConfigUnreadable,
     Setting,
     SettingChange,
+    commit_reader,
     commit_snapshot,
+    definition_ids,
     link_target,
     locate_repository,
-    model_of,
     read_blobs,
-    read_manifest,
+    read_run_config,
+    saved_project,
     saved_settings,
-    section_at_commit,
+    section_files,
     section_in_snapshot,
+    section_model,
+    section_text,
+    sections_of,
     setting_changes,
     settings_fingerprint,
     shallow_cuts,
+    source_at,
     stated_text,
 )
 from testerkit.execution._git import (
@@ -60,32 +64,20 @@ from testerkit.execution._git import (
     git_output,
     repository_address,
 )
+from testerkit.execution.inline import INLINE_FOLDER
 from testerkit.execution.redaction import redact_section
-from testerkit.execution.run_config import section_path, section_text
+from testerkit.execution.run_config import OUTSIDE_FOLDER, config_hash
 from testerkit.models.names_and_units import reset_project_root, set_project_root
-from testerkit.models.project import DEVELOPMENT
-from testerkit.models.run_config import ConfigSection, RunConfigManifest, SectionKind
+from testerkit.models.run_config import ConfigSection, SectionKind, SectionSource
 
-_FOLDERS: dict[SectionKind, str] = {
-    "station": "stations",
-    "fixture": "fixtures",
-    "part": "parts",
-    "instrument": "instruments",
-    "sequence": "sequences",
-    "profile": "profiles",
-}
-_WITH_BASE: tuple[SectionKind, ...] = ("station", "fixture", "part", "instrument")
 # How many ``base:`` files of a chain are followed.
-_MAX_BASES = 8
 # How many runs of one configuration are asked for its saved file, newest first.
 _TRIES = 3
 _EARLIEST = datetime.min.replace(tzinfo=UTC)
 _LINK_MODE = "120000"
 # How many links of a chain of symlinks are followed.
 _MAX_LINKS = 8
-# A site index no fixture has: the fixture is read whole.
-_WHOLE_FIXTURE = sys.maxsize
-# What a redacted value reads in saved content.
+# What a hidden value reads in compared settings.
 _REDACTED = ("[redacted]", "REDACTED:REDACTED@")
 
 #: ``commit``: git has it. ``saved``: what runs saved. ``file``: the file on disk, when no
@@ -113,8 +105,6 @@ class Version(BaseModel):
     key: str
     source: VersionSource
     current: bool = False
-    # What the runs applied to the file, for saved settings that no file holds.
-    applied: str = ""
     # Runs of this commit that were not committed and saved the same settings.
     uncommitted_runs: int = 0
     # Those settings hold a hidden value, which cannot be compared.
@@ -130,8 +120,9 @@ class Version(BaseModel):
     path: str | None = None
     # A commit version's files in the repository with their git ids: its own, then each base.
     files: list[tuple[str, str]] = Field(default_factory=list)
+    # A saved version's digest, and the texts the run saved: the file and its bases.
     content_hash: str | None = None
-    facts: RunFacts = Field(default_factory=RunFacts)
+    saved_files: dict[str, str] = Field(default_factory=dict)
     # The version before, which this one is compared with.
     previous: str | None = None
     runs: int = 0
@@ -170,6 +161,8 @@ class History(BaseModel):
     versions: list[Version] = Field(default_factory=list)
     # Runs whose saved configuration is not there or cannot be read.
     unsaved_runs: int = 0
+    # The project has no name and no git remote address, so no run is known to be its own.
+    runs_not_findable: bool = False
     # The clone's history is cut, so the oldest commit shown may not be the first.
     history_cut: bool = False
     # The index has not read every run file yet.
@@ -281,7 +274,7 @@ def _steps(renames: Sequence[_Rename], path: str) -> list[_Rename]:
     """The renames that led to *path*, newest first."""
     found: list[_Rename] = []
     current = path
-    for _ in range(_MAX_BASES):
+    for _ in range(MAX_BASES):
         step = next((r for r in renames if r.new == current), None)
         if step is None or step in found:
             break
@@ -363,7 +356,7 @@ def _states(
     chains = {c: [state] for c, state in zip(graph.order, own) if state}
     names: dict[str, str | None] = {}
     todo = list(chains)
-    for _ in range(_MAX_BASES):
+    for _ in range(MAX_BASES):
         unread = sorted({chains[c][-1][1] for c in todo} - names.keys())
         for oid, data in zip(unread, read_blobs(repository, unread)):
             names[oid] = _base_name(data, repository / "base.yaml")
@@ -498,73 +491,40 @@ class _Run(BaseModel):
 
     group: ConfigurationRuns
     section: ConfigSection
-    manifest: RunConfigManifest
+    # The section's own file and each base it builds on, as the run saved them.
+    files: dict[str, str]
 
     @property
     def commit(self) -> str:
         return (self.group.git_commit or "").removesuffix("-dirty")
 
-    def facts(self, kind: SectionKind) -> RunFacts:
-        """What the run applied to the file of a definition of *kind*, and nothing else."""
-        g, manifest = self.group, self.manifest
-        if kind == "project":
-            return RunFacts(phase=manifest.phase.phase if manifest.phase else DEVELOPMENT)
-        if kind == "fixture":
-            return RunFacts(
-                site_index=g.site_index or 0, fixture_serial_number=g.fixture_serial_number
-            )
-        if kind == "station":
-            return RunFacts(
-                station_serial_number=g.station_serial_number,
-                fixture_serial_number=g.fixture_serial_number,
-                fixture=next((s for s in manifest.sections if s.kind == "fixture"), None),
-            )
-        return RunFacts()
 
-
-def _applied(kind: SectionKind, facts: Sequence[RunFacts]) -> str:
-    """In a few words what the runs applied to the file, else nothing."""
-
-    def several(word: str, values: Sequence[object]) -> str:
-        named = list(dict.fromkeys(str(v) for v in values if v))
-        return f"{word}{'s' if len(named) > 1 else ''} {', '.join(named)}" if named else ""
-
-    if kind == "project":
-        phases = several("phase", [f.phase for f in facts if f.phase != DEVELOPMENT])
-        return f"in {phases}" if phases else ""
-    fixtures = several("fixture", [f.fixture.name for f in facts if f.fixture])
-    assets = several(
-        "asset", [x for f in facts for x in (f.station_serial_number, f.fixture_serial_number)]
-    )
-    said = " and ".join(filter(None, (fixtures, assets)))
-    said = f"with {said}" if said else ""
-    if any(f.site_index for f in facts):
-        sites = several("site", sorted({f.site_index + 1 for f in facts}))
-        said = f"{said} at {sites}".strip()
-    return said
-
-
-def _manifests(
+def _saved_configs(
     groups: Sequence[ConfigurationRuns], data_dir: Path
-) -> dict[str, RunConfigManifest | None]:
-    """The saved configuration of each different ``config_hash``, read from its newest run."""
+) -> dict[str, dict[str, str] | None]:
+    """The saved files of each different ``config_hash``, read from its newest run."""
     by_hash: dict[str, list[ConfigurationRuns]] = {}
     for group in groups:
         if group.config_hash:
             by_hash.setdefault(group.config_hash, []).append(group)
-    found: dict[str, RunConfigManifest | None] = {}
-    for config_hash, of_it in by_hash.items():
-        found[config_hash] = None
+    found: dict[str, dict[str, str] | None] = {}
+    for saved_hash, of_it in by_hash.items():
+        found[saved_hash] = None
         for group in sorted(of_it, key=lambda g: g.last, reverse=True)[:_TRIES]:
-            row = RunRow(run_id=group.run_id, session_id=group.session_id, started_at=group.last)
+            row = RunRow(run_id=group.run_id, run_config_uri=group.run_config_uri)
             try:
-                manifest = read_manifest(row, data_dir)
-            except ManifestUnreadable:
+                files = read_run_config(row, data_dir)
+            except RunConfigUnreadable:
                 continue
-            if manifest is not None:
-                found[config_hash] = manifest
+            if files is not None:
+                found[saved_hash] = files
                 break
     return found
+
+
+def _digest(files: Mapping[str, str]) -> str:
+    """One name for the saved texts of a definition."""
+    return config_hash(dict(files))
 
 
 def _units(runs: Sequence[_Run], version: Version) -> None:
@@ -603,8 +563,10 @@ def _project(root: Path) -> Iterator[None]:
 
 
 def _section(kind: SectionKind, path: str | None, name: str) -> ConfigSection:
-    stem = PurePosixPath(path).stem if path and kind != "project" else name
-    return ConfigSection(kind=kind, name=stem, source="committed", path=path, content_hash="0" * 64)
+    if kind == "project":
+        return ConfigSection(kind=kind, name=name, path=path or "testerkit.yaml")
+    stem = PurePosixPath(path).stem if path else name
+    return ConfigSection(kind=kind, name=stem, path=path or "")
 
 
 def _on_disk(root: Path) -> CommitSnapshot:
@@ -612,31 +574,34 @@ def _on_disk(root: Path) -> CommitSnapshot:
     return CommitSnapshot(root=root, repository=root, sha="", prefix="")
 
 
-def _model(
-    kind: SectionKind, name: str, path: str | None, facts: RunFacts, root: Path
-) -> BaseModel:
-    """The settings a run with *facts* would use of the files as they are (pending texts
-    included).
+def _model(kind: SectionKind, name: str, path: str | None, root: Path) -> BaseModel:
+    """The settings of the files as they are (pending texts included).
 
     Raises:
         ConfigError, ValueError, OSError, yaml.YAMLError: they do not load.
     """
     with _project(root):
-        return section_at_commit(_on_disk(root), _section(kind, path, name), facts)
+        return section_model(root, _section(kind, path, name))
 
 
 _UNLOADABLE = (ConfigError, ValueError, OSError, yaml.YAMLError)
 
 
 def of_repository(
-    groups: Sequence[ConfigurationRuns], remote: str | None
+    groups: Sequence[ConfigurationRuns], remote: str | None, *, named: bool
 ) -> list[ConfigurationRuns]:
-    """The groups of runs of the repository at *remote*; a run that saved no address, and
-    every run without a *remote*, is taken too."""
+    """The groups of runs of the repository at *remote*.
+
+    For a *named* project, a run that saved no address, and every run without a *remote*, is
+    taken too. A project without a name has only the address to find its runs by: a run
+    counts when it saved that address, and none does without a *remote*.
+    """
     if not remote:
-        return list(groups)
+        return list(groups) if named else []
     here = repository_address(remote)
-    return [g for g in groups if not g.git_remote or repository_address(g.git_remote) == here]
+    return [
+        g for g in groups if (repository_address(g.git_remote) == here if g.git_remote else named)
+    ]
 
 
 def _mtime(path: Path) -> datetime | None:
@@ -676,7 +641,7 @@ def _git_history(
     resolved = {c: sha for c, sha in zip(short, found) if sha}
     graph = _graph(top, sorted({head, *resolved.values()}))
     lineage = _Lineage(graph, renames, path)
-    states = _states(top, graph, lineage, candidates if kind in _WITH_BASE else {}, links)
+    states = _states(top, graph, lineage, candidates if kind in WITH_BASE else {}, links)
     return _GitHistory(
         top=top,
         prefix=prefix,
@@ -712,7 +677,7 @@ def _unreadable(exc: Exception, path: str, root: Path) -> str:
 
 def _chain(kind: SectionKind, name: str, path: str, root: Path) -> list[Path]:
     """The files the definition on disk is built from."""
-    if kind in _WITH_BASE:
+    if kind in WITH_BASE:
         found = store.merged_definition_files(kind, name, project_root=root)
         if found.chain:
             return [Path(found.relative_to) / f.path for f in found.chain]
@@ -726,7 +691,8 @@ def load_history(kind: SectionKind, name: str, *, project_dir: Path, data_dir: P
     now = _current_file(kind, name, root)
     history = History(kind=kind, name=name, path=now.path)
     repository = locate_repository(root)
-    path = now.real or ("testerkit.yaml" if kind == "project" else f"{_FOLDERS[kind]}/{name}.yaml")
+    usual = "testerkit.yaml" if kind == "project" else f"{KIND_FOLDERS[kind]}/{name}.yaml"
+    path = now.real or usual
     if (now.exists and now.path is None) or PurePosixPath(path).is_absolute():
         history.git = "outside"
     elif repository is None:
@@ -741,6 +707,7 @@ def load_history(kind: SectionKind, name: str, *, project_dir: Path, data_dir: P
             history.git = "submodule"
 
     project, remote = get_project_name(root), get_git_remote(root)
+    history.runs_not_findable = project is None and not remote
     query_kind = None if kind in ("instrument", "project") else kind
     git: _GitHistory | None = None
     with RunsQuery(_data_dir=data_dir) as runs:
@@ -748,13 +715,13 @@ def load_history(kind: SectionKind, name: str, *, project_dir: Path, data_dir: P
 
         def ask(*ids: str) -> list[ConfigurationRuns]:
             found = runs.configuration_runs(project=project, kind=query_kind, definitions=ids)
-            return of_repository(found, remote)
+            return of_repository(found, remote, named=project is not None)
 
         if history.git == "found" and repository is not None:
             top, prefix = repository
             try:
                 head = _ids(top, ["HEAD^{commit}"])[0]
-                folder = f"{prefix}{_FOLDERS[kind]}" if kind in _FOLDERS else ""
+                folder = f"{prefix}{KIND_FOLDERS[kind]}" if kind in KIND_FOLDERS else ""
                 renames = _renames(top, [head], folder) if folder and head else []
                 named, links = _candidates(top, [head], folder) if folder and head else ({}, set())
                 path = prefix + path
@@ -777,35 +744,45 @@ def load_history(kind: SectionKind, name: str, *, project_dir: Path, data_dir: P
         else:
             groups = ask(name)
 
-    manifests = _manifests(groups, data_dir)
+    saved_files = _saved_configs(groups, data_dir)
     prefix = git.prefix if git else ""
     paths = [p.removeprefix(prefix) for p in git.lineage.paths] if git else [path]
     used: list[_Run] = []
     for group in groups:
-        manifest = manifests.get(group.config_hash or "")
-        if manifest is None:
+        files = saved_files.get(group.config_hash or "")
+        if files is None:
             history.unsaved_runs += group.runs
             continue
-        for section in manifest.sections:
-            if section.kind != kind or section.source == "inline" or section.path is None:
+        for section in sections_of(files, definition_ids(group)):
+            if section.kind != kind or section.source == "inline":
                 continue
-            outside = history.git == "outside" and PurePosixPath(section.path).is_absolute()
+            parts = PurePosixPath(section.path).parts
+            outside = history.git == "outside" and OUTSIDE_FOLDER in parts
             gone = not now.exists and PurePosixPath(section.path).stem == name
             if (
                 kind == "project"
                 or section.path in paths
+                or section.path == now.path
                 or gone
                 or (outside and section.name == name)
             ):
-                used.append(_Run(group=group, section=section, manifest=manifest))
+                own = section_files(kind, files, section.path)
+                used.append(_Run(group=group, section=section, files=own))
 
     committed: dict[str, list[_Run]] = {}
-    saved: dict[tuple[str, str, str], list[_Run]] = {}
+    saved: dict[tuple[str, str], list[_Run]] = {}
+    sources: dict[tuple[str, str], SectionSource | None] = {}
     for run in used:
         sha = git.resolved.get(run.commit) if git else None
-        if git and sha:
+        # No commit holds a file saved from outside the project: its saved key is all it has,
+        # and whether it was committed is not known.
+        if git and sha and OUTSIDE_FOLDER not in PurePosixPath(run.section.path).parts:
+            text = (sha, _digest(run.files))
+            if text not in sources:
+                sources[text] = source_at(run.files, commit_reader(git.top, sha, prefix))
+            run.section = run.section.model_copy(update={"source": sources[text]})
             expected = git.lineage.at(sha).removeprefix(prefix)
-            if kind != "project" and run.section.path != expected:
+            if kind != "project" and run.section.path not in (expected, now.path):
                 continue
             if run.section.path == path and git.lineage.reused(sha):
                 continue
@@ -814,11 +791,10 @@ def load_history(kind: SectionKind, name: str, *, project_dir: Path, data_dir: P
             committed.setdefault(version, []).append(run)
         else:
             missing = run.commit if git and run.commit and not sha else ""
-            key = (run.section.content_hash, missing, run.facts(kind).model_dump_json())
-            saved.setdefault(key, []).append(run)
+            saved.setdefault((_digest(run.files), missing), []).append(run)
 
     history.versions = _commit_versions(history, git, now)
-    _Placing(history, git, now, root, data_dir).place(committed, saved)
+    _Placing(history, git, now, root).place(committed, saved)
     if git is None:
         for at, version in enumerate(history.versions[:-1]):
             version.previous = history.versions[at + 1].key
@@ -860,34 +836,31 @@ def _commit_versions(history: History, git: _GitHistory | None, now: _File) -> l
 
 
 class _Contents:
-    """The settings of versions, each read once for each set of facts."""
+    """The settings of versions, each read once."""
 
-    def __init__(self, history: History, root: Path, data_dir: Path, top: Path | None) -> None:
+    def __init__(self, history: History, root: Path, top: Path | None) -> None:
         self.history = history
         self.root = root
-        self.data_dir = data_dir
         self.top = top
-        self._read: dict[tuple[str, str], tuple[str, str] | None] = {}
+        self._read: dict[str, tuple[str, str] | None] = {}
         self._blobs: dict[str, bytes] = {}
-        self._prints: dict[tuple[str, str], str | None] = {}
+        self._prints: dict[str, str | None] = {}
 
-    def of(self, version: Version, facts: RunFacts) -> tuple[str, str] | None:
-        """The version's saved text and that text without unstated defaults; ``None`` when
-        it cannot be read."""
-        key = (version.key, facts.model_dump_json())
-        if key not in self._read:
-            self._read[key] = self._load(version, facts)
-        return self._read[key]
+    def of(self, version: Version) -> tuple[str, str] | None:
+        """The version's settings and those without unstated defaults; ``None`` when they
+        cannot be read."""
+        if version.key not in self._read:
+            self._read[version.key] = self._load(version)
+        return self._read[version.key]
 
-    def fingerprint(self, version: Version, facts: RunFacts) -> str | None:
+    def fingerprint(self, version: Version) -> str | None:
         # Every group no file matches asks each commit: worked out once.
-        key = (version.key, facts.model_dump_json())
-        if key not in self._prints:
-            content = self.of(version, facts)
-            self._prints[key] = (
+        if version.key not in self._prints:
+            content = self.of(version)
+            self._prints[version.key] = (
                 settings_fingerprint(self.history.kind, content[0]) if content else None
             )
-        return self._prints[key]
+        return self._prints[version.key]
 
     def _commit_blobs(self, top: Path, version: Version) -> list[bytes]:
         """The version's files; the first call reads those of every commit with one process."""
@@ -899,13 +872,20 @@ class _Contents:
             self._blobs.update(zip(oids, read_blobs(top, oids)))
         return [self._blobs[oid] for _, oid in version.files]
 
-    def _load(self, version: Version, facts: RunFacts) -> tuple[str, str] | None:
+    def _of_root(self, root: Path, content: BaseModel) -> tuple[str, str]:
+        return section_text(content), stated_text(_on_disk(root), self.history.kind, content)
+
+    def _load(self, version: Version) -> tuple[str, str] | None:
         kind, name = self.history.kind, self.history.name
         try:
             if version.source == "saved":
-                digest = version.content_hash or ""
-                text = section_path(digest, self.data_dir).read_text(encoding="utf-8")
-                return (text, text) if isinstance(json.loads(text), dict) else None
+                with (
+                    saved_project(version.saved_files) as root,
+                    _project(root),
+                    store.reading_saved_config(),
+                ):
+                    section = _section(kind, version.path, name)
+                    return self._of_root(root, section_model(root, section))
             if version.removed or version.path is None:
                 return None
             # Links are followed only in a copy of the whole commit.
@@ -915,8 +895,8 @@ class _Contents:
                 ) as snapshot:
                     with _project(snapshot.root):
                         section = _section(kind, version.path, name)
-                        content = section_in_snapshot(snapshot, section, facts)
-                        return section_text(content), stated_text(snapshot, kind, content)
+                        content = section_in_snapshot(snapshot, section)
+                        return self._of_root(snapshot.root, content)
             # A commit's files stand in for those on disk; the others are as they are now.
             texts: dict[Path, str | None] = {}
             if version.source == "commit" and self.top is not None:
@@ -924,8 +904,8 @@ class _Contents:
                 for (path, _), data in zip(version.files, blobs):
                     texts[self.top / path] = store.definition_text(data, self.top / path)
             with store.pending_texts(texts):
-                content = _model(kind, name, version.path, facts, self.root)
-                return section_text(content), stated_text(_on_disk(self.root), kind, content)
+                content = _model(kind, name, version.path, self.root)
+                return self._of_root(self.root, content)
         except (*_UNLOADABLE, CommitNotFound, GitUnavailable) as exc:
             if version.source == "file":
                 self.history.unreadable = _unreadable(exc, version.path or "", self.root)
@@ -935,20 +915,13 @@ class _Contents:
 class _Placing:
     """Gives each run's saved settings the row whose file holds them, and marks Current."""
 
-    def __init__(
-        self,
-        history: History,
-        git: _GitHistory | None,
-        now: _File,
-        root: Path,
-        data_dir: Path,
-    ) -> None:
+    def __init__(self, history: History, git: _GitHistory | None, now: _File, root: Path) -> None:
         self.history = history
         self.git = git
         self.path = now.path
         self.root = root
         self.commits = [v for v in history.versions if not v.removed]
-        self.contents = _Contents(history, root, data_dir, git.top if git else None)
+        self.contents = _Contents(history, root, git.top if git else None)
         self.file = Version(key="file", source="file", current=True, path=now.path)
 
     def current_commit(self) -> Version | None:
@@ -958,9 +931,7 @@ class _Placing:
         git, path = self.git, self.path
         if path is None:
             return None
-        # The file is compared whole: a fixture's later sites count too.
-        whole = RunFacts(site_index=_WHOLE_FIXTURE if self.history.kind == "fixture" else 0)
-        disk = self.contents.fingerprint(self.file, whole)
+        disk = self.contents.fingerprint(self.file)
         if git is None or disk is None:
             return None
         try:
@@ -972,30 +943,38 @@ class _Placing:
         same = next((v for v in self.commits if tuple(v.files) == state), None)
         if same or any(mark in disk for mark in _REDACTED):
             return same
-        return next((v for v in self.commits if self.contents.fingerprint(v, whole) == disk), None)
+        return next((v for v in self.commits if self.contents.fingerprint(v) == disk), None)
 
     def place(
         self,
         committed: dict[str, list[_Run]],
-        saved: dict[tuple[str, str, str], list[_Run]],
+        saved: dict[tuple[str, str], list[_Run]],
     ) -> None:
-        history, contents = self.history, self.contents
+        history, contents, git = self.history, self.contents, self.git
         current = self.current_commit()
         # Without a commit that is Current, the file on disk is a row of its own.
-        readable = self.path and contents.fingerprint(self.file, RunFacts()) is not None
+        readable = self.path and contents.fingerprint(self.file) is not None
         first = [current] if current else [self.file] if readable else []
         here: list[_Run] = []
         left: dict[tuple[str, str], list[_Run]] = {}
-        for (content_hash, missing, _), runs in saved.items():
-            facts = runs[0].facts(history.kind)
-            stored = Version(key=content_hash, source="saved", content_hash=content_hash)
-            settings = contents.fingerprint(stored, RunFacts())
+        for (digest, missing), runs in saved.items():
+            stored = Version(
+                key=digest, source="saved", path=runs[0].section.path, saved_files=runs[0].files
+            )
+            if OUTSIDE_FOLDER in PurePosixPath(stored.path or "").parts:
+                # Not a file of the project, so no row of one holds it.
+                left.setdefault((digest, missing), []).extend(runs)
+                continue
+            settings = contents.fingerprint(stored)
+            # The commit the runs name comes first: the same settings may be at others too.
+            sha = git.resolved.get(runs[0].commit) if git else None
+            own = history.version(git.commits.version.get(sha) or "") if git and sha else None
+            candidates = ([own] if own and not own.removed else []) + first + self.commits
             row = settings and next(
-                (v for v in (*first, *self.commits) if contents.fingerprint(v, facts) == settings),
-                None,
+                (v for v in candidates if contents.fingerprint(v) == settings), None
             )
             if not row:
-                left.setdefault((content_hash, missing), []).extend(runs)
+                left.setdefault((digest, missing), []).extend(runs)
                 continue
             row.hidden = row.hidden or any(mark in (settings or "") for mark in _REDACTED)
             if row is self.file:
@@ -1022,28 +1001,25 @@ class _Placing:
 
     def _insert(self, left: dict[tuple[str, str], list[_Run]]) -> None:
         """A row for each saved content no file holds, after the commit it is on top of."""
-        history, git, kind = self.history, self.git, self.history.kind
+        history, git = self.history, self.git
         position = {c: at for at, c in enumerate(git.graph.order)} if git else {}
         dated = [(v.commit.date, position[v.key]) for v in history.versions if v.commit]
         keyed: list[tuple[tuple[float, datetime], Version]] = [
             ((position.get(v.key, 0), v.commit.date if v.commit else _EARLIEST), v)
             for v in history.versions
         ]
-        for (content_hash, missing), runs in left.items():
+        for (digest, missing), runs in left.items():
             newest = max(runs, key=lambda r: r.group.last)
-            facts = [r.facts(kind) for r in runs]
             sha = git.resolved.get(newest.commit) if git else None
             base = git.commits.version.get(sha) if git and sha else None
             version = Version(
-                key=f"saved-{content_hash[:16]}{missing and '-' + missing}",
+                key=f"saved-{digest[:16]}{missing and '-' + missing}",
                 source="saved",
-                applied=_applied(kind, facts),
                 sha=sha,
                 missing_commit=missing or None,
                 path=newest.section.path,
-                content_hash=content_hash,
-                # A run that applied something speaks for the row, else the newest.
-                facts=next((f for f in facts if f != RunFacts()), newest.facts(kind)),
+                content_hash=digest,
+                saved_files=newest.files,
                 previous=base,
             )
             _units(runs, version)
@@ -1058,12 +1034,12 @@ class _Placing:
 
 
 def describe_versions(
-    history: History, keys: Sequence[str], *, project_dir: Path, data_dir: Path
+    history: History, keys: Sequence[str], *, project_dir: Path
 ) -> dict[str, Detail]:
     """What each of the versions *keys* holds, against the version before it."""
     root = project_dir.resolve()
     repository = locate_repository(root)
-    contents = _Contents(history, root, data_dir, repository[0] if repository else None)
+    contents = _Contents(history, root, repository[0] if repository else None)
     found = {}
     for key in keys:
         version = history.version(key)
@@ -1071,17 +1047,12 @@ def describe_versions(
             continue
         detail = found[key] = Detail()
         before = history.version(version.previous or "")
-        # A commit against a commit is file against file; else both as the runs had them.
-        facts = version.facts
-        files = version.source != "saved" and (before is None or before.source != "saved")
-        if files and history.kind == "fixture":
-            facts = RunFacts(site_index=_WHOLE_FIXTURE)
-        content = contents.of(version, facts)
+        content = contents.of(version)
         if content is None:
-            detail.problem = "content_missing" if version.source == "saved" else "unreadable"
+            detail.problem = "unreadable"
             continue
         if before is not None and not before.removed:
-            earlier = contents.of(before, facts)
+            earlier = contents.of(before)
             if earlier is not None:
                 detail.compared = True
                 detail.changes, detail.hidden = setting_changes(earlier[0], content[0], earlier[1])
@@ -1103,6 +1074,14 @@ def _masked(text: str, path: Path) -> VersionText:
     return VersionText(text=redact_section(text))
 
 
+def _holds_secret(text: str, path: Path) -> bool:
+    try:
+        content = store.parse_definition_text(text, path)
+    except ConfigError:
+        return False
+    return redact_section(content) != content
+
+
 def _file_at(version: Version, project_dir: Path) -> str | None:
     """The text of a commit version's own file."""
     repository = locate_repository(project_dir)
@@ -1115,28 +1094,18 @@ def _file_at(version: Version, project_dir: Path) -> str | None:
         return None
 
 
-def _written(history: History, version: Version, data_dir: Path) -> str | None:
-    """YAML written from what a run saved."""
-    try:
-        text = section_path(version.content_hash or "", data_dir).read_text(encoding="utf-8")
-        return store.authoring_dump(model_of(history.kind, text, history.name))
-    except (ConfigError, ValueError, OSError):
-        return None
-
-
-def version_text(history: History, key: str, *, project_dir: Path, data_dir: Path) -> VersionText:
-    """The YAML of a version: the file as git or the disk has it, or written from what a run
-    saved."""
+def version_text(history: History, key: str, *, project_dir: Path) -> VersionText:
+    """The YAML of a version: the file as git, the disk or a run has it."""
     version = history.version(key)
     if version is None or version.removed:
         return VersionText(why_not="This commit removed the file")
     root = project_dir.resolve()
-    if version.source == "saved":
-        written = _written(history, version, data_dir)
-        if written is None:
-            return VersionText(why_not="The run's saved settings cannot be read")
-        return VersionText(text=written, written=True)
     path = root / (version.path or "")
+    if version.source == "saved":
+        saved = version.saved_files.get(version.path or "")
+        if saved is None:
+            return VersionText(why_not="The run's saved settings cannot be read")
+        return _masked(saved.replace("\r\n", "\n"), path)
     if version.source == "file":
         try:
             data = store.read_definition_bytes(path)
@@ -1150,7 +1119,28 @@ def version_text(history: History, key: str, *, project_dir: Path, data_dir: Pat
     return _masked(text, path)
 
 
-def reusable_text(history: History, key: str, *, project_dir: Path, data_dir: Path) -> VersionText:
+def _base_changed(history: History, version: Version, root: Path) -> bool:
+    """Whether a base of the version's file is no longer on disk as the version has it."""
+    if version.source == "saved":
+        for key, saved in version.saved_files.items():
+            # An outside or inline file is not one of the project's files.
+            parts = PurePosixPath(key).parts
+            if key == version.path or OUTSIDE_FOLDER in parts or INLINE_FOLDER in parts:
+                continue
+            data = store.read_definition_bytes(root / key)
+            if data is None or data.decode("utf-8", errors="replace") != saved:
+                return True
+        return False
+    repository = locate_repository(root)
+    if repository is None or len(version.files) <= 1:
+        return False
+    top = repository[0]
+    bases = version.files[1:]
+    on_disk = _disk_state(top, [top / path for path, _ in bases])
+    return [oid for _, oid in on_disk] != [oid for _, oid in bases]
+
+
+def reusable_text(history: History, key: str, *, project_dir: Path) -> VersionText:
     """The text to fill the editor with for "Use this version", or why it is not offered."""
     version = history.version(key)
     root = project_dir.resolve()
@@ -1158,18 +1148,18 @@ def reusable_text(history: History, key: str, *, project_dir: Path, data_dir: Pa
         return VersionText()
     target = root / history.path
     if version.source == "saved":
-        return _reusable_saved(history, version, root, data_dir)
-    text = _file_at(version, root)
+        saved = version.saved_files.get(version.path or "")
+        text = None if saved is None else saved.replace("\r\n", "\n")
+        if text is not None and _holds_secret(text, target):
+            return VersionText(why_not="It holds a password or token")
+    else:
+        text = _file_at(version, root)
     repository = locate_repository(root)
-    contents = _Contents(history, root, data_dir, repository[0] if repository else None)
-    if text is None or contents.of(version, RunFacts()) is None:
+    contents = _Contents(history, root, repository[0] if repository else None)
+    if text is None or contents.of(version) is None:
         return VersionText(why_not="This version cannot be read by this release")
-    if repository is not None and len(version.files) > 1:
-        top = repository[0]
-        bases = version.files[1:]
-        on_disk = _disk_state(top, [top / path for path, _ in bases])
-        if [oid for _, oid in on_disk] != [oid for _, oid in bases]:
-            return VersionText(why_not="Its base file has changed since")
+    if _base_changed(history, version, root):
+        return VersionText(why_not="Its base file has changed since")
     try:
         stated = store.parse_definition_text(text, target)
     except ConfigError:
@@ -1177,60 +1167,3 @@ def reusable_text(history: History, key: str, *, project_dir: Path, data_dir: Pa
     if stated.get("id", history.name) != history.name and history.kind != "project":
         return VersionText(why_not="It names the file it had then")
     return VersionText(text=text)
-
-
-def _not_the_file(history: History, version: Version) -> str:
-    """Why what a run saved of this kind may hold more, or less, than the file did."""
-    kind = history.kind
-    applied = _applied(kind, [version.facts]).removeprefix("with ")
-    if kind == "project":
-        return "The run saved testerkit.yaml with its phase applied"
-    if kind == "fixture":
-        if version.facts.fixture_serial_number:
-            return f"Includes the values of asset {version.facts.fixture_serial_number}"
-        if version.facts.site_index:
-            return "The run saved one site of this fixture"
-        return "The run does not say whether this fixture has sites"
-    if kind == "station" and (applied or version.run_fixtures):
-        return f"Includes the values of {applied or 'a fixture'}"
-    return ""
-
-
-def _reusable_saved(history: History, version: Version, root: Path, data_dir: Path) -> VersionText:
-    """A version only a run has can be written to the file when the run applied nothing to the
-    file it used, and the file then loads with the settings the run saved."""
-    kind, path = history.kind, history.path or ""
-    target = root / path
-    if why_not := _not_the_file(history, version):
-        return VersionText(why_not=why_not)
-    try:
-        saved = section_path(version.content_hash or "", data_dir).read_text(encoding="utf-8")
-    except OSError:
-        return VersionText(why_not="The run's saved settings cannot be read")
-    if any(mark in saved for mark in _REDACTED):
-        return VersionText(why_not="A password or token is hidden in it")
-    try:
-        current = store.read_definition_bytes(target) or b""
-        now = store.parse_definition_text(store.definition_text(current, target), target)
-    except (ConfigError, OSError):
-        now = {}
-    if now.get("base"):
-        return VersionText(why_not="The run saved it merged with its base file")
-    text = _written(history, version, data_dir)
-    if text is None:
-        return VersionText(why_not="This version cannot be read by this release")
-    try:
-        with store.pending_texts({target: text}):
-            loaded = _model(
-                kind,
-                history.name,
-                posixpath.normpath(path),
-                RunFacts(phase=version.facts.phase),
-                root,
-            )
-    except _UNLOADABLE:
-        return VersionText(why_not="The file written from it does not load")
-    written = settings_fingerprint(kind, section_text(loaded))
-    if written != settings_fingerprint(kind, saved):
-        return VersionText(why_not="It cannot be written back exactly")
-    return VersionText(text=text, written=True)

@@ -34,10 +34,10 @@ from testerkit.reports.core import (
 def sample_run():
     """Create a test run with known data."""
     run = TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=datetime(2026, 2, 7, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 2, 7, 12, 5, 0, tzinfo=UTC),
-        uut=UUT(serial="SN-001", part_number="PN-100", revision="A"),
+        uut=UUT(uut_serial_number="SN-001", uut_part_number="PN-100", uut_revision="A"),
         station_definition="bench_01",
         station_name="Power bench",
         station_serial_number="BENCH-1",
@@ -102,7 +102,7 @@ def sample_run():
 def data_dir(sample_run):
     """Save sample run to the canonical data_dir.
 
-    Per-test isolation is via the ``sample_run.id`` (uuid4) which
+    Per-test isolation is via the ``sample_run.run_id`` (uuid4) which
     is the parquet filename's run_id segment. Saving only writes the
     file, so the canonical daemon is told about it here and
     ``load_run_data`` can find the run via the daemon's index.
@@ -120,7 +120,7 @@ def data_dir(sample_run):
 
 @pytest.fixture
 def run_id(sample_run):
-    return str(sample_run.id)
+    return str(sample_run.run_id)
 
 
 class TestLoadRunData:
@@ -224,10 +224,10 @@ class TestGenerateReport:
 
     def test_nan_and_infinity_are_printed(self, sample_run, request, tmp_path):
         vector = sample_run.steps[0].vectors[0]
-        vector.params = {"vin": float("inf")}
+        vector.inputs = {"vin": float("inf")}
         vector.measurements[0].value = float("nan")
         data_dir = request.getfixturevalue("data_dir")
-        data = load_run_data(str(sample_run.id), str(data_dir))
+        data = load_run_data(str(sample_run.run_id), str(data_dir))
 
         rows = generate_report(data, tmp_path / "r.csv", fmt="csv").read_text().splitlines()
         assert ",vout,nan," in rows[1] and rows[1].endswith(",inf")
@@ -314,6 +314,35 @@ class TestCLI:
         assert "Report generated" in result.output
         assert Path(out_file).exists()
 
+    def test_show_json_prints_what_the_json_file_holds(self, data_dir, run_id, tmp_path):
+        from click.testing import CliRunner
+
+        from testerkit.cli import main
+
+        runner = CliRunner()
+        show = ["show", run_id, "--data-dir", str(data_dir)]
+        out_file = tmp_path / "report.json"
+        written = runner.invoke(main, [*show, "-f", "json", "-o", str(out_file)])
+        assert written.exit_code == 0, written.output
+
+        with runner.isolated_filesystem(temp_dir=tmp_path) as folder:
+            printed = runner.invoke(main, [*show, "--json"])
+            assert list(Path(folder).iterdir()) == []
+        assert printed.exit_code == 0, printed.output
+        assert printed.stdout == out_file.read_text()
+        assert json.loads(printed.stdout)["run_id"] == run_id
+
+    @pytest.mark.parametrize("extra", [["-f", "json"], ["-o", "out.json"]])
+    def test_show_json_takes_no_report_option(self, extra):
+        from click.testing import CliRunner
+
+        from testerkit.cli import main
+
+        result = CliRunner().invoke(main, ["show", "abc", "--json", *extra])
+        assert result.exit_code == 2
+        assert f"{extra[0]} does not apply" in result.stderr
+        assert result.stdout == ""
+
     def test_show_terminal(self, data_dir, run_id):
         from click.testing import CliRunner
 
@@ -392,10 +421,10 @@ class TestShowOfARetriedSweptRun:
     @classmethod
     def shown(cls):
         run = TestRun(
-            id=uuid4(),
+            run_id=uuid4(),
             started_at=datetime.now(UTC),
             station_definition="bench",
-            uut=UUT(serial="SN-SHOW"),
+            uut=UUT(uut_serial_number="SN-SHOW"),
             outcome=Outcome.FAILED,
         )
         for attempt, outcome in enumerate((Outcome.FAILED, Outcome.PASSED)):
@@ -422,8 +451,8 @@ class TestShowOfARetriedSweptRun:
             )
         ParquetBackend(data_dir=resolve_data_dir()).save_test_run(run)
         with RunStore() as store:
-            store.notify_new_run(next(resolve_data_dir().glob(f"runs/*/*{str(run.id)[:8]}*")))
-        return load_run_data(str(run.id))
+            store.notify_new_run(next(resolve_data_dir().glob(f"runs/*/*{str(run.run_id)[:8]}*")))
+        return load_run_data(str(run.run_id))
 
     def test_each_reading_shows_once_in_the_order_taken(self, shown):
         assert shown.total_measurements == 4
@@ -481,7 +510,7 @@ def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
         return TestVector(
             index=index,
             retry=retry,
-            params={"load": load},
+            inputs={"load": load},
             outcome=outcome,
             measurements=[reading],
         )
@@ -502,9 +531,9 @@ def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
         name="i_idle", value=0.042, unit="A", limit_high=0.05, outcome=Outcome.DONE
     )
     run = TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=started,
-        uut=UUT(serial="SN-SWEEP"),
+        uut=UUT(uut_serial_number="SN-SWEEP"),
         station_definition="bench",
         outcome=Outcome.FAILED,
         steps=[
@@ -525,7 +554,7 @@ def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
     with RunStore() as store:
         store.notify_new_run(path)
 
-    data = load_run_data(str(run.id))
+    data = load_run_data(str(run.run_id))
     html = generate_report(data, tmp_path / "r.html", fmt="html").read_text()
     tables = _Tables(html).tables
 

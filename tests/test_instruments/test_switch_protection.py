@@ -378,9 +378,9 @@ class TestRoutedInstrumentReservation:
     def test_a_route_reserves_the_routed_instrument_and_gives_it_back(self) -> None:
         pool = _pool_with("dmm")
         manager, switch = _routed(pool)
-        manager.activate("vout")
+        manager.close("vout")
         assert pool.holds_reservation("dmm")
-        manager.deactivate_all()
+        manager.open_all()
         assert not pool.holds_reservation("dmm")
         assert switch.calls == ["close", "open"]
 
@@ -388,15 +388,15 @@ class TestRoutedInstrumentReservation:
         pool = _pool_with("dmm")
         pool.reserve("dmm")
         manager, _ = _routed(pool)
-        manager.activate("vout")
-        manager.deactivate_all()
+        manager.close("vout")
+        manager.open_all()
         assert pool.holds_reservation("dmm")
 
     def test_no_reservation_possible_refuses_to_close(self) -> None:
         pool = _empty_pool()  # the routed role was never attached
         manager, switch = _routed(pool)
         with pytest.raises(RouteConflictError, match="instrument 'dmm' is not connected"):
-            manager.activate("vout")
+            manager.close("vout")
         assert switch.calls == []
 
 
@@ -603,7 +603,7 @@ class TestSessionOpensOrphansOnTheSwitchesItUses:
         assert log.splitlines()[0] == "open ['101']"  # opened before anything else touched it
         assert orphaned_keys(f"{resource}#ch#") == []
         with RunsQuery() as rq:
-            run = rq.list_recent(limit=1, serial=serial, include_incomplete=True)[0]
+            run = rq.list_recent(limit=1, uut_serial_number=serial, include_incomplete=True)[0]
         opened = EventStore.get_shared().events(
             session_id=UUID(str(run.session_id)), event_type="route.opened"
         )
@@ -633,10 +633,10 @@ def test_12_the_next_acquirer_opens_an_orphaned_channel_before_closing_it(tmp_pa
     manager = _manager_on(resource, switch, log)  # built while nothing is orphaned
     assert switch.calls == []
     _killed_owner(tmp_path, resource)
-    manager.activate("rail_3v3")
+    manager.close("rail_3v3")
     assert switch.calls == ["open", "close"]
     assert [type(e).__name__ for e in log.events] == ["RouteOpened", "RouteClosed"]
-    manager.deactivate_all()
+    manager.open_all()
     assert orphaned_keys(f"{resource}#ch#") == []
 
 
@@ -681,31 +681,31 @@ class TestFailedOpenReleasesEverything:
         pool = _pool_with("dmm")
         switch = _FailingOpenSwitch()
         manager = _two_routes(pool, switch, resource)
-        manager.activate("a")
+        manager.close("a")
         with pytest.raises(TimeoutError):
-            manager.deactivate("a")
+            manager.open("a")
         assert not pool.holds_reservation("dmm")
         assert [m.channel for m in orphaned_keys(f"{resource}#ch#")] == ["101"]
         # A second acquirer opens the orphaned channel before its own close.
         switch.fail_open = False
         second_switch = _Switch()
         second = _two_routes(_pool_with("dmm"), second_switch, resource)
-        second.activate("a")
+        second.close("a")
         assert second_switch.calls == ["open", "close"]
-        second.deactivate("a")
+        second.open("a")
         assert orphaned_keys(f"{resource}#ch#") == []
-        manager.activate("a")  # the stale owner entry would refuse this
-        manager.deactivate("a")
+        manager.close("a")  # the stale owner entry would refuse this
+        manager.open("a")
 
     def test_deactivate_all_continues_past_a_failure_and_reraises_it(self) -> None:
         pool = _pool_with("dmm")
         switch = _FailingOpenSwitch()
         manager = _two_routes(pool, switch)
-        manager.activate("a")
-        manager.activate("b")
+        manager.close("a")
+        manager.close("b")
         with pytest.raises(TimeoutError):
-            manager.deactivate_all()
-        assert manager.active_routes == {}
+            manager.open_all()
+        assert manager.closed_routes == {}
         assert not pool.holds_reservation("dmm")
 
 
@@ -783,8 +783,8 @@ class TestRouteReservationCarriesTheStep:
         set_current_run_scope(_Scope())  # type: ignore[arg-type]
         token = push_current_step(StepRecord(name="rail", retry=2))
         try:
-            manager.activate("vout")
-            manager.deactivate("vout")
+            manager.close("vout")
+            manager.open("vout")
         finally:
             reset_current_step(token)
             set_current_run_scope(None)
@@ -796,4 +796,4 @@ class TestReservationErrors:
     def test_a_role_that_is_not_connected_says_so(self) -> None:
         manager, _ = _routed(_empty_pool())
         with pytest.raises(RouteConflictError, match="instrument 'dmm' is not connected"):
-            manager.activate("vout")
+            manager.close("vout")

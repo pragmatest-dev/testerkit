@@ -3,7 +3,7 @@ Checked: f1fa48c8
 Code:
 - src/testerkit/analysis/measurements_query.py
 - src/testerkit/ui/pages/metrics_page.py
-Decisions: none recorded for the formulas on main
+Decisions: none recorded for the formulas on main, Y408
 Claims:
 - sums by outcome, ended runs only: _TIME_LOSS_SQL
 - average, extremes, 95th percentile: _YIELD_SQL, _YIELD_OVERALL_SQL

@@ -92,9 +92,9 @@ ValueError: unknown channel kind 'float'; one of: number, bool, text, array, rec
 
 ### `channels.query`
 
-`channels.query(name: str, *, namespace: str | None = None, session_id: str | None = None, start: datetime | None = None, end: datetime | None = None, last_n: int | None = None, max_points: int | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site: str | None = None, kind: str | None = None) → pa.Table`
+`channels.query(name: str, *, namespace: str | None = None, session_id: str | None = None, start: datetime | str | None = None, end: datetime | str | None = None, last_n: int | None = None, max_points: int | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site_index: int | Literal[""] | None = None, kind: str | None = None) → pa.Table`
 
-Returns saved samples as an [Arrow table](https://arrow.apache.org/docs/python/generated/pyarrow.Table.html) with the columns `received_at`, `sampled_at`, `value`, `driver_method`, `session_id` and `sample_interval_seconds`. A channel that doesn't exist gives an empty table.
+Returns saved samples as an [Arrow table](https://arrow.apache.org/docs/python/generated/pyarrow.Table.html) with the columns `received_at`, `sampled_at`, `value`, `driver_method`, `session_id` and `sample_interval_seconds`. A channel that doesn't exist gives an empty table and a warning, `No channel named "v_rial".`, once for each name. `start` and `end` take a `datetime` or text such as `"2026-12-24"` or `"2026-12-24T13:30:00"`; without an offset the time is UTC.
 
 | Parameter | Meaning |
 |---|---|

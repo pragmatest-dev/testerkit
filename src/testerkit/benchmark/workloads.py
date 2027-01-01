@@ -21,6 +21,7 @@ from typing import NamedTuple
 from uuid import UUID, uuid4
 
 from testerkit.benchmark.core import BenchContext, Workload
+from testerkit.data.data_dir import channels_folder, files_folder
 
 
 class _Releaser:
@@ -67,10 +68,10 @@ def build_run(seed: int, *, n_steps: int = 10, n_meas: int = 5):
     )
 
     return TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 6, 1, 12, 1, 0, tzinfo=UTC),
-        uut=UUT(serial=f"SN-{seed:06d}"),
+        uut=UUT(uut_serial_number=f"SN-{seed:06d}"),
         outcome=Outcome.PASSED,
         steps=[
             TestStep(
@@ -244,7 +245,7 @@ def _setup_channels_query(scale: int) -> Callable[[BenchContext], Callable[[], o
         for i in range(scale):
             producer.write(channel_id, 25.0 + i * 0.01, unit="C")
 
-        channels_dir = ctx.data_dir / "channels"
+        channels_dir = channels_folder(ctx.data_dir)
         location = flight_manager.acquire(channels_dir)
         client = ChannelClient(location)
         ctx.track(client)
@@ -289,7 +290,7 @@ def _setup_channels_stream(scale: int) -> Callable[[BenchContext], Callable[[], 
 def _acquire_catalog(ctx: BenchContext):
     from testerkit.data.files.catalog_manager import acquire, release
 
-    files_dir = ctx.data_dir / "files"
+    files_dir = files_folder(ctx.data_dir)
     acquire(files_dir)
     ctx.track(_Releaser(lambda: release(files_dir)))
     return files_dir

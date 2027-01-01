@@ -7,7 +7,7 @@ loop says which characteristic's pins it visits with
 ``characteristic`` / ``spec_ref`` / ``uut_pin``. Single-pin characteristics
 iterate once; multi-pin ones iterate per pin — same loop shape either way.
 ``observe`` inside the loop is pinned the same way — the active connection
-stamps ``uut_pin`` on the observation, not just on judged measurements.
+stamps ``uut_pin`` on the output, not just on judged measurements.
 """
 
 from __future__ import annotations
@@ -15,19 +15,21 @@ from __future__ import annotations
 import pytest
 
 
-def test_rail_within_spec(verify, observe, psu, connections) -> None:
+def test_rail_within_spec(verify, observe, stream, psu, connections) -> None:
     psu.set_voltage(5.0)
     for connection in connections.for_characteristic("rail_3v3"):
         # observe inside the connections loop → uut_pin auto-stamped from the active pin
         observe("rail_current", psu.measure_current(), unit="A")
         reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        stream("dmm.dc_voltage", reading)  # a channel to watch; a driver call saves nothing
         verify("rail_3v3", reading)
 
 
-def test_rail_holds_across_input(verify, psu, connections, vin: float) -> None:
+def test_rail_holds_across_input(verify, stream, psu, connections, vin: float) -> None:
     psu.set_voltage(vin)
     for connection in connections.for_characteristic("rail_3v3"):
         reading = connection.instrument.measure_dc_voltage(connection.instrument_channel)
+        stream("dmm.dc_voltage", reading)
         verify("rail_3v3", reading)
 
 

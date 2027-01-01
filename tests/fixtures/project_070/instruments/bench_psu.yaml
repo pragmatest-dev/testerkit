@@ -1,0 +1,3 @@
+base: generic_psu
+model: Bench PSU
+name: Bench DC Power Supply

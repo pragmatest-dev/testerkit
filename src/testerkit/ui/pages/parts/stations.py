@@ -74,7 +74,7 @@ def _render_station_compatibility(part_id: str, part: dict):
             with ui.row().classes("gap-6"):
                 with ui.column().classes("items-center"):
                     ui.label(str(len(compatible))).classes("text-2xl font-bold text-pass")
-                    ui.label("Ready").classes("text-xs text-muted")
+                    ui.label("Compatible").classes("text-xs text-muted")
                 with ui.column().classes("items-center"):
                     ui.label(str(len(partial))).classes("text-2xl font-bold text-warn")
                     ui.label("Partial").classes("text-xs text-muted")
@@ -88,7 +88,7 @@ def _render_station_compatibility(part_id: str, part: dict):
             with ui.card_section():
                 with ui.row().classes("items-center gap-2"):
                     ui.icon("check_circle").classes("text-pass")
-                    ui.label("Ready to Test").classes("text-lg font-semibold text-pass")
+                    ui.label("Compatible Stations").classes("text-lg font-semibold text-pass")
                 ui.label("These stations have all required instruments.").classes(
                     "text-sm text-muted"
                 )
@@ -106,9 +106,9 @@ def _render_station_compatibility(part_id: str, part: dict):
                     ui.label("Needs Additional Instruments").classes(
                         "text-lg font-semibold text-warn"
                     )
-                ui.label(
-                    "Add missing instruments to enable full testing, or use simulation."
-                ).classes("text-sm text-muted")
+                ui.label("Add missing instruments to enable full testing, or use mocks.").classes(
+                    "text-sm text-muted"
+                )
 
             with ui.card_section():
                 for station in partial:
@@ -153,7 +153,7 @@ def _render_station_compatibility(part_id: str, part: dict):
             ).classes("testerkit-button").props("color=primary")
         else:
             ui.button(
-                "Launch with Mocks",
+                "Launch with mock instruments",
                 icon="play_arrow",
                 on_click=lambda: ui.navigate.to(f"/launch?part={part_id}&mock=1"),
             ).classes("testerkit-button").props("color=primary")

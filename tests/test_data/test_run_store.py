@@ -180,7 +180,7 @@ def test_get_run(runs_store: RunStore, fixture_data: dict[str, str]) -> None:
     """RunStore.get_run returns run details with prefix match."""
     run = runs_store.get_run(fixture_data["run_001"][:8])
     assert run is not None
-    assert run.test_run_id == fixture_data["run_001"]
+    assert run.run_id == fixture_data["run_001"]
     assert run.uut_serial_number == "SN001"
     assert run.outcome == "passed"
 
@@ -300,5 +300,5 @@ def test_notify_new_run(runs_store: RunStore) -> None:
     # the parquet up by querying for the run_id.
     found = runs_store.get_run(run_id[:8])
     assert found is not None
-    assert found.test_run_id == run_id
+    assert found.run_id == run_id
     assert found.uut_serial_number == "SN099"

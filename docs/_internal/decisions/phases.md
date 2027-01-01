@@ -13,8 +13,7 @@ Relabelling switched off production's checks on a real unit, and the run could s
 requires nothing, and nothing in it counts. Every other name is the user's choice, treated the same,
 and needs no entry in `testerkit.yaml` to run.
 *Why:* `characterization` or `production` are examples, not special cases; people use phases and
-sequences as they wish. *Y245 replaces "an unknown name stops the run" in Y223. Not in `main` yet:
-it is on `build/yield-by-sequence`.*
+sequences as they wish. *Y245 replaces "an unknown name stops the run" in Y223.*
 
 **Y223 – Requirements are yes/no settings under a phase;** a line left out keeps its default. On by
 default outside `development`: `verify_limit_configured`, `unit_serial_recorded`,
@@ -25,14 +24,13 @@ phase silently.
 **Y270 – Mocks and automatic answers are policies like the others,** `require_real_hardware` and
 `require_operator_answers`. They are on by default in the phases a project adds, and a phase can turn
 either one off. *Why:* a rule that nothing could turn off was a hidden assumption about `development`.
-*Replaces "no setting allows it" in Y223. Not built yet: #285.*
+*Replaces "no setting allows it" in Y223.*
 
 **Y270 – Every policy is named `require_` and the thing required.** On by default in an added phase:
 `require_unit_serial`, `require_inputs`, `require_limits`, `require_committed_files`,
 `require_all_steps`, `require_real_hardware`, `require_operator_answers`. Off:
 `require_fixture_serial`, `require_calibration`, `require_spec_links`, `require_band_coverage`.
-*Why:* the old names followed four different patterns. *Renames the settings of Y223 and Y202. Not
-built yet: #285.*
+*Why:* the old names followed four different patterns. *Renames the settings of Y223 and Y202.*
 
 **Y285 – `require_operator_answers` accepts only a value that a person named:** `operator` and
 `agent_relayed` (Y280), at a prompt and at the start of a run. Auto answers and an agent's own values are
@@ -40,13 +38,13 @@ refused. There is no other rule for agents: where the policy is off, as in `deve
 agent may choose values, also on real instruments, and they are saved as `agent`. A project that wants
 the protection in `development` turns the policy on there. *Why (owner):* it is "a real good policy
 lever", and nothing is on by default in `development` (Y270). *Replaces the fixed rule for agents on real
-instruments in Y218 (86).* Not built yet: #285, #250.
+instruments in Y218 (86).*
 
 **Y270 – `development` differs only by its defaults: every policy starts off.** What a run must meet
 never depends on the name `development` itself. The name stays the default phase, the one phase a profile can be switched to
 for a launch, and what metrics leave out.
 `testerkit init` writes nothing about it. *Why:* it is the place for a test solution that still misses
-pieces, where fast changes matter most. *Not built yet: #285.*
+pieces, where fast changes matter most.
 
 **Y223 – Two ways to run a production profile without it counting.** `--test-phase development`
 runs its settings without its rules and saves the run as `development`. `--rehearse` keeps its
@@ -94,7 +92,7 @@ steps already happened somewhere else.
 
 **Y260 – Each thing a phase asks of a run is called a policy;** a phase has policies, and the set has no
 name of its own. Not "requirement" or "rule". *Why:* each one is a named setting that is turned on or off by
-itself. *Not built in the messages yet: #219.*
+itself.
 
 See also: limits left out per phase (Y124) in [limits](limits.md), what a run counts in (Y229) in
 [execution](execution.md), and `on_fail` (Y193), which no phase changes, in

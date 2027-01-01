@@ -13,9 +13,12 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+
+from tests.conftest import _stop_scratch_daemons
 
 EXAMPLES_DIR = Path(__file__).parent.parent.parent / "examples"
 
@@ -79,6 +82,14 @@ class TestExampleScripts:
     def _check_examples_exist(self) -> None:
         assert EXAMPLES_DIR.exists(), f"examples/ not found: {EXAMPLES_DIR}"
 
+    @pytest.fixture(autouse=True)
+    def _stop_services(self, request: pytest.FixtureRequest) -> Iterator[None]:
+        """A chapter has a data folder of its own, so its services serve nothing afterwards."""
+        yield
+        chapter = request.node.funcargs.get("chapter", "06-station-instruments")
+        _stop_scratch_daemons(EXAMPLES_DIR / chapter)
+
+    @pytest.mark.xdist_group("example-scripts")
     @pytest.mark.parametrize("chapter", list(SCRIPT_CHAPTERS))
     def test_script_chapter(self, chapter: str) -> None:
         """Each script chapter's entrypoint(s) run end-to-end and exit 0."""
@@ -99,6 +110,7 @@ class TestExampleScripts:
                 result = _run_python(chapter_dir, ["-c", snippet], {})
                 assert result.returncode == 0, f"{snippet}\n{result.stdout}\n{result.stderr}"
 
+    @pytest.mark.xdist_group("example-06-station-instruments")  # its services, as test_examples
     def test_interactive_station_starts_in_its_documented_folder(self) -> None:
         """The folder named in the script's own instructions has a station it can start."""
         text = (EXAMPLES_DIR / "interactive_station.py").read_text()

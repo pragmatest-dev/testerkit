@@ -155,7 +155,7 @@ def _text(result: pytest.RunResult) -> str:
 def _run_id(serial: str, *, timeout: float = 30.0) -> UUID:
     def find() -> UUID | None:
         with RunsQuery() as rq:
-            runs = rq.list_recent(limit=1, serial=serial, include_incomplete=True)
+            runs = rq.list_recent(limit=1, uut_serial_number=serial, include_incomplete=True)
         return UUID(str(runs[0].run_id)) if runs and runs[0].run_id else None
 
     return wait_until(find, timeout=timeout, what=f"a run for serial {serial}")
@@ -163,7 +163,7 @@ def _run_id(serial: str, *, timeout: float = 30.0) -> UUID:
 
 def _no_run(serial: str) -> bool:
     with RunsQuery() as rq:
-        return rq.list_recent(limit=1, serial=serial, include_incomplete=True) == []
+        return rq.list_recent(limit=1, uut_serial_number=serial, include_incomplete=True) == []
 
 
 def _connected_events(serial: str) -> dict[str, list[bool]]:
@@ -215,7 +215,7 @@ def test_a_k_narrowed_run_connects_only_its_tests_roles(pytester: pytest.Pyteste
     result.assert_outcomes(passed=1)
     events = _connected_events(serial)
     assert True in events["dmm"]
-    assert events["psu"] == [False]
+    assert "psu" not in events
 
 
 def test_a_test_taking_instruments_connects_every_role(pytester: pytest.Pytester) -> None:
@@ -436,7 +436,7 @@ def test_an_up_front_role_that_cannot_connect_stops_before_the_run_opens(
     assert _no_run(serial)
 
 
-def test_up_front_roles_are_connected_true_on_the_run(pytester: pytest.Pytester) -> None:
+def test_only_connected_roles_are_on_the_run(pytester: pytest.Pytester) -> None:
     _project(
         pytester,
         [_role(_DMM), _role(_PSU)],
@@ -449,7 +449,7 @@ def test_up_front_roles_are_connected_true_on_the_run(pytester: pytest.Pytester)
     result.assert_outcomes(passed=1)
     events = _connected_events(serial)
     assert True in events["dmm"]
-    assert events["psu"] == [False]
+    assert "psu" not in events
 
 
 def test_a_lookup_by_name_mismatch_errors_that_step_and_stops_the_run(
@@ -806,3 +806,42 @@ def test_collect_only_connects_nothing(pytester: pytest.Pytester) -> None:
     result, _ = _run(pytester, "--collect-only")
     assert result.ret == 0
     assert not (Path(pytester.path) / "connected_dmm.txt").exists()
+
+
+_PRODUCTION = (
+    "name: demo\nphases:\n  production:\n    require_committed_files: false\n"
+    "    require_uut_serial_number: false\n    require_operator_answers: false\n"
+    "    require_inputs: false\n    require_limits: false\n    require_calibration: false\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("phase", "mocked", "refused"),
+    [("production", True, True), ("production", False, False), ("development", True, False)],
+)
+def test_connect_in_a_run_follows_require_real_hardware(
+    pytester: pytest.Pytester, phase: str, mocked: bool, refused: bool
+) -> None:
+    """``connect()`` refuses a mock where ``instrument()`` does (issue 451)."""
+    _project(
+        pytester,
+        [_role(_DMM)],
+        """
+        import testerkit
+
+        def test_x():
+            with testerkit.connect("spare") as station:
+                station.instrument("psu")
+        """,
+        project_yaml=_PRODUCTION,
+        extra={
+            "stations/spare.yaml": "instruments:\n"
+            + _role(_PSU)
+            + ("    mock: true\n" if mocked else "")
+        },
+    )
+    result, _ = _run(pytester, f"--test-phase={phase}")
+    result.assert_outcomes(failed=int(refused), passed=int(not refused))
+    if refused:
+        assert "'psu' is mocked" in _text(result)
+        assert "needs real hardware" in _text(result)

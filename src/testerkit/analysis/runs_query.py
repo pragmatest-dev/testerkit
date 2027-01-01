@@ -11,27 +11,51 @@ same Flight client, different storage shape.
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, field_validator
 
 from testerkit.analysis.measurement_facets import ColumnSchema, FixedColumnDescriptor
-from testerkit.analysis.measurements_query import other_phase_runs_in_view, window_clauses
+from testerkit.analysis.measurements_query import (
+    FILTER_RENAMES,
+    other_phase_runs_in_view,
+    window_clauses,
+)
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
-from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, TRY_AGAIN_COMMAND, RefusalReason
+from testerkit.data._run_refusals import (
+    LIST_REFUSED_COMMAND,
+    TRY_AGAIN_COMMAND,
+    RefusalReason,
+    only_its_end_is_missing,
+)
 from testerkit.data._sql_helpers import (
     multi_filter_clauses,
+    older_than,
     phase_clauses,
     sequence_expr,
     sql_escape,
+    whole_or_star_clauses,
 )
-from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.models import ensure_utc
+from testerkit.data.backends._event_accumulator import fold_instrument_events
+from testerkit.data.data_dir import resolve_data_dir, runs_folder
+from testerkit.data.event_store import EventStore
+from testerkit.data.events import InstrumentConnected
+from testerkit.data.index_wait import IndexNotReadyError
+from testerkit.data.models import ensure_utc, station_label
+from testerkit.data.page_cursor import CursorKey
 from testerkit.data.read_models import station_day_expr
 from testerkit.data.run_ids import in_run
+from testerkit.utils.renamed_keywords import renamed_keywords
+
+if TYPE_CHECKING:
+    from testerkit.api.schemas import InstrumentView
+
+logger = logging.getLogger(__name__)
 
 # Operator-facing group-by dimensions only — internal IDs like
 # ``station_definition`` / ``part_definition`` are not exposed.
@@ -92,6 +116,49 @@ def usage_stats_sql(by: str) -> str:
     """
 
 
+# What a list of runs can be sorted by: a name, and the value the list shows for it. The page
+# gives a name from here, never SQL. An empty value comes last in both directions.
+RUN_SORTS: dict[str, str] = {
+    # as ``display_status`` words it
+    "outcome": (
+        "CASE WHEN started_at IS NOT NULL AND ended_at IS NULL"
+        " AND outcome IS DISTINCT FROM 'aborted' THEN 'running'"
+        " ELSE COALESCE(NULLIF(outcome, ''), 'waiting') END"
+    ),
+    "uut_serial_number": "lower(NULLIF(uut_serial_number, ''))",
+    "uut_part_number": "lower(NULLIF(uut_part_number, ''))",
+    # as ``station_label`` words it
+    "station_label": (
+        "lower(NULLIF(concat_ws(' · ', COALESCE(NULLIF(station_name, ''),"
+        " NULLIF(station_definition, ''), NULLIF(station_hostname, '')),"
+        " NULLIF(station_serial_number, '')), ''))"
+    ),
+    "station_hostname": "lower(NULLIF(station_hostname, ''))",
+    "project_name": "lower(NULLIF(project_name, ''))",
+    # as ``phase_label`` words it
+    "test_phase": (
+        "lower(CASE WHEN run_rehearsal AND test_phase <> ''"
+        " THEN 'Rehearsal of ' || test_phase ELSE NULLIF(test_phase, '') END)"
+    ),
+    "started_at": "started_at",
+    "ended_at": "ended_at",
+    "num_measurements": "COALESCE(num_measurements, 0)",
+}
+_NEWEST_FIRST = "started_at DESC NULLS LAST, run_id DESC"
+
+
+def _run_order(sort: tuple[str, bool] | None) -> str:
+    """``ORDER BY`` for *sort*, a :data:`RUN_SORTS` name and whether descending; ties, and no
+    sort, are newest first."""
+    if sort is None:
+        return _NEWEST_FIRST
+    name, descending = sort
+    if name not in RUN_SORTS:
+        raise ValueError(f"cannot sort runs by {name!r}; use one of {sorted(RUN_SORTS)}")
+    direction = "DESC" if descending else "ASC"
+    return f"{RUN_SORTS[name]} {direction} NULLS LAST, {_NEWEST_FIRST}"
+
+
 class RunRow(BaseModel):
     """One row from the ``runs`` table — denormalized run-level summary.
 
@@ -117,8 +184,8 @@ class RunRow(BaseModel):
         default=None,
         description=(
             "Where the serial number and part number came from: `reported` by the unit, "
-            "`entered` by a person or `config`; in a run that an AI agent started, a number that "
-            "the agent sent is `agent` or `agent_relayed` instead of `entered`."
+            "`operator` (a person), `agent_relayed` or `agent` (an AI agent), or `config` "
+            "(the part file or a CI job). Runs saved by 0.7 say `entered` for a given number."
         ),
     )
     station_definition: str | None = Field(
@@ -157,6 +224,9 @@ class RunRow(BaseModel):
             "Checksum of the configuration that the run used; two runs with the same one "
             "had the same configuration."
         ),
+    )
+    run_config_uri: str | None = Field(
+        default=None, description="Address of the `run_config.yaml` that the run saved."
     )
     fixture_definition: str | None = Field(
         default=None,
@@ -252,6 +322,7 @@ class ConfigurationRuns(BaseModel):
     """
 
     config_hash: str | None = None
+    run_config_uri: str | None = None
     git_commit: str | None = None
     uut_part_number: str | None = None
     uut_serial_number: str | None = None
@@ -265,6 +336,10 @@ class ConfigurationRuns(BaseModel):
     station_serial_number: str | None = None
     fixture_serial_number: str | None = None
     fixture_definition: str | None = None
+    station_definition: str | None = None
+    part_definition: str | None = None
+    sequence_id: str | None = None
+    profile_id: str | None = None
     git_remote: str | None = None
 
     @field_validator("first", "last")
@@ -277,8 +352,8 @@ class RefusedRunFiles(BaseModel):
     """Run files the index refused, counted by reason.
 
     One plain sentence and one next step per reason: ``older_format`` and
-    ``newer_format`` (the file's data-format stamp), ``unreadable`` (damaged contents),
-    ``not_stored`` (TesterKit could not add the run) and ``not_saved`` (the run's file
+    ``newer_format`` (the file's data-format stamp), ``damaged_file`` (damaged contents),
+    ``other`` (TesterKit could not add the run) and ``not_saved`` (the run's file
     could not be written, so there is no file).
     """
 
@@ -286,18 +361,16 @@ class RefusedRunFiles(BaseModel):
     older_versions: list[str] = []
     newer_format: int = 0
     newer_versions: list[str] = []
-    unreadable: int = 0
-    not_stored: int = 0
+    damaged_file: int = 0
+    other: int = 0
     not_saved: int = 0
+    # Listed, as aborted; only the real end could not be saved. Not in ``total``.
+    end_not_saved: int = 0
 
     @property
     def total(self) -> int:
         return (
-            self.older_format
-            + self.newer_format
-            + self.unreadable
-            + self.not_stored
-            + self.not_saved
+            self.older_format + self.newer_format + self.damaged_file + self.other + self.not_saved
         )
 
     def notice_lines(self, where: str) -> list[str]:
@@ -327,20 +400,20 @@ class RefusedRunFiles(BaseModel):
                     + ("it." if self.newer_format == 1 else "them."),
                 )
             )
-        if self.unreadable:
-            n = self.unreadable
+        if self.damaged_file:
+            n = self.damaged_file
             files = "1 run file" if n == 1 else f"{n} run files"
             still, them = ("It is", "it") if n == 1 else ("They are", "them")
             lines.append(
                 f"{files} in {where} {'is' if n == 1 else 'are'} damaged and cannot be opened. "
                 f"{still} still on disk. `{LIST_REFUSED_COMMAND}` lists {them}."
             )
-        if self.not_stored:
-            n = self.not_stored
+        if self.other:
+            n = self.other
             runs = "1 run" if n == 1 else f"{n} runs"
             still, them = ("It is", "it") if n == 1 else ("They are", "them")
             lines.append(
-                f"{runs} in {where} could not be added to the results list. "
+                f"{runs} in {where} could not be listed. "
                 f"{still} still on disk. `{LIST_REFUSED_COMMAND}` shows why; "
                 f"`{TRY_AGAIN_COMMAND}` tries {them} again."
             )
@@ -351,6 +424,13 @@ class RefusedRunFiles(BaseModel):
             lines.append(
                 f"{runs} in {where} could not be saved. `{LIST_REFUSED_COMMAND}` shows why; "
                 f"`{TRY_AGAIN_COMMAND}` tries {them} again."
+            )
+        if self.end_not_saved:
+            n = self.end_not_saved
+            subject = "1 run is" if n == 1 else f"{n} runs are"
+            whose = "its" if n == 1 else "their"
+            lines.append(
+                f"{subject} listed as aborted because {whose} real end could not be saved."
             )
         return lines
 
@@ -368,8 +448,8 @@ def _format_notice(n: int, where: str, cause: str, versions: list[str], next_ste
 _REASON_LABELS: dict[RefusalReason, str] = {
     RefusalReason.OLDER_FORMAT: "Older format",
     RefusalReason.NEWER_FORMAT: "Newer format",
-    RefusalReason.UNREADABLE: "Damaged file",
-    RefusalReason.NOT_STORED: "Not added",
+    RefusalReason.DAMAGED_FILE: "Damaged file",
+    RefusalReason.OTHER: "Not listed",
     RefusalReason.NOT_SAVED: "Not saved",
 }
 
@@ -387,6 +467,9 @@ class RefusedRun(BaseModel):
     uut_serial_number: str | None = None
     project_name: str | None = None
     station_name: str | None = None
+    station_definition: str | None = None
+    station_serial_number: str | None = None
+    station_hostname: str | None = None
     reason: RefusalReason
     # Why, in the system's words (the real cause); shown to engineers, not in the banner.
     error: str | None = None
@@ -399,7 +482,18 @@ class RefusedRun(BaseModel):
 
     @property
     def reason_label(self) -> str:
+        if only_its_end_is_missing(self.error):
+            return "End not saved"
         return _REASON_LABELS[self.reason]
+
+    @property
+    def station_label(self) -> str:
+        """What lists call the station (:func:`testerkit.data.models.station_label`)."""
+        return station_label(
+            name=self.station_name,
+            definition=self.station_definition,
+            serial_number=self.station_serial_number,
+        )
 
 
 def _run_window(since: str | None, until: str | None) -> list[str]:
@@ -407,6 +501,63 @@ def _run_window(since: str | None, until: str | None) -> list[str]:
     station's day, itself included, and a date with a time is that moment."""
     station_day = station_day_expr("started_at", "station_utc_offset_minutes")
     return window_clauses(since, until, day_expr=station_day, started_expr="started_at")
+
+
+def _run_clauses(
+    *,
+    include_incomplete: bool,
+    without_part: bool,
+    columns: dict[str, str | list[str] | None],
+    since: str | None,
+    until: str | None,
+    uut_serial_number: str | list[str] | None,
+    instrument_role: str | list[str] | None,
+    instrument_serial_number: str | list[str] | None,
+) -> list[str]:
+    """The filters of a list of runs, the same for its pages and its count."""
+    clauses: list[str] = []
+    if not include_incomplete:
+        clauses.append("ended_at IS NOT NULL")
+    if without_part:
+        clauses.append("COALESCE(uut_part_number, '') = ''")
+    clauses.extend(multi_filter_clauses(columns))
+    clauses.extend(whole_or_star_clauses({"uut_serial_number": uut_serial_number}))
+    # One instrument of the run has to match both. A mock stands in for an instrument and is
+    # not it, so it never matches.
+    instrument = whole_or_star_clauses(
+        {"role": instrument_role, "serial_number": instrument_serial_number}
+    )
+    if instrument:
+        clauses.append(
+            "run_id IN (SELECT run_id FROM instruments WHERE mocked IS NOT TRUE "
+            f"AND {' AND '.join(instrument)})"
+        )
+    clauses.extend(_run_window(since, until))
+    return clauses
+
+
+NO_MATCH = "No runs match these filters."
+
+
+def no_match_hint(filters: Mapping[str, object]) -> str | None:
+    """What an empty list of runs says about its filters, or ``None`` without one.
+
+    *filters* are those given, by the names of :meth:`RunsQuery.list_recent`; an empty one
+    counts as not given. How to ask for a part of a serial number is said only when that
+    number, given whole, is the only filter: otherwise another one may have emptied the list.
+    """
+    given = {name: value for name, value in filters.items() if value}
+    if not given:
+        return None
+    if len(given) == 1:
+        ((name, value),) = given.items()
+        numbers = [value] if isinstance(value, str) else value
+        if name in ("uut_serial_number", "instrument_serial_number"):
+            if isinstance(numbers, list) and len(numbers) == 1 and "*" not in numbers[0]:
+                return (
+                    f"No runs for {numbers[0]}. For numbers that start with it, type {numbers[0]}*."
+                )
+    return NO_MATCH
 
 
 class RunsQuery:
@@ -426,7 +577,8 @@ class RunsQuery:
 
     def __init__(self, *, _data_dir: Path | str | None = None) -> None:
         data_dir = resolve_data_dir(_data_dir)
-        self._runs_dir = data_dir / "runs"
+        self._data_dir = data_dir
+        self._runs_dir = runs_folder(data_dir)
         self._runs_dir.mkdir(parents=True, exist_ok=True)
 
         location = runs_duckdb_manager.acquire(self._runs_dir)
@@ -459,24 +611,29 @@ class RunsQuery:
         """
         return self._flight.index_built()
 
+    @renamed_keywords({**FILTER_RENAMES, "serial": "uut_serial_number"})
     def list_recent(
         self,
         limit: int = 50,
         *,
         offset: int = 0,
         include_incomplete: bool = False,
-        phase: str | list[str] | None = None,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
         outcome: str | list[str] | None = None,
-        serial: str | list[str] | None = None,
+        uut_serial_number: str | list[str] | None = None,
         station_definition: str | list[str] | None = None,
+        instrument_role: str | list[str] | None = None,
+        instrument_serial_number: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         without_part: bool = False,
+        _after: CursorKey | None = None,
+        _sort: tuple[str, bool] | None = None,
     ) -> list[RunRow]:
         """Return one page of recent runs, most recent first.
 
@@ -488,45 +645,50 @@ class RunsQuery:
             include_incomplete: Default ``False`` — only finalized
                 runs (``ended_at IS NOT NULL``). UI list pages that
                 surface in-flight runs pass ``True``.
-            phase / part / station / lot / profile / outcome / serial: Multi-value
-                filters (``serial`` is the UUT serial number). ``str``
-                collapses to ``=``, ``list`` to ``IN (…)``. ``None`` / empty contributes nothing.
-                ``part`` filters by ``uut_part_number`` (operator-
-                facing); ``station`` by ``station_hostname``; ``lot``
-                by ``uut_lot_number``.
+            test_phase / uut_part_number / station_hostname / uut_lot_number / profile_id /
+                sequence_id / outcome: Multi-value filters, named like the columns of a run.
+                ``str`` collapses to ``=``, ``list`` to ``IN (…)``. ``None`` / empty
+                contributes nothing.
+            uut_serial_number / instrument_role / instrument_serial_number: The whole number
+                or role; ``*`` stands for any characters (``A-1*``). A list matches any of
+                its values. Upper and lower case differ. The two instrument filters are matched
+                on one instrument of the run, as recorded in :meth:`instruments`; mocks are
+                left out.
             station_definition: The station file's id, filtered the same way.
             since / until: ISO 8601 strings, both ends included. A date is the
                 station's day; a date with a time is that moment (UTC without an
                 offset). ``None`` / empty contributes nothing.
             without_part: Only runs that have no part number.
         """
-        clauses: list[str] = []
-        if not include_incomplete:
-            clauses.append("ended_at IS NOT NULL")
-        if without_part:
-            clauses.append("COALESCE(uut_part_number, '') = ''")
-        clauses.extend(
-            multi_filter_clauses(
-                {
-                    "test_phase": phase,
-                    "uut_part_number": part,
-                    "station_hostname": station,
-                    "uut_lot_number": lot,
-                    "profile_id": profile,
-                    sequence_expr(): sequence,
-                    "outcome": outcome,
-                    "uut_serial_number": serial,
-                    "station_definition": station_definition,
-                }
-            )
+        clauses = _run_clauses(
+            include_incomplete=include_incomplete,
+            without_part=without_part,
+            columns={
+                "test_phase": test_phase,
+                "uut_part_number": uut_part_number,
+                "station_hostname": station_hostname,
+                "uut_lot_number": uut_lot_number,
+                "profile_id": profile_id,
+                sequence_expr(): sequence_id,
+                "outcome": outcome,
+                "station_definition": station_definition,
+            },
+            since=since,
+            until=until,
+            uut_serial_number=uut_serial_number,
+            instrument_role=instrument_role,
+            instrument_serial_number=instrument_serial_number,
         )
-        clauses.extend(_run_window(since, until))
+        if _after is not None and _sort is not None:
+            raise ValueError("a cursor follows the newest-first order; it takes no sort")
+        if _after is not None:  # a page of an answer: the runs after this start and id
+            clauses.append(older_than("started_at", "run_id", _after[0], str(_after[1])))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = self._query_dicts(f"""
             SELECT *
             FROM runs
             {where}
-            ORDER BY started_at DESC
+            ORDER BY {_run_order(_sort)}
             LIMIT {int(limit)} OFFSET {int(offset)}
         """)
         return [RunRow(**r) for r in rows]
@@ -552,6 +714,33 @@ class RunsQuery:
         """)
         return RunRow(**rows[0]) if rows else None
 
+    def instruments(self, run_id: str) -> list[InstrumentView]:
+        """The instruments run ``run_id`` recorded, one for each role. A run that is not saved,
+        because it is going on, just ended or was killed, is read from its events."""
+        from testerkit.api.schemas import instruments_from_records
+
+        rows = self._query_dicts(f"""
+            SELECT *
+            FROM instruments
+            WHERE {in_run(run_id, self._query_dicts)}
+            ORDER BY role
+        """)
+        return instruments_from_records(rows or self._instruments_from_events(run_id))
+
+    def _instruments_from_events(self, run_id: str) -> list[dict[str, Any]]:
+        """What the run has connected so far; none when its events cannot be read."""
+        try:
+            events = EventStore.get_shared(self._data_dir).events(
+                run_id_prefix=run_id, event_type="instrument.connected"
+            )
+        except IndexNotReadyError:
+            raise
+        except Exception:  # noqa: BLE001 — the run is shown without them
+            logger.warning("The instruments of run %s could not be read", run_id, exc_info=True)
+            return []
+        folded = fold_instrument_events(InstrumentConnected.model_validate(e) for e in events)
+        return sorted(folded, key=lambda entry: entry["role"])
+
     def list_for_session(
         self,
         session_id: str,
@@ -573,19 +762,21 @@ class RunsQuery:
         """)
         return [RunRow(**r) for r in rows]
 
+    @renamed_keywords(FILTER_RENAMES)
     def pareto(
         self,
         *,
         group_by: str = "uut_part_number",
         top_n: int = 10,
-        phase: str | list[str] | None = None,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Pareto of failing runs grouped by ``group_by`` column.
 
@@ -608,30 +799,32 @@ class RunsQuery:
                 (part), ``station_hostname``, ``operator_id``,
                 ``test_phase``, ``fixture_definition``. Validated against an
                 allowlist; bad values raise ``ValueError``. Only values are
-                ranked: a run without one has no row.
+                ranked: a run without one has no row. Rows are by this column
+                alone: with ``station_hostname``, the runs of all station
+                definitions on one computer are one row.
             top_n: Max rows.
-            phase / part / station / lot / profile / since / until: Filter the
-                run set before grouping. Same semantics as the
-                ``MeasurementsQuery`` filters, including the
-                development rule: with no ``phase``, ``development``
-                runs are hidden only when the other filters leave
-                measurements from another phase (``"all"`` = no phase
-                filter). A date in ``since`` / ``until`` is a station day,
-                itself included; a time is compared with when the run started.
+            test_phase / uut_part_number / station_hostname / uut_lot_number / profile_id /
+                sequence_id / since / until: Filter the run set before grouping. Same semantics
+                as the ``MeasurementsQuery`` filters, including the development rule: with no
+                ``test_phase``, ``development`` runs are hidden only when the other filters leave
+                measurements from another phase (``"all"`` = no phase filter). A date in
+                ``since`` / ``until`` is a station day, itself included; a time is compared with
+                when the run started.
         """
         if group_by not in _VALID_PARETO_GROUP_BY:
             raise ValueError(
                 f"Invalid group_by={group_by!r}; must be one of {sorted(_VALID_PARETO_GROUP_BY)}"
             )
         clauses = self._pareto_clauses(
-            phase=phase,
-            part=part,
-            station=station,
+            test_phase=test_phase,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            station_definition=station_definition,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         where = " AND ".join([*clauses, f"COALESCE({group_by}, '') != ''"])
         return self._query_dicts(f"""
@@ -656,26 +849,28 @@ class RunsQuery:
         self,
         group_by: str,
         *,
-        phase: str | list[str] | None = None,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
     ) -> bool:
         """Whether a failed run under these filters has no value for ``group_by``, so
         :meth:`pareto` could not rank it."""
         clauses = self._pareto_clauses(
-            phase=phase,
-            part=part,
-            station=station,
+            test_phase=test_phase,
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            station_definition=station_definition,
             since=since,
             until=until,
-            lot=lot,
-            profile=profile,
-            sequence=sequence,
+            uut_lot_number=uut_lot_number,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
         )
         where = " AND ".join(
             [*clauses, f"COALESCE({group_by}, '') = ''", "outcome IN ('failed', 'errored')"]
@@ -685,28 +880,28 @@ class RunsQuery:
     def _pareto_clauses(
         self,
         *,
-        phase: str | list[str] | None,
-        part: str | list[str] | None,
-        station: str | list[str] | None,
+        test_phase: str | list[str] | None,
+        uut_part_number: str | list[str] | None,
+        station_hostname: str | list[str] | None,
+        station_definition: str | list[str] | None,
         since: str | None,
         until: str | None,
-        lot: str | list[str] | None,
-        profile: str | list[str] | None,
-        sequence: str | list[str] | None,
+        uut_lot_number: str | list[str] | None,
+        profile_id: str | list[str] | None,
+        sequence_id: str | list[str] | None,
     ) -> list[str]:
         """The ``WHERE`` clauses that pick the runs of a Pareto."""
         clauses = ["ended_at IS NOT NULL"]
-        # Operator-facing filters match against ``station_hostname``
-        # (the machine name the operator knows), not internal IDs.
-        # See feedback_operator_facing_identifiers.md.
+        # The station's computer and its station file, each by its own column.
         clauses.extend(
             multi_filter_clauses(
                 {
-                    "uut_part_number": part,
-                    "station_hostname": station,
-                    "uut_lot_number": lot,
-                    "profile_id": profile,
-                    sequence_expr(): sequence,
+                    "uut_part_number": uut_part_number,
+                    "station_hostname": station_hostname,
+                    "station_definition": station_definition,
+                    "uut_lot_number": uut_lot_number,
+                    "profile_id": profile_id,
+                    sequence_expr(): sequence_id,
                 }
             )
         )
@@ -716,34 +911,40 @@ class RunsQuery:
         def other_phase_exists() -> bool:
             return other_phase_runs_in_view(
                 self._query_dicts,
-                part=part,
-                station=station,
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                station_definition=station_definition,
                 since=since,
                 until=until,
-                lot=lot,
-                profile=profile,
-                sequence=sequence,
+                uut_lot_number=uut_lot_number,
+                profile_id=profile_id,
+                sequence_id=sequence_id,
             )
 
-        clauses.extend(phase_clauses("test_phase", phase, other_phase_exists=other_phase_exists))
+        clauses.extend(
+            phase_clauses("test_phase", test_phase, other_phase_exists=other_phase_exists)
+        )
         return clauses
 
     def configuration_runs(
         self,
         *,
-        project: str,
+        project: str | None,
         kind: str | None = None,
         definitions: tuple[str, ...] = (),
     ) -> list[ConfigurationRuns]:
         """The ended runs of one project, grouped by what they used and by unit.
 
         Args:
-            project: The project's name.
+            project: The project's name; ``None`` for the runs that have none.
             kind: With *definitions*, only runs that name one of them as their station,
                 fixture, part, sequence or profile.
             definitions: The definitions' ids.
         """
-        clauses = ["ended_at IS NOT NULL", f"project_name = '{sql_escape(project)}'"]
+        clauses = [
+            "ended_at IS NOT NULL",
+            f"coalesce(project_name, '') = '{sql_escape(project or '')}'",
+        ]
         column = _DEFINITION_COLUMNS.get(kind or "")
         if column and definitions:
             named = ", ".join(f"'{sql_escape(d)}'" for d in definitions)
@@ -755,6 +956,11 @@ class RunsQuery:
             "station_serial_number",
             "fixture_serial_number",
             "fixture_definition",
+            "station_definition",
+            "part_definition",
+            "sequence_id",
+            "profile_id",
+            "run_config_uri",
         )
         columns = ", ".join(f"arg_max({c}, started_at) AS {c}" for c in newest)
         key = "config_hash, git_commit, git_remote, uut_part_number, uut_serial_number, outcome"
@@ -767,19 +973,24 @@ class RunsQuery:
         """)
         return [ConfigurationRuns(**r) for r in rows]
 
+    @renamed_keywords(FILTER_RENAMES)
     def count(
         self,
         *,
         include_incomplete: bool = False,
-        phase: str | list[str] | None = None,
-        part: str | list[str] | None = None,
-        station: str | list[str] | None = None,
-        lot: str | list[str] | None = None,
-        profile: str | list[str] | None = None,
-        sequence: str | list[str] | None = None,
+        test_phase: str | list[str] | None = None,
+        uut_part_number: str | list[str] | None = None,
+        station_hostname: str | list[str] | None = None,
+        uut_lot_number: str | list[str] | None = None,
+        profile_id: str | list[str] | None = None,
+        sequence_id: str | list[str] | None = None,
         outcome: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
+        uut_serial_number: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
+        instrument_role: str | list[str] | None = None,
+        instrument_serial_number: str | list[str] | None = None,
     ) -> int:
         """Total number of runs matching the same filters as :meth:`list_recent`.
 
@@ -788,23 +999,25 @@ class RunsQuery:
         :meth:`list_recent` so the count and the page agree on what's
         being shown.
         """
-        clauses: list[str] = []
-        if not include_incomplete:
-            clauses.append("ended_at IS NOT NULL")
-        clauses.extend(
-            multi_filter_clauses(
-                {
-                    "test_phase": phase,
-                    "uut_part_number": part,
-                    "station_hostname": station,
-                    "uut_lot_number": lot,
-                    "profile_id": profile,
-                    sequence_expr(): sequence,
-                    "outcome": outcome,
-                }
-            )
+        clauses = _run_clauses(
+            include_incomplete=include_incomplete,
+            without_part=False,
+            columns={
+                "test_phase": test_phase,
+                "uut_part_number": uut_part_number,
+                "station_hostname": station_hostname,
+                "uut_lot_number": uut_lot_number,
+                "profile_id": profile_id,
+                sequence_expr(): sequence_id,
+                "outcome": outcome,
+                "station_definition": station_definition,
+            },
+            since=since,
+            until=until,
+            uut_serial_number=uut_serial_number,
+            instrument_role=instrument_role,
+            instrument_serial_number=instrument_serial_number,
         )
-        clauses.extend(_run_window(since, until))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = self._query_dicts(f"SELECT COUNT(*) AS n FROM runs{where}")
         return int(rows[0]["n"]) if rows else 0
@@ -829,7 +1042,13 @@ class RunsQuery:
         out: dict[str, list[str]] = {}
         columns = {
             column: (column, f"WHERE {column} IS NOT NULL AND {column} != ''")
-            for column in ("test_phase", "uut_part_number", "station_hostname", "profile_id")
+            for column in (
+                "test_phase",
+                "uut_part_number",
+                "station_hostname",
+                "station_definition",
+                "profile_id",
+            )
         }
         # The runs with no sequence are a choice of their own.
         columns["sequence_id"] = (sequence_expr(), "")
@@ -841,27 +1060,40 @@ class RunsQuery:
                 out[column] = [r["v"] for r in rows]
             except FlightPermanentError:
                 out[column] = []
+        # The roles of the instruments the runs recorded.
+        try:
+            rows = self._query_dicts(
+                "SELECT DISTINCT role AS v FROM instruments "
+                "WHERE role != '' AND mocked IS NOT TRUE ORDER BY v"
+            )
+            out["instrument_role"] = [r["v"] for r in rows]
+        except FlightPermanentError:
+            out["instrument_role"] = []
         return out
 
     def refused_files(self) -> RefusedRunFiles:
         """Count the runs that are not in the lists, by reason.
 
         A data-format stamp older (or absent) or newer than this TesterKit reads, damaged
-        contents (``unreadable``), a run TesterKit could not add (``not_stored``), and a run
+        contents (``damaged_file``), a run TesterKit could not add (``other``), and a run
         whose file could not be written (``not_saved``). A reason this version does not know
-        counts as ``unreadable``.
+        counts as ``damaged_file``.
         """
         rows = self._query_dicts(
-            "SELECT reason, refused_version FROM _ingested WHERE status = 'quarantined'"
+            "SELECT reason, error, refused_version FROM _ingested WHERE status = 'quarantined'"
         )
         older: set[str] = set()
         newer: set[str] = set()
         counts = {reason: 0 for reason in RefusalReason}
+        end_not_saved = 0
         for row in rows:
             try:
                 reason = RefusalReason(row["reason"])
             except ValueError:
-                reason = RefusalReason.UNREADABLE
+                reason = RefusalReason.DAMAGED_FILE
+            if reason is RefusalReason.NOT_SAVED and only_its_end_is_missing(row["error"]):
+                end_not_saved += 1
+                continue
             counts[reason] += 1
             if row["refused_version"]:
                 if reason is RefusalReason.OLDER_FORMAT:
@@ -873,9 +1105,10 @@ class RunsQuery:
             older_versions=sorted(older),
             newer_format=counts[RefusalReason.NEWER_FORMAT],
             newer_versions=sorted(newer),
-            unreadable=counts[RefusalReason.UNREADABLE],
-            not_stored=counts[RefusalReason.NOT_STORED],
+            damaged_file=counts[RefusalReason.DAMAGED_FILE],
+            other=counts[RefusalReason.OTHER],
             not_saved=counts[RefusalReason.NOT_SAVED],
+            end_not_saved=end_not_saved,
         )
 
     def refused_runs(self) -> list[RefusedRun]:
@@ -885,7 +1118,8 @@ class RunsQuery:
         """
         rows = self._query_dicts(
             "SELECT path, reason, error, refused_version, last_attempted_at, run_id, started_at, "
-            "uut_serial_number, project_name, station_name FROM _ingested "
+            "uut_serial_number, project_name, station_name, station_definition, "
+            "station_serial_number, station_hostname FROM _ingested "
             "WHERE status = 'quarantined' "
             "ORDER BY started_at DESC NULLS LAST, last_attempted_at DESC"
         )
@@ -894,7 +1128,7 @@ class RunsQuery:
             try:
                 reason = RefusalReason(row["reason"])
             except ValueError:
-                reason = RefusalReason.UNREADABLE
+                reason = RefusalReason.DAMAGED_FILE
             path = Path(str(row["path"]))
             out.append(
                 RefusedRun(
@@ -903,6 +1137,9 @@ class RunsQuery:
                     uut_serial_number=row["uut_serial_number"],
                     project_name=row["project_name"],
                     station_name=row["station_name"],
+                    station_definition=row["station_definition"],
+                    station_serial_number=row["station_serial_number"],
+                    station_hostname=row["station_hostname"],
                     reason=reason,
                     error=row["error"],
                     refused_version=row["refused_version"],

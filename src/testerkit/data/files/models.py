@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -58,3 +59,27 @@ class FileArtifactMetadata(BaseModel):
     # version so old sidecars (missing this field) still validate: Pydantic
     # fills in the default, giving backward-tolerant reads.
     schema_version: str = Field(default=FILE_METADATA_SCHEMA_VERSION)
+
+
+class ListingQuery(BaseModel):
+    """What a client asks the files service for: files and streams, of one session or run."""
+
+    session_id: str | None = None
+    run_id: str | None = None
+    limit: int = 0
+    """How many of the newest saved files to give; 0 for none."""
+
+
+class FileStream(BaseModel):
+    """One file that ``files.stream`` writes, as the files service knows it."""
+
+    file_id: str
+    name: str
+    format: str
+    session_id: str
+    run_id: str | None
+    started_at: datetime
+    state: Literal["open", "done", "not closed"]
+    """``not closed``: its session ended while it was being written."""
+    uri: str | None = None
+    size_bytes: int | None = None

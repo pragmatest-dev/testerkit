@@ -18,7 +18,11 @@ import pyarrow as pa
 
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data._json_numbers import loads_numbers
-from testerkit.data.events import ALL_EVENTS, EVENT_CATALOG_VERSION, EVENT_CATALOG_VERSION_KEY
+from testerkit.data.events import (
+    EVENT_CATALOG_VERSION,
+    EVENT_CATALOG_VERSION_KEY,
+    EVENT_TYPE_NAMES,
+)
 from testerkit.data.schema_dispatch import register_adapter
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 
@@ -29,7 +33,7 @@ EVENT_TYPES: dict[str, str] = {
     "dialog.responded": "prompt.answered",
 }
 
-_KNOWN_TYPES = frozenset(cls.model_fields["event_type"].default for cls in ALL_EVENTS)
+_KNOWN_TYPES = frozenset(EVENT_TYPE_NAMES)
 
 # A column only the event files of an earlier release have.
 _OLD_FILE_COLUMN = "dialog_id"
@@ -595,6 +599,16 @@ _REMOVED_TYPES = {
     "diagnostic.error": _NEVER_WRITTEN,
     "fixture.uut_scanned": _NEVER_WRITTEN,
 }
+
+
+def is_unknown_event_type(event_type: str | None) -> bool:
+    """Whether *event_type* is a name that no event type has or had."""
+    return bool(event_type) and event_type not in {
+        *_KNOWN_TYPES,
+        *EVENT_TYPES,
+        *_RENAMED_TYPES,
+        *_REMOVED_TYPES,
+    }
 
 
 def check_event_type(event_type: str | None) -> None:

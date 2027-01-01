@@ -33,6 +33,7 @@ from testerkit.instruments.loader import resolve_station_instruments
 from testerkit.instruments.locks import ResourceMeta
 from testerkit.instruments.pool import InstrumentPool, served_roles
 from testerkit.instruments.route_manager import recover_switch_orphans
+from testerkit.instruments.switch import RouteConflictError
 from testerkit.instruments.visa_library import explain_connect_error
 from testerkit.models.instrument import CalibrationInfo, InstrumentRecord
 from testerkit.models.station import StationDefinition
@@ -208,7 +209,7 @@ def run_roles(
     A test whose closure has ``instruments`` takes every station role; a step's connections add
     their instrument role and their route's switch role; a ``mocks:`` entry adds the role it
     patches (the ``<role>`` of ``<role>.<attr>``), which is the real driver or, under
-    ``--mock-instruments``, its stand-in (Y218 (71)).
+    ``--mock-instruments``, its mock (Y218 (71)).
 
     The connections of the fixture's sites count: every site's for the multi-site orchestrator,
     only *site*'s for a site process (it connects what its own site uses, nothing of another's).
@@ -302,7 +303,8 @@ def connect_role(config: pytest.Config, role: str) -> Any:
             return pool.active[role]
         records = config.stash[RUN_RECORDS_KEY]
         try:
-            _refuse_mocked_role(config, role, records[role])
+            if records[role].mocked:
+                refuse_mocked_role(config, role, role_file(config, role))
             driver = _connect_judged(config, pool, role)
             _recover_late_switch(config, pool, role)
             return driver
@@ -333,6 +335,9 @@ def _recover_late_switch(config: pytest.Config, pool: InstrumentPool, role: str)
         return
     try:
         _recover_orphans(session, pool, station, [role])
+    except ConfigError:
+        pool.disconnect(role)
+        raise
     except Exception as exc:
         pool.disconnect(role)
         raise ConfigError(
@@ -343,14 +348,13 @@ def _recover_late_switch(config: pytest.Config, pool: InstrumentPool, role: str)
         ) from exc
 
 
-def _refuse_mocked_role(config: pytest.Config, role: str, record: InstrumentRecord) -> None:
-    """A role looked up by name is first seen here: a phase with rules does not run it mocked."""
-    if not record.mocked:
-        return
+def refuse_mocked_role(config: pytest.Config, role: str, file: Path | None) -> None:
+    """A mock role first seen now, looked up by name or connected by the test itself: a phase
+    with ``require_real_hardware`` does not run it. *file* declares the role."""
     rules = phase_rules(config)
     if (required := rules.requirement("require_real_hardware")) is not None:
         raise ConfigError(
-            file=role_file(config, role),
+            file=file,
             field=f"instruments.{role}",
             problem=f"{role!r} is mocked, and {required.describe()} needs real hardware",
             fix="remove `mock: true` from the role, use a station with the real instrument, or "
@@ -484,18 +488,21 @@ def _recover_orphans(
     for role, resource in pool.switch_roles.items():
         if roles is not None and role not in roles:
             continue
-        recover_switch_orphans(
-            role,
-            resource,
-            pool.active[role],
-            ResourceMeta(
-                pid=os.getpid(),
-                session_id=session_id,
-                station_definition=station.id or "",
-                role=role,
-                acquired_at=datetime.now(tz=UTC),
-                site=get_current_site_name() or "",
-            ),
-            lock_timeout=30.0,
-            emit_opened=emit_opened,
-        )
+        try:
+            recover_switch_orphans(
+                role,
+                resource,
+                pool.active[role],
+                ResourceMeta(
+                    pid=os.getpid(),
+                    session_id=session_id,
+                    station_definition=station.id or "",
+                    role=role,
+                    acquired_at=datetime.now(tz=UTC),
+                    site=get_current_site_name() or "",
+                ),
+                lock_timeout=30.0,
+                emit_opened=emit_opened,
+            )
+        except RouteConflictError as exc:
+            raise ConfigError(problem=str(exc), field=f"instruments.{role}") from exc

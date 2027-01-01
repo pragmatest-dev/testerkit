@@ -28,7 +28,7 @@ The sidebar has these groups:
 **Navigation**: start tests and read results.
 
 - [Dashboard](dashboard.md): stations and the latest runs.
-- [Launch](launch.md): start a run, which opens its [live page](live.md).
+- [Launch](launch.md): start a run, which opens its [run page](run-page.md).
 - [Results](results.md): the list of runs. Each opens its [run page](run-page.md).
 - [Metrics](metrics.md): yield, failures and time.
 - [Measurements](measurements.md): one measurement across runs.
@@ -48,6 +48,8 @@ The sidebar has these groups:
 **DOCUMENTATION**: these pages.
 
 The sidebar marks the section of the page you are on. In a window 1180 pixels wide or narrower it is folded away, and the menu button at the top left opens it. Many files can be [changed in the browser](editing.md).
+
+The last line of the sidebar switches between light and dark: **Device** follows the setting of your computer or phone, **Light** and **Dark** stay as chosen. It starts on **Light**. The browser remembers the choice, so each computer has its own, and nothing is saved in the project. Reports and their PDFs are always light, and a dark page turns light while it prints.
 
 ## File status
 

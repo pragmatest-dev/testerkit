@@ -28,6 +28,11 @@ def in_fixtures() -> Iterator[None]:
         _depth -= 1
 
 
+def a_fixture_runs() -> bool:
+    """Whether pytest is setting up or tearing down a fixture now."""
+    return _depth > 0
+
+
 def refuse_in_fixture(name: str, namespace: str | None = None) -> None:
     """Raise :class:`FixtureReadingError` if the reading *name* is taken in a fixture."""
     __tracebackhide__ = True

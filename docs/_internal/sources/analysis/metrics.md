@@ -8,7 +8,7 @@ Code:
 - src/testerkit/analysis/steps_query.py
 - src/testerkit/data/_runs_duckdb_daemon.py
 - src/testerkit/ui/pages/metrics_page.py
-Decisions: Y223 (phase filter), Y211 (station filter is station_hostname; docs/_internal/explorations/sequences-and-yaml.md)
+Decisions: Y223 (phase filter), Y408 (counted by station_hostname and station_definition), Y211 (station filter is station_hostname; docs/_internal/explorations/sequences-and-yaml.md)
 Claims:
 - options and wildcards: cli/metrics.py, _base_filters; measurements_query.py, _build_filter_clauses, _in_or_eq; none in the Pareto by part and step: data/_sql_helpers.py, multi_filter_clauses
 - whole station days: measurements_query.py, _STATION_DAY; cli/_time.py, resolve_since_until

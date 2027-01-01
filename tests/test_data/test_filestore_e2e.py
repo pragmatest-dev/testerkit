@@ -111,11 +111,11 @@ class TestObserveToFileStore:
 def _make_run_with_observations(session_id, observations: dict) -> TestRun:
     """Build a TestRun whose single vector carries the observations."""
     return TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         session_id=session_id,
         started_at=datetime(2026, 5, 31, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 5, 31, 12, 0, 1, tzinfo=UTC),
-        uut=UUT(serial="SN-E2E-001"),
+        uut=UUT(uut_serial_number="SN-E2E-001"),
         outcome=Outcome.PASSED,
         steps=[
             TestStep(
@@ -124,7 +124,7 @@ def _make_run_with_observations(session_id, observations: dict) -> TestRun:
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        observations=observations,
+                        outputs=observations,
                         measurements=[
                             Measurement(
                                 name="vout",
@@ -232,7 +232,7 @@ class TestApiRoundTrip:
         app.include_router(create_api_router())
         client = TestClient(app)
 
-        resp = client.get(f"/api/runs/{run.id}/ref", params={"uri": uri})
+        resp = client.get(f"/api/runs/{run.run_id}/ref", params={"uri": uri})
         assert resp.status_code == 200
         # MIME-sniffed Content-Type for PNG bytes
         assert resp.headers["content-type"].startswith("image/png")
@@ -264,7 +264,7 @@ class TestApiRoundTrip:
         app.include_router(create_api_router())
         client = TestClient(app)
 
-        resp = client.get(f"/api/runs/{run.id}/ref", params={"uri": uri})
+        resp = client.get(f"/api/runs/{run.run_id}/ref", params={"uri": uri})
         assert resp.status_code == 200
         body = resp.json()
         assert body == {"label": "thermistor-a", "reading": 23.5}

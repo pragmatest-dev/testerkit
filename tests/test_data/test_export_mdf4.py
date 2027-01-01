@@ -29,7 +29,7 @@ class TestMdf4Subscriber:
         sub.open()
         replay(test_run, sub)
         sub.close()
-        run_id = str(test_run.id)[:8]
+        run_id = str(test_run.run_id)[:8]
         return tmp_path / "exports" / "mdf4" / f"{run_id}.mf4"
 
     def test_creates_file(

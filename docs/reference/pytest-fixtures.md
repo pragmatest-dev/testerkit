@@ -20,13 +20,25 @@ Saves a number as a measurement without judging it. Scope: test. See [Recording 
 
 Saves a value of any kind as an output. Scope: test. See [Recording functions](python-verbs.md#observe).
 
+### `configure`
+
+Saves an input, as [`context.configure`](python-context.md#contextconfigure) does. Scope: session.
+
 ### `stream`
 
 Adds one sample to a channel. Scope: test. See [Recording functions](python-verbs.md#stream).
 
 ### `limits`
 
-A read-only mapping from measurement name to [`Limit`](python-types.md#limit), with the limits set for this test by a marker, a sequence or a profile. Scope: test.
+A read-only mapping from measurement name to the [`Limit`](python-types.md#limit) that [`verify`](python-verbs.md#verify) would use right now, the same as [`context.limits`](python-context.md#contextlimits). Scope: session; it follows the test that is running. The limit can come from a marker, a sequence, a profile or the [part](../parts/parts.md). In a loop over [`vectors`](#vectors) or [`connections`](#connections), it is the one for the current vector or connection.
+
+| Call | Returns |
+|---|---|
+| `limits["v_rail"]` | the limit; a name without one raises `KeyError`, which names the closest name |
+| `limits.get("v_rail")` | the limit, or `None` |
+| `"v_rail" in limits` | whether there is a limit |
+| `for name in limits`, `len(limits)` | only the names written for the test, by a marker, a sequence or a profile, not those of the part |
+| `limits.items()`, `limits.values()` | the limits of those names; a name that gives none, as a band or a function may, is left out |
 
 ```python
 # tests/test_limits.py
@@ -39,7 +51,25 @@ def test_limits(limits) -> None:
     assert 3.31 in limits["v_rail"]
 ```
 
-A name without a limit raises `KeyError`. A limit that only the part gives is not in the mapping; [`context.get_limit`](python-context.md#contextget_limit) finds it. See [Limits](../limits/limits.md).
+`limits` doesn't know the arguments of a `verify` call: a limit, `unit=` or `characteristic=` written there. With `unit=`, `verify` converts the limit to the unit of the reading, and `limits` still gives it as written:
+
+```python
+# tests/test_limit_unit.py
+import pytest
+
+
+@pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
+def test_limit_unit(limits, verify) -> None:
+    """Judge a reading in millivolts."""
+    print(limits["v_rail"].low, limits["v_rail"].unit)
+    verify("v_rail", 3310.0, unit="mV")  # judged against 3200 to 3400 mV
+```
+
+```text
+3.2 V
+```
+
+A band that doesn't fit the conditions is an error, as it is for `verify`. See [Limits](../limits/limits.md).
 
 ### `vectors`
 
@@ -71,6 +101,28 @@ tests/test_vec.py::test_a: ``vectors`` fixture was not iterated (2 rows availabl
 ```
 
 See [Sweeps](../tests/sweeps.md).
+
+## Values
+
+### `inputs`
+
+The same object as [`context.inputs`](python-context.md#contextinputs): the inputs of the current step or vector, read-only. Scope: session; it follows the test that is running, and in a loop over `vectors` the current vector.
+
+```python
+# tests/test_inputs.py
+def test_inputs(configure, inputs) -> None:
+    """Save an input and read it back."""
+    configure("vin", 5.0, unit="V")
+    print(inputs["vin"], inputs.get("temperature", 25))
+```
+
+```text
+5.0 25
+```
+
+### `outputs`
+
+The same object as [`context.outputs`](python-context.md#contextoutputs): the values `observe` saved, read-only. Scope: session.
 
 ## Instruments
 
@@ -170,7 +222,7 @@ What `pins[...]`, `connections[...]` and a loop give.
 
 | Member | Value |
 |---|---|
-| `instrument` | your driver for the instrument on the wire; a [route](../fixtures/routes.md) closes at its first use |
+| `instrument` | your driver for the instrument on the wire; with a [route](../fixtures/routes.md), use it only while the route is closed |
 | `instrument_channel` | the channel, as text, or `None` |
 | `name`, `uut_pin`, `net`, `instrument_role`, `instrument_terminal`, `function`, `route`, `description` | the [fields of the fixture file](fixture-file.md) |
 
@@ -178,16 +230,16 @@ It has none of the instrument's methods: calling one is an error. The test passe
 
 ### `routes`
 
-Closes the switch channels of a [route](../fixtures/routes.md). `None` when the fixture file has no routes. Scope: test; routes still closed at the end of the test are opened.
+Closes and opens the switch channels of a [route](../fixtures/routes.md); nothing else does. `None` when the fixture file has no routes. Scope: test; routes still closed at the end of the test are opened.
 
 | Call | What it does |
 |---|---|
 | `with routes.for_pin("TP_VOUT"):` | closes the route of that pin, waits its settling time, and opens it at the end of the block |
-| `routes.activate(name)`, `routes.deactivate(name)` | close or open the route of one connection |
-| `routes.deactivate_all()` | opens every route this test closed |
-| `routes.active_routes` | the closed routes, by connection name |
+| `routes.close(name)`, `routes.open(name)` | close or open the route of one connection |
+| `routes.open_all()` | opens every route this test closed |
+| `routes.closed_routes` | the closed routes, by connection name |
 
-For a pin or connection without a route, `for_pin` and `activate` raise `KeyError`.
+For a pin or connection without a route, `for_pin` and `close` raise `KeyError`.
 
 ### `fixture_manager`
 
@@ -199,21 +251,27 @@ Finds connections and instruments by more than the pin. Scope: session. Without 
 | `get_instrument_for_connection(name)`, `get_instrument_for_pin(pin)` | an instrument, not the connection |
 | `get_channel_for_connection(name)`, `get_channel_for_pin(pin)` | the instrument channel, or `None` |
 | `has_pin(pin)`, `list_pins()`, `list_connections()` | whether a pin is wired, and the names |
-| `route(role)` | the fixture file's entry for the active connection in a loop over `connections`, after closing its route, or `None` outside one. If the active connection belongs to another role, it raises `RuntimeError` |
+| `route(role)` | the fixture file's entry for the active connection in a loop over `connections`, or `None` outside one. It closes no route: with the [route not closed](../fixtures/routes.md#route-not-closed) it raises `RouteNotClosedError`. If the active connection belongs to another role, it raises `RuntimeError` |
 
-### `fixture_config`
+### `fixture`
 
-The contents of the fixture file, reduced to this [site](../fixtures/sites.md), or `None` without one. Scope: session.
+The contents of the fixture file, reduced to this [site](../fixtures/sites.md), or `None` without one. Scope: session. `context.fixture` is the same object.
 
 ## Run information
+
+A part of `context` that a test reads or calls is a fixture of the same name, and gives the same thing: `configure`, `connections`, `fixture`, `inputs`, `limits`, `measure`, `observe`, `outputs`, `part`, `run`, `station`, `stream` and `verify`. `changed` and `last` are on `context` only. A fixture of your own with one of these names replaces TesterKit's in your tests.
+
+### `run`
+
+[`context.run`](python-context.md#contextrun), the current run. Scope: session.
 
 ### `context`
 
 What is active now: the run, the station, the part, the conditions and the limits. Scope: session; it follows the test that is running. Every member: [Context](python-context.md).
 
-### `station_config`
+### `station`
 
-The contents of the station file, or `None` without a station. Scope: session. `context.station` is the same object.
+The contents of the station file, or `None` without a station. Scope: session. `context.station` is the same object. A [role](../stations/roles.md) named `station`, `fixture` or `limits` takes the argument instead, and gives that instrument; `context` is not changed.
 
 ## Prompts
 
@@ -224,7 +282,8 @@ Asks the operator a question set with `testerkit_prompts` or in a sequence, and 
 The answer is `True` for a `confirm` prompt, text for `choice` and `text`, and a number for `number`. It is saved as an output.
 
 ```text
-prompt('nope'): no such key in testerkit_prompts markers for tests/test_markers.py::test_prompt; known keys: ['color', 'insert', 'lux']
+prompt('nope'): no such key in testerkit_prompts markers for tests/test_markers.py::test_prompt; known keys: ['color', 'insert', 'lux']. To ask it, write above the test:
+@pytest.mark.testerkit_prompts(nope={"message": "..."})
 ```
 
 See [Prompts](../tests/prompts.md).

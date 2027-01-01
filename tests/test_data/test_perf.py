@@ -951,7 +951,7 @@ def populated_runs() -> list[str]:
         for i in range(100):
             run = _build_run(i)
             store.notify_new_run(backend.save_test_run(run))
-            ids.append(str(run.id))
+            ids.append(str(run.run_id))
     finally:
         store.close()
     return ids

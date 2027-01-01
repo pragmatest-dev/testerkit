@@ -222,7 +222,7 @@ class TestUutResourceNameEnv:
         """A worker reads its own site's ``uut_resource_name`` from the fixture file."""
         site = ResolvedSite(site_index=0, uut_resource_name="/dev/ttyUSB0")
 
-        env = _build_site_env(0, UUT(serial="S1"), site, {})
+        env = _build_site_env(0, UUT(uut_serial_number="S1"), site, {})
 
         assert not [key for key in env if key.startswith("TESTERKIT_UUT_RESOURCE")]
 

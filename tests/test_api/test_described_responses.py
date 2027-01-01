@@ -21,7 +21,7 @@ from testerkit.mcp.tools import steps_tool
 
 # Routes whose 200 answer is not one JSON shape.
 _UNDESCRIBED = {
-    "/api/files": "the artifact's own bytes",
+    "/api/files/content": "the artifact's own bytes",
     "/api/runs/{run_id}/ref": "the referenced value: raw bytes or whatever JSON it holds",
 }
 
@@ -38,10 +38,10 @@ def run_id() -> str:
     """One run with a nested step, saved to the canonical data dir."""
     at = datetime(2026, 5, 2, 12, 0, 0, tzinfo=UTC)
     run = TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=at,
         ended_at=at,
-        uut=UUT(serial="SN-001"),
+        uut=UUT(uut_serial_number="SN-001"),
         outcome=Outcome.PASSED,
         steps=[
             TestStep(
@@ -64,7 +64,7 @@ def run_id() -> str:
         store.notify_new_run(path)
     finally:
         store.close()
-    return str(run.id)
+    return str(run.run_id)
 
 
 def _reachable(schema: Any, components: dict[str, Any], found: set[str]) -> set[str]:

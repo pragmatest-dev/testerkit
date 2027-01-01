@@ -23,13 +23,14 @@ place.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
-from testerkit.data.models import Outcome
+from testerkit.data.models import Outcome, RefusesOldNames
 from testerkit.data.step_names import with_file_buckets
 from testerkit.models.enums import Comparator
 
@@ -210,14 +211,22 @@ class HistogramRow(BaseModel):
     measurement_unit: str | None = None
 
 
-class YieldRow(BaseModel):
+_PART_AND_STATION = {"part": "uut_part_number", "station": "station_hostname"}
+_PART_STATION_PHASE = {**_PART_AND_STATION, "phase": "test_phase"}
+_PART_STATION_PHASE_SEQUENCE = {**_PART_STATION_PHASE, "sequence": "sequence_id"}
+
+
+class YieldRow(RefusesOldNames):
     """One row from :meth:`MeasurementsQuery.yield_summary` or
     :meth:`MeasurementsQuery.yield_overall`."""
 
-    part: str
-    station: str
-    phase: str
-    sequence: str  # "(no sequence)" for runs that have none
+    renamed_fields: ClassVar[Mapping[str, str]] = _PART_STATION_PHASE_SEQUENCE
+
+    uut_part_number: str
+    station_hostname: str
+    station_definition: str | None = None
+    test_phase: str
+    sequence_id: str  # "(no sequence)" for runs that have none
     period: object  # date from DuckDB — typed as object to accept date/str
     total_runs: int  # every run
     passed: int
@@ -252,14 +261,17 @@ class YieldRow(BaseModel):
         return self.attempts / self.attempt_units if self.attempt_units else None
 
 
-class ParetoRow(BaseModel):
+class ParetoRow(RefusesOldNames):
     """One row from :meth:`MeasurementsQuery.pareto`.
 
-    Represents one (part, station, step, measurement) failure bucket.
+    Represents one (uut_part_number, station_hostname, step, measurement) failure bucket.
     """
 
-    part: str
-    station: str
+    renamed_fields: ClassVar[Mapping[str, str]] = _PART_AND_STATION
+
+    uut_part_number: str
+    station_hostname: str
+    station_definition: str | None = None
     step_path: str | None = None
     step_name: str | None = None
     step_target: str | None = None
@@ -281,13 +293,26 @@ class ParetoRow(BaseModel):
 
 def pareto_buckets(rows: list[ParetoRow]) -> list[dict[str, Any]]:
     """The rows in the shared failure-pareto display shape, the file added to the buckets that
-    two files share."""
+    two files share, and the hostname and station definition to those that two stations of one
+    part share."""
     buckets = with_file_buckets([row.to_bucket_dict() for row in rows])
     # Two classes of one file can hold one test and reading name: those rows add the target.
-    read = [(r.part, r.station, b["bucket"]) for r, b in zip(rows, buckets, strict=True)]
+    read = [
+        (r.uut_part_number, r.station_hostname, r.station_definition, b["bucket"])
+        for r, b in zip(rows, buckets, strict=True)
+    ]
     for row, key, bucket in zip(rows, read, buckets, strict=True):
         if read.count(key) > 1 and row.step_target:
             bucket["bucket"] = f"{bucket['bucket']} [{row.step_target}]"
+    # One station's rows and another's, or they would read the same.
+    stations: dict[tuple[str, str], set[str]] = {}
+    named = [" · ".join(v for v in (r.station_hostname, r.station_definition) if v) for r in rows]
+    for row, bucket, station in zip(rows, buckets, named, strict=True):
+        stations.setdefault((row.uut_part_number, str(bucket["bucket"])), set()).add(station)
+    shared = {key for key, found in stations.items() if len(found) > 1}
+    for row, bucket, station in zip(rows, buckets, named, strict=True):
+        if (row.uut_part_number, str(bucket["bucket"])) in shared:
+            bucket["bucket"] = f"{bucket['bucket']} ({station})"
     return buckets
 
 
@@ -295,7 +320,7 @@ ReadingChoice = Literal["first", "last", "all"]
 """Which readings of a unit Ppk uses when the unit was measured more than once."""
 
 
-class PpkRow(BaseModel):
+class PpkRow(RefusesOldNames):
     """One row from :meth:`MeasurementsQuery.ppk`: one part, station, step, set of
     conditions, measurement name, characteristic, pin and pair of limits, with readings and
     limits in ``measurement_unit``.
@@ -304,8 +329,11 @@ class PpkRow(BaseModel):
     input set. ``readings`` says which readings of a unit were used (``first``, ``last`` or
     ``all``) and ``readings_left_out`` how many of the row's readings were not."""
 
-    part: str
-    station: str
+    renamed_fields: ClassVar[Mapping[str, str]] = _PART_AND_STATION
+
+    uut_part_number: str
+    station_hostname: str
+    station_definition: str | None = None
     measurement_name: str
     characteristic: str | None = None
     uut_pin: str | None = None
@@ -325,27 +353,33 @@ class PpkRow(BaseModel):
     ppk: float | None = None
 
 
-class TrendRow(BaseModel):
-    """One row from :meth:`MeasurementsQuery.trend` — one (part, station, phase, sequence,
-    period)."""
+class TrendRow(RefusesOldNames):
+    """One row from :meth:`MeasurementsQuery.trend` — one (uut_part_number, station_hostname,
+    station_definition, test_phase, sequence_id, period)."""
 
-    part: str
-    station: str
-    phase: str
-    sequence: str
+    renamed_fields: ClassVar[Mapping[str, str]] = _PART_STATION_PHASE_SEQUENCE
+
+    uut_part_number: str
+    station_hostname: str
+    station_definition: str | None = None
+    test_phase: str
+    sequence_id: str
     period: object  # date from DuckDB — typed as object to accept date/str
     total: int  # attempts
     passed: int
     yield_pct: float | None = None
 
 
-class RetestRow(BaseModel):
-    """One row from :meth:`MeasurementsQuery.retest` — one (part, station, phase, period),
-    holding the units first run there."""
+class RetestRow(RefusesOldNames):
+    """One row from :meth:`MeasurementsQuery.retest` — one (uut_part_number, station_hostname,
+    station_definition, test_phase, period), holding the units first run there."""
 
-    part: str
-    station: str
-    phase: str
+    renamed_fields: ClassVar[Mapping[str, str]] = _PART_STATION_PHASE
+
+    uut_part_number: str
+    station_hostname: str
+    station_definition: str | None = None
+    test_phase: str
     period: object  # date from DuckDB — typed as object to accept date/str
     total_serials: int
     retested_count: int
@@ -353,12 +387,16 @@ class RetestRow(BaseModel):
     avg_retries: float | None = None
 
 
-class TimeLossRow(BaseModel):
-    """One row from :meth:`MeasurementsQuery.time_loss` — one (part, station, phase, period)."""
+class TimeLossRow(RefusesOldNames):
+    """One row from :meth:`MeasurementsQuery.time_loss` — one (uut_part_number, station_hostname,
+    station_definition, test_phase, period)."""
 
-    part: str
-    station: str
-    phase: str
+    renamed_fields: ClassVar[Mapping[str, str]] = _PART_STATION_PHASE
+
+    uut_part_number: str
+    station_hostname: str
+    station_definition: str | None = None
+    test_phase: str
     period: object  # date from DuckDB — typed as object to accept date/str
     total_time_seconds: float | None = None
     pass_time_seconds: float | None = None
@@ -512,8 +550,14 @@ MEASUREMENT_FACETS: list[FacetSpec] = [
         column="station_hostname",
         param="station",
         kind=FacetKind.STRING,
-        label="Station",
-        description="Hostname of the station that ran the test",
+        label="Hostname",
+        description="Network name of the computer that ran the test",
+    ),
+    FacetSpec(
+        column="station_definition",
+        kind=FacetKind.STRING,
+        label="Station definition",
+        description="Station file that the run used, by its name without `.yaml`",
     ),
     FacetSpec(
         column="test_phase",

@@ -50,6 +50,9 @@ os.environ.setdefault("TESTERKIT_USE_AUTO_ANSWERS", "1")
 # Off AWS, the S3 client probes the EC2 instance-metadata endpoint for credentials and waits
 # for its timeouts (~14 s per S3 backend construction, measured). Tests never use it.
 os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
+# ``testerkit serve`` opens its page in the browser. A server that a test starts must not open
+# one on the developer's desktop: ``true`` is the command that does nothing.
+os.environ["BROWSER"] = "true"
 # Every test runs as CI does, so a prompt nobody answers fails at once instead of waiting
 # (Y218 (120)). Set here, not only per test: module fixtures and collection start runs too.
 os.environ["CI"] = "true"
@@ -361,6 +364,20 @@ def _keep_testerkit_packages() -> Iterator[None]:
     }
     yield
     sys.modules.update(packages)
+
+
+@pytest.fixture(autouse=True)
+def _keep_import_path() -> Iterator[None]:
+    """A command run in this process (``validate`` of an example) makes its project importable
+    and leaves it so, as its own process would end there. A later test's ``drivers`` folder was
+    then hidden by the ``drivers/__init__.py`` of that example. Put the path back."""
+    path = sys.path[:]
+    drivers = {name for name in sys.modules if name.partition(".")[0] == "drivers"}
+    yield
+    sys.path[:] = path
+    for name in [n for n in sys.modules if n.partition(".")[0] == "drivers"]:
+        if name not in drivers:
+            del sys.modules[name]
 
 
 @pytest.fixture(autouse=True)

@@ -55,6 +55,7 @@ from testerkit.instruments.server import RemoteInstrumentProxy, connect_to_serve
 from testerkit.instruments.switch import (
     RouteConflictError,
     SwitchGuard,
+    SwitchRecords,
     TurnSwitchGuard,
     drop_key,
     take_channels,
@@ -141,7 +142,7 @@ class InstrumentPool:
         self._records: dict[str, InstrumentRecord] = {}
         self._locks: dict[str, BaseFileLock] = {}
         self._remote_proxies: dict[str, Any] = {}
-        # Mocked roles that take turns through the server: they keep their own stand-in, and
+        # Mocked roles that take turns through the server: they keep their own mock, and
         # the server only grants the turns (so they are in ``_remote_proxies`` for reserving,
         # but never reached through it).
         self._turn_roles: set[str] = set()
@@ -150,6 +151,7 @@ class InstrumentPool:
         # one lock, and neither may release the other's share.
         self._lock_counts: dict[str, int] = {}
         self._switch_roles: dict[str, str] = {}  # guarded switch role → resource name
+        self.switch_records = SwitchRecords()
         self._whole_switch_locks: dict[str, tuple[BaseFileLock, int]] = {}
         # Channels reserved on a local switch: (resource, channel) → the keys taken, one per hold.
         self._channel_holds: dict[tuple[str, str], list[tuple[str, BaseFileLock]]] = {}
@@ -205,7 +207,7 @@ class InstrumentPool:
         """The raw instrument-server proxy of a served *role*, or ``None``.
 
         Raw, so a call through it is not recorded as a driver command by the observer wrapper.
-        A mocked role that only takes turns has none: its calls go to its own stand-in.
+        A mocked role that only takes turns has none: its calls go to its own mock.
         """
         if role in self._turn_roles:
             return None
@@ -236,7 +238,10 @@ class InstrumentPool:
 
         use_mock = self._mock_all or record.mocked
         if role in served_roles() and not use_mock:
-            return self._acquire_remote(role, record, os.environ[SERVER_ENV])
+            inst = self._acquire_remote(role, record, os.environ[SERVER_ENV])
+            if is_switch(role, inst_config, self._fixture):
+                self._record_switch_calls(inst)
+            return inst
         record.mocked = use_mock
         mock_config = (inst_config.mock_config if inst_config else None) or {}
 
@@ -270,6 +275,8 @@ class InstrumentPool:
             inst = verify_and_wrap(
                 driver, role, record, self._event_log, self._session_id, observer=observer
             )
+            if is_switch(role, inst_config, self._fixture):
+                self._record_switch_calls(inst)
         except BaseException:
             disconnect(driver, role, record.resource_name)
             raise
@@ -295,11 +302,18 @@ class InstrumentPool:
             raise RuntimeError(f"the run is being ended: instrument {role!r} was disconnected")
         return inst
 
+    def _record_switch_calls(self, inst: Any) -> None:
+        """Note what a switch's driver is told to close and open (:class:`SwitchRecords`)."""
+        from testerkit.instruments.proxy import InstrumentProxy  # cycle
+
+        if type(inst) is InstrumentProxy:
+            object.__setattr__(inst, "_switch_records", self.switch_records)
+
     def _take_turns_through_server(
         self, role: str, stand_in: Any, inst_config: StationInstrumentConfig | None
     ) -> Any:
         """Reserve a mocked, shared role through the server like a real one, and keep using this
-        site's own stand-in.
+        site's own mock.
 
         The server holds the role's own reservation (`mock:<role>`, no lock file); a switch's
         ``open_all`` is first asked of the server, which refuses it while another site owns a

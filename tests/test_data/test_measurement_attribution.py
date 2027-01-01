@@ -181,8 +181,8 @@ def test_configure_input_end_overrides_start_at_finalize():
 
     step_rows = acc.snapshot_step_rows()
     attrs = step_rows[0]["inputs_map"]
-    assert attrs.get("vin") == "5.0"
-    assert attrs.get("extra") == "9.0"  # honored from the End snapshot
+    assert attrs.get("vin") == 5.0
+    assert attrs.get("extra") == 9.0  # honored from the End snapshot
 
 
 def test_inputs_use_start_while_in_flight():
@@ -192,5 +192,5 @@ def test_inputs_use_start_while_in_flight():
 
     step_rows = acc.snapshot_step_rows()
     attrs = step_rows[0]["inputs_map"]
-    assert attrs.get("vin") == "5.0"
+    assert attrs.get("vin") == 5.0
     assert "extra" not in attrs

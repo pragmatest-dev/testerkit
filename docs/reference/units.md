@@ -22,6 +22,9 @@ See [Units](../limits/units.md).
 | <a id="power"></a>`power` | `W` |
 | <a id="power_level"></a>`power_level` | `dBm` |
 | <a id="ratio"></a>`ratio` | `%`, `ppm` |
+| <a id="ratio_per_current"></a>`ratio_per_current` | `%/A` |
+| <a id="ratio_per_temperature"></a>`ratio_per_temperature` | `%/degC`, `ppm/degC` |
+| <a id="ratio_per_voltage"></a>`ratio_per_voltage` | `%/V` |
 | <a id="relative_humidity"></a>`relative_humidity` | `%RH` |
 | <a id="resistance"></a>`resistance` | `ohm` |
 | <a id="sample_rate"></a>`sample_rate` | `Sa/s` |
@@ -39,6 +42,9 @@ See [Units](../limits/units.md).
 | Unit | Quantity | Takes prefixes | Also read as |
 |---|---|---|---|
 | <a id="%"></a>`%` | ratio | no |  |
+| <a id="%/A"></a>`%/A` | ratio_per_current | no |  |
+| <a id="%/degC"></a>`%/degC` | ratio_per_temperature | no | `%/°C` |
+| <a id="%/V"></a>`%/V` | ratio_per_voltage | no |  |
 | <a id="%RH"></a>`%RH` | relative_humidity | no |  |
 | <a id="A"></a>`A` | current | yes |  |
 | <a id="d"></a>`d` | time | no |  |
@@ -57,6 +63,7 @@ See [Units](../limits/units.md).
 | <a id="ohm"></a>`ohm` | resistance | yes | `Ω` |
 | <a id="one"></a>`one` | dimensionless | no |  |
 | <a id="ppm"></a>`ppm` | ratio | no |  |
+| <a id="ppm/degC"></a>`ppm/degC` | ratio_per_temperature | no | `ppm/°C` |
 | <a id="S"></a>`S` | conductance | yes |  |
 | <a id="s"></a>`s` | time | yes |  |
 | <a id="Sa/s"></a>`Sa/s` | sample_rate | yes |  |

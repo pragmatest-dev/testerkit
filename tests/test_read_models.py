@@ -788,7 +788,7 @@ def test_fingerprint_changes_when_columns_change(monkeypatch: pytest.MonkeyPatch
 # BigQuery tables by the slim models', so none of these may move when at-rest
 # models are added (a change forks the collection / orphans the tables).
 _PINNED_FINGERPRINTS: dict[str, str] = {
-    "runs": "0ed70cd84b680547145eacff3fdcffbed9d2563e4e4ada66030216b36d50c43f",
+    "runs": "920ee06bbf0a2f66da322f262541e86488cfff727b75fa0c491fec3a49462aac",
     "steps": "64bd7d05e783b23300f24bb39675139b3944fd954b9d278972a7370815989fa2",
     "vectors": "2adc388616f7350ded9aba2b7b27f9f48c72d80781d9a98d855b42800de0f528",
     "measurements": "e99407c58563f088bb26c4b57b316620311d41dd11f2110254d30734f6bf7201",
@@ -817,6 +817,9 @@ _PINNED_FINGERPRINTS: dict[str, str] = {
 # 053cf0a4...). `runs_slim` and `station_days_catalog` build on `runs_select(config_hash=False)`
 # and did not move. It forks the `runs` server store (`X__{fp8}`); `runs_at_rest` (not pinned)
 # moves with it.
+
+# Y407: the run's `run_config_uri` joined beside `config_hash`, so again only `runs` moved on
+# purpose (before: runs 0ed70cd8...). It forks the `runs` server store.
 
 # L3c-1 (Y176): a record's `message` joined the runs, steps and vectors projections, so
 # `runs`, `runs_slim`, `steps`, `steps_slim`, `steps_catalog`, `vectors` and
@@ -909,16 +912,18 @@ _MOVED_FINGERPRINTS: dict[str, str] = {
 # their `input_set_code`, is unchanged.
 # `input_sets_catalog` and `measurements_run_summary` also carry the input-set code, which is
 # hashed with the field names of 0.7, so codes are the same as before the rename.
+# The summaries, the measurement combinations and the station days moved with Y408:
+# `station_definition` joined their columns beside `station_hostname`.
 # D28 P1's new models, pinned in full.
 _D28_MODELS: dict[str, str] = {
-    "measurements_run_summary": "bd50e8e09c609f17317aeb4d770266e3c8e61b208166b15e0b34c8bbf032c0d7",
-    "measurements_day_summary": "11c2547fb3628c085e33d42064e9b8fb58890da0a1ae15b9d2eaa615d49c1b57",
+    "measurements_run_summary": "296193429c6f562e119fd583085898079887c27ebf9d469a532c2243c7ad2e12",
+    "measurements_day_summary": "052c4793baa1a8dd7ec63b2456ffd77da36413048cba9237157608979196647e",
     "input_sets_catalog": "543c20abc1995242f9ee48a47c646b2b27cb70c31df39a37c35a6df841e00f41",
     "measurement_combinations_catalog": (
-        "97b79adf6171018417de5107e7174c4fd84580bcc9be21b59b77575d5a0aeb7c"
+        "7ac4de58bc5659bea2f8396c31ccef71309b92daff9c9b43024f083346cde2e6"
     ),
     # D28 P3a reopen (docs/48 2026-12-12): the station-day catalog behind the day-axis label.
-    "station_days_catalog": "b32d0cb0ca530ff8f82ab6db353d05d32d93a799df6f54afb0eacd4d27a32ee4",
+    "station_days_catalog": "3bb9ccb9340427a063a4088504926617e6acb3f7bc62c70245512a3fcaf0c35f",
 }
 
 _AT_REST_MODELS = (
@@ -1320,7 +1325,7 @@ def _synthetic_run(
     zone: str | None = None,
     serial: str | None = None,
     sequence_id: str | None = None,
-    bench: str | None = None,
+    bench: str | None = "STA-RM-1",
     observed: dict[str, Any] | None = None,
     profile: str | None = None,
     run_rehearsal: bool | None = None,
@@ -1341,7 +1346,7 @@ def _synthetic_run(
             **({"uut_lot_number": lot} if lot else {}),
             **({"profile_id": profile} if profile else {}),
             **({"uut_serial_number": serial} if serial is not None else {}),
-            **({"station_definition": bench} if bench else {}),
+            "station_definition": bench,
             "sequence_id": sequence_id,
             "station_utc_offset_minutes": offset,
             "station_timezone": zone,
@@ -2133,6 +2138,7 @@ def test_station_days_catalog_row_is_one_distinct_station_day(tmp_path: Path) ->
         read_models.StationDaysCatalogRow(
             uut_part_number="PN-X",
             station_hostname="bench-t",
+            station_definition="STA-RM-1",
             day=datetime(2026, 9, 27, tzinfo=UTC).date(),
             station_utc_offset_minutes=540,
             station_timezone="Asia/Tokyo",

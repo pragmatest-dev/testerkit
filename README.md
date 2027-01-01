@@ -9,6 +9,8 @@
 
 TesterKit is a hardware test platform for test engineers. The main path is plain pytest — you write ordinary pytest functions and TesterKit handles the parts that aren't your test: instrument setup, limit checking, results storage, operator UI. Already running LabVIEW, TestStand, or custom scripts? A results API records runs from any source, so you can adopt TesterKit without rewriting your suite. Tests run against mock instruments out of the box — start without hardware, move to a real bench later.
 
+> **This branch is the next version, 0.8.0, which isn't released yet.** `pip install testerkit` gives you 0.7.4, where some settings and commands have other names. Its pages are under the tag [v0.7.4](https://github.com/pragmatest-dev/testerkit/tree/v0.7.4/docs).
+
 ## Get started in under a minute
 
 ```bash
@@ -36,7 +38,7 @@ def test_rail_within_spec(dmm, verify) -> None:
     verify("v_rail", float(dmm.measure_dc_voltage()))
 ```
 
-`dmm` is a mock fixture from `tests/conftest.py`. `verify` comes from the TesterKit plugin for pytest: it records the measurement and checks it against the `v_rail` limit. `testerkit.yaml` sets `data_dir: data` and `mock_instruments: true`, so each run is a parquet file under `my_project/data/runs/runs/<date>/`. Add a station, part and fixture with `--tier bench`; see [the project tiers](./docs/get-started/quickstart.md#new-project).
+`dmm` is a mock fixture from `tests/conftest.py`. `verify` comes from the TesterKit plugin for pytest: it records the measurement and checks it against the `v_rail` limit. `testerkit.yaml` sets `data_dir: data` and `mock_instruments: true`, so each run is a parquet file under `my_project/data/runs/<date>/`. For a project with a station, part and fixture, make one in a new folder with `--tier bench`; see [the project tiers](./docs/get-started/quickstart.md#new-project).
 
 ## Learning path
 
@@ -93,7 +95,7 @@ def test_power_on(psu):
 
 ```python
 def test_rail_3v3(context, psu, dmm, verify):
-    psu.set_voltage(context.get_param("vin"))
+    psu.set_voltage(context.inputs["vin"])
     psu.enable_output()
     verify("rail_3v3", float(dmm.measure_dc_voltage()))
     # → limit-checked against the YAML next to the test or your part spec

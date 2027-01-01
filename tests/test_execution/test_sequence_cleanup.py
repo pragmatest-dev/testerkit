@@ -1158,7 +1158,9 @@ def test_sigint_at_any_moment(bench: Bench, trial: int) -> None:
     assert "INTERNALERROR" not in bench.text(), about
     if not any(line.startswith("run") for line in log):
         return  # stopped before step 1 began: nothing was set up, so nothing is cleaned up
-    assert log.count("dmm disconnect") == 1 and log.count("bench up") == log.count("bench down")
+    # A fixture that Ctrl-C interrupts while it starts starts again for the cleanup (#372).
+    interrupted = log.count("bench up") - log.count("bench down")
+    assert log.count("dmm disconnect") == 1 and interrupted in (0, 1), about
     outcome, rows = bench.records()[0]
     about = f"{outcome} {rows} {about}"
     assert dict(rows)["off1"] == dict(rows)["off2"] == "passed", about

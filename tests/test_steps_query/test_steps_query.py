@@ -203,10 +203,10 @@ class TestTreeForRun:
     def test_swept_step_no_duplicate_children(
         self, fixture_data: dict[str, str], monkeypatch: pytest.MonkeyPatch
     ):
-        """A swept step's condition points nest under ONE node, not siblings.
+        """A swept step's vectors nest under ONE node, not siblings.
 
         The logical step (from the ``steps`` grain, ``vector_index=NULL``)
-        is one node; its condition points (from the ``vectors`` grain,
+        is one node; its vectors (from the ``vectors`` grain,
         ``vector_index`` 0..N, same ``step_path``) attach to
         ``StepNode.vectors`` — never as extra same-named tree nodes. Both
         grains are stubbed here so this exercises only the tree-nesting logic

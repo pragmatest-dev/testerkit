@@ -300,7 +300,7 @@ class Project {
       row('Profile', profile || 'none', 'chooseProfile', 'settings'),
       row('Sequence', sequence || 'none', 'chooseSequence', 'list-ordered'),
       row('Station', station || 'none', 'chooseStation', 'server-environment'),
-      row('Instruments', mock ? 'Mock (simulated)' : 'Real', 'chooseInstruments', mock ? 'beaker' : 'zap'),
+      row('Instruments', mock ? 'Mock' : 'Real', 'chooseInstruments', mock ? 'beaker' : 'zap'),
       row('Part', part || 'none', 'choosePart', 'circuit-board'),
       row('UUT', serial || (this.sites(profile).length ? 'asked for each site' : 'asked at each run'), 'chooseUut', 'tag'),
     ];
@@ -499,7 +499,7 @@ class Project {
         children: step.measurements.length ? step.measurements.map((m) => this.readingItem(m)) : undefined,
       });
     });
-    return mocked ? [item('Simulated instruments', { icon: 'beaker' }), ...steps] : steps;
+    return mocked ? [item('Mock instruments', { icon: 'beaker' }), ...steps] : steps;
   }
 
   readingItem(m) {
@@ -727,8 +727,8 @@ class Project {
       const { run, step, own } = last;
       const word = status(step, run.ended_at);
       const bad = BAD.has(word);
-      const simulated = own.some((s) => s.instruments.some((i) => i.mocked));
-      const text = [word + (simulated ? ' (simulated)' : ''), bad && this.failure({ steps: own }), run.uut_serial_number,
+      const mocked = own.some((s) => s.instruments.some((i) => i.mocked));
+      const text = [word + (mocked ? ' (mocked)' : ''), bad && this.failure({ steps: own }), run.uut_serial_number,
         when(run.started_at)].filter(Boolean).join(' · ');
       const kind = word === 'running' ? word : MARKS[word] || 'other';
       marks[kind].push({
@@ -847,11 +847,11 @@ class Project {
     return [
       ...group('Inputs', 'symbol-parameter', now.inputs.map(value)),
       ...group('Limits', 'law', now.limits.map(limit)),
-      ...group('Observations', 'eye', now.observations.map(value)),
+      ...group('Outputs', 'eye', now.outputs.map(value)),
       ...line('Vector', 'symbol-array', now.vector_index > 0 ? String(now.vector_index) : ''),
       ...line('Retry', 'refresh', now.retry ? String(now.retry) : ''),
       ...line('Connection', 'plug', c && [c.uut_pin, c.net, [c.instrument_role, c.instrument_channel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
-      ...line('Station', 'server-environment', now.station && now.station + (now.simulated.length ? ` · simulated: ${now.simulated.join(', ')}` : '')),
+      ...line('Station', 'server-environment', now.station && now.station + (now.mocked.length ? ` · mocked: ${now.mocked.join(', ')}` : '')),
       ...line('Part', 'circuit-board', now.part),
       ...line('Profile', 'settings', now.profile),
       ...line('Section', 'list-ordered', now.section && now.section !== 'main' ? now.section : ''),
@@ -1085,7 +1085,7 @@ async function activate(context) {
     },
     chooseInstruments: async () => {
       const got = await vscode.window.showQuickPick([
-        { label: '$(beaker) Mock', description: 'simulated instruments', mock: true },
+        { label: '$(beaker) Mock', description: 'mock instruments', mock: true },
         { label: '$(zap) Real', description: 'drives the instruments on the bench', mock: false },
       ], { title: 'Instruments for the next run' });
       if (got) project.choose({ mock: got.mock });

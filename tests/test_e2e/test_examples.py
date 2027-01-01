@@ -13,11 +13,14 @@ import os
 import subprocess
 import sys
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from testerkit.analysis.runs_query import RunsQuery
+from tests.conftest import _stop_scratch_daemons
 
 EXAMPLES_DIR = Path(__file__).parent.parent.parent / "examples"
 
@@ -33,6 +36,11 @@ CHAPTERS: tuple[str, ...] = (
     "10-artifacts-and-byte-streams",
     "12-parallel-sites",
 )
+
+
+def _chapter(name: str) -> Any:
+    """Tests of one chapter share its services: they run one after the other."""
+    return pytest.param(name, marks=pytest.mark.xdist_group(f"example-{name}"))
 
 
 def _run_pytest(cwd: Path, *extra_args: str, session: str = "") -> subprocess.CompletedProcess:
@@ -61,7 +69,13 @@ class TestExampleChapters:
     def _check_examples_exist(self) -> None:
         assert EXAMPLES_DIR.exists(), f"examples/ not found: {EXAMPLES_DIR}"
 
-    @pytest.mark.parametrize("chapter", CHAPTERS)
+    @pytest.fixture(autouse=True)
+    def _stop_services(self, request: pytest.FixtureRequest) -> Iterator[None]:
+        """A chapter has a data folder of its own, so its services serve nothing afterwards."""
+        yield
+        _stop_scratch_daemons(EXAMPLES_DIR / request.node.callspec.params["chapter"])
+
+    @pytest.mark.parametrize("chapter", [_chapter(name) for name in CHAPTERS])
     def test_chapter(self, chapter: str) -> None:
         """Each example chapter passes end-to-end under mocks."""
         chapter_dir = EXAMPLES_DIR / chapter
@@ -78,11 +92,10 @@ class TestExampleChapters:
             serials = {run.site_name: run.uut_serial_number for run in saved}
             assert serials == {"left": "SN-A", "right": "SN-B"}
 
-    def test_sequence_flow(self) -> None:
+    @pytest.mark.parametrize("chapter", [_chapter("04-sequence")])
+    def test_sequence_flow(self, chapter: str) -> None:
         """Chapter 04's flow sequence (prompt steps, requires, on_fail, a call) passes."""
-        result = _run_pytest(
-            EXAMPLES_DIR / "04-sequence", "--sequence", "flow", "--use-auto-answers"
-        )
+        result = _run_pytest(EXAMPLES_DIR / chapter, "--sequence", "flow", "--use-auto-answers")
         if result.returncode != 0:
             print("STDOUT:", result.stdout)
             print("STDERR:", result.stderr)

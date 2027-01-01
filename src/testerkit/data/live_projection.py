@@ -226,7 +226,7 @@ class PartitionedAccumulator(EventAccumulator):
         builders that project a whole run project just this part (docs/41 §3.1).
 
         ``bucket=None``: the path's step events, its step-scope measurements (those
-        with no in-body vector) and its step-level observations. ``bucket=b``: the
+        with no in-body vector) and its step-level outputs. ``bucket=b``: the
         path's step events (context) plus the vectors of the bucket's sweep points and
         the measurements recorded in them."""
         sub = self._blank_like()

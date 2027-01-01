@@ -7,10 +7,12 @@ Read these files, but don't change them. For a script on this computer, the [que
 ## File name
 
 ```text
-data/runs/runs/2026-12-26/20261226T082802Z_ec0b3300_SN002.parquet
+data/runs/2026-12-26/20261226T082802Z_ec0b3300_SN002.parquet
 ```
 
 `data` is the project's [data directory](../data/data-directory.md). The folder is the date of the run, and the name has its start time, the first eight characters of its ID and the serial number. Date and time are in UTC. A run without a serial number has a name that ends after the ID. A character that isn't possible in a file name, such as `/`, is replaced with `_` in the name, and a very long serial number is cut there; the serial number inside the file is unchanged.
+
+TesterKit 0.7 and earlier saved the runs of `pytest` in `data/runs/runs/`, again in a folder for each date. Those files stay where they are, and TesterKit still reads them. To get every run, search `data/runs` with all its subfolders.
 
 ## Row kinds
 
@@ -35,7 +37,7 @@ These have the same value on every row of the file. A column without a type is t
 | `run_outcome`, `run_message` | the [outcome](../runs/outcomes.md), and the reason if there is one |
 | `site_index` (int64), `site_name` | the [site](../fixtures/sites.md), counted from 0 |
 | `uut_serial_number`, `uut_part_number`, `uut_revision`, `uut_lot_number` | the [unit](../runs/unit-identity.md) |
-| `uut_identity_source` | where its identity came from: `reported`, `entered`, `config`, `agent_relayed` or `agent` |
+| `uut_identity_source` | where its identity came from: `reported`, `operator`, `agent_relayed`, `agent` or `config`; `entered` in runs saved by 0.7 |
 | `part_definition`, `part_name`, `part_revision` | the [part](../parts/parts.md) file |
 | `station_definition`, `station_name`, `station_location`, `station_manufacturer`, `station_model` | the [station](../stations/stations.md) file |
 | `station_serial_number` | the station's [asset](../stations/assets.md) |
@@ -46,6 +48,7 @@ These have the same value on every row of the file. A column without a type is t
 | `project_name`, `sequence_id`, `profile_id`, `test_phase` | the project, [sequence](../sequences/sequences.md), [profile](../profiles/profiles.md) and [phase](../profiles/phases.md) |
 | `run_rehearsal` | `true` for a [rehearsal](../profiles/rehearsals.md), empty for every other run. A rehearsal doesn't count, though its `test_phase` names the phase |
 | `config_hash` | a checksum of the [run configuration](run-config-file.md); two runs with the same one used the same configuration |
+| `run_config_uri` | the address of the run's [`run_config.yaml`](run-config-file.md) |
 | `git_commit`, `git_branch`, `git_remote` | the version of the project; `-dirty` after the commit means that there were changes not committed |
 | `python_version`, `testerkit_version`, `env_fingerprint` | the software |
 
@@ -106,7 +109,7 @@ def whole_number(entry):
 
 In `value_json`, such a number is a plain number with all its digits.
 
-The column `instruments` is a list. The `run` row has every instrument, the other rows those the step used:
+The column `instruments` is a list. The `run` row has every instrument the run connected, the other rows those the step used:
 
 | Field | What it holds |
 |---|---|
@@ -126,7 +129,7 @@ from pathlib import Path
 
 import pyarrow.parquet as pq
 
-path = sorted(Path("data/runs/runs").glob("*/*_SN002.parquet"))[-1]
+path = sorted(Path("data/runs").glob("*/*_SN002.parquet"))[-1]
 
 for row in pq.read_table(path).to_pylist():
     conditions = {i["name"]: i["value_float"] for i in row["inputs"] or []}

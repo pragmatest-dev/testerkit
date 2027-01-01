@@ -78,6 +78,15 @@ sequence, setup included; on a step that calls a sequence, each pass of the call
 call comes before the one in the called file, and a profile's before the sequence's. When the time is up, the running step is errored, the rest does not start, and cleanup runs without this
 limit (Y238). There is no default for all steps. *Why (owner):* a limit on a sequence reads as "this
 sequence will timeout after", and "Steps are so very distinct". Completes Y218 (192).
+**Y409 – A missing value stops a run only if a step that is going to run needs it (2026-12-30).** A
+param declared without a value (`supply:`, or `null`, which YAML cannot tell from it) is one that has to
+be given: by a call's `params` or `sweeps`, a profile, or a loop of the sequence. Setup, cleanup and
+required steps are steps that are going to run. The same holds for a test argument that gets no value
+(Y21). The run stops before its first step and before an instrument is connected. `validate` passes the
+file with a note; a call that leaves the value out is noted in the caller's file (#267). An empty value on
+a call does not take the called default. `--collect-only` runs nothing, so it lists every step and warns. *Why:* a partial
+run must not be refused for a value it does not use.
+
 ## Running part of a sequence
 
 **Y137, Y219 – Test paths, `-k` and `-m` narrow the sequence;** they never turn it off or change its

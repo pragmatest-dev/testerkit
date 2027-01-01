@@ -1,7 +1,7 @@
 """``TesterKitClient`` results-API outcome propagation.
 
 The catch-all results API (``TesterKitClient`` / ``RunBuilder``) must stamp
-step and run outcomes for the common ``step.measure()`` path the same way
+step and run outcomes for the common ``step.verify()`` path the same way
 the explicit ``step.vector()`` path does. A passing default-vector step
 used to end ``outcome=None`` (``StepBuilder._finish`` only propagated
 ``FAILED``), which excluded it from step counts and broke yield/RTY/DPMO
@@ -16,6 +16,7 @@ import socket
 import time
 
 import psutil
+import pyarrow.parquet as pq
 import pytest
 
 from testerkit.client import TesterKitClient
@@ -24,9 +25,9 @@ from testerkit.data.models import Outcome
 
 def test_passing_measure_step_propagates_passed(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-PASS", station_definition="bench")
+    run = client.start_run(uut_serial_number="SN-PASS", station_definition="bench")
     with run.step("rail_check") as step:
-        step.measure("vcc", 3.30, unit="V", low=3.0, high=3.6)
+        step.verify("vcc", 3.30, unit="V", low=3.0, high=3.6)
     tr = run.finish()
 
     assert tr.steps[0].outcome == Outcome.PASSED
@@ -35,9 +36,9 @@ def test_passing_measure_step_propagates_passed(tmp_path):
 
 def test_failing_measure_step_propagates_failed(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-FAIL", station_definition="bench")
+    run = client.start_run(uut_serial_number="SN-FAIL", station_definition="bench")
     with run.step("rail_check") as step:
-        step.measure("vcc", 9.99, unit="V", low=3.0, high=3.6)
+        step.verify("vcc", 9.99, unit="V", low=3.0, high=3.6)
     tr = run.finish()
 
     assert tr.steps[0].outcome == Outcome.FAILED
@@ -46,9 +47,9 @@ def test_failing_measure_step_propagates_failed(tmp_path):
 
 def test_no_value_with_a_limit_errors_the_step_and_the_run(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-EMPTY", station_definition="bench")
+    run = client.start_run(uut_serial_number="SN-EMPTY", station_definition="bench")
     with run.step("rail_check") as step:
-        step.measure("vcc", None, unit="V", low=3.0, high=3.6)
+        step.verify("vcc", None, unit="V", low=3.0, high=3.6)
     tr = run.finish()
 
     assert (tr.steps[0].outcome, tr.outcome) == (Outcome.ERRORED, Outcome.ERRORED)
@@ -68,7 +69,7 @@ def test_no_value_with_a_limit_errors_the_step_and_the_run(tmp_path):
 def test_an_exception_in_a_step_is_recorded_on_it(tmp_path, error, outcome, message):
     run = TesterKitClient(data_dir=tmp_path).start_run("SN-BROKE", "bench")
     with pytest.raises(type(error)), run.step("rail") as step, step.vector(vin=5) as vector:
-        vector.measure("vcc", 3.30, unit="V", low=3.0, high=3.6)
+        vector.verify("vcc", 3.30, unit="V", low=3.0, high=3.6)
         raise error
     tr = run.finish()
 
@@ -80,7 +81,7 @@ def test_an_exception_in_a_step_is_recorded_on_it(tmp_path, error, outcome, mess
 def test_a_step_left_by_a_stop_is_terminated(tmp_path, error):
     run = TesterKitClient(data_dir=tmp_path).start_run("SN-STOP", "bench")
     with pytest.raises(type(error)), run.step("rail") as step, step.vector(vin=5) as vector:
-        vector.measure("vcc", 3.30, unit="V", low=3.0, high=3.6)
+        vector.verify("vcc", 3.30, unit="V", low=3.0, high=3.6)
         raise error
     tr = run.finish()
 
@@ -111,7 +112,7 @@ def _cancelled():
 def test_what_leaves_a_step_is_recorded_as_pytest_records_it(tmp_path, leave, outcome, message):
     run = TesterKitClient(data_dir=tmp_path).start_run("SN-LEFT", "bench")
     with pytest.raises(BaseException), run.step("rail") as step:
-        step.measure("vcc", 3.30, unit="V", low=3.0, high=3.6)
+        step.verify("vcc", 3.30, unit="V", low=3.0, high=3.6)
         leave()
     tr = run.finish()
 
@@ -121,9 +122,9 @@ def test_what_leaves_a_step_is_recorded_as_pytest_records_it(tmp_path, leave, ou
 def test_finish_inside_an_open_step_keeps_its_readings(tmp_path):
     run = TesterKitClient(data_dir=tmp_path).start_run("SN-OPEN", "bench")
     with run.step("rail") as step:
-        step.measure("vcc", 9.0, unit="V", high=3.6)
+        step.verify("vcc", 9.0, unit="V", high=3.6)
         with step.vector(vin=5) as vector:
-            vector.measure("vout", 3.3, unit="V", high=3.6)
+            vector.verify("vout", 3.3, unit="V", high=3.6)
             tr = run.finish()
 
     assert tr.outcome == Outcome.FAILED
@@ -146,7 +147,7 @@ def test_a_finished_run_without_a_judged_reading_is_done(tmp_path, steps):
     for name in steps:
         with run.step(name) as step:
             if name == "empty reading":
-                step.measure("vcc", None)
+                step.verify("vcc", None)
     tr = run.finish()
 
     assert tr.outcome == Outcome.DONE
@@ -155,8 +156,18 @@ def test_a_finished_run_without_a_judged_reading_is_done(tmp_path, steps):
 
 def test_start_run_stores_station_definition(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-DEF", station_definition="bench_7")
+    run = client.start_run(uut_serial_number="SN-DEF", station_definition="bench_7")
     assert run.finish().station_definition == "bench_7"
+
+
+def test_every_run_saves_the_name_of_its_computer(tmp_path):
+    client = TesterKitClient(data_dir=tmp_path)
+    run = client.start_run(uut_serial_number="SN-HOST", station_definition="bench_7")
+    run.finish()
+
+    [saved] = tmp_path.rglob("*.parquet")
+    hostnames = pq.read_table(saved, columns=["station_hostname"])["station_hostname"].to_pylist()
+    assert set(hostnames) == {socket.gethostname()}
 
 
 def test_start_run_rejects_station_id_naming_station_definition(tmp_path):
@@ -173,9 +184,9 @@ def test_finished_run_is_listed_while_the_runs_service_is_up(monkeypatch):
     # keeps the shared service busy for longer than finish() waits.
     monkeypatch.setattr(run_store, "_ANNOUNCE_TIMEOUT_S", 60.0)
     with RunStore() as store:
-        run = TesterKitClient().start_run(uut_serial="SN-LIVE", station_definition="bench_1")
+        run = TesterKitClient().start_run(uut_serial_number="SN-LIVE", station_definition="bench_1")
         with run.step("s") as step:
-            step.measure("v", 1.0)
+            step.verify("v", 1.0)
         run.finish()
         assert store.find_run_file(str(run.id)) is not None
         assert store.get_run(str(run.id)) is not None
@@ -210,12 +221,12 @@ def test_a_runs_service_that_hangs_is_waited_for_briefly_and_left_alone(tmp_path
 
 def test_abort_saves_the_run_with_its_reason_and_what_was_still_open(tmp_path):
     client = TesterKitClient(data_dir=tmp_path)
-    run = client.start_run(uut_serial="SN-ABORT", station_definition="bench")
+    run = client.start_run(uut_serial_number="SN-ABORT", station_definition="bench")
     with run.step("rail_check") as step:
-        step.measure("vcc", 3.30, unit="V", low=3.0, high=3.6)
+        step.verify("vcc", 3.30, unit="V", low=3.0, high=3.6)
     with run.step("sweep") as step:
         with step.vector(vin=5) as vector:
-            vector.measure("vout", 9.0, unit="V", high=3.6)
+            vector.verify("vout", 9.0, unit="V", high=3.6)
             tr = run.abort("fixture opened")
 
     assert (tr.outcome, tr.message) == (Outcome.ABORTED, "fixture opened")

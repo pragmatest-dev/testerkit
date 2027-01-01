@@ -3,7 +3,6 @@ the same rules, saved in that phase and marked a rehearsal (phases design rules 
 
 from __future__ import annotations
 
-import json
 import textwrap
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -18,6 +17,7 @@ from testerkit.execution.value_sources import (
     SourceWord,
     encode_value_sources,
 )
+from testerkit.store import parse_file_map
 from tests.test_api.test_match_api import _BANDED_INSTRUMENT
 from tests.test_execution.inner_run import INI, run_pytest
 from tests.test_execution.test_bands_covered import _GAP_PART
@@ -296,17 +296,9 @@ def test_a_rehearsal_is_judged_as_its_phase_and_saved_as_one(
     run, steps = read_back(serial, want=2)
     assert (run.test_phase, run.run_rehearsal) == ("production", True)
     assert [s.outcome for s in steps] == ["errored", "failed"]
-    [manifest] = [
-        json.loads(f.read_text())
-        for f in (resolve_data_dir() / "files").glob(f"*/{run.session_id}/run_config*.json")
-        if not f.name.endswith(".meta.json")
-    ]
-    assert manifest["phase"] == {"requested": "production", "phase": "production", "reasons": []}
-    [project] = [s for s in manifest["sections"] if s["kind"] == "project"]
-    digest = project["content_hash"]
-    saved = resolve_data_dir() / "files" / "_sections" / digest[:2] / f"{digest}.json"
-    production = json.loads(saved.read_text())["phases"]["production"]
-    assert None not in production.values() and production["require_committed_files"] is True
+    [saved] = (resolve_data_dir() / "files").glob(f"*/{run.session_id}/run_config*.yaml")
+    files = parse_file_map(saved.read_bytes().decode("utf-8"))
+    assert files["testerkit.yaml"] == (pytester.path / "testerkit.yaml").read_text()
 
 
 def test_show_marks_a_rehearsal_whatever_files_the_run_holds(pytester: pytest.Pytester) -> None:

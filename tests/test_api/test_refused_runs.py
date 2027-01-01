@@ -82,10 +82,10 @@ def test_a_damaged_file_is_listed_with_who_it_is_and_why(damaged: Damaged) -> No
     report = refused_runs_report()
 
     (run,) = _mine(report, damaged)
-    assert run.reason.value == "unreadable" and run.reason_label == "Damaged file"
+    assert run.reason.value == "damaged_file" and run.reason_label == "Damaged file"
     assert run.run_id == damaged.run_id8
     assert run.file == f"test-refused-runs/{damaged.path.name}"
-    assert report.summary.unreadable >= 1
+    assert report.summary.damaged_file >= 1
     assert "file_path" not in run.model_dump(mode="json")
 
 
@@ -94,7 +94,7 @@ def test_trying_again_leaves_a_still_damaged_file_listed(damaged: Damaged) -> No
 
     mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
     assert [r.outcome for r in mine] == [TryAddingAgainOutcome.STILL_NOT_ADDED]
-    assert mine[0].reason is not None and mine[0].reason.value == "unreadable"
+    assert mine[0].reason is not None and mine[0].reason.value == "damaged_file"
     assert damaged.path.exists()  # never deletes
     assert _mine(refused_runs_report(), damaged)
 
@@ -179,9 +179,9 @@ def test_runs_refused_json_has_the_rows_and_no_paths(damaged: Damaged) -> None:
 
     result = CliRunner().invoke(main, ["runs", "--refused", "--json"])
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.output)["runs"]
     mine = [r for r in rows if r["uut_serial_number"] == damaged.serial]
-    assert len(mine) == 1 and mine[0]["reason"] == "unreadable"
+    assert len(mine) == 1 and mine[0]["reason"] == "damaged_file"
     assert "file_path" not in mine[0]
 
 
@@ -191,7 +191,7 @@ def test_runs_add_again_tries_again_and_says_what_happened(damaged: Damaged) -> 
     assert result.exit_code == 0, result.output
     line = next(ln for ln in result.output.splitlines() if damaged.serial in ln)
     assert "still not shown" in line
-    assert "added" in result.output.splitlines()[-1]
+    assert "now listed" in result.output.splitlines()[-1]
 
 
 def test_runs_add_again_names_the_cause_in_words_not_the_reason_code(
@@ -204,7 +204,7 @@ def test_runs_add_again_names_the_cause_in_words_not_the_reason_code(
                 uut_serial_number="SN-X",
                 file="d/f.parquet",
                 outcome=TryAddingAgainOutcome.STILL_NOT_ADDED,
-                reason=RefusalReason.NOT_STORED,
+                reason=RefusalReason.OTHER,
                 error="in use by another program: locked",
             )
         ],
@@ -217,7 +217,33 @@ def test_runs_add_again_names_the_cause_in_words_not_the_reason_code(
 
     line = next(ln for ln in out.splitlines() if "SN-X" in ln)
     assert line.endswith("still not shown: in use by another program: locked")
-    assert "not_stored" not in out and "`" not in out
+    assert "`" not in out
+
+
+def test_runs_add_again_counts_a_run_missing_only_its_end_apart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = TryAddingAgainResult(
+        end_not_saved=1,
+        runs=[
+            TryAddingAgainRun(
+                uut_serial_number="SN-E",
+                file="",
+                outcome=TryAddingAgainOutcome.END_NOT_SAVED,
+                error="Its real end could not be saved: the disk is full",
+            )
+        ],
+    )
+    monkeypatch.setattr(
+        "testerkit.data.refused_runs.try_adding_refused_runs_again", lambda **_kw: result
+    )
+
+    out = CliRunner().invoke(main, ["runs", "add-again"]).output
+
+    assert "SN-E: end not saved: Its real end" in out and "still not shown:" not in out
+    assert out.splitlines()[-1] == (
+        "0 now listed, 0 still not shown, 1 end not saved, 0 no longer on disk."
+    )
 
 
 @pytest.mark.parametrize("option", [["--limit", "5"], ["--since", "7d"], ["--until", "1d"]])

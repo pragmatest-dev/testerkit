@@ -61,10 +61,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
@@ -74,12 +75,20 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 
 from testerkit.data import duckdb_manager
+from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME
 from testerkit.data._duckdb_flight_server import BatchDisposition, FlightPutStream
-from testerkit.data._index_epoch import loose_run_files, run_files, run_root_files
+from testerkit.data._index_epoch import (
+    all_run_files,
+    loose_run_files,
+    run_files,
+    runs_scan_roots,
+)
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
+from testerkit.data.data_dir import events_folder
 from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION, read_event_file
 from testerkit.data.events import EVENT_CATALOG_VERSION
+from testerkit.data.files._backend import SIDECAR_SUFFIX, BlobBackend, files_place
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.data.old_names import upgrade_channel_table
 
@@ -382,7 +391,7 @@ def ingest_replicated(data_dir: Path, table: pa.Table) -> BatchDisposition:
     if table.num_rows == 0:
         return BatchDisposition()
 
-    events_dir = data_dir / "events"
+    events_dir = events_folder(data_dir)
     events_dir.mkdir(parents=True, exist_ok=True)
     stamped = _stamp_replicated(table)
 
@@ -435,6 +444,9 @@ def _segment_order(seg: Path) -> tuple[str, str, int]:
     if not m:
         return (seg.parent.name, seg.stem, 0)
     return (seg.parent.name, segment_stream_stem(m), int(m["seq"] or 0))
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -605,8 +617,6 @@ def read_channel_file(file: ChannelFile) -> pa.Table | None:
 # File blobs — read-only forwarding surface (docs/22 Part B)                  #
 # --------------------------------------------------------------------------- #
 
-_FILE_SIDECAR_SUFFIX = ".meta.json"
-
 
 @dataclass(frozen=True)
 class FileRecord:
@@ -618,7 +628,8 @@ class FileRecord:
     """
 
     uri: str
-    session_id: str
+    session_id: str | None
+    """``None`` for a file of the content folder, which belongs to no session."""
     name: str
     data: bytes
     metadata: FileArtifactMetadata
@@ -628,54 +639,56 @@ class FileRecord:
 
 
 def read_new_file_records(
-    files_dir: Path, sent: set[str] | frozenset[str], folders: Sequence[Path] | None = None
+    files_dir: Path,
+    sent: set[str] | frozenset[str],
+    folders: Sequence[Path] | None = None,
+    unread: list[str] | None = None,
 ) -> list[FileRecord]:
-    """Read every FileStore artifact under ``files_dir`` whose ``uri`` is not
-    already in ``sent`` (the caller's durable set of forwarded URIs).
+    """Read every FileStore artifact of the data folder that holds ``files_dir`` whose
+    ``uri`` is not already in ``sent`` (the caller's durable set of forwarded URIs).
 
     The sanctioned direct reader of FileStore blobs for forwarding — the files
-    analogue of :func:`read_segments`. Mirrors
-    ``testerkit.data.files.catalog.scan_sidecars``'s discovery walk (glob the
-    ``{date}/{session_id}/{name}.meta.json`` sidecars, resolve each to its
-    blob) but reads the blob bytes back too, since a forwarder ships the
-    artifact itself rather than cataloging it in place.
+    analogue of :func:`read_segments`. It searches where the files are kept (the
+    configured files backend, else ``files_dir``) with the search the files list
+    uses, and needs no running service. ``folders`` limits it to the date folders
+    of those names.
 
-    A sidecar whose blob is missing, or that fails to parse/read, is skipped
-    silently (defensive — the same tolerance ``scan_sidecars`` applies) and
-    picked up again on a later poll once/if it resolves. Reads the whole blob
-    into memory: fine for typical artifact sizes, a known limitation for very
-    large files (see the forward extension's review notes).
+    A file that cannot be read, or whose sidecar fails to parse, is logged, added to
+    ``unread`` when that is given, and left out; the caller then looks for it again.
+    Reads the whole blob into memory: fine for typical artifact sizes, a known limitation
+    for very large files (see the forward extension's review notes).
     """
-    out: list[FileRecord] = []
-    pattern = f"*/*{_FILE_SIDECAR_SUFFIX}"
-    sidecars = (
-        list(files_dir.glob(f"*/{pattern}"))
+    backend = BlobBackend.from_uri(files_place(files_dir))
+    dates = (
+        backend.all_dates()
         if folders is None
-        else [sc for folder in folders for sc in folder.glob(pattern)]
+        else backend.existing_dates([folder.name for folder in folders])
     )
-    for sidecar in sorted(sidecars):
-        blob = sidecar.with_name(sidecar.name[: -len(_FILE_SIDECAR_SUFFIX)])
-        if not blob.exists():
-            continue
-        session_id = blob.parent.name
-        name = blob.name
-        uri = f"file://{blob.parent.parent.name}/{session_id}/{name}"
+    out: list[FileRecord] = []
+    # The content folder is no date folder, so every pass reads it, whatever its window.
+    for stored in (f for day in [*dates, CONTENT_FOLDER] for f in backend.stored_files(day)):
+        uri = f"{FILE_URI_SCHEME}{stored.key}"
         if uri in sent:
             continue
+        sidecar = backend.read_bytes(f"{stored.key}{SIDECAR_SUFFIX}")
+        data = backend.read_bytes(stored.key)
         try:
-            metadata = FileArtifactMetadata.model_validate_json(sidecar.read_text())
-            data = blob.read_bytes()
-            created_at = datetime.fromtimestamp(blob.stat().st_mtime, tz=UTC)
-        except (OSError, ValueError):
+            if sidecar is None or data is None:
+                raise ValueError("it cannot be read")
+            metadata = FileArtifactMetadata.model_validate_json(sidecar)
+        except ValueError as exc:
+            logger.warning("File %s is not uploaded yet: %s", uri, exc)
+            if unread is not None:
+                unread.append(uri)
             continue
         out.append(
             FileRecord(
                 uri=uri,
-                session_id=session_id,
-                name=name,
+                session_id=stored.session_id,
+                name=stored.name,
                 data=data,
                 metadata=metadata,
-                created_at=created_at,
+                created_at=stored.modified_at,
             )
         )
     return out
@@ -713,11 +726,19 @@ def read_new_run_artifacts(
     sent: set[tuple[str, str]] | frozenset[tuple[str, str]],
     folders: Sequence[Path] | None = None,
 ) -> list[RunArtifact]:
-    """Read every finished run Parquet under ``runs_dir`` (the runs daemon's
-    own ``<data_dir>/runs/runs/<date>/*.parquet`` layout — see
-    ``ParquetBackend``'s ``data_dir/"runs"`` nesting) whose ``(run_id,
+    """:func:`iter_new_run_artifacts` as a list, which holds every run at once."""
+    return list(iter_new_run_artifacts(runs_dir, sent, folders))
+
+
+def iter_new_run_artifacts(
+    runs_dir: Path,
+    sent: set[tuple[str, str]] | frozenset[tuple[str, str]],
+    folders: Sequence[Path] | None = None,
+) -> Iterator[RunArtifact]:
+    """Read, one at a time, every finished run Parquet of the runs folder ``runs_dir``
+    (``<data_dir>/runs``, see :func:`runs_scan_roots`) whose ``(run_id,
     content_hash)`` pair is not already in ``sent`` (the caller's durable set
-    of forwarded pairs).
+    of forwarded pairs). A pair found in two files is returned once.
 
     The sanctioned direct reader of run Parquet for forwarding — the runs
     analogue of :func:`read_closed_channel_segments`. Each write is atomic
@@ -728,16 +749,21 @@ def read_new_run_artifacts(
     genuine corruption) is skipped and retried on a later poll rather than
     raised, the same tolerance every other reader here applies.
     """
-    out: list[RunArtifact] = []
     paths = (
-        run_root_files(runs_dir)
+        all_run_files(runs_dir)
         if folders is None
-        else [pq for folder in folders for pq in run_files(folder)] + loose_run_files(runs_dir)
+        else [pq for folder in folders for pq in run_files(folder)]
+        + [pq for root in runs_scan_roots(runs_dir) for pq in loose_run_files(root)]
     )
+    # A file whose hash is listed was sent: its content, the run ID included, is the same.
+    seen = {content_hash for _, content_hash in sent}
     for pq_path in sorted(paths):
         try:
             data = pq_path.read_bytes()
         except OSError:
+            continue
+        content_hash = hashlib.sha256(data).hexdigest()
+        if content_hash in seen:
             continue
         try:
             table = _read_parquet_bytes(data)
@@ -746,11 +772,8 @@ def read_new_run_artifacts(
         run_id = _extract_run_id(table)
         if run_id is None:
             continue
-        content_hash = hashlib.sha256(data).hexdigest()
-        if (run_id, content_hash) in sent:
-            continue
-        out.append(RunArtifact(run_id=run_id, content_hash=content_hash, path=pq_path, table=table))
-    return out
+        seen.add(content_hash)
+        yield RunArtifact(run_id=run_id, content_hash=content_hash, path=pq_path, table=table)
 
 
 def _read_parquet_bytes(data: bytes) -> pa.Table:
@@ -865,6 +888,7 @@ __all__ = [
     "chunk_table_by_bytes",
     "events_table_to_parquet_bytes",
     "ingest_replicated",
+    "iter_new_run_artifacts",
     "parse_channel_segment_path",
     "read_channel_file",
     "read_closed_channel_segments",

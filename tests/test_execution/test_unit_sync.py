@@ -7,12 +7,12 @@ Root cause (fixed here): units live on the LIVE ``Context`` in
 seams (``run_scope.end_outer_vector`` for Mode-1 sweeps, ``Context._emit_vector_ended``
 for Mode-2 in-body loops) only read units off the VECTOR — never merging in the
 live context's units the way they already merge in the live context's VALUES
-(``configured_params`` / ``ctx.params``). ``configure(key, val, unit="V")`` set
+(``_configured_params`` / ``ctx.inputs``). ``configure(key, val, unit="V")`` set
 ``ctx._param_units`` but it never landed in ``input_units``, so the parquet unit
 column stayed null.
 
 These tests cover both materialization seams plus the new
-``Context.configured_units`` / ``Context.observed_units`` public read API that
+``Context._configured_units`` / ``Context._observed_units`` public read API that
 both fixes the sync source and gives programmatic unit reads.
 
 Follow-up (same bug class, two more grains found not to be covered by the
@@ -28,7 +28,7 @@ first pass):
   ``output_units={}``. Fixed by threading an ``own_configured_units``
   twin of ``own_configured`` (ambient snapshot in ``_step_ambient_config_units``,
   set by ``begin_outer_vector`` the same way as ``_step_ambient_config``) and
-  reading ``ctx.observed_units`` for outputs.
+  reading ``ctx._observed_units`` for outputs.
 - **Test-controlled self-loop** (the ``vectors`` fixture / ``_VectorIterator``,
   no marker at all): goes through ``Context._emit_vector_ended`` — the same
   seam already fixed for ``TestHarness.run_vector`` — so it's covered by the
@@ -74,7 +74,7 @@ def _scope() -> tuple[RunScope, _FakeLog]:
 
 
 # ---------------------------------------------------------------------------
-# Context.configured_units / Context.observed_units — the public read API
+# Context._configured_units / Context._observed_units — the public read API
 # ---------------------------------------------------------------------------
 
 
@@ -83,20 +83,20 @@ def test_configured_units_only_keys_with_a_unit() -> None:
     ctx.configure("vin_5v0", 5.01, unit="V")
     ctx.configure("temp", 24.8)  # no unit — must NOT appear
 
-    assert ctx.configured_units == {"vin_5v0": "V"}
-    assert "temp" not in ctx.configured_units
+    assert ctx._configured_units == {"vin_5v0": "V"}
+    assert "temp" not in ctx._configured_units
     # configured_params still carries both values regardless of unit presence.
-    assert ctx.configured_params == {"vin_5v0": 5.01, "temp": 24.8}
+    assert ctx._configured_params == {"vin_5v0": 5.01, "temp": 24.8}
 
 
 def test_configured_units_parent_merge_child_wins() -> None:
     parent = Context()
     parent.configure("vin_5v0", 5.0, unit="V")
-    child = parent.child()
+    child = parent._child()
     child.configure("vin_5v0", 5.05, unit="mV")
     child.configure("iout", 0.1, unit="A")
 
-    assert child.configured_units == {"vin_5v0": "mV", "iout": "A"}
+    assert child._configured_units == {"vin_5v0": "mV", "iout": "A"}
 
 
 def test_observed_units_only_keys_with_a_unit() -> None:
@@ -104,17 +104,17 @@ def test_observed_units_only_keys_with_a_unit() -> None:
     ctx.observe("iout", 0.5, unit="A")
     ctx.observe("note", "ok")  # no unit — must NOT appear
 
-    assert ctx.observed_units == {"iout": "A"}
-    assert "note" not in ctx.observed_units
+    assert ctx._observed_units == {"iout": "A"}
+    assert "note" not in ctx._observed_units
 
 
 def test_observed_units_parent_merge_child_wins() -> None:
     parent = Context()
     parent.observe("iout", 0.5, unit="A")
-    child = parent.child()
+    child = parent._child()
     child.observe("iout", 0.51, unit="mA")
 
-    assert child.observed_units == {"iout": "mA"}
+    assert child._observed_units == {"iout": "mA"}
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +124,7 @@ def test_observed_units_parent_merge_child_wins() -> None:
 
 def test_end_outer_vector_syncs_live_context_units_onto_vectorended() -> None:
     rs, log = _scope()
-    vec = TestVector(index=0, params={"vin_5v0": 5.0})
+    vec = TestVector(index=0, inputs={"vin_5v0": 5.0})
     ctx = Context()
 
     rs.start_step("t_sweep", step_index=0)
@@ -132,7 +132,7 @@ def test_end_outer_vector_syncs_live_context_units_onto_vectorended() -> None:
     tok = push_current_context(ctx)
     try:
         # In-body configure()/observe() with units — the bug: these never
-        # reached ``vector.param_units`` / ``vector.observation_units``.
+        # reached ``vector.input_units`` / ``vector.output_units``.
         ctx.configure("vin_5v0", 5.01, unit="V")
         ctx.observe("iout", 0.5, unit="A")
         rs.end_outer_vector(vec)
@@ -153,10 +153,10 @@ def test_end_outer_vector_preserves_vector_seeded_units_when_no_live_context() -
     rs, log = _scope()
     vec = TestVector(
         index=0,
-        params={"vin_5v0": 5.0},
-        param_units={"vin_5v0": "V"},
-        observations={"iout": 0.5},
-        observation_units={"iout": "A"},
+        inputs={"vin_5v0": 5.0},
+        input_units={"vin_5v0": "V"},
+        outputs={"iout": 0.5},
+        output_units={"iout": "A"},
     )
 
     rs.start_step("t_sweep", step_index=0)
@@ -201,8 +201,8 @@ def test_run_vector_syncs_live_context_units_onto_vectorended_mode2() -> None:
     # _append_step_rows``) reads units straight off the TestVector object,
     # bypassing the event log entirely — so the object itself must carry
     # the same synced units, not just the emitted event.
-    assert tv.param_units == {"vin_5v0": "V"}
-    assert tv.observation_units == {"iout": "A"}
+    assert tv.input_units == {"vin_5v0": "V"}
+    assert tv.output_units == {"iout": "A"}
 
 
 # ---------------------------------------------------------------------------
@@ -223,7 +223,7 @@ def test_class_swept_only_method_syncs_configure_and_observe_units() -> None:
     ctx = Context()
 
     rs.start_step("C", class_name="C")
-    c_vec = TestVector(index=0, params={"vin_5v0": 5.0})
+    c_vec = TestVector(index=0, inputs={"vin_5v0": 5.0})
     rs.begin_outer_vector(c_vec)
 
     tok = push_current_context(ctx)
@@ -251,7 +251,7 @@ def test_class_swept_only_method_no_configure_leaves_units_empty() -> None:
     rs, log = _scope()
 
     rs.start_step("C", class_name="C")
-    c_vec = TestVector(index=0, params={"vin_5v0": 5.0})
+    c_vec = TestVector(index=0, inputs={"vin_5v0": 5.0})
     rs.begin_outer_vector(c_vec)
     rs.start_step("m", class_name="C")
     rs.end_step()

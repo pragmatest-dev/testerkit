@@ -5,7 +5,7 @@ Code:
 - src/testerkit/analysis/runs_query.py
 - src/testerkit/analysis/steps_query.py
 - src/testerkit/analysis/measurements_query.py
-Decisions: the reason is the docstring of testerkit.queries
+Decisions: the reason is the docstring of testerkit.queries, Y408
 Claims:
 - "50 unless you set limit", "Runs that have not ended": RunsQuery.list_recent
 - "at most 5000 points", no order: MeasurementsQuery.parametric

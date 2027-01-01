@@ -139,7 +139,7 @@ class TestRoundTripExplicitSchema:
         v = TestVector(index=0, measurements=[m])
         s = TestStep(name="test_v", vectors=[v])
         run = TestRun(
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             steps=[s],
             station_definition="bench_1",
             outcome=Outcome.PASSED,
@@ -185,11 +185,11 @@ class TestRoundTripExplicitSchema:
         v = TestVector(
             index=0,
             measurements=[m],
-            params={"voltage": 5.0, "mode": "fast", "switch_channel": 2},
+            inputs={"voltage": 5.0, "mode": "fast", "switch_channel": 2},
         )
         s = TestStep(name="test_v", vectors=[v])
         run = TestRun(
-            uut=UUT(serial="SN001"),
+            uut=UUT(uut_serial_number="SN001"),
             steps=[s],
             station_definition="bench_1",
             outcome=Outcome.PASSED,
@@ -208,7 +208,7 @@ class TestRoundTripExplicitSchema:
         assert len(rows) == 3
         vec_rows = [r for r in rows if r["record_type"] == "vector"]
         assert len(vec_rows) == 1
-        assert decode_io_structs(vec_rows[0]["inputs"]) == v.params
+        assert decode_io_structs(vec_rows[0]["inputs"]) == v.inputs
         assert [m["name"] for m in vec_rows[0]["measurements"]] == ["voltage"]
         for rt in ("run", "step"):
             rt_rows = [r for r in rows if r["record_type"] == rt]

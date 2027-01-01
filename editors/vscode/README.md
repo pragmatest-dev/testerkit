@@ -23,7 +23,7 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
   site, profile, phase, fixture and station. A rehearsal is rerun as a rehearsal. Setup and cleanup run too.
 - **A run that does not start** (a phase that requires every step, or a file that does not load) tells you so. When only the
   steps you picked were refused, it offers the whole sequence.
-- **Step**, in the Run and Debug panel while a run is paused: the step's inputs, limits, observations, station and part,
+- **Step**, in the Run and Debug panel while a run is paused: the step's inputs, limits, outputs, station and part,
   also when the test does not take `context`. Drag it higher if you like; VS Code puts it last.
 - A run's page opens in a tab beside the code.
 - **Testing view**: VS Code's own list shows the project's tests, or the steps of its default sequence. The extension turns

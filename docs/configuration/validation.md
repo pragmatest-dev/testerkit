@@ -87,10 +87,22 @@ A file that [builds on](base-definitions.md) a wrong file fails too. For a stati
 
 A file named `testerkit.yaml` in one of the folders for a kind, such as `stations/`, is a mistake: rename it. One in another folder below the project belongs to a project of its own.
 
-A wrong setting in `testerkit.yaml` ends the check there, because the other files depend on it. The output says that they were not checked.
+A wrong setting in `testerkit.yaml` ends the check there, because the other files depend on it. The command lists all wrong settings of that file, and says that the other files were not checked.
+
+With a correct `testerkit.yaml`, it lists the problems of all files in one run. A message that only follows from another one is left out, so run it again after the fixes.
+
 A warning does not fail a file: the file passes and the exit code stays 0. Besides those above, the command warns of a `when:` name that is close to one declared under [`condition_names`](../limits/condition-names.md), and of an instrument type that is a synonym of another.
 
-If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read. Each file has its `errors` and its `warnings`, and each warning has the `file`, the `field` it is about, the `problem` and the `fix`. `GET /api/validate` and the MCP tool return the same.
+If a file fails, the command exits with code 1, so a script can stop on it. `--json` prints the result for a program to read. Each file has its `errors`, `warnings` and `notes`, and each warning and note has the `file`, the `field` it is about, the `problem` and the `fix`. `GET /api/validate` and the MCP tool return the same.
+
+A `note:` line says something that may well be as you want it. A fixture that connects a [characteristic](../parts/characteristics.md) at some of its pins and not at all of them gets one, because a loop over the characteristic leaves the other pins out. The fixture still passes, and a run does not change:
+
+```text
+fixtures/bench.yaml passed
+  note: fixture "bench" connects output_voltage at J1 and J2, not at J3; if that is not on purpose, connect J3 under `connections:`
+```
+
+A characteristic with no connected pin gets no note. The parts are the ones under the fixture's `parts:`. Without `parts:`, there is a note only when exactly one part has all the fixture's pins. A fixture with [sites](../fixtures/sites.md) is checked for each site, and the note names the site when it does not hold for all.
 
 **A run can still stop on a file that passed.** The command doesn't find these, for example:
 
@@ -134,7 +146,7 @@ A value that can never be right is refused with one message, which names the fil
 |---|---|
 | a range whose `low` is above its `high` (equal ends are allowed) | `range` of a signal, condition, control, attribute or band, and a band's `when`, in instrument and part definitions |
 | a negative accuracy (`pct_reading`, `pct_range`, `absolute`) or resolution (`bits`, `digits`, `value`) | instrument and part definitions |
-| a negative `sigma` of a simulated reading | `mock_config` of a station or fixture role |
+| a negative `sigma` of a mock reading | `mock_config` of a station or fixture role |
 | `cal_due` before `cal_last` | instrument and fixture assets |
 | a switch route with no channel, one channel twice, or a negative `settling_seconds` | fixture connections |
 | a route channel that the switch doesn't have, or an instrument channel or terminal that the instrument doesn't have | fixture connections, when the role's instrument definition lists its `channels` (or the channel its `terminals`) |

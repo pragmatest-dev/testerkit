@@ -33,6 +33,13 @@ class ChannelKind(StrEnum):
     configure = "configure"
 
 
+class SearchProblem(BaseModel):
+    """Why a discovery source could not search, or could not search everything."""
+
+    searched: bool = Field(description="False when the source did not search at all.")
+    message: str = Field(description="What is missing and the command that installs it.")
+
+
 class InstrumentInfo(BaseModel):
     """Instrument identity queried from device.
 

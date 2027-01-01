@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import pyarrow as pa
 
+from testerkit.config_errors import frames_to_caller, show_warning
 from testerkit.data._catalog_keys import (
     SAMPLE_OFFSET_COL,
     SAMPLE_SESSION_COL,
@@ -51,7 +52,8 @@ from testerkit.data.channels.models import (
     stream_key,
 )
 from testerkit.data.channels.window import decode_value_column
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import channels_folder, resolve_data_dir
+from testerkit.data.models import as_time
 from testerkit.data.ref import stream_uri
 from testerkit.execution._state import (
     get_channel_store,
@@ -73,7 +75,7 @@ def _resolve_run_id() -> UUID | None:
     events stay valid without run context.
     """
     run_scope = get_current_run_scope()
-    return getattr(getattr(run_scope, "test_run", None), "id", None)
+    return getattr(getattr(run_scope, "test_run", None), "run_id", None)
 
 
 def _resolve_store() -> Any:
@@ -257,6 +259,16 @@ class _ChannelSink:
         self._timer: threading.Timer | None = None
 
     @property
+    def store(self) -> Any:
+        """The store the sink writes to."""
+        return self._store
+
+    @property
+    def stream_key(self) -> Any:
+        """The stream the sink writes: the name and its wiring."""
+        return self._key
+
+    @property
     def channel_id(self) -> str:
         """The resolved channel_id this sink writes to."""
         return self._channel_id
@@ -288,6 +300,7 @@ class _ChannelSink:
         opts = self._store.options
         with self._lock:
             self._buf.append(sample)
+            self._store.add_waiting(self._key, 1)
             if len(self._buf) >= opts.sink_flush_rows:
                 self._flush_locked()
             elif self._timer is None:
@@ -310,16 +323,9 @@ class _ChannelSink:
             return
         batch = self._buf
         self._buf = []
-        # write_many is the shared columnar core — a bare-value block flushes as
+        # The shared columnar core of ``write_many``: a bare-value block flushes as
         # one typed segment append + one wire push, no per-sample objects.
-        self._store.write_many(
-            self._channel_id,
-            batch,
-            run_id=self._run_id,
-            instrument_role=self._key.instrument_role,
-            instrument_channel=self._key.instrument_channel,
-            uut_pin=self._key.uut_pin,
-        )
+        self._store.write_waiting(self._key, batch, self._run_id)
 
     def close(self) -> None:
         """Flush remaining buffered samples and mark closed. Idempotent."""
@@ -330,7 +336,20 @@ class _ChannelSink:
 
 def _channels_dir() -> Path:
     """The project's channels directory (where the daemon serves from)."""
-    return resolve_data_dir() / "channels"
+    return channels_folder(resolve_data_dir())
+
+
+# Names that :func:`query` has said no channel has: once is enough in a process.
+_said_unknown: set[str] = set()
+_LISTED_AGAIN_SECONDS = 0.5
+
+
+def _listed_names(client: Any) -> set[str]:
+    """The channel names that the service and this process's store know."""
+    store = get_channel_store()
+    names = {desc.channel_id for desc in client.channels()}
+    names.update(desc.channel_id for desc, _ in (store.list_channel_info() if store else []))
+    return names
 
 
 @renamed_keywords({"site": "site_index"})
@@ -339,8 +358,8 @@ def query(
     *,
     namespace: str | None = None,
     session_id: str | None = None,
-    start: datetime | None = None,
-    end: datetime | None = None,
+    start: datetime | str | None = None,
+    end: datetime | str | None = None,
     last_n: int | None = None,
     max_points: int | None = None,
     instrument_role: str | None = None,
@@ -363,9 +382,13 @@ def query(
     ``kind`` reads only the samples of one kind: ``number``, ``bool``, ``text``, ``list``
     or ``dict`` (``None`` reads every kind).
 
+    ``start`` and ``end`` take a ``datetime`` or text such as ``"2026-12-24"``; without an
+    offset the time is UTC. An empty answer for a name that no channel has gives a warning.
+
     Raises:
-        ValueError: ``kind`` is not one of the five.
+        ValueError: ``kind`` is not one of the five, or a time is not one.
     """
+    start, end = as_time(start, "start"), as_time(end, "end")
     full_name = f"{namespace}.{name}" if namespace else name
     with channel_query_client(_channels_dir()) as client:
         table = client.query(
@@ -383,6 +406,15 @@ def query(
             ),
             kind=kind,
         )
+        if table.num_rows == 0 and full_name not in _said_unknown:
+            # What this process just wrote may not be in the service's list yet.
+            listed = full_name in _listed_names(client)
+            if not listed:  # another store may have written it a moment ago
+                time.sleep(_LISTED_AGAIN_SECONDS)
+                listed = full_name in _listed_names(client)
+            if not listed:
+                _said_unknown.add(full_name)
+                show_warning(f'No channel named "{full_name}".', stacklevel=frames_to_caller())
     # ``sample_offset`` is an internal ordering cursor (the window-stitch dedup key),
     # never part of the public read contract — drop it from query results.
     if "sample_offset" in table.column_names:

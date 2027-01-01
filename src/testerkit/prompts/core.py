@@ -34,9 +34,11 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from uuid import UUID, uuid4
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, show_config_warning
+from testerkit.data._catalog_keys import FILE_URI_SCHEME
 from testerkit.data._process import site_count as launch_site_count
 from testerkit.data.events import PromptAnswer
+from testerkit.data.files import run_file_store
 from testerkit.env_vars import NO_WORDS, YES_WORDS
 from testerkit.execution._state import (
     captured_as,
@@ -49,8 +51,10 @@ from testerkit.execution._state import (
 from testerkit.execution.prompt_events import (
     emit_prompt_answered,
     emit_prompt_opened,
+    picture_store,
     relay_target,
 )
+from testerkit.execution.prompt_images import keep_picture, read_picture
 from testerkit.execution.run_scope import mark_judged
 from testerkit.execution.sequence import _resolve as resolve_refs
 from testerkit.execution.sidecar import resolve_limit
@@ -243,6 +247,8 @@ def is_serial_field(field: str) -> bool:
 
 
 _suggestions_var: ContextVar[tuple[str, ...]] = ContextVar("_suggestions_var", default=())
+# The address of the kept picture of the prompt being asked, for its ``PromptOpened``.
+_picture_var: ContextVar[str | None] = ContextVar("_picture_var", default=None)
 
 
 def current_suggestions() -> list[str]:
@@ -356,25 +362,52 @@ def _newest_first(choices: list[str] | None, recent: list[str]) -> list[str] | N
     return first + [choice for choice in choices if choice not in first]
 
 
+def _with_kept_picture(config: PromptConfig) -> tuple[PromptConfig, str | None]:
+    """*config* and the address of its picture.
+
+    The pictures a run's files and markers name were kept before its first step. One that
+    only the code names is read now, and a run that is going is not ended for it: the question
+    is asked without the picture and says so.
+    """
+    if config.image is None:
+        return config, None
+    store = picture_store(get_current_run_scope())
+    try:
+        if store is None:
+            read_picture(config.image)
+            return config, None
+        return config, keep_picture(config.image, store)
+    except (ConfigError, OSError) as exc:
+        problem = exc.problem if isinstance(exc, ConfigError) else str(exc)
+        show_config_warning(f"the prompt is asked without its picture: {problem}")
+        message = f"{config.message} (The picture {config.image} can't be shown.)"
+        return config.model_copy(update={"message": message, "image": None}), None
+
+
 def _ask(config: PromptConfig, written: Any, recent: list[str]) -> Any:
     _answered_by_var.set("operator")
     handler = _prompt_handler_var.get()
     if handler is not None:
         return handler(config)
 
-    mode = auto_answers_mode()
-    if mode is not None:
-        if mode == "stop":
+    config, picture = _with_kept_picture(config)
+    token = _picture_var.set(picture)
+    try:
+        mode = auto_answers_mode()
+        if mode is not None:
+            if mode == "stop":
+                with _recorded(config, automatic=True) as record:
+                    record.stopped = True
+                    raise PromptStoppedError(f"Prompt {config.message!r} stopped (auto answers).")
             with _recorded(config, automatic=True) as record:
-                record.stopped = True
-                raise PromptStoppedError(f"Prompt {config.message!r} stopped (auto answers).")
-        with _recorded(config, automatic=True) as record:
-            answer = auto_answer(config, written)
-            mark_auto_answer()
-            record.answer = answer
-            return answer
+                answer = auto_answer(config, written)
+                mark_auto_answer()
+                record.answer = answer
+                return answer
 
-    return _ask_interactively(config, recent)
+        return _ask_interactively(config, recent)
+    finally:
+        _picture_var.reset(token)
 
 
 class _OfferTaken(Exception):
@@ -844,8 +877,9 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
                         answer = _tty_handler(config, recent, read)
                     else:
                         assert watch is not None  # no terminal: the question went to the relay
+                        shown = f"  (picture: {config.image})" if config.image else ""
                         print(
-                            f"\n[Prompt] {config.message}  (waiting for an answer: "
+                            f"\n[Prompt] {config.message}{shown}  (waiting for an answer: "
                             f"testerkit prompts answer {record.prompt_id} "
                             f"{_ANSWER_OPTIONS[config.prompt_type]}, or the operator UI or an "
                             "agent)",
@@ -866,7 +900,7 @@ def _ask_at_terminal_or_relay(config: PromptConfig, recent: list[str]) -> Any:
 
 
 def ask_open_prompt(
-    prompt: OpenPrompt, label: str, is_open: Callable[[], bool]
+    prompt: OpenPrompt, label: str, is_open: Callable[[], bool], *, data_dir: Path
 ) -> PromptAnswer | None:
     """Ask another process's open question at this terminal, shown as ``[label] message``
     (a multi-site parent asks for its sites, Y218 (148)), with the keyboard rules of a run's
@@ -902,7 +936,8 @@ def ask_open_prompt(
             typed_ahead=config.prompt_type != "confirm",
             message=f"[{label}] {config.message}",
         )
-        result = _tty_handler(config, prompt.suggestions, read, label)
+        picture = _saved_path(prompt.image, data_dir)
+        result = _tty_handler(config, prompt.suggestions, read, label, picture)
     except _OfferTaken:
         return None
     finally:
@@ -914,6 +949,15 @@ def ask_open_prompt(
     if config.prompt_type == "choice":
         return PromptAnswer(choice=(config.choices or []).index(result))
     return PromptAnswer(value=str(result))
+
+
+def _saved_path(uri: str | None, data_dir: Path) -> str | None:
+    """Where the run's files store under *data_dir* has the picture at *uri*; the address when
+    that is not on this computer."""
+    if uri is None:
+        return None
+    path = run_file_store(data_dir)._backend.local_path(uri.removeprefix(FILE_URI_SCHEME))
+    return uri if path is None else str(path)
 
 
 class _ClosedWatch:
@@ -999,6 +1043,7 @@ def _recorded(
         input_type=_input_type(config),
         agent_answers_allowed=exchange.agent_answers_allowed if relayed else None,
         suggestions=current_suggestions() or None,
+        image=_picture_var.get(),
         flush=relayed,
     )
     started = time.monotonic()
@@ -1140,8 +1185,11 @@ def _tty_handler(
     recent: list[str] | None = None,
     read: Callable[[str], str] = input,
     label: str = "Prompt",
+    picture: str | None = None,
 ) -> Any:
     print(f"\n[{label}] {config.message}")
+    if shown := picture or config.image:
+        print(f"  Picture: {shown}")
     if recent and config.prompt_type in ("text", "number"):
         print(f"  Recent: {', '.join(recent)}  (type one, or a new value)")
     if config.prompt_type == "confirm":
@@ -1190,8 +1238,11 @@ def record_answer(
         answer = float(answer)
     if output:
         # The answer is marked by where it came from: an auto answer, or the operator.
+        reading = context._reading
         with captured_as(answered_by()):
             context.observe(name, answer, unit=config.unit, level=level)
+        # Saving the answer is no reading; a measurement made from it below is one (Y417).
+        context._reading = reading
     if config.limit is None:
         return
     try:

@@ -80,14 +80,14 @@ def dev_only_part() -> str:
 
 def test_development_hidden_when_other_phases_exist(mixed_part: str) -> None:
     with MeasurementsQuery() as q:
-        overall = q.yield_overall(part=mixed_part)
+        overall = q.yield_overall(uut_part_number=mixed_part)
     assert overall is not None
     assert overall.total_runs == 2
 
 
 def test_only_development_is_shown(dev_only_part: str) -> None:
     with MeasurementsQuery() as q:
-        overall = q.yield_overall(part=dev_only_part)
+        overall = q.yield_overall(uut_part_number=dev_only_part)
     assert overall is not None
     assert overall.total_runs == 2
 
@@ -98,54 +98,54 @@ def test_other_filters_decide_whether_another_phase_exists(
     """The check runs under the other filters: one part's production data does not hide
     another part's development data, and a date window with only development shows it."""
     with MeasurementsQuery() as q:
-        both = q.yield_summary(part=[mixed_part, dev_only_part])
-        window = q.yield_summary(part=mixed_part, since="2026-01-03", until="2026-01-03")
-    assert {r.phase for r in both} == {"production"}  # production exists in view: dev hidden
-    assert {r.phase for r in window} == {"development"}  # only the third (development) run
+        both = q.yield_summary(uut_part_number=[mixed_part, dev_only_part])
+        window = q.yield_summary(uut_part_number=mixed_part, since="2026-01-03", until="2026-01-03")
+    assert {r.test_phase for r in both} == {"production"}  # production exists in view: dev hidden
+    assert {r.test_phase for r in window} == {"development"}  # only the third (development) run
 
 
 def test_explicit_phase_still_wins(mixed_part: str) -> None:
     with MeasurementsQuery() as q:
-        dev = q.yield_overall(part=mixed_part, phase="development")
-        every = q.yield_overall(part=mixed_part, phase="all")
+        dev = q.yield_overall(uut_part_number=mixed_part, test_phase="development")
+        every = q.yield_overall(uut_part_number=mixed_part, test_phase="all")
     assert dev is not None and dev.total_runs == 1
     assert every is not None and every.total_runs == 3
 
 
 def test_ppk_development_hidden_when_other_phases_exist(mixed_part: str) -> None:
     with MeasurementsQuery() as q:
-        rows = q.ppk(part=mixed_part, min_samples=1)
+        rows = q.ppk(uut_part_number=mixed_part, min_samples=1)
     assert [r.n for r in rows] == [2]
 
 
 def test_ppk_only_development_is_shown(dev_only_part: str) -> None:
     with MeasurementsQuery() as q:
-        rows = q.ppk(part=dev_only_part, min_samples=1)
+        rows = q.ppk(uut_part_number=dev_only_part, min_samples=1)
     assert [r.n for r in rows] == [2]
 
 
 def test_yield_summary_development_hidden_when_other_phases_exist(mixed_part: str) -> None:
     with MeasurementsQuery() as q:
-        rows = q.yield_summary(part=mixed_part)
-    assert {r.phase for r in rows} == {"production"}
+        rows = q.yield_summary(uut_part_number=mixed_part)
+    assert {r.test_phase for r in rows} == {"production"}
 
 
 def test_yield_summary_only_development_is_shown(dev_only_part: str) -> None:
     with MeasurementsQuery() as q:
-        rows = q.yield_summary(part=dev_only_part)
-    assert {r.phase for r in rows} == {"development"}
+        rows = q.yield_summary(uut_part_number=dev_only_part)
+    assert {r.test_phase for r in rows} == {"development"}
 
 
 def test_trend_development_hidden_when_other_phases_exist(mixed_part: str) -> None:
     with MeasurementsQuery() as q:
-        rows = q.trend(part=mixed_part)
-    assert {r.phase for r in rows} == {"production"}
+        rows = q.trend(uut_part_number=mixed_part)
+    assert {r.test_phase for r in rows} == {"production"}
 
 
 def test_trend_only_development_is_shown(dev_only_part: str) -> None:
     with MeasurementsQuery() as q:
-        rows = q.trend(part=dev_only_part)
-    assert {r.phase for r in rows} == {"development"}
+        rows = q.trend(uut_part_number=dev_only_part)
+    assert {r.test_phase for r in rows} == {"development"}
 
 
 # Pareto by Part (RunsQuery) and by Step (StepsQuery) follow the same rule: they are what the
@@ -168,12 +168,12 @@ def failing_dev_only_part() -> str:
 
 def _run_pareto_totals(part: str, **kw) -> list[int]:
     with RunsQuery() as q:
-        return [r["total"] for r in q.pareto(part=part, **kw)]
+        return [r["total"] for r in q.pareto(uut_part_number=part, **kw)]
 
 
 def _step_pareto_totals(part: str, **kw) -> list[int]:
     with StepsQuery() as q:
-        return [r["total"] for r in q.pareto(part=part, **kw)]
+        return [r["total"] for r in q.pareto(uut_part_number=part, **kw)]
 
 
 @pytest.mark.parametrize("totals", [_run_pareto_totals, _step_pareto_totals])
@@ -188,9 +188,9 @@ def test_pareto_only_development_is_shown(totals, failing_dev_only_part: str) ->
 
 @pytest.mark.parametrize("totals", [_run_pareto_totals, _step_pareto_totals])
 def test_pareto_explicit_phase_still_wins(totals, failing_mixed_part: str) -> None:
-    assert totals(failing_mixed_part, phase="development") == [1]
-    assert totals(failing_mixed_part, phase="all") == [3]
-    assert totals(failing_mixed_part, phase=["all"]) == [3]
+    assert totals(failing_mixed_part, test_phase="development") == [1]
+    assert totals(failing_mixed_part, test_phase="all") == [3]
+    assert totals(failing_mixed_part, test_phase=["all"]) == [3]
 
 
 @pytest.mark.parametrize("totals", [_run_pareto_totals, _step_pareto_totals])
@@ -207,8 +207,8 @@ def test_pareto_until_day_is_inclusive(totals, failing_mixed_part: str) -> None:
 
     The development run starts 2026-01-03 10:00; a timestamp comparison against the bare day
     would stop at midnight and drop it (and its effect on the development check)."""
-    assert totals(failing_mixed_part, until="2026-01-03", phase="development") == [1]
-    assert totals(failing_mixed_part, until="2026-01-02", phase="all") == [2]
+    assert totals(failing_mixed_part, until="2026-01-03", test_phase="development") == [1]
+    assert totals(failing_mixed_part, until="2026-01-02", test_phase="all") == [2]
 
 
 @pytest.fixture(scope="module")
@@ -247,8 +247,10 @@ def test_pareto_hides_development_beside_a_run_without_a_reading(
     """The errored production run counts, so development is hidden. A metric that counts only
     readings sees no other phase."""
     with MeasurementsQuery() as q:
-        assert q.development_hidden(part=errored_production_part)
-        assert not q.only_development_in_view(part=errored_production_part)
-        assert not q.development_hidden(part=errored_production_part, readings_only=True)
-        assert q.only_development_in_view(part=errored_production_part, readings_only=True)
+        assert q.development_hidden(uut_part_number=errored_production_part)
+        assert not q.only_development_in_view(uut_part_number=errored_production_part)
+        assert not q.development_hidden(uut_part_number=errored_production_part, readings_only=True)
+        assert q.only_development_in_view(
+            uut_part_number=errored_production_part, readings_only=True
+        )
     assert totals(errored_production_part) == [1]

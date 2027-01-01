@@ -72,6 +72,7 @@ Emitted once per test run.
 | <a id="pid"></a>`pid` | int or None |  | Process number of the program. |
 | <a id="profile_id"></a>`profile_id` | str or None |  | Profile that the run used; empty without one. |
 | <a id="project_name"></a>`project_name` | str or None |  | Name of the project. |
+| <a id="run_config_uri"></a>`run_config_uri` | str or None |  | Address of the `run_config.yaml` that the run saved. |
 | <a id="run_rehearsal"></a>`run_rehearsal` | bool or None |  | True for a rehearsal; empty for every other run. |
 | <a id="sequence_id"></a>`sequence_id` | str or None |  | Sequence that the run used; empty without one. |
 | <a id="site_index"></a>`site_index` | int | `0` | Number of the site, counted from 0. |
@@ -86,7 +87,7 @@ Emitted once per test run.
 | <a id="station_timezone"></a>`station_timezone` | str or None |  | Name of the station's time zone, such as `America/Los_Angeles`. |
 | <a id="station_utc_offset_minutes"></a>`station_utc_offset_minutes` | int or None |  | Local time of the station at the start of the run, in minutes ahead of UTC; negative west of it. |
 | <a id="test_phase"></a>`test_phase` | str or None |  | Phase of the run, such as `development` or `production`. |
-| <a id="uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `entered` by a person or `config`; in a run that an AI agent started, a number that the agent sent is `agent` or `agent_relayed` instead of `entered`. |
+| <a id="uut_identity_source"></a>`uut_identity_source` | str or None |  | Where the serial number and part number came from: `reported` by the unit, `operator` (a person), `agent_relayed` or `agent` (an AI agent), or `config` (the part file or a CI job). |
 | <a id="uut_lot_number"></a>`uut_lot_number` | str or None |  | Lot number of the unit. |
 | <a id="uut_part_number"></a>`uut_part_number` | str or None |  | Part number of the unit. |
 | <a id="uut_revision"></a>`uut_revision` | str or None |  | Revision of the unit. |
@@ -320,7 +321,7 @@ See [Instruments](../stations/instruments.md).
 
 ### `instrument.configured`
 
-Emitted when a driver configure method is called via proxy.
+Saved by TesterKit 0.7 and earlier when a driver's configure method was called.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -340,7 +341,7 @@ Emitted when an instrument is connected and identified.
 | <a id="cal_lab"></a>`cal_lab` | str or None |  | Laboratory that did the calibration. |
 | <a id="cal_last"></a>`cal_last` | str or None |  | Date of the last calibration. |
 | <a id="cal_source"></a>`cal_source` | `reported` or `config` or `none` or None |  | Where the calibration date came from: `reported` by the instrument, `config` or `none`. |
-| <a id="connected"></a>`connected` | bool | `false` | True after the instrument was connected; false for the entry at the start of the run. |
+| <a id="connected"></a>`connected` | bool | `false` | True: the instrument was connected. |
 | <a id="definition"></a>`definition` | str or None |  | Instrument definition of the role. |
 | <a id="driver"></a>`driver` | str or None |  | Import path of the driver. |
 | <a id="firmware"></a>`firmware` | str or None |  | Firmware version of the instrument. |
@@ -398,7 +399,7 @@ Emitted by the pool when an exclusive instrument reservation is acquired.
 
 ### `instrument.set`
 
-Emitted when a driver set method is called via proxy.
+Saved by TesterKit 0.7 and earlier when a driver's set method was called.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -411,7 +412,7 @@ Emitted when a driver set method is called via proxy.
 
 ### `route.closed`
 
-Emitted when switch channels are closed to activate a route.
+Emitted when the switch channels of a route are closed.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -421,7 +422,7 @@ Emitted when switch channels are closed to activate a route.
 
 ### `route.opened`
 
-Emitted when switch channels are opened to deactivate a route.
+Emitted when the switch channels of a route are opened.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -532,6 +533,7 @@ Emitted when an operator prompt is shown, pausing test execution.
 | <a id="agent_answers_allowed"></a>`agent_answers_allowed` | bool or None |  | True when an AI agent may give an answer of its own. |
 | <a id="blocking"></a>`blocking` | bool | `true` | True when the run waits for the answer. |
 | <a id="choices"></a>`choices` | list[str] or None |  | Answers to choose from, in order. |
+| <a id="image"></a>`image` | str or None |  | Address of the picture shown with the question, as `file://_content/<sha256>.<ext>`. |
 | <a id="input_type"></a>`input_type` | str or None |  | What is entered: `text` or `number`. |
 | <a id="promptopened-message"></a>`message` | str | required | Text that the operator reads. |
 | <a id="promptopened-prompt_id"></a>`prompt_id` | UUID | required | Id of the prompt. |
@@ -544,7 +546,7 @@ Emitted when an operator prompt is shown, pausing test execution.
 
 See [Events](../data/events.md).
 
-An event file is an Arrow IPC stream named `{session_id}-{pid}.arrow`, with `_0001` and up on later parts; `json` holds the whole event.
+An event file is an Arrow IPC stream named `{session_id}-{writer8}_{n}.arrow`: `writer8` stands for the writer, and `n` counts its files from 0. `json` holds the whole event.
 
 | Column | Type |
 |---|---|

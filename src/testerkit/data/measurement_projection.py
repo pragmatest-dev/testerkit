@@ -360,7 +360,7 @@ def steps_projection_select(source_sql: str) -> str:
 
 
 # ``vectors`` flat-row columns, in order — MUST match `vectors_projection_select`'s
-# SELECT list order exactly (drift-guarded). One row per condition-point execution
+# SELECT list order exactly (drift-guarded). One row per vector execution
 # (a sweep variant / in-body ``vectors`` loop iteration) — the grain the daemon's
 # ``vectors_materialized`` table holds (`_bulk_insert_steps`'s second INSERT). The
 # gap this closes (docs/36 P1a): the shared projection had no vectors grain at
@@ -419,7 +419,7 @@ VECTORS_COLUMNS: tuple[tuple[str, str], ...] = (
 
 
 def vectors_projection_select(source_sql: str) -> str:
-    """Flat, one-row-per-CONDITION-POINT projection over a measurement-grain
+    """Flat, one-row-per-VECTOR projection over a measurement-grain
     ``source_sql`` — the vectors grain `steps_projection_select` doesn't cover
     (docs/36 P1a: the shape linchpin the cloud had no projection for at all).
 
@@ -428,7 +428,7 @@ def vectors_projection_select(source_sql: str) -> str:
     (``run_id, step_path, step_retry, vector_outer_index, vector_index,
     vector_retry``), same ``ANY_VALUE`` rollup for outcome/timing (unlike
     steps, a vector's grain key is not expected to collapse multiple variant
-    rows — each condition point is its own execution — so there is no
+    rows — each vector is its own execution — so there is no
     worst-wins collapse here, matching the daemon). ``step_name``/
     ``step_index`` are denormalized straight off the vector's own carrier row
     (the enclosing step's identity travels with every vector at write time —

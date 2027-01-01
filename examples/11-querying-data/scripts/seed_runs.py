@@ -41,11 +41,11 @@ def main() -> None:
     for i, (serial, part_no) in enumerate(uut_specs):
         station = stations[i % len(stations)]
         run = client.start_run(
-            uut_serial=serial,
+            uut_serial_number=serial,
             uut_part_number=part_no,
             station_definition=station,
             test_phase="production",
-            operator="bench_tech",
+            operator_id="bench_tech",
         )
 
         # Rail voltage measurement — target value depends on part number;
@@ -53,7 +53,7 @@ def main() -> None:
         target_v = 3.3 if "3V3" in part_no else 5.0
         with run.step("voltage_check") as step:
             v = target_v + random.gauss(0, 0.04)
-            step.measure(
+            step.verify(
                 "v_rail",
                 v,
                 unit="V",
@@ -64,7 +64,7 @@ def main() -> None:
         # Quiescent current — occasional FAIL above limit
         with run.step("quiescent_current") as step:
             i_q = abs(random.gauss(0.045, 0.012))
-            step.measure(
+            step.verify(
                 "i_q",
                 i_q,
                 unit="A",

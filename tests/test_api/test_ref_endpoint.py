@@ -114,10 +114,10 @@ def app_with_run():
     from testerkit.data.run_store import RunStore
 
     run = TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=datetime(2026, 5, 2, 12, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 5, 2, 12, 1, 0, tzinfo=UTC),
-        uut=UUT(serial="SN-001"),
+        uut=UUT(uut_serial_number="SN-001"),
         outcome=Outcome.PASSED,
         steps=[
             TestStep(
@@ -126,7 +126,7 @@ def app_with_run():
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        observations={
+                        outputs={
                             "scope": Waveform(
                                 t0=datetime(2026, 6, 3, 12, 0, 0, tzinfo=UTC),
                                 dt=0.001,
@@ -155,7 +155,7 @@ def app_with_run():
 
     app = FastAPI()
     app.include_router(create_api_router())
-    return TestClient(app), str(run.id)
+    return TestClient(app), str(run.run_id)
 
 
 def _find_ref_uri(rows: list[dict], suffix: str) -> str | None:

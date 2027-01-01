@@ -24,6 +24,9 @@ quantities:
   - dimensionless
   - sample_rate
   - slew_rate
+  - ratio_per_voltage
+  - ratio_per_current
+  - ratio_per_temperature
   - angle
   - relative_humidity
   - illuminance
@@ -34,6 +37,8 @@ typographic:
   °C: degC
   µ: u
   l: L
+  "%/°C": "%/degC"
+  ppm/°C: ppm/degC
 
 # One standard symbol per unit, case-sensitive. `si_prefix: true` marks a unit
 # that takes SI prefixes (mV, kHz, MSa/s).
@@ -64,3 +69,7 @@ units:
   one: {quantity: dimensionless}
   Sa/s: {quantity: sample_rate, si_prefix: true}
   V/s: {quantity: slew_rate}
+  "%/V": {quantity: ratio_per_voltage}
+  "%/A": {quantity: ratio_per_current}
+  "%/degC": {quantity: ratio_per_temperature}
+  ppm/degC: {quantity: ratio_per_temperature}

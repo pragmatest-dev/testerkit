@@ -8,7 +8,7 @@ Code:
 - src/testerkit/execution/run_scope.py
 - src/testerkit/execution/role_clashes.py
 - src/testerkit/cli/runs.py
-Decisions: Y38, Y62, Y63, Y96, Y167, Y189
+Decisions: Y38, Y62, Y63, Y96, Y167, Y189, Y408
 Claims:
 - "without it, the label is the id": src/testerkit/models/station.py, StationDefinition._name_defaults_to_the_id
 - the settings table: src/testerkit/models/station.py, StationDefinition

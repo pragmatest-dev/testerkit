@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Annotated, Any, ClassVar, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
 from testerkit.data._process import process_uuid
 from testerkit.data._process import site_count as launch_site_count
@@ -217,6 +217,12 @@ class SessionStarted(EventBase):
     station_definition: str | None = Field(
         default=None, description="Station definition of the session; empty without a station file."
     )
+
+    @field_validator("station_definition")
+    @classmethod
+    def _empty_definition_is_none(cls, value: str | None) -> str | None:
+        return value or None
+
     station_name: str | None = Field(default=None, description="Name of the station.")
     station_location: str | None = Field(default=None, description="Where the station is.")
     station_hostname: str | None = Field(
@@ -382,6 +388,12 @@ class RunStarted(EventBase):
         default=None,
         description="Station definition that the run used; empty without a station file.",
     )
+
+    @field_validator("station_definition")
+    @classmethod
+    def _empty_definition_is_none(cls, value: str | None) -> str | None:
+        return value or None
+
     station_name: str | None = Field(default=None, description="Name of the station.")
     station_location: str | None = Field(default=None, description="Where the station is.")
     station_hostname: str | None = Field(
@@ -432,6 +444,9 @@ class RunStarted(EventBase):
             "had the same configuration."
         ),
     )
+    run_config_uri: str | None = Field(
+        default=None, description="Address of the `run_config.yaml` that the run saved."
+    )
 
     # Process
     pid: int | None = Field(default=None, description="Process number of the program.")
@@ -446,8 +461,8 @@ class RunStarted(EventBase):
         default=None,
         description=(
             "Where the serial number and part number came from: `reported` by the unit, "
-            "`entered` by a person or `config`; in a run that an AI agent started, a number that "
-            "the agent sent is `agent` or `agent_relayed` instead of `entered`."
+            "`operator` (a person), `agent_relayed` or `agent` (an AI agent), or `config` "
+            "(the part file or a CI job). Runs saved by 0.7 say `entered` for a given number."
         ),
     )
 
@@ -712,7 +727,8 @@ class InstrumentConnected(EventBase):
     connected: bool = Field(
         default=False,
         description=(
-            "True after the instrument was connected; false for the entry at the start of the run."
+            "True: the instrument was connected. Runs of 0.7 and earlier also saved `false`, "
+            "for an instrument of the station that nothing connected."
         ),
     )
 
@@ -829,7 +845,7 @@ class MeasurementRecorded(EventBase, RefusesOldNames):
             "Path of the step: the names of the steps around it and its own, joined with `/`."
         ),
     )
-    # NULL ⟺ an ambient / step-scope measurement (no owning condition point);
+    # NULL ⟺ an ambient / step-scope measurement (no owning vector);
     # 0..N ⟺ the owning vector's index. The enclosing outer condition rides
     # ``vector_outer_index``. Defaults to None (ambient) — a measurement with no
     # known vector is step-scope, NOT a fake vector 0; defaulting to 0 would let
@@ -909,8 +925,8 @@ class MeasurementRecorded(EventBase, RefusesOldNames):
 class OutputRecorded(EventBase):
     """Emitted by ``Context.observe(key, value)``.
 
-    Carries the observation that landed in the vector's outputs IO entry
-    (role ``output``, name = the observation key). Value is the scalar
+    Carries the output that landed in the vector's outputs IO entry
+    (role ``output``, name = the output key). Value is the scalar
     inline when scalar, or the claim URI string (``channel://…`` or
     ``file://…``) when the value was routed to a store.
 
@@ -921,8 +937,8 @@ class OutputRecorded(EventBase):
     event_type: Literal["output.recorded"] = "output.recorded"
 
     # Step/vector context (matches MeasurementRecorded shape). vector_index
-    # defaults to None (ambient / step-scope) — an observation with no owning
-    # condition point must not default to a fake vector 0 (it would key into
+    # defaults to None (ambient / step-scope) — an output with no owning
+    # vector must not default to a fake vector 0 (it would key into
     # ``obs_by_key`` at vector 0 and collide with the loop's real vector 0).
     step_name: str = Field(default="", description="Name of the step.")
     step_index: int = Field(
@@ -945,7 +961,7 @@ class OutputRecorded(EventBase):
         default=0, description="Attempt: 0 for the first one, 1 for the first retry."
     )
 
-    # Observation
+    # Output
     name: str = Field(description="Name of the output.")
     value: Any = Field(default=None, description="Value of the output.")
     unit: str | None = Field(default=None, description="Unit of the value.")
@@ -992,7 +1008,7 @@ class StepEnded(EventBase):
 
     # A step has NO own vector_index — canonically NULL (see StepStarted). The
     # enclosing sweep condition lives in ``vector_outer_index``. ``outputs``
-    # carries step-level observations not tied to a specific measurement.
+    # carries step-level outputs not tied to a specific measurement.
     vector_index: int | None = Field(
         default=None, description="Always empty: a step has no number of its own."
     )
@@ -1105,7 +1121,7 @@ class VectorStarted(EventBase):
 
 class VectorEnded(EventBase):
     """Completion of an in-body loop vector (Mode 2). Carries the vector's
-    verdict and its observations, mirroring ``StepEnded`` at vector grain.
+    verdict and its outputs, mirroring ``StepEnded`` at vector grain.
     """
 
     event_type: Literal["vector.ended"] = "vector.ended"
@@ -1205,7 +1221,7 @@ class StepsDiscovered(EventBase):
 
 
 class RouteClosed(EventBase):
-    """Emitted when switch channels are closed to activate a route."""
+    """Emitted when the switch channels of a route are closed."""
 
     event_type: Literal["route.closed"] = "route.closed"
     connection_name: str = Field(
@@ -1216,7 +1232,7 @@ class RouteClosed(EventBase):
 
 
 class RouteOpened(EventBase):
-    """Emitted when switch channels are opened to deactivate a route."""
+    """Emitted when the switch channels of a route are opened."""
 
     event_type: Literal["route.opened"] = "route.opened"
     connection_name: str = Field(
@@ -1321,7 +1337,7 @@ class ChannelCheckpointed(EventBase):
 
 
 class InstrumentSet(EventBase):
-    """Emitted when a driver set method is called via proxy."""
+    """Saved by TesterKit 0.7 and earlier when a driver's set method was called."""
 
     event_type: Literal["instrument.set"] = "instrument.set"
     instrument_role: str = Field(
@@ -1335,7 +1351,7 @@ class InstrumentSet(EventBase):
 
 
 class InstrumentConfigured(EventBase):
-    """Emitted when a driver configure method is called via proxy."""
+    """Saved by TesterKit 0.7 and earlier when a driver's configure method was called."""
 
     event_type: Literal["instrument.configured"] = "instrument.configured"
     instrument_role: str = Field(
@@ -1480,6 +1496,12 @@ class PromptOpened(EventBase):
     suggestions: list[str] | None = Field(
         default=None, description="Values that were entered for this prompt before, newest first."
     )
+    image: str | None = Field(
+        default=None,
+        description=(
+            "Address of the picture shown with the question, as `file://_content/<sha256>.<ext>`."
+        ),
+    )
 
 
 class PromptAnswer(BaseModel):
@@ -1582,6 +1604,11 @@ ALL_EVENTS = (
     | CHANNEL_EVENTS
     | FILE_EVENTS
     | PROMPT_EVENTS
+)
+
+# What an event filter accepts.
+EVENT_TYPE_NAMES: tuple[str, ...] = tuple(
+    sorted(cls.model_fields["event_type"].default for cls in ALL_EVENTS)
 )
 
 # Discriminated union type for deserialization

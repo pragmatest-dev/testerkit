@@ -22,10 +22,10 @@ from tests.test_data.conftest import _replay_events
 def sample_test_run() -> TestRun:
     """Create a minimal TestRun for testing."""
     return TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC),
         ended_at=datetime(2026, 3, 4, 10, 5, 0, tzinfo=UTC),
-        uut=UUT(serial="UUT001", part_number="PN-100", revision="A"),
+        uut=UUT(uut_serial_number="UUT001", uut_part_number="PN-100", uut_revision="A"),
         station_definition="station_001",
         test_phase="development",
         outcome=Outcome.PASSED,
@@ -60,7 +60,7 @@ def sample_test_run() -> TestRun:
                     TestVector(
                         index=0,
                         retry=0,
-                        params={"vin": 5.0},
+                        inputs={"vin": 5.0},
                         outcome=Outcome.PASSED,
                         measurements=[
                             Measurement(
@@ -242,10 +242,10 @@ class TestExporterRobustness:
     def _edge_run(self) -> TestRun:
         ts = datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC)
         return TestRun(
-            id=uuid4(),
+            run_id=uuid4(),
             started_at=ts,
             ended_at=ts,
-            uut=UUT(serial="UUT001"),
+            uut=UUT(uut_serial_number="UUT001"),
             station_definition="s1",
             test_phase="development",
             outcome=Outcome.ERRORED,
@@ -259,7 +259,7 @@ class TestExporterRobustness:
                         TestVector(
                             index=0,
                             retry=0,
-                            params={},
+                            inputs={},
                             outcome=Outcome.ERRORED,
                             measurements=[
                                 Measurement(
@@ -462,11 +462,11 @@ class TestSaveRefToDir:
         ref_dir = tmp_path / "_ref"
         ref_dir.mkdir()
 
-        model = UUT(serial="UUT001", part_number="PN-100")
+        model = UUT(uut_serial_number="UUT001", uut_part_number="PN-100")
         ref = save_ref_to_dir(ref_dir, "abc", "uut", model)
         assert ref == "file://_ref/abc_uut.json"
         content = json.loads((ref_dir / "abc_uut.json").read_text())
-        assert content["serial"] == "UUT001"
+        assert content["uut_serial_number"] == "UUT001"
 
 
 class TestInstrumentStructKeys:
@@ -529,10 +529,10 @@ class TestCsvRunColumns:
 
 
 class TestHarnessLoggerIntegration:
-    """Verify harness.measure() streams through logger via event log."""
+    """Verify harness.verify() streams through logger via event log."""
 
     def test_harness_measure_emits_event(self, tmp_path):
-        """harness.measure() emits MeasurementRecorded to event log."""
+        """harness.verify() emits MeasurementRecorded to event log."""
         from testerkit.data.event_log import EventLog, EventSubscriber
         from testerkit.data.events import MeasurementRecorded
         from testerkit.execution.harness import TestHarness
@@ -558,7 +558,7 @@ class TestHarnessLoggerIntegration:
             def close(self):
                 pass
 
-        event_log = EventLog(tmp_path / "events", logger.test_run.id)
+        event_log = EventLog(tmp_path / "events", logger.test_run.run_id)
         event_log.add_subscriber(RecordingSub())
         logger.event_log = event_log
 
@@ -566,7 +566,7 @@ class TestHarnessLoggerIntegration:
         with harness.step("test_voltage"):
             for vector in harness.vectors:
                 with harness.run_vector(vector):
-                    harness.measure("vout", 3.3)
+                    harness.verify("vout", 3.3)
 
         assert len(received) == 1
         assert received[0].measurement_name == "vout"
@@ -588,7 +588,7 @@ class TestHarnessLoggerIntegration:
         with harness.step("test_voltage") as step:
             for vector in harness.vectors:
                 with harness.run_vector(vector):
-                    harness.measure("vout", 3.3)
+                    harness.verify("vout", 3.3)
 
         # Only one measurement in the vector
         assert len(step.vectors[0].measurements) == 1

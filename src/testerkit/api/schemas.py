@@ -100,7 +100,8 @@ class InstrumentView(BaseModel):
     connected: bool = Field(
         default=False,
         description=(
-            "True after the instrument was connected; false for the entry at the start of the run."
+            "True: the instrument was connected. Runs of 0.7 and earlier also hold `false`, "
+            "for an instrument of the station that nothing connected."
         ),
     )
     identity_source: str | None = Field(
@@ -356,7 +357,7 @@ def _measurements_for_step(
     """Build MeasurementViews for one step from its measurement rows.
 
     ``inputs``/``outputs`` are already role-split dicts on each row
-    (bare names, values coerced from VARCHAR by ``RunStore.get_measurements``).
+    (bare names, with their saved types, from ``RunStore.get_measurements``).
     """
     return [_measurement_view(row) for row in step_rows]
 

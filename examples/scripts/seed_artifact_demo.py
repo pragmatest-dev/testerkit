@@ -11,7 +11,7 @@ Then start the operator UI and click through to the seeded run:
 In the browser:
     Runs → most recent run ("Artifact Viewing Demo") → Measurements tab
     → Artifacts section. Each row has a "View ..." button that opens
-    the captured artifact in a NiceGUI dialog.
+    the captured artifact in a NiceGUI window.
 
 What the script writes:
 
@@ -26,7 +26,7 @@ What the script writes:
   ``text/plain``.
 
 This bypasses the pytest plugin so we can populate
-``vector.observations`` directly — the plain ``context`` fixture
+``vector.outputs`` directly — the plain ``context`` fixture
 returns a detached Context, which is fine for simple tests but
 doesn't snapshot back to the parquet writer.
 """
@@ -134,10 +134,10 @@ def main() -> None:
 
     started = datetime.now(UTC)
     run = TestRun(
-        id=uuid4(),
+        run_id=uuid4(),
         started_at=started,
         ended_at=started,
-        uut=UUT(serial="DEMO-UUT-001", part_number="ART-VIEW", revision="A"),
+        uut=UUT(uut_serial_number="DEMO-UUT-001", uut_part_number="ART-VIEW", uut_revision="A"),
         part_definition=None,
         part_name="Artifact Viewing Demo",
         operator_id="demo",
@@ -150,7 +150,7 @@ def main() -> None:
                 vectors=[
                     TestVector(
                         outcome=Outcome.PASSED,
-                        observations={
+                        outputs={
                             "scope_capture": _sine_waveform(),
                             "uut_photo": PNG_1X1_RED,
                             "schematic": SVG_DEMO,
@@ -174,13 +174,13 @@ def main() -> None:
     )
 
     parquet_path = backend.save_test_run(run)
-    print(f"Wrote run: {run.id}")
+    print(f"Wrote run: {run.run_id}")
     print(f"Parquet: {parquet_path}")
     print(f"Sidecar: {parquet_path.parent / (parquet_path.stem + '_ref')}")
     print()
     print("Next:")
     print("  uv run testerkit serve")
-    print(f"  Open http://localhost:8000/results/{run.id}")
+    print(f"  Open http://localhost:8000/results/{run.run_id}")
     print("  Click the Measurements tab → 'View ...' buttons under Artifacts")
 
 

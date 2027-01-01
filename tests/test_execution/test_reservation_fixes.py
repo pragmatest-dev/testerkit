@@ -484,7 +484,12 @@ class TestOnlyWhatCouldNotBeSeenIsRefused:
     def test_pins_with_two_role_names_for_one_switch(self, project: Project) -> None:
         _two_names_for_one_switch(project)
         project.write("fixture.yaml", _TWO_ROLES_ONE_SWITCH + _SITES)
-        project.write("test_body.py", "def test_x(pins):\n    pins['TP1'].instrument.read()\n")
+        project.write(
+            "test_body.py",
+            "def test_x(pins, routes):\n"
+            "    with routes.for_pin('TP1'):\n"
+            "        pins['TP1'].instrument.read()\n",
+        )
         code, text = project.launch("test_body.py", "fixture.yaml", _serials(project, 2)).finish()
         assert code == 0, text
 
@@ -548,8 +553,9 @@ def test_through_a_fixture(rig):
     assert rig.read() == 1.0
 
 
-def test_pins(pins):
-    assert pins["TP1"].instrument.read() == 1.0
+def test_pins(pins, routes):
+    with routes.for_pin("TP1"):
+        assert pins["TP1"].instrument.read() == 1.0
 
 
 def test_routes(routes):
@@ -592,8 +598,9 @@ class TestAClassFixtureTakesAnInstrument:
     def test_one(self, held):
         assert held.read() == 1.0
 
-    def test_two(self, held, held_pins):
-        assert held_pins["TP1"].instrument.read() == 1.0
+    def test_two(self, held, held_pins, routes):
+        with routes.for_pin("TP1"):
+            assert held_pins["TP1"].instrument.read() == 1.0
 
 
 """

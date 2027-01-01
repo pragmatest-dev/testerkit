@@ -80,19 +80,26 @@ def main() -> None:
         for outcome, n in sorted(counts.items(), key=lambda kv: -kv[1]):
             print(f"  {outcome or 'in_flight':<10}  {n:>3}")
 
-    # 4. Yield summary — one row per (part, station, phase, period)
+    # 4. Yield summary — a row per part, hostname, station definition, phase and period (and more)
     _hr()
     with MeasurementsQuery() as m_q:
         try:
             yield_rows = m_q.yield_summary()
-            print(f"\nYield summary — {len(yield_rows)} (part, station, phase) groupings:")
+            print(
+                f"\nYield summary — {len(yield_rows)} groupings by part number, "
+                "hostname, station definition and phase:"
+            )
             for row in yield_rows[:8]:
-                part = row.part
-                station = row.station
+                part = row.uut_part_number
+                hostname = row.station_hostname
+                definition = row.station_definition or "-"
                 total = row.total_runs
                 passed = row.passed
                 pct = (passed / total * 100) if total else 0
-                print(f"  {part:<18}  {station:<10}  {passed:>3}/{total:<3} passed  ({pct:5.1f} %)")
+                print(
+                    f"  {part:<18}  {hostname:<10}  {definition:<10}  "
+                    f"{passed:>3}/{total:<3} passed  ({pct:5.1f} %)"
+                )
         except Exception as exc:  # noqa: BLE001
             print(f"\nyield_summary() unavailable for this dataset: {exc}")
 

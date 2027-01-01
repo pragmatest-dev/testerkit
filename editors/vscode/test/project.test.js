@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { afterEach, beforeEach, test } = require('node:test');
-const { state, reset, window } = require('./vscode');
+const { state, reset, window, debug } = require('./vscode');
 const { Project, activate, failedSteps, stepLines } = require('../extension');
 const setup = require('../setup');
 
@@ -364,6 +364,46 @@ test('Copilot is told of TesterKit\'s tools once there is a project to ask', asy
   state.providers.testerkit.onDidChangeMcpServerDefinitions(ask);
   await starting;
   assert.deepEqual((await last).map((s) => s.command), ['/env/bin/testerkit']);
+});
+
+test('the Step view shows what the paused step is working with', async () => {
+  const paused = {
+    step: 'test_rail', section: 'setup', vector_index: 2, retry: 1,
+    inputs: [{ name: 'load', value: 0.5, unit: 'A' }],
+    limits: [{ name: 'rail', limit: { low: 3.2, high: 3.4, unit: 'V' }, note: null }, { name: 'ripple', limit: null, note: 'no limit' }],
+    outputs: [{ name: 'temperature', value: 24.5, unit: 'degC' }, { name: 'trace', value: 'channel://scope/1', unit: null }],
+    connection: { uut_pin: 'VOUT', net: null, instrument_role: 'dmm', instrument_channel: '1' },
+    station: 'bench', part: 'board', profile: 'dev', mocked: ['dmm', 'psu'],
+  };
+  const answer = (text) => ({ frameId: 7, session: { type: 'debugpy', customRequest: async () => ({ result: `'${Buffer.from(text).toString('hex')}'` }) } });
+  const show = async (frame) => {
+    debug.activeStackItem = frame;
+    await project.showStep(frame);
+    return project.stepRows.map((r) => [r.label, r.children ? r.children.map((c) => `${c.label} ${c.description}`) : r.description]);
+  };
+  project.context.globalState = { get: () => true };
+  project.step = { view: {}, refresh() {} };
+
+  assert.deepEqual(await show(answer(JSON.stringify(paused))), [
+    ['Inputs', ['load 0.5 A']],
+    ['Limits', ['rail 3.2 to 3.4 V', 'ripple no limit']],
+    ['Outputs', ['temperature 24.5 degC', 'trace in Channels']],
+    ['Vector', '2'], ['Retry', '1'], ['Connection', 'VOUT · dmm 1'],
+    ['Station', 'bench · mocked: dmm, psu'], ['Part', 'board'], ['Profile', 'dev'], ['Section', 'setup'],
+  ]);
+  assert.equal(project.step.view.description, 'test_rail');
+  assert.equal(state.contexts['testerkit.paused'], true);
+
+  assert.deepEqual(await show(answer('')), [], 'nothing outside a step');
+  assert.equal(state.contexts['testerkit.paused'], false);
+});
+
+test('the Step view reads only what TesterKit answers', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../../src/testerkit/execution/paused_step.py'), 'utf8');
+  const answered = [...source.match(/class PausedStep\(BaseModel\):\n((?: {4}.*\n|\n(?! {0,3}\S))+)/)[1].matchAll(/^ {4}(\w+):/gm)].map((m) => m[1]);
+  const read = new Set([...Project.prototype.stepItems.toString().matchAll(/\bnow\.(\w+)/g)].map((m) => m[1]));
+  assert.ok(read.size > 5 && answered.length > 5);
+  assert.deepEqual([...read].filter((name) => !answered.includes(name)), []);
 });
 
 test('Stop interrupts the chosen run only, and is offered only while one is going', async () => {

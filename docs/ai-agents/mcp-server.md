@@ -66,7 +66,7 @@ A sequence whose step names a test that doesn't exist is saved, and the answer n
 
 ## Validation
 
-`testerkit_project` with `action="validate"` returns what `testerkit validate --json` prints: each file with its status, errors and [warnings](../configuration/validation.md#validate-command), and how many passed and failed. Without `path`, or with `.`, it checks the [whole project](../configuration/validation.md#validate-command). With `path`, it checks that file or folder:
+`testerkit_project` with `action="validate"` returns what `testerkit validate --json` prints: each file with its status, errors, [warnings and notes](../configuration/validation.md#validate-command), and how many passed and failed. Without `path`, or with `.`, it checks the [whole project](../configuration/validation.md#validate-command). With `path`, it checks that file or folder:
 
 ```text
 testerkit_project(action="validate", project="/path/to/project")
@@ -101,9 +101,9 @@ Unknown argument outcom for testerkit_runs
 
 The two differ here:
 
-- **One run:** `GET /api/runs/{run_id}` includes the steps and readings. `testerkit_runs` with `action="get"` returns only the facts about the run and TesterKit's [warnings](../data/events.md#warnings) during it, and `testerkit_steps` returns its steps.
+- **One run:** `GET /api/runs/{run_id}` and `testerkit_runs` with `action="get"` return the same: the run with its steps, readings and TesterKit's [warnings](../data/events.md#warnings) during it. `testerkit_steps` returns the steps alone.
 - **Creating a project** is possible only with the tool.
-- **Adding [refused runs](../data/refused-runs.md#adding-again) again** is possible only with the HTTP API.
+- **Trying [refused runs](../data/refused-runs.md#trying-again) again** is possible only with the HTTP API.
 
 Each tool that reads results also has a command of the same name. `testerkit history` prints the data of `testerkit_history`, and with `--json` in the form the tool returns.
 

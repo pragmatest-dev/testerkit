@@ -36,10 +36,14 @@ from testerkit.data.channels.models import waveform_channel_fields
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_log import EventLog
 from testerkit.data.event_store import EventStore
-from testerkit.data.events import InstrumentConfigured
+from testerkit.data.events import InstrumentConnected
 from testerkit.data.models import Waveform
 from testerkit.env_vars import check_yes_no_variables
-from testerkit.execution._state import get_current_run_scope, get_current_step
+from testerkit.execution._state import (
+    get_current_run_scope,
+    get_current_step,
+    refuse_mock_in_run,
+)
 from testerkit.execution.profiles import (
     execution_mock_instruments,
     load_project_defaults,
@@ -87,6 +91,7 @@ class StationConnection:
         mock: bool | None = None,
     ) -> None:
         self._config = station_config
+        self._station_file: Path | None = None
         self._data_dir = data_dir
         self._asked_mock = mock
         self._mock = bool(mock)  # settled when the session opens (start)
@@ -98,6 +103,7 @@ class StationConnection:
         self._channel_store: ChannelStore | None = None
         self._instrument_server: Any = None
         self._started = False
+        self._mocks_told: set[tuple[UUID, str]] = set()  # (run, role) the run knows of
 
     def start(self) -> None:
         """Open the session (emit SessionStarted, wire ContextVars) + connect capabilities."""
@@ -324,6 +330,11 @@ class StationConnection:
 
         assert self._pool is not None
 
+        # In a run, the phase's rule on real hardware holds for this connection too.
+        declared = (self._config.instruments or {}).get(role)
+        if declared is not None and declared.is_mocked(self._mock):
+            refuse_mock_in_run(role, self._station_file)
+
         step_index, step_retry = _current_execution_key()
         if role in self._pool.active:
             # Connected with reserve=False, or released since: a plain call takes it now,
@@ -332,6 +343,7 @@ class StationConnection:
                 self._pool.reserve(
                     role, timeout=timeout, step_index=step_index, step_retry=step_retry
                 )
+            self._tell_run_of_mock(role)
             return self._pool.active[role]
 
         inst_configs = self._config.instruments or {}
@@ -352,14 +364,51 @@ class StationConnection:
         )
 
         if not reserve:
-            return self._pool.connect(role, record, inst_config)
-        return self._pool.acquire(
-            role,
-            record,
-            inst_config,
-            timeout,
-            step_index=step_index,
-            step_retry=step_retry,
+            driver = self._pool.connect(role, record, inst_config)
+        else:
+            driver = self._pool.acquire(
+                role,
+                record,
+                inst_config,
+                timeout,
+                step_index=step_index,
+                step_retry=step_retry,
+            )
+        self._tell_run_of_mock(role)
+        return driver
+
+    def __getattr__(self, name: str) -> Any:
+        if name == "configure":
+            raise AttributeError(
+                "station.configure was removed: it sent nothing to the instrument. Call the "
+                'driver, as in station.instrument("psu").set_current_limit(0.5)'
+            )
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+    def _tell_run_of_mock(self, role: str) -> None:
+        """A mock used through this connection during a run is a mock that run used: record it
+        in the run, whose own instruments this connection's session is no part of."""
+        run_scope = get_current_run_scope()
+        assert self._pool is not None
+        record = self._pool.records.get(role)
+        if run_scope is None or run_scope.event_log is None or record is None or not record.mocked:
+            return
+        run_id = run_scope.test_run.run_id
+        if (run_id, role) in self._mocks_told:
+            return
+        self._mocks_told.add((run_id, role))
+        run_scope.event_log.emit(
+            InstrumentConnected(
+                # The run's session: the run is not taken for one of this connection's.
+                session_id=run_scope.session_id,
+                run_id=run_id,
+                role=role,
+                # Empty: what the run recorded of the role stays.
+                resource_name="",
+                protocol="",
+                mocked=True,
+                connected=True,
+            )
         )
 
     def reserve(self, role: str, *, timeout: float = 0) -> None:
@@ -437,28 +486,6 @@ class StationConnection:
         if self._pool:
             self._pool.disconnect(role)
 
-    def configure(self, role: str, method: str, **parameters: Any) -> None:
-        """Emit an InstrumentConfigured event for a UI-initiated operation.
-
-        Use this for actions the UI performs that aren't driver method calls
-        (e.g., starting continuous acquisition, changing display mode).
-
-        Args:
-            role: Instrument role (e.g., "scope").
-            method: Descriptive name for the operation.
-            **parameters: Key-value pairs describing the operation.
-        """
-        if self._event_log is None:
-            return
-        self._event_log.emit(
-            InstrumentConfigured(
-                session_id=self._session_id,
-                instrument_role=role,
-                method=method,
-                parameters={k: v for k, v in parameters.items() if v is not None},
-            )
-        )
-
     def events(
         self,
         *,
@@ -514,7 +541,7 @@ class StationConnection:
         unit: str | None = None,
         sample_interval_seconds: float | None = None,
     ) -> str:
-        """Write an observation to the ChannelStore.
+        """Write an output to the ChannelStore.
 
         Interactive equivalent of ``context.observe(key, value)`` in pytest.
 
@@ -690,4 +717,6 @@ def connect(
         find_station_config(station)  # an unknown name raises FileNotFoundError
     choice = choose_project_station(station)
     config = station_on_copy(choice.path, choice.copy.asset)
-    return StationConnection(config, data_dir=data_dir, mock=mock)
+    connection = StationConnection(config, data_dir=data_dir, mock=mock)
+    connection._station_file = choice.path
+    return connection

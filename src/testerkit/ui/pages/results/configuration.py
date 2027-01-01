@@ -36,7 +36,6 @@ from testerkit.ui.shared.config_parts import (
     load_failed,
     settings_list,
     text,
-    words,
 )
 
 _log = logging.getLogger(__name__)
@@ -48,24 +47,19 @@ _STATES = {
     "unknown": "Saved settings",
     "inline": "Given at launch",
 }
-_NO_OPTIONS = "No options that choose the configuration"
 
 
 def _problem_text(problem: Problem, commit: str) -> str:
     return {
+        "no_commit": "The run named no git commit",
         "no_git": "Git cannot be read in this project folder",
         "commit_not_found": "Commit not found here",
         "submodule_commit_unknown": "The submodule's commit for this run is not known",
         "outside_project": "The file is outside the project folder",
         "other_project": "This run is from another project",
-        "fixture_outside_project": (
-            "The fixture file is outside the project folder, so this cannot be compared"
-        ),
-        "fixture_inline": "The fixture was given at launch, so this cannot be compared",
         "link_not_followed": "The file is a link this page cannot follow",
         "file_not_in_commit": f"Commit {commit} does not have this file",
         "unreadable": "This version cannot be read by this release",
-        "content_missing": "The run's configuration is no longer saved",
         "content_unreadable": "The run's saved settings cannot be read",
     }[problem]
 
@@ -98,7 +92,7 @@ async def load_configuration(
     so the tab is to be loaded again.
     """
     try:
-        found = await run.io_bound(_load, [r.test_run_id for r in runs])
+        found = await run.io_bound(_load, [r.run_id for r in runs])
     except Exception:  # the page says so and offers to try again
         _log.exception("The run's configuration could not be loaded")
         container.clear()
@@ -111,9 +105,7 @@ async def load_configuration(
 
         load_failed(container, "The configuration could not be loaded.", again)
         return not live
-    shown = [
-        (sites.get(r.test_run_id, ""), found[r.test_run_id]) for r in runs if r.test_run_id in found
-    ]
+    shown = [(sites.get(r.run_id, ""), found[r.run_id]) for r in runs if r.run_id in found]
     container.clear()
     with container:
         render_configuration(shown, live=live)
@@ -167,7 +159,6 @@ def render_configuration(
                         partial(_section_panel, panel, section, found),
                     )
                 line(_code_row(found), partial(_code_panel, panel, found))
-                line(_command_row(found), partial(_command_panel, panel, found))
     pick(*picks[0], opened=False)
 
 
@@ -176,9 +167,9 @@ def _empty_card(found: RunConfiguration | None, live: bool) -> None:
         title = "This run's configuration is not saved yet."
         reason = "It appears here when the run has written it."
     elif found is not None and found.saved == "no_longer_saved":
-        title = "The run's configuration is no longer saved."
+        title = "The run's configuration file is gone."
         reason = (
-            "Pruning old files removes it, also when the run is kept. "
+            "The files store no longer has the run_config.yaml that the run names. "
             "Run the test again to see the configuration of a new run."
         )
     elif found is not None and found.saved == "unreadable":
@@ -204,9 +195,6 @@ def _summary(found: RunConfiguration) -> None:
             text(f" on {found.branch}")
         changed = sum(section.changed for section in found.sections)
         files = f"{changed} {'file' if changed == 1 else 'files'} changed and not committed."
-        # One other file can change several sections, so these are not counted as files.
-        if any(section.elsewhere for section in found.sections):
-            files = "settings that were not committed."
         if found.git != "found":
             text(
                 " is not found here."
@@ -280,23 +268,6 @@ def _code_row(found: RunConfiguration) -> ui.element:
     return row
 
 
-def _counted(number: int, word: str) -> str:
-    return f"{number} {word}{'' if number == 1 else 's'}" if number else ""
-
-
-def _command_row(found: RunConfiguration) -> ui.element:
-    row, middle = _row("", "Command line", "")
-    counts = (
-        _counted(len(found.options), "option"),
-        _counted(len(found.env), "environment variable"),
-    )
-    if not any(counts):
-        with middle:
-            text(_NO_OPTIONS, "tk-mute")
-    _status(row, ", ".join(filter(None, counts)), False)
-    return row.mark("config-command")
-
-
 def _panel(panel: SidePanel, title: str) -> ui.element:
     return panel.show(title, [PanelTab(key="settings", label="Settings")])["settings"]
 
@@ -307,14 +278,12 @@ def _section_panel(panel: SidePanel, section: SectionVersion, found: RunConfigur
     def in_git() -> None:
         if section.state == "inline":
             text("Not a file: given at launch")
-        elif section.state == "unknown":
-            text("The project is not in git")
         elif section.problem and section.state == "committed":
             text("The definition file was as committed")
         elif section.problem:
             text(_problem_text(section.problem, commit))
-        elif section.elsewhere:
-            text(f"The definition file is as in commit {commit}")
+        elif section.state == "unknown":
+            text("Not known")
         elif section.state == "modified":
             text(f"Commit {commit} has another value")
         elif section.hidden:
@@ -336,11 +305,6 @@ def _section_panel(panel: SidePanel, section: SectionVersion, found: RunConfigur
             text(f"Not compared: {_problem_text(section.problem, commit)}")
         elif section.state in ("unknown", "inline") or section.problem:
             text("The saved settings")
-        elif section.elsewhere:
-            text("The difference comes from another file")
-            if section.elsewhere_file:
-                text(": ")
-                words(section.elsewhere_file)
         elif section.state == "modified":
             text("Saved with the change")
         elif section.hidden:
@@ -351,7 +315,7 @@ def _section_panel(panel: SidePanel, section: SectionVersion, found: RunConfigur
     with _panel(panel, f"{section.kind.title()} {section.name}"):
         facts([("In git", in_git), ("In the run", in_run)])
         if section.changes:
-            if found.other_release and not section.elsewhere:
+            if found.other_release:
                 ran, now = found.other_release
                 ui.label(
                     f"Saved by TesterKit {ran}. This is {now}, so some differences may come "
@@ -381,25 +345,8 @@ def _code_panel(panel: SidePanel, found: RunConfiguration) -> None:
             text(found.commit[:7], "tk-mono")
             text(", perhaps with changes." if found.dirty else ".")
         ui.label(
-            "The project had uncommitted changes when the run started. The run saves which "
-            "settings files changed, but not the changes in test code."
+            "The project had uncommitted changes when the run started. The run saves its "
+            "settings files, so a change in them shows here, but not a change in test code."
             if found.dirty
             else "No file that git tracks had uncommitted changes when the run started."
         ).classes("tk-cfg-note tk-mute")
-
-
-def _command_panel(panel: SidePanel, found: RunConfiguration) -> None:
-    with _panel(panel, "Command line"):
-        if not found.options:
-            ui.label(f"{_NO_OPTIONS}.")
-        if found.options:
-            with el("pre", "tk-cfg-pre tk-mono"):
-                for option in found.options:
-                    flag = option.value == "true"
-                    el("span", "", option.name if flag else f"{option.name}={option.value}")
-            ui.label("These options go before the files.").classes("tk-cfg-note tk-mute")
-        if found.env:
-            ui.label("Environment variables").classes("tk-mute")
-            with el("pre", "tk-cfg-pre tk-mono"):
-                for variable in found.env:
-                    el("span", "", f"{variable.name}={variable.value}")

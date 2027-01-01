@@ -389,7 +389,7 @@ def _ingest_one(env: Env) -> dict[str, float]:
             t0 = time.perf_counter()
             path = backend.save_test_run(run)
             store.notify_new_run(path)
-            while runs.get(str(run.id)) is None:
+            while runs.get(str(run.run_id)) is None:
                 time.sleep(0.01)
             samples.append((time.perf_counter() - t0) * 1000.0)
     finally:

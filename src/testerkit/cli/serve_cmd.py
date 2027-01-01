@@ -43,7 +43,7 @@ def serve(host: str, port: int, reload: bool):
     # Before anything is written or said: the server itself fails only after "ready to go".
     check_renamed_service_variables()
     _check_port(host, port)
-    # Launches read this file to link a run's live page; it goes when the server does.
+    # Launches read this file to link a run's page; it goes when the server does.
     from testerkit.api.runner import served_project_root  # heavy: loaded only to serve
 
     write_serve_state(host, port, served_project_root())

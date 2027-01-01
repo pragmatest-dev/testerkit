@@ -28,7 +28,7 @@ harness = TestHarness(
 with harness.step() as step:
     for vector in harness.vectors:
         with harness.run_vector(vector):
-            reading = harness.measure("v_rail", dmm.measure_dc_voltage())
+            reading = harness.verify("v_rail", dmm.measure_dc_voltage())
             print(vector["vin"], reading.value, reading.outcome)
 
 print(step.name, step.outcome)
@@ -41,6 +41,8 @@ print(step.name, step.outcome)
 5.5 3.31 passed
 line_regulation passed
 ```
+
+In a program that isn't pytest, `harness.context.limits` gives, by name, the limit that `harness.verify` uses. In a pytest test it gives the limit that [`verify`](python-verbs.md#verify) uses, not the harness's.
 
 ## Harness
 
@@ -96,7 +98,7 @@ The retry settings, with `max_retries`, `delay_seconds` and `when` as in [`teste
 
 `harness.vectors → list[Vector]`
 
-The sets of conditions. Each is a dictionary with two methods: `params()` gives only your values, and `changed("vin")` is `True` when the value differs from the vector before.
+The sets of conditions. Each is a dictionary with two methods: `params()` gives only your values, and `changed("vin")` is `True` when the value differs from the vector before. For a name that no vector so far has, and that the test didn't set, it is `False`, with a warning.
 
 ### `harness.current_vector`
 
@@ -118,14 +120,25 @@ Every `run_vector` block counts for the step and the run, also one that repeats 
 
 Calls `test_fn(vector)`, and again up to `max_retries` times while the outcome isn't `passed`. With `when` set, it repeats only after that outcome. Every try is saved, and the last one counts for the step and the run. Returns the record of the last try. An exception isn't raised: it is in the record, for example as `RuntimeError: supply tripped`.
 
-What `test_fn` returns is saved with `harness.measure`:
+**A name decides how a returned value is saved,** never the order of the limits:
 
 | Returned or yielded | Saved as |
 |---|---|
-| `("v_rail", 3.31)` | that name |
-| `{"v_rail": 3.31, "ripple": 0.01}` | each name |
-| `3.31` | the name of the only limit, or its `characteristic` if it has one; otherwise the harness's `step_name` |
+| a dict or a named tuple, `{"v_rail": 3.31, "ripple": 0.01}` | one measurement for each name, judged with `harness.verify` |
+| a pair, `("v_rail", 3.31)` | one measurement, judged |
+| one number, `3.31` | one measurement, judged, named after the only limit, or its `characteristic` if it has one; otherwise after the step |
+| a list, tuple or array, `[3.31, 0.04]` | one [output](../tests/inputs-and-outputs.md) named after the step, saved as [`observe`](python-verbs.md#observe) saves it; no measurements |
 | `None` | nothing |
+
+**Values without names are not checked.** In a step with limits, a function that returns only such values, or one number that finds no limit, gets a warning:
+
+```text
+Step 'rail' has limits, but its function returned values without names, so nothing was checked. They are saved as the output 'rail'. To check them, return them by name: {"v_rail": ..., "i_in": ...}.
+```
+
+A list of lists, such as `[[1, 2], [3, 4]]`, is one output too. A vector that only got an output is `done`. In a dict, a value that isn't a number makes the vector `errored`, and the other entries are still recorded.
+
+A list or an array is saved to a [channel](../data/channels.md), so the program needs a `channel_store` or runs inside `connect`.
 
 A function that only returns `None` or readings without a limit doesn't get `passed`, so with retries set and no `when` it is run again each time.
 
@@ -137,19 +150,23 @@ Opens a step and calls `run_with_retry` for each vector. Returns the step.
 
 ## Measurements
 
-### `harness.measure`
+### `harness.verify`
 
-`harness.measure(name: str, value: float | None, unit: str | None = None, limit: Limit | None = None, uut_pin: str | None = None, instrument_channel: str | None = None, fixture_connection: str | None = None) → Measurement`
+`harness.verify(name: str, value: float | None, unit: str | None = None, limit: Limit | None = None, uut_pin: str | None = None, instrument_channel: str | None = None, fixture_connection: str | None = None) → Measurement`
 
-Saves a reading for the current vector and judges it. Returns the measurement. A value outside the limit is `failed` and raises nothing. A reading without a limit is `done`, and `None` is `errored`. A limit that can't judge a value, such as `nominal` alone, raises `ConfigError` after the reading is saved as `errored`.
+Judges a reading of the current vector and saves it. Returns the measurement. A value outside the limit is `failed` and raises nothing: your program goes on. A reading without a limit is `done`, and `None` is `errored`. A limit that can't judge a value, such as `nominal` alone, raises `ConfigError` after the reading is saved as `errored`.
 
 | Parameter | Meaning |
 |---|---|
 | `unit` | the unit; left out, the limit's |
 | `limit` | a [`Limit`](python-types.md#limit); left out, the one in `limits` for this name, then the part's |
-| `uut_pin`, `instrument_channel`, `fixture_connection` | where it was measured; left out, from the part |
+| `uut_pin`, `instrument_channel`, `fixture_connection` | where it was measured; left out, empty |
 
-It differs from `measure` in a pytest test, which judges nothing.
+### `harness.measure`
+
+`harness.measure(name: str, value: float | None, unit: str | None = None, limit: Limit | None = None, uut_pin: str | None = None, instrument_channel: str | None = None, fixture_connection: str | None = None) → Measurement`
+
+Saves a reading without judging it: the outcome is `done`. A limit from `limits` or the part is saved with the reading. Passing `limit` is a `TypeError` that names `verify`.
 
 ## Related pages
 

@@ -91,13 +91,16 @@ class TestStreamFramePush:
                 # ephemeral, missed-before-attach is expected). No flake:
                 # we keep producing until one arrives or we time out.
                 deadline = time.monotonic() + 5.0
-                while not received and time.monotonic() < deadline:
+                # Other tests stream through the same service: only this sink's frames count.
+                own: list[dict] = []
+                while time.monotonic() < deadline:
                     sink.write(b"xxxx")
+                    if own := [f for f in received if f["uri"] == sink.uri]:
+                        break
                     time.sleep(0.05)
-                assert received, "no frame notification arrived"
-                frame = received[0]
+                assert own, "no frame notification arrived"
+                frame = own[0]
                 assert frame["length"] == 4
-                assert frame["uri"] == sink.uri
                 assert frame["byte_offset"] >= 0
                 # The frame carries the chunk bytes push-style (req 5) so a
                 # consumer never range-reads a still-growing object.
@@ -138,7 +141,7 @@ class TestCatalogRowPush:
 
 
 class TestFileRangeRead:
-    """GET /api/files honors HTTP Range so consumers range-read a large
+    """GET /api/files/content honors HTTP Range so consumers range-read a large
     or still-growing artifact without re-fetching the whole file.
     """
 
@@ -158,17 +161,17 @@ class TestFileRangeRead:
         uri = store.write(f"range.{uuid4().hex[:8]}", b"0123456789", session_id=sid)
         client = self._client()
 
-        full = client.get("/api/files", params={"uri": uri})
+        full = client.get("/api/files/content", params={"uri": uri})
         assert full.status_code == 200
         assert full.content == b"0123456789"
         assert full.headers["accept-ranges"] == "bytes"
 
-        part = client.get("/api/files", params={"uri": uri}, headers={"Range": "bytes=2-5"})
+        part = client.get("/api/files/content", params={"uri": uri}, headers={"Range": "bytes=2-5"})
         assert part.status_code == 206
         assert part.content == b"2345"
         assert part.headers["content-range"] == "bytes 2-5/10"
 
-        tail = client.get("/api/files", params={"uri": uri}, headers={"Range": "bytes=7-"})
+        tail = client.get("/api/files/content", params={"uri": uri}, headers={"Range": "bytes=7-"})
         assert tail.status_code == 206
         assert tail.content == b"789"
 
@@ -177,5 +180,7 @@ class TestFileRangeRead:
         sid = uuid4().hex
         uri = store.write(f"range.{uuid4().hex[:8]}", b"short", session_id=sid)
         client = self._client()
-        resp = client.get("/api/files", params={"uri": uri}, headers={"Range": "bytes=100-200"})
+        resp = client.get(
+            "/api/files/content", params={"uri": uri}, headers={"Range": "bytes=100-200"}
+        )
         assert resp.status_code == 416

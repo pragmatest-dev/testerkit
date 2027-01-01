@@ -76,6 +76,7 @@ def _ingest(
     started: datetime,
     station: str,
     phase: str | None = "production",
+    bench: str | None = "STA-RM-1",
 ):
     runs_dir = resolve_data_dir() / "runs" / "test-explore-measurements"
     # a run may have no part or phase: the event models allow it, the helper just types them str
@@ -85,6 +86,7 @@ def _ingest(
         part=cast(str, part),
         started=started,
         station=station,
+        bench=bench,
         phase=cast(str, phase),
         output_dir=runs_dir,
     )
@@ -159,7 +161,7 @@ def _isolated_state(name: str, station: str, **kw) -> ExploreState:
         step_path="sum/step",
         measurement_name=name,
         uut_pin="OUT1",
-        station=station,
+        station_hostname=station,
         since="2026-09-26",
         **kw,
     )
@@ -232,7 +234,7 @@ def test_four_presets_with_dimming_reasons() -> None:
     assert set(reasons) == {"conditions", "multivari", "trend", "stations"}
     assert reasons["conditions"] is None and reasons["trend"] is None
     assert "three varying inputs" in (reasons["multivari"] or "")
-    assert "one station" in (reasons["stations"] or "")
+    assert "Only one hostname and station definition" in (reasons["stations"] or "")
     full = preset_availability(["a", "b", "c"], station_count=2, set_count=8)
     assert all(r is None for r in full.values())
     one = preset_availability([], station_count=1, set_count=1)
@@ -352,7 +354,7 @@ def test_group_by_splits_cells_by_station(explore_part: str) -> None:
     data = _view(explore_part)
     folded = _cells(data)
     by_station = _cells(data, group_by="station")
-    assert {c.group for c in by_station} == {"bench-a", "bench-b"}
+    assert {c.group for c in by_station} == {"bench-a · STA-RM-1", "bench-b · STA-RM-1"}
     assert len(by_station) > len(folded)
     assert sum(c.stats.n for c in by_station) == sum(c.stats.n for c in folded)
     assert {c.group for c in _cells(data, group_by="outcome")} == {"passed", "failed"}
@@ -424,7 +426,13 @@ def test_view_reads_the_day_label_for_its_window(
     monkeypatch.setattr(page.MeasurementsQuery, "station_day_label", spy)
     _view(explore_part, since="2026-09-20", until="2026-09-30")
     assert seen == [
-        {"part": explore_part, "station": None, "since": "2026-09-20", "until": "2026-09-30"}
+        {
+            "uut_part_number": explore_part,
+            "station_hostname": None,
+            "station_definition": None,
+            "since": "2026-09-20",
+            "until": "2026-09-30",
+        }
     ]
 
 
@@ -509,11 +517,35 @@ def test_raw_request_matches_a_grouped_cell_exactly(explore_part: str) -> None:
     data = _view(explore_part)
     state = _state(explore_part, group_by="station")
     cells = _cells(data, group_by="station")
-    cell = next(c for c in cells if c.group == "bench-b" and c.stats.mean == pytest.approx(3.2))
+    cell = next(
+        c for c in cells if c.group == "bench-b · STA-RM-1" and c.stats.mean == pytest.approx(3.2)
+    )
     rows = page._fetch_raw(_DATA_DIR, page.raw_request(data, state, cell, day=None, include=[]))
     assert not isinstance(rows, str)
     assert [r.measurement_value for r in rows] == [3.2]
     assert {r.station_hostname for r in rows} == {"bench-b"}
+
+
+def test_a_drill_down_keeps_two_definitions_on_one_computer_apart() -> None:
+    name, host = _unique()
+    for value, bench in ((1.0, "d1"), (2.0, "d2"), (3.0, "")):
+        _ingest([_Meas(name=name, value=value, pin="OUT1")], None, _DAY1, host, bench=bench)
+    state = _isolated_state(name, host, group_by="station")
+    data = page._fetch_view(_DATA_DIR, state)
+    cells = _cells(data, group_by="station")
+
+    read = {}
+    for cell in cells:
+        rows = page.fetch_cell_rows(_DATA_DIR, data, state, cell, day=None, include=[])
+        assert not isinstance(rows, str)
+        read[cell.group] = [r.measurement_value for r in rows]
+
+    assert read == {f"{host} · d1": [1.0], f"{host} · d2": [2.0], host: [3.0]}
+
+
+def test_an_old_station_link_still_picks_the_hostname() -> None:
+    assert state_from_query({"station": ["bench-a"]}).station_hostname == "bench-a"
+    assert state_from_query({"station_hostname": ["bench-b"]}).station_hostname == "bench-b"
 
 
 # ---------------------------------------------------------------------------
@@ -702,7 +734,7 @@ def test_url_state_round_trips() -> None:
         measurement_name="v_out",
         uut_pin="OUT1",
         part="PN-1",
-        station="bench-a",
+        station_hostname="bench-a",
         phases=["production", "validation"],
         since="2026-09-01",
         until="2026-09-30",
@@ -990,15 +1022,22 @@ def test_chosen_values_that_match_no_input_set_name_that_cause() -> None:
 
 
 def test_identity_rows_narrow_on_the_page_by_part_and_station() -> None:
-    def row(name: str, part: str, station: str) -> MeasurementCombinationsCatalogRow:
+    def row(
+        name: str, part: str, station: str, definition: str | None = None
+    ) -> MeasurementCombinationsCatalogRow:
         return MeasurementCombinationsCatalogRow(
-            step_path="s", measurement_name=name, uut_part_number=part, station_hostname=station
+            step_path="s",
+            measurement_name=name,
+            uut_part_number=part,
+            station_hostname=station,
+            station_definition=definition,
         )
 
-    rows = [row("a", "P1", "s1"), row("b", "P2", "s1"), row("c", "P1", "s2")]
-    assert [r.measurement_name for r in page.identity_rows_for(rows, "P1", "")] == ["a", "c"]
-    assert [r.measurement_name for r in page.identity_rows_for(rows, "P1", "s2")] == ["c"]
-    assert page.identity_rows_for(rows, "", "") == rows
+    rows = [row("a", "P1", "s1"), row("b", "P2", "s1"), row("c", "P1", "s2", "d1")]
+    assert [r.measurement_name for r in page.identity_rows_for(rows, "P1", "", "")] == ["a", "c"]
+    assert [r.measurement_name for r in page.identity_rows_for(rows, "P1", "s2", "")] == ["c"]
+    assert [r.measurement_name for r in page.identity_rows_for(rows, "", "", "d1")] == ["c"]
+    assert page.identity_rows_for(rows, "", "", "") == rows
 
 
 def test_remembered_phases_survive_bad_storage() -> None:
@@ -1109,6 +1148,8 @@ async def test_a_development_only_measurement_shows_its_rows_and_the_note() -> N
 async def test_the_phase_choice_is_remembered_in_the_browser_and_the_url_wins(
     explore_user: User, explore_part: str
 ) -> None:
+    # The page offers, and restores, only phases that occur in the saved runs.
+    _ingest([_vec(0, 3.3, 1.0, 3.4)], explore_part, _DAY1, "bench-a", phase="validation")
     sent: list[str] = []
 
     def remember(match: re.Match) -> None:

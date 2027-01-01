@@ -59,8 +59,9 @@
 .testerkit-data-table:has(tbody tr:nth-child(6)) { --rows: 5.4; }  /* part of the next row shows */
 /* The run page's tabs keep room for such a table, and its summary scrolls away with the page. */
 .testerkit-run > .q-tab-panels { min-height: 20rem; }
+.testerkit-run .q-tabs .q-tab { padding: 0 10px; }  /* ten tabs on one line */
 @media (max-height: 600px) {
-  .testerkit-run .testerkit-run-summary { position: static !important; }
+  .testerkit-run .testerkit-run-summary { position: relative !important; }
 }
 
 /* A frame's blocks keep their height; what fills the rest of the page has flex-1. */
@@ -68,6 +69,16 @@
 /* A narrow window: tabs without icons, where a word stays. */
 @media (max-width: 1023.98px) {
   .testerkit-page .q-tab:has(.q-tab__label:not(:empty)) .q-tab__icon { display: none; }
+}
+
+/* The light and dark switch: the last line of the sidebar. The chosen one is marked as the
+   sidebar marks the page shown; before the browser says which, none is. */
+.testerkit-theme { margin-top: auto; width: 100%; height: 28px; flex: none; flex-wrap: nowrap; justify-content: center; gap: 4px; }
+.testerkit-theme > .q-btn { flex: 1; color: var(--tk-menu-text-muted); }
+body[data-tk-theme="device"] .testerkit-theme > [data-choice="device"],
+body[data-tk-theme="light"] .testerkit-theme > [data-choice="light"],
+body[data-tk-theme="dark"] .testerkit-theme > [data-choice="dark"] {
+  color: var(--tk-menu-text); background: var(--tk-menu-raised); box-shadow: inset 0 -2px 0 var(--tk-menu-mark);
 }
 
 /* In dark, a diagram drawn for a light ground is turned over, hues kept. */
@@ -470,3 +481,9 @@ body.body--dark :is(.mermaid, .testerkit-diagram, .mermaid-overlay) > svg { filt
   .docs-nav { display: none; position: static; height: auto; width: 100%; border-right: 0; }
   .docs-nav.docs-nav-open { display: flex; }
 }
+
+/* Results: a launch with several sites, its line and its boards. */
+.testerkit-data-table tr:has(.testerkit-launch-line, .testerkit-launch-board) > td:first-child {
+  box-shadow: inset 3px 0 0 var(--tk-accent);
+}
+.testerkit-data-table tr:has(.testerkit-launch-line) > td { background: var(--tk-accent-soft); }

@@ -128,6 +128,16 @@ def marker_limit(spec: Any, test: str, name: str) -> MeasurementLimitConfig:
         raise ConfigError(field=f"{test}: {field}", problem=error.problem, fix=error.fix) from exc
 
 
+def marker_prompt(spec: Any, test: str, name: str) -> PromptConfig:
+    """One ``testerkit_prompts`` entry; a bad one names the test, prompt and field."""
+    try:
+        return PromptConfig.model_validate(spec)
+    except ValidationError as exc:
+        error = config_error_from_validation(exc, None)
+        field = ".".join(part for part in (f"prompts.{name}", error.field) if part)
+        raise ConfigError(field=f"{test}: {field}", problem=error.problem, fix=error.fix) from exc
+
+
 def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
     """Read *marks* (module, class, then function; later wins) into one :class:`CodeLayers`."""
     layers = CodeLayers()
@@ -160,7 +170,7 @@ def code_layers(marks: Iterable[pytest.Mark], test: str) -> CodeLayers:
         elif mark.name == "testerkit_prompts":
             for name, spec in mark.kwargs.items():
                 layers.prompts[name] = (
-                    spec if isinstance(spec, PromptConfig) else PromptConfig.model_validate(spec)
+                    spec if isinstance(spec, PromptConfig) else marker_prompt(spec, test, name)
                 )
         elif mark.name == "testerkit_params":
             layers.params.update(mark.kwargs)

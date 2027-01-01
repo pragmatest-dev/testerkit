@@ -32,7 +32,7 @@ Select **Whole run**, the first line. **Profile** has:
 
 | Field | What it does |
 |---|---|
-| **Phase** | The [test phase](../reference/project-file.md) of the run. **chosen at the run** leaves it to the command line. |
+| **Phase** | The [test phase](../reference/project-file.md) of the run. It offers `development`, the phases under `phases:` in `testerkit.yaml` and the phases found in the runs. **chosen at the run** leaves it to the command line. |
 | **Description** | What the profile is for. |
 | **Timeout for the whole sequence, s** | The [time limit of the whole sequence](../sequences/timeouts.md#sequence-limit), in place of the sequence's. |
 | **Stations** | The stations the profile runs on. With none, any station. |

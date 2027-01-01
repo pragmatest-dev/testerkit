@@ -79,7 +79,7 @@ def rail_3v3(test, dmm):
 
 def save_to_testerkit(record):
     run = TesterKitClient().start_run(
-        uut_serial=record.dut_id,
+        uut_serial_number=record.dut_id,
         station_definition="openhtf_bench",
         test_phase="production",
     )
@@ -98,7 +98,7 @@ def save_to_testerkit(record):
                     if isinstance(validator, InRange):
                         limits = {"low": validator.minimum, "high": validator.maximum}
                 unit = m.units.suffix if m.units else None
-                step.measure(name, m.measured_value.value, unit=unit, **limits)
+                step.verify(name, m.measured_value.value, unit=unit, **limits)
             if failed:
                 step.fail("OpenHTF: the phase failed")
     if record.outcome.name in ("PASS", "FAIL"):
@@ -117,7 +117,7 @@ test.add_output_callbacks(save_to_testerkit)
 test.execute(test_start=lambda: "SN001")
 ```
 
-The plug is a stand-in class, so the script reaches no instrument. Install OpenHTF and TesterKit in the same Python environment, [set up the phase `production`](../profiles/set-up-a-phase.md), and start the script in the folder of your TesterKit project. `testerkit runs` lists the run with its ID, and `testerkit show <run id>` prints, among other lines:
+The plug is a mock class, so the script reaches no instrument. Install OpenHTF and TesterKit in the same Python environment, [set up the phase `production`](../profiles/set-up-a-phase.md), and start the script in the folder of your TesterKit project. `testerkit runs` lists the run with its ID, and `testerkit show <run id>` prints, among other lines:
 
 ```text
   UUT Serial: SN001

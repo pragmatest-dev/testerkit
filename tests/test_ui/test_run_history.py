@@ -45,7 +45,7 @@ def add_run(monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 def _shown(run_id: str) -> services.RunSummary:
-    (run,) = [r for r in services.list_all_runs(100) if r.test_run_id == run_id]
+    (run,) = [r for r in services.list_all_runs(100) if r.run_id == run_id]
     return run
 
 
@@ -59,11 +59,11 @@ def test_history_lists_the_runs_of_one_unit(add_run: Any) -> None:
     shown = [_shown("own")]
 
     history = _load_unit_history(shown, limit=2)
-    assert [r.test_run_id for r in history.runs] == ["newer", "oldest"]
+    assert [r.run_id for r in history.runs] == ["newer", "oldest"]
     assert history.more == []
 
     history = _load_unit_history(shown, limit=1)
-    assert [r.test_run_id for r in history.runs] == ["newer"]
+    assert [r.run_id for r in history.runs] == ["newer"]
     assert history.more == ["SN1"]
 
 
@@ -75,6 +75,6 @@ def test_a_run_without_a_part_number_lists_the_runs_without_one(add_run: Any) ->
     shown = [_shown("own")]
 
     history = _load_unit_history(shown)
-    assert [r.test_run_id for r in history.runs] == ["newer", "older"]
+    assert [r.run_id for r in history.runs] == ["newer", "older"]
     assert history.more == []
     assert _load_unit_history(shown, limit=1).more == ["SN1"]

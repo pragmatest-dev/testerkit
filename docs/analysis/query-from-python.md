@@ -23,11 +23,11 @@ The runs on this page are of a 3.3 V power board, tested without real instrument
 # scripts/failed_steps.py
 from testerkit.queries import RunsQuery, StepsQuery
 
-runs = RunsQuery().list_recent(part="DEMO-BUCK-3V3", limit=3)
+runs = RunsQuery().list_recent(uut_part_number="DEMO-BUCK-3V3", limit=3)
 for run in runs:
     print(run.uut_serial_number, run.outcome, run.test_phase)
 
-failed = RunsQuery().list_recent(serial="SN002", outcome="failed")[0]
+failed = RunsQuery().list_recent(uut_serial_number="SN002", outcome="failed")[0]
 for step in StepsQuery().list_for_run(failed.run_id):
     print(step.step_name, step.outcome)
 ```
@@ -80,7 +80,9 @@ SN003 5.5 3.31
 # scripts/daily_yield.py
 from testerkit.queries import MeasurementsQuery
 
-rows = MeasurementsQuery().yield_summary(part="DEMO-BUCK-3V3", phase="development")
+rows = MeasurementsQuery().yield_summary(
+    uut_part_number="DEMO-BUCK-3V3", test_phase="development"
+)
 for row in rows:
     print(f"{row.period}: {row.first_pass_passed} of {row.first_pass_total} passed first time")
 ```
@@ -89,7 +91,7 @@ for row in rows:
 2026-12-26: 2 of 3 passed first time
 ```
 
-There is one row for each day, part, station, phase and sequence. `station` is the computer's name here, not the ID of the station file. `period="week"` gives one row for each week. Without `phase`, runs in `development` are left out as soon as there are runs in another phase. [Yield](yield.md) explains what counts as a first pass.
+There is one row for each day, part, hostname, station definition, phase and sequence. `station_hostname` is the computer's name, and `station_definition` is the ID of the station file, empty without one. `period="week"` gives one row for each week. Without `test_phase`, runs in `development` are left out as soon as there are runs in another phase. [Yield](yield.md) explains what counts as a first pass.
 
 The [`11-querying-data` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/11-querying-data) makes its own runs and reads them with these classes.
 

@@ -20,7 +20,7 @@ def test_outside_a_step_there_is_nothing_to_show() -> None:
 def test_a_test_that_does_not_take_context_still_has_its_step_shown(
     pytester: pytest.Pytester,
 ) -> None:
-    """Inputs, observations and limits, without running the project's own limit code."""
+    """Inputs, outputs and limits, without running the project's own limit code."""
     pytester.makeini(INI)
     pytester.makepyfile(
         test_seq=textwrap.dedent(
@@ -43,7 +43,7 @@ def test_a_test_that_does_not_take_context_still_has_its_step_shown(
                 now = paused_step()
                 assert now.step == "test_rail"
                 assert [(i.name, i.value) for i in now.inputs] == [("vin", 5.0)]
-                seen = {o.name: (o.value, o.unit) for o in now.observations}
+                seen = {o.name: (o.value, o.unit) for o in now.outputs}
                 assert seen["ambient"] == (23.5, "degC")
                 rail, ripple, gain = now.limits
                 assert (rail.limit.low, rail.limit.high, rail.limit.unit) == (3.2, 3.4, "V")

@@ -54,14 +54,14 @@ def test_all_shows_every_record() -> None:
     rows = _build_step_rows(_run_with_unrun_points(), parent_ended_at=_T1)
 
     keys = [r["step_name"] for r in rows]
-    assert keys.count("rail") == 2  # the ran vector and the collapsed summary
+    assert keys[1:] == ["rail, vector 0", "rail, vectors 1–5"]
     assert len(rows) == 3
 
 
 def test_ran_hides_every_unrun_record() -> None:
     rows = _build_step_rows(_run_with_unrun_points(), parent_ended_at=_T1, show="ran")
 
-    assert [r["step_name"] for r in rows] == ["wiring", "rail"]
+    assert [r["step_name"] for r in rows] == ["wiring", "rail, vector 0"]
     assert all("not started" not in r["message"] for r in rows)
 
 
@@ -91,7 +91,7 @@ def test_a_summary_row_expands_into_its_points() -> None:
 
     assert len(rows) == 6
     assert rows[0]["group_key"] == group
-    assert [r["vector_index"] for r in rows[1:]] == [1, 2, 3, 4, 5]
+    assert [r["step_name"] for r in rows[1:]] == [f"rail, vector {i}" for i in range(1, 6)]
 
 
 def _never_came() -> StepRow:

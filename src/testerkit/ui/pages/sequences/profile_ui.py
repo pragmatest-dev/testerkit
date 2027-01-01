@@ -6,14 +6,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from nicegui import ui
+from nicegui import background_tasks, run, ui
 
 from testerkit import store
 from testerkit.cli.validate_profiles import stand_in_notes
 from testerkit.config_errors import ConfigError
 from testerkit.editing import CheckResult
 from testerkit.execution.sequence import StepVectors
-from testerkit.models.project import DEVELOPMENT, ProjectConfig
+from testerkit.models.project import ProjectConfig
 from testerkit.ui.editor.controls import (
     button,
     choice,
@@ -28,10 +28,11 @@ from testerkit.ui.editor.frame import Tab
 from testerkit.ui.editor.keeping import redrawn
 from testerkit.ui.editor.values import Refused, count_text
 from testerkit.ui.pages.sequences import editor_data as data
-from testerkit.ui.pages.sequences import params, profile_edit, profile_layer
+from testerkit.ui.pages.sequences import params, profile_edit, profile_layer, readings
 from testerkit.ui.pages.sequences.history_ui import HistoryPage
 from testerkit.ui.pages.versions_urls import versions_url
 from testerkit.ui.shared.components import config_error_card_for, push_url_state
+from testerkit.ui.shared.services import phase_options
 
 _PREFIX = "p:"
 COMPARE = "compare"
@@ -56,6 +57,8 @@ class ProfileView(HistoryPage):
         self._saved_by: dict[str, dict[tuple[str, str], Any]] = {}
         self._column_box: ui.element | None = None
         self._column_of: str | None = None
+        self._saved_phases: list[str] | None = None
+        """The phases of the saved runs; None until they are read."""
 
     @property
     def layer(self) -> str:
@@ -452,12 +455,19 @@ class ProfileView(HistoryPage):
     def _set_run(self, field: str, value: Any) -> None:
         self.apply(lambda e: e.set("", field, value))
 
+    async def _load_phases(self, box: ui.element, fill: Callable[[], None]) -> None:
+        """Read the saved phases, then offer them in the Phase list."""
+        self._saved_phases = await run.io_bound(readings.past_phases) or []
+        if self._saved_phases and not box.is_deleted:
+            fill()
+
     def _run_fields(self) -> None:
         written = self.ws.content("profile", self.layer)
         base = self.sequence.base
         assert base is not None
         project = self.sequence.project
         settings = self.settings()
+        unread = ProjectConfig(name="testerkit")  # testerkit.yaml does not load
         mocks = settings.mock_instruments if settings else False
         fixture = settings.default_fixture if settings else None
 
@@ -474,9 +484,18 @@ class ProfileView(HistoryPage):
         with el("div", "tk-row2"):
             with el("div", "tk-wasat"):
                 text_field("Name", self.layer, self.rename_profile)
-            with el("div", "tk-wasat"):
-                phases = [DEVELOPMENT, *(settings.phases if settings else {})]
-                pick("Phase", "test_phase", {"": "chosen at the run", **{p: p for p in phases}})
+            phase_box = el("div", "tk-wasat")
+
+            def pick_phase() -> None:
+                phase_box.clear()
+                with phase_box:
+                    found, written_phase = self._saved_phases or [], said("test_phase")
+                    phases = phase_options(found, [written_phase], settings or unread)
+                    pick("Phase", "test_phase", {"": "chosen at the run", **{p: p for p in phases}})
+
+            pick_phase()
+            if self._saved_phases is None:
+                background_tasks.create(self._load_phases(phase_box, pick_phase), name="phases")
         with el("div", "tk-row2"):
             with el("div", "tk-wasat"):
                 text_field(

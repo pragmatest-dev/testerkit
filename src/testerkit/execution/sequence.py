@@ -26,8 +26,8 @@ import os
 import re
 import unittest
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, field
+from contextlib import AbstractContextManager, contextmanager, nullcontext
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar
@@ -35,7 +35,10 @@ from unittest import mock
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import (
+    ConfigError,
+    raise_all,
+)
 from testerkit.data.models import Outcome
 from testerkit.execution.connections import (
     ConnectionResolutionError,
@@ -43,6 +46,7 @@ from testerkit.execution.connections import (
     function_misfit,
 )
 from testerkit.execution.limits import band_gap_error
+from testerkit.execution.prompt_images import check_prompt_pictures
 from testerkit.execution.sidecar import (
     bare_tolerance,
     bare_tolerance_error,
@@ -107,6 +111,11 @@ __all__ = [
     "SweepLevel",
     "VectorTerm",
     "unfilled_arguments",
+    "UnsetParam",
+    "unset_params",
+    "without_unset",
+    "without_unset_call",
+    "without_unset_loop",
     "unknown_sweep",
     "SkipChoice",
     "SkipLayer",
@@ -269,6 +278,8 @@ class StepWarning(BaseModel):
     field: str = ""
     # For a warning about what the test's own markers write: the test and the key in them.
     in_test: str = ""
+    # A note, which an editor shows as it shows a warning: ``validate`` prints it on its own.
+    note: bool = False
 
     def line(self) -> str:
         """The line ``validate`` prints."""
@@ -878,6 +889,239 @@ def unused_params(sequence: SequenceConfig) -> list[str]:
         used.update(_step_refs(step))
         used.update(_auto_answer_refs(step))
     return sorted(set(sequence.params) - used)
+
+
+# --- a param that no value reaches ---
+
+
+class UnsetParam(NamedTuple):
+    """A param that no value reaches. *file* and *field* are where it is missing, and *called*
+    is the sequence that declares it when a call is what leaves it out. *limit* names the
+    limits at the top of the sequence that refer to it, when only they bring it to a step:
+    whether the step's test uses such a limit is not known before it runs."""
+
+    name: str
+    file: Path
+    field: str
+    called: str = ""
+    limit: str = ""
+
+    @property
+    def said(self) -> str:
+        of = f" of `{self.called}`" if self.called else ""
+        return f"`{self.name}`{of} has no value"
+
+    @property
+    def fix(self) -> str:
+        if self.called:
+            return f"pass it under this step's `params:`, or give it a value in `{self.called}`"
+        return "give it a value here, or pass it from the sequence that calls this one"
+
+    def _by_limit(self, applies_to: str) -> str:
+        noun, verb, it = (
+            ("limits", "use", "apply") if "," in self.limit else ("limit", "uses", "applies")
+        )
+        return (
+            f"{self.said}; the {noun} {_quoted(self.limit.split(', '))} at the top of the "
+            f"sequence {verb} it and {it} to {applies_to}"
+        )
+
+    def error(self, steps: Sequence[str]) -> ConfigError:
+        """What stops a run in which *steps* would run."""
+        noun, verb = ("step", "needs") if len(steps) == 1 else ("steps", "need")
+        named = f"{noun} {_quoted(steps)}"
+        return ConfigError(
+            file=self.file,
+            field=self.field,
+            problem=self._by_limit(named) if self.limit else f"{self.said}; {named} {verb} it",
+            fix=self.fix,
+        )
+
+    def of_step(self) -> str:
+        """What ``validate`` warns an editor of at one of the steps."""
+        if self.limit:
+            return self._by_limit("this step")
+        return f"{self.said}, so this step can't run until it has one"
+
+    def problem(self, steps: Sequence[str]) -> str:
+        """What ``validate`` notes of *steps*."""
+        noun, it = ("step", "it has") if len(steps) == 1 else ("steps", "they have")
+        if self.limit:
+            return self._by_limit(f"{noun} {_quoted(steps)}")
+        return f"{self.said}, so {noun} {_quoted(steps)} can't run until {it} one"
+
+    def note(self, steps: Sequence[str]) -> str:
+        """The line ``validate`` prints."""
+        return f"note: {self.field}: {self.problem(steps)}; {self.fix}"
+
+
+def _quoted(names: Sequence[str]) -> str:
+    return ", ".join(f"`{name}`" for name in names)
+
+
+def unset_params(sequence: SequenceConfig, file: Path) -> dict[str, UnsetParam]:
+    """The params that *sequence* declares without a value."""
+    return {
+        name: UnsetParam(name, file, f"params.{name}")
+        for name, value in sequence.params.items()
+        if value is None
+    }
+
+
+def _needs(value: Any, unset: Mapping[str, UnsetParam]) -> list[UnsetParam]:
+    """The params of *unset* that *value* refers to."""
+    return list(dict.fromkeys(unset[name] for name in param_refs(value) if name in unset))
+
+
+def _without_unset_loops(
+    sweeps: Sequence[LayerT], unset: Mapping[str, UnsetParam]
+) -> tuple[list[LayerT], dict[str, UnsetParam], list[UnsetParam]]:
+    """A loop around steps (a sequence's or a call's ``sweeps``): the layers that have their
+    values, the names that the others loop and so leave without one, and what those miss."""
+    kept: list[LayerT] = []
+    lost: dict[str, UnsetParam] = {}
+    around: list[UnsetParam] = []
+    for layer in sweeps:
+        if found := _needs(layer, unset):
+            around.extend(found)
+            lost.update(dict.fromkeys(layer.root, found[0]))
+        else:
+            kept.append(layer)
+    return kept, lost, around
+
+
+def without_unset_loop(
+    sequence: SequenceConfig, unset: Mapping[str, UnsetParam]
+) -> tuple[SequenceConfig, dict[str, UnsetParam], list[UnsetParam]]:
+    """*sequence* without the loops of its own that miss a value, so that it can be planned;
+    the params its steps still miss; and what every one of its steps needs for those loops.
+
+    A param that the sequence sweeps has its values from there.
+    """
+    kept, lost, around = _without_unset_loops(sequence.sweeps, unset)
+    looped = swept_names(kept)
+    inside = {name: one for name, one in unset.items() if name not in looped}
+    inside.update((name, one) for name, one in lost.items() if name in sequence.params)
+    if around:
+        sequence = sequence.model_copy(update={"sweeps": kept})
+    return sequence, inside, around
+
+
+def without_unset_call(
+    call: SequenceStepConfig,
+    callee: SequenceConfig,
+    unset: Mapping[str, UnsetParam],
+    file: Path,
+) -> tuple[SequenceStepConfig, dict[str, UnsetParam], list[UnsetParam]]:
+    """*call*, written in *file*, without what it passes from the caller's *unset* params;
+    the params of *callee* that no value reaches; and what every step of the call needs."""
+    params = {name: raw for name, raw in call.params.items() if not _needs(raw, unset)}
+    sweeps, lost, around = _without_unset_loops(call.sweeps, unset)
+    inside = dict(lost)
+    inside.update(
+        (name, _needs(raw, unset)[0]) for name, raw in call.params.items() if name not in params
+    )
+    swept = swept_names(sweeps)
+    given = {name for name, raw in params.items() if raw is not None} | swept
+    for name, default in callee.params.items():
+        # A call that writes the name and no value asks for one: the default does not stand in.
+        empty = name in params and params[name] is None and name not in swept
+        if empty or (default is None and name not in given and name not in inside):
+            inside[name] = UnsetParam(name, file, f"{call.where}.params.{name}", callee.id)
+    if len(params) < len(call.params) or around:
+        call = call.model_copy(update={"params": params, "sweeps": sweeps})
+    return call, {n: one for n, one in inside.items() if n in callee.params}, around
+
+
+class Stripped(NamedTuple):
+    """:func:`without_unset`'s answer: what to plan the step from, the params it misses, and
+    the arguments of its test that those would have given."""
+
+    sequence: SequenceConfig
+    step: Any
+    code: CodeLayers
+    needed: list[UnsetParam]
+    arguments: set[str]
+
+
+def without_unset(
+    sequence: SequenceConfig,
+    step: CodeStep | PromptStep,
+    code: CodeLayers,
+    unset: Mapping[str, UnsetParam],
+    *,
+    auto_answers: bool = False,
+) -> Stripped:
+    """A step that refers to an *unset* param, without what does, so that it can be planned:
+    a run that leaves the step out goes on. What is left is not checked as a whole.
+
+    An auto answer counts only when auto answers are on (*auto_answers*)."""
+    unchanged = Stripped(sequence, step, code, [], set())
+    if not unset:
+        return unchanged
+    used: list[Any]
+    of_limits: dict[str, list[str]] = {}  # the params that limits at the top alone bring
+    if isinstance(step, PromptStep):
+        auto = (
+            step.auto_answer
+            if "auto_answer" in step.model_fields_set
+            else sequence.auto_answers.get(step.name)
+        )
+        used = [step.params, step.sweeps, auto if auto_answers else None]
+    else:
+        merged = _merged(sequence, step, code)[0]
+        prompts = merged.get("prompts", {})
+        answers = merged.get("auto_answers", {})
+        limits = merged.get("limits", {})
+        top = [name for name in sequence.limits if name in limits and name not in step.limits]
+        used = [
+            merged.get("params"),
+            merged.get("sweeps"),
+            {name: limit for name, limit in limits.items() if name not in top},
+            {key: answer for key, answer in answers.items() if key in prompts}
+            if auto_answers
+            else None,
+        ]
+        for name in top:
+            for one in _needs(limits[name], unset):
+                of_limits.setdefault(one.name, []).append(name)
+    needed = list(dict.fromkeys(one for value in used for one in _needs(value, unset)))
+    direct = {one.name for one in needed}
+    needed += [
+        unset[name]._replace(limit=", ".join(names))
+        for name, names in of_limits.items()
+        if name not in direct
+    ]
+    if not needed:
+        return unchanged
+
+    def kept(values: Mapping[str, Any]) -> dict[str, Any]:
+        return {name: value for name, value in values.items() if not _needs(value, unset)}
+
+    sweeps = [layer for layer in step.sweeps if not _needs(layer, unset)]
+    arguments = {name for name in step.params if name not in kept(step.params)}
+    arguments |= swept_names(step.sweeps) - swept_names(sweeps)
+    arguments |= set(code.params) - set(kept(code.params))
+    update: dict[str, Any] = {}
+    if len(kept(step.params)) < len(step.params):
+        update["params"] = kept(step.params)
+    if len(sweeps) < len(step.sweeps):
+        update["sweeps"] = sweeps
+    if isinstance(step, PromptStep):
+        if step.prompt.limit is not None:
+            update["prompt"] = step.prompt.model_copy(update={"limit": None})
+    else:
+        if len(kept(step.limits)) < len(step.limits):
+            update["limits"] = kept(step.limits)
+        if len(kept(sequence.limits)) < len(sequence.limits):
+            sequence = sequence.model_copy(update={"limits": kept(sequence.limits)})
+    return Stripped(
+        sequence,
+        step.model_copy(update=update),
+        replace(code, params=kept(code.params), partial=True),
+        needed,
+        arguments,
+    )
 
 
 # --- sweeps: rows, the sequence loop, the vector preview ---
@@ -1681,6 +1925,8 @@ def check_sequence(
     layer: Layer | None = None,
     connections: ConnectionSets | None = None,
     check_callable: CallableCheck | None = None,
+    noted: dict[UnsetParam, dict[str, None]] | None = None,
+    auto_answers: bool = False,
 ) -> list[str]:
     """Resolve and check a sequence; the preview lines of each swept step.
 
@@ -1700,6 +1946,9 @@ def check_sequence(
     *profiled_limits*, and a fault the profile states is the profile's.
     *parts* are the project's parts, for the condition names of their bands.
     *counted* takes the :class:`StepVectors` of every step, the called ones included.
+    *noted* takes the params that no value reaches, with the steps that need each one; without
+    it they are ``note:`` lines of the preview. *auto_answers* is whether the run has auto
+    answers on.
     *given* are the names the run's profile gives each step, by step path, and
     *profiled_limits* the limits it sets, which are not judged by the file's.
     *warned* takes the :class:`StepWarning` behind every ``warning:`` line.
@@ -1739,6 +1988,8 @@ def check_sequence(
         file,
         load_called,
     )
+    needs: dict[UnsetParam, dict[str, None]] = {}
+    sequence, unset, around = without_unset_loop(sequence, unset_params(sequence, file))
     passes = _passes(sequence, file)
     loop_written = sweep_definitions(sequence.sweeps, None)
     previews: list[str] = []
@@ -1748,14 +1999,20 @@ def check_sequence(
     roles = {*(station_roles or ()), *sequence.roles}
     prompt_names: set[str] = set()
     all_read = True
+    failed: list[ConfigError] = []  # each step is checked, whatever another one says
     for step in sequence.all_steps:
-        with _blaming(layer):
+        with _collecting(failed), _blaming(layer):
             if isinstance(step, PromptStep):
                 vectors: list[_Vectors] = []
                 for p in passes:
+                    stripped = without_unset(
+                        p.sequence, step, CodeLayers(), unset, auto_answers=auto_answers
+                    )
+                    if not _skips(skips.get(step.name), step):
+                        _note_needs(needs, step.name, [*around, *stripped.needed])
                     _, layers = plan_prompt_step(
-                        p.sequence,
-                        step,
+                        stripped.sequence,
+                        stripped.step,
                         p.row,
                         file,
                         parts,
@@ -1789,6 +2046,10 @@ def check_sequence(
                         connections,
                         skips,
                         check_callable,
+                        unset,
+                        around,
+                        needs,
+                        auto_answers,
                     )
                 )
                 continue
@@ -1801,9 +2062,16 @@ def check_sequence(
             unfilled = _near_names_in_code(step, step.name, code)
             notes = [w.line() for w in unfilled]
             written: list[dict[str, Any]] = []
+            written_step, written_code = step, code
             for p in passes:
+                stripped = without_unset(
+                    p.sequence, written_step, written_code, unset, auto_answers=auto_answers
+                )
+                step, code = stripped.step, stripped.code
+                if not _skips(skips.get(step.name), step, code.skipped):
+                    _note_needs(needs, step.name, [*around, *stripped.needed])
                 effective, rows, pass_notes = plan_step(
-                    p.sequence,
+                    stripped.sequence,
                     step,
                     code,
                     p.row,
@@ -1819,7 +2087,7 @@ def check_sequence(
                 if func is not None:
                     resolve_step_params(
                         step,
-                        p.sequence,
+                        stripped.sequence,
                         func,
                         effective.params,
                         file,
@@ -1864,6 +2132,7 @@ def check_sequence(
                     unfilled.extend(found)
                     notes.extend(w.line() for w in found)
                 notes.extend(pass_notes)
+                _check_pictures(effective.entry.prompts, step.where, file, layer)
                 prompt_names.update(effective.entry.prompts)
                 written = effective.written_sweep_layers
                 vectors.append(_Vectors(p.above, effective.entry.sweeps))
@@ -1877,6 +2146,16 @@ def check_sequence(
             else:
                 counted.append(_preview(step.name, vectors, [*loop_written, *written]))
             previews.extend(counted[-1].lines())
+    raise_all(failed)
+    for one, steps in needs.items():
+        if noted is None:
+            previews.append(one.note(list(steps)))
+        else:
+            noted.setdefault(one, {}).update(steps)
+        warned.extend(
+            StepWarning(step=name, problem=one.of_step(), fix=one.fix, field=one.field, note=True)
+            for name in steps
+        )
     if all_read:
         check_auto_answer_names(sequence, file, prompt_names)
     # A limit at the top may be for steps of one of the sequence's parts only: a warning.
@@ -1887,6 +2166,13 @@ def check_sequence(
             previews.append(warning.line())
             warned.append(warning)
     return previews
+
+
+def _note_needs(
+    needs: dict[UnsetParam, dict[str, None]], step: str, unset: Sequence[UnsetParam]
+) -> None:
+    for one in unset:
+        needs.setdefault(one, {})[step] = None
 
 
 def _unknown_warnings(
@@ -1920,6 +2206,26 @@ def _as_the_params_give(limit: SequenceLimit, sequence: SequenceConfig) -> Measu
 
     bands = [band.model_copy(update={"characteristic": named(band)}) for band in limit.bands]
     return limit.model_copy(update={"characteristic": named(limit), "bands": bands})
+
+
+@contextmanager
+def _collecting(failed: list[ConfigError]) -> Iterator[None]:
+    """Keep the ``ConfigError`` of the block in *failed* and carry on."""
+    try:
+        yield
+    except ConfigError as exc:
+        failed.append(exc)
+
+
+def _check_pictures(
+    prompts: Mapping[str, PromptConfig | None], where: str, file: Path, layer: Layer | None
+) -> None:
+    """The pictures of a test step's prompts, its test's own included."""
+    try:
+        with _blaming(layer):
+            check_prompt_pictures(prompts, f"{where}.prompts")
+    except ConfigError as exc:
+        raise _with_file(exc, file) from exc
 
 
 def _blaming(layer: Layer | None, within: str = "") -> AbstractContextManager[None]:
@@ -1980,6 +2286,10 @@ def _call_previews(
     connections: ConnectionSets | None,
     skips: Mapping[str, SkipChoice],
     check_callable: CallableCheck | None,
+    unset: Mapping[str, UnsetParam],
+    around: Sequence[UnsetParam],
+    needs: dict[UnsetParam, dict[str, None]],
+    auto_answers: bool,
 ) -> list[str]:
     """The preview lines of a call step and of the called sequence's steps.
 
@@ -1997,6 +2307,9 @@ def _call_previews(
     with _blaming(layer, f"{path}/"):
         check_declared_params(callee, callee_file)
         check_requires(callee, callee_file)
+    call, unset, call_around = without_unset_call(call, callee, unset, caller_file)
+    callee, unset, loop_around = without_unset_loop(callee, unset)
+    around = [*around, *call_around, *loop_around]
     vectors: list[_Vectors] = []
     inner: list[_Pass] = []
     for p in passes:
@@ -2036,6 +2349,10 @@ def _call_previews(
                         connections,
                         skips,
                         check_callable,
+                        unset,
+                        around,
+                        needs,
+                        auto_answers,
                     )
                 )
                 continue
@@ -2044,9 +2361,14 @@ def _call_previews(
             if isinstance(step, PromptStep):
                 own_written = sweep_definitions(step.sweeps, None)
                 for p in inner:
+                    stripped = without_unset(
+                        p.sequence, step, CodeLayers(), unset, auto_answers=auto_answers
+                    )
+                    if not _skips(skips.get(name), step):
+                        _note_needs(needs, name, [*around, *stripped.needed])
                     _, layers = plan_prompt_step(
-                        p.sequence,
-                        step,
+                        stripped.sequence,
+                        stripped.step,
                         p.row,
                         run_file,
                         parts,
@@ -2069,9 +2391,17 @@ def _call_previews(
                     previews.append(warned[-1].line())
                 own_written = []
                 unfilled = _near_names_in_code(step, name, code)
+                written_step, written_code = step, code
                 for p in inner:
+                    stripped = without_unset(
+                        p.sequence, written_step, written_code, unset, auto_answers=auto_answers
+                    )
+                    step, code = stripped.step, stripped.code
+                    read = not code.partial  # not counted without the values it misses
+                    if not _skips(skips.get(name), step, code.skipped):
+                        _note_needs(needs, name, [*around, *stripped.needed])
                     effective_child, rows, _ = plan_step(
-                        p.sequence,
+                        stripped.sequence,
                         step,
                         code,
                         p.row,
@@ -2087,7 +2417,7 @@ def _call_previews(
                     if func is not None:
                         resolve_step_params(
                             step,
-                            p.sequence,
+                            stripped.sequence,
                             func,
                             effective_child.params,
                             run_file,
@@ -2113,6 +2443,7 @@ def _call_previews(
                     unfilled += _roles_not_taken(step, func)
                     _check_connections(step, effective_child, connections, run_file)
                     unfilled += _misfit_warnings(step, effective_child, code, connections, parts)
+                    _check_pictures(effective_child.entry.prompts, name, run_file, layer)
                     own_written = effective_child.written_sweep_layers
                     vectors.append(_Vectors(p.above, effective_child.entry.sweeps))
                 previews.extend(dict.fromkeys(w.line() for w in unfilled))
@@ -2419,6 +2750,15 @@ def load_called(call: SequenceStepConfig, file: Path) -> tuple[SequenceConfig, P
 def sequences_run(sequence: SequenceConfig, file: Path) -> list[SequenceConfig]:
     """*sequence* and every sequence it calls, directly or through others, each once. A called
     one that does not load is left out: the check of the calls says why."""
+    return [one for one, _ in _with_called(sequence, file)]
+
+
+def sequence_files(sequence: SequenceConfig, file: Path) -> list[Path]:
+    """*file*, which holds *sequence*, and the file of every sequence it calls."""
+    return [path for _, path in _with_called(sequence, file)]
+
+
+def _with_called(sequence: SequenceConfig, file: Path) -> list[tuple[SequenceConfig, Path]]:
     found = [(sequence, file)]
     seen = {file}
     for caller, caller_file in found:  # grows while it is walked
@@ -2432,7 +2772,7 @@ def sequences_run(sequence: SequenceConfig, file: Path) -> list[SequenceConfig]:
             if path not in seen:
                 seen.add(path)
                 found.append((callee, path))
-    return [one for one, _ in found]
+    return found
 
 
 def _swept_names(entries: Sequence[SequenceSweepEntry]) -> list[str]:
@@ -2470,13 +2810,18 @@ def check_calls(sequence: SequenceConfig, file: Path, chain: Sequence[str] = ())
                         fix=f"use one of its params: {declared}",
                     )
         try:
-            swept = _resolve_sweeps(step.sweeps, sequence.params)
+            # A value that no one has given yet has no type to check.
+            unset = unset_params(sequence, file)
+            written = [layer for layer in step.sweeps if not _needs(layer, unset)]
+            swept = _resolve_sweeps(written, sequence.params)
         except ConfigError:
             swept = []  # the planning of the step says what is wrong
         found = [
             ("params", name, problem)
             for name, value in step.params.items()
-            if (problem := check_interface_value(name, value, callee.params.get(name)))
+            # An empty value is no value, not one of a wrong type (`without_unset_call`).
+            if value is not None
+            and (problem := check_interface_value(name, value, callee.params.get(name)))
         ]
         found += [("sweeps", *one) for one in _mistyped(swept, callee.params)]
         for where, name, problem in found:

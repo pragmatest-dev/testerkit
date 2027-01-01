@@ -17,7 +17,7 @@ from testerkit.data.models import UUT, TestRun, TestStep
 
 def _run() -> TestRun:
     return TestRun(
-        uut=UUT(serial="SN-BATCH-RUN-ROW"),
+        uut=UUT(uut_serial_number="SN-BATCH-RUN-ROW"),
         message="operator pressed Stop",
         inputs={"shift": "day"},
         outputs={"lab_temp": 21.5},
@@ -43,7 +43,7 @@ def test_every_row_of_a_saved_run_carries_the_message(tmp_path: Path) -> None:
 @pytest.mark.parametrize("batch", [False, True])
 def test_runs_index_preserves_input_and_output_names(tmp_path: Path, batch: bool) -> None:
     run = TestRun(
-        uut=UUT(serial="SN-IO"),
+        uut=UUT(uut_serial_number="SN-IO"),
         inputs={"vin": 3.3, "switch_channel": 2, "heater_resource": "load"},
         outputs={
             "reference_instrument": "meter",

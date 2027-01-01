@@ -133,7 +133,7 @@ pytest -v --no-sequence tests/test_meter_driver.py
 tests/test_meter_driver.py::test_reading_is_volts PASSED                 [100%]
 ```
 
-`--no-sequence` is needed because the project has a default sequence, and this test isn't in it. If pytest reports `No module named 'drivers'`, add the [`pythonpath` setting](drivers.md#driver-path) to the pytest settings file your project already has.
+`--no-sequence` is needed because the project has a default sequence, and this test isn't in it.
 
 ## Related pages
 

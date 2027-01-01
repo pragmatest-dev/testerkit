@@ -1,5 +1,5 @@
-"""The runs scan covers both roots: ``<data>/runs/<date>`` (TesterKitClient) and
-``<data>/runs/runs/<date>`` (the daemon's pytest runs), full and catch-up."""
+"""The runs scan covers both folders: ``<data>/runs/<date>`` (new runs) and
+``<data>/runs/runs/<date>`` (where 0.7 saved the runs of pytest), full and catch-up."""
 
 from __future__ import annotations
 

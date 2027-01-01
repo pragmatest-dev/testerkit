@@ -53,17 +53,13 @@ def _safe_str(value: Any) -> str | None:
 
 def _pack_io_maps(
     inputs: dict[str, Any], outputs: dict[str, Any]
-) -> tuple[dict[str, str | None], dict[str, str | None]]:
-    """Render inputs/outputs IO dicts into two unprefixed VARCHAR maps.
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The live rows' two maps of name to value, copied from the accumulator's own.
 
-    Replaces the old merged, ``in_``/``out_``-prefixed ``dynamic_attrs`` MAP
-    (projection-normalization, 0.3.1) — the dict IS the role, so no prefix is
-    needed to tell them apart.
+    The dict is the role, so no prefix is needed to tell them apart. The values are typed
+    when the rows are written (``_runs_duckdb_daemon.insert_live_rows``).
     """
-    return (
-        {k: _safe_str(v) for k, v in inputs.items()},
-        {k: _safe_str(v) for k, v in outputs.items()},
-    )
+    return dict(inputs), dict(outputs)
 
 
 def worst_outcome(raws: Iterable[str], fallback: str | None) -> str | None:
@@ -177,17 +173,21 @@ def _empty_instrument_entry(role: str) -> dict[str, Any]:
 def fold_instrument_events(events: Iterable[InstrumentConnected]) -> list[dict[str, Any]]:
     """One ``instruments`` entry per role, folded from InstrumentConnected events.
 
-    Each text field takes its latest non-empty value; ``mocked`` and ``connected``
-    take the latest event's value.
+    Each text field takes its latest non-empty value; ``connected`` takes the latest
+    event's value, and so does ``mocked``, except that a role once connected as a mock stays
+    one: readings of the run may have come from it.
     """
     by_role: dict[str, dict[str, Any]] = {}
+    used_as_mock: set[str] = set()
     for inst in events:
         entry = by_role.setdefault(inst.role, _empty_instrument_entry(inst.role))
         for field in _INSTRUMENT_EVENT_TEXT_FIELDS:
             value = getattr(inst, field)
             if value is not None and value != "":
                 entry[field] = value
-        entry["mocked"] = inst.mocked
+        if inst.mocked and inst.connected:
+            used_as_mock.add(inst.role)
+        entry["mocked"] = inst.mocked or inst.role in used_as_mock
         entry["connected"] = inst.connected
     return list(by_role.values())
 
@@ -260,10 +260,10 @@ class EventAccumulator:
         self._target_at: dict[tuple[str, int], str] = {}
         self._pending_reservations: dict[tuple[int, int], set[str]] = {}
         self._measurement_events: list[Any] = []  # MeasurementRecorded events
-        # ``observe()`` events accumulate here so a vector's observations
+        # ``observe()`` events accumulate here so a vector's outputs
         # can ride on its step/vector record's outputs IO list.
         self._observation_events: list[Any] = []
-        self._run_observations: list[Any] = []  # ``level="run"`` observations
+        self._run_observations: list[Any] = []  # ``level="run"`` outputs
         # Step events keyed by (node, step_retry, vector_outer_index) so
         # each sweep variant — each class-container iteration — AND each rerun
         # (step_retry) gets its own entry. ``step_index`` is unique per
@@ -332,7 +332,7 @@ class EventAccumulator:
         return self._run_ended.outcome if self._run_ended else None
 
     def run_outputs(self) -> RunOutputs:
-        """The run record's outputs: its ``level="run"`` observations, then ``RunEnded``'s own
+        """The run record's outputs: its ``level="run"`` outputs, then ``RunEnded``'s own
         (which win on a name both state)."""
         out = RunOutputs()
         for ev in self._run_observations:
@@ -407,7 +407,7 @@ class EventAccumulator:
         elif isinstance(event, MeasurementRecorded):
             self._measurement_events.append(event)
         elif isinstance(event, OutputRecorded):
-            # A ``level="run"`` observation belongs to the run record, not the step it was
+            # A ``level="run"`` output belongs to the run record, not the step it was
             # emitted from.
             (self._run_observations if event.level == "run" else self._observation_events).append(
                 event
@@ -465,6 +465,7 @@ class EventAccumulator:
             "station_model": s.station_model,
             "machine_id": s.machine_id,
             "config_hash": s.config_hash,
+            "run_config_uri": s.run_config_uri,
             "station_utc_offset_minutes": s.station_utc_offset_minutes,
             "station_timezone": s.station_timezone,
             "station_location": s.station_location,
@@ -500,7 +501,7 @@ class EventAccumulator:
         """Return BOTH grains as overlay rows for the daemon's steps tables.
 
         Emits the logical-step rows (``vector_index`` NULL) followed by the
-        condition-point rows (``vector_index`` 0..N) — mirroring the at-rest
+        vector rows (``vector_index`` 0..N) — mirroring the at-rest
         ``steps_materialized`` table, which the daemon exposes via the grain-
         split ``steps`` (NULL) and ``vectors`` (0..N) views. Callers that
         want one grain filter on ``vector_index`` (as ``StepsQuery`` does).
@@ -675,7 +676,7 @@ class EventAccumulator:
 
     def paths_changed_by(self, event: Any) -> set[str] | None:
         """The step paths whose rows ``event`` (already folded in) can change; ``None`` when it
-        can change any row of the run. A run-level observation or a reservation changes no
+        can change any row of the run. A run-level output or a reservation changes no
         step's live rows."""
         if isinstance(event, InstrumentReserved) or (
             isinstance(event, OutputRecorded) and event.level == "run"
@@ -771,11 +772,7 @@ class EventAccumulator:
         return None
 
     def _build_instrument_records(self) -> list[dict[str, Any]]:
-        """One entry per role, folded from the cached InstrumentConnected events.
-
-        Each field takes its latest non-empty value; ``mocked`` and ``connected``
-        take the latest event's value.
-        """
+        """One entry per role, folded from the cached InstrumentConnected events."""
         return fold_instrument_events(self._instruments)
 
     def _reserved_instrument_lookups(
@@ -975,7 +972,7 @@ class EventAccumulator:
             input_source_methods = dict(end.input_source_methods) if end else {}
             output_source_methods = dict(end.output_source_methods) if end else {}
             if start is not None and end is None:
-                # Still running (or cut off): what its readings and observations have
+                # Still running (or cut off): what its readings and outputs have
                 # recorded so far. ``VectorEnded`` carries the whole lists later.
                 recorded = self._recorded_so_far(start, node, vec, retry)
                 inputs = {**inputs, **recorded.inputs}
@@ -1129,8 +1126,8 @@ class EventAccumulator:
             if (node, getattr(e, "vector_outer_index", None), e.vector_index) not in looped:
                 step_scope_meas.setdefault(key, []).append(_measurement_event_struct(e))
 
-        # Observations per vector key — merged into the step entry's outputs
-        # so the step record carries the vector's observations on its IO list.
+        # Outputs per vector key — merged into the step entry's outputs
+        # so the step record carries the vector's outputs on its IO list.
         obs_by_key: dict[tuple[Node, int | None], dict[str, Any]] = {}
         obs_units_by_key: dict[tuple[Node, int | None], dict[str, str]] = {}
         obs_pins_by_key: dict[tuple[Node, int | None], dict[str, str]] = {}
@@ -1172,11 +1169,11 @@ class EventAccumulator:
                 start,
                 end,
                 len(step_meas),
-                # Observations are keyed by their own vector_index (NULL for an
-                # ambient/step-scope observation). A top-level step's ``vec``
+                # Outputs are keyed by their own vector_index (NULL for an
+                # ambient/step-scope output). A top-level step's ``vec``
                 # (its enclosing vector_outer_index) is NULL too, so match on
                 # ``vec`` directly — coercing to 0 would miss the NULL-keyed
-                # ambient observations (now that observe() stamps NULL ambient).
+                # ambient outputs (now that observe() stamps NULL ambient).
                 obs_by_key.get((node, vec), {}),
                 obs_units_by_key.get((node, vec), {}),
                 obs_pins_by_key.get((node, vec), {}),
@@ -1308,7 +1305,7 @@ class EventAccumulator:
         output_pins = dict(end.output_pins) if end and getattr(end, "output_pins", None) else {}
         input_source_methods = dict(end.input_source_methods) if end else {}
         output_source_methods = dict(end.output_source_methods) if end else {}
-        # Merge accumulated observations for this vector so the in-flight
+        # Merge accumulated outputs for this vector so the in-flight
         # step row carries the same outputs the materialized step aggregates
         # (StepEnded.outputs already holds them once it arrives merged; this
         # covers the pre-merge / direct-event projection path).

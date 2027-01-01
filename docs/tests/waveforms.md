@@ -80,7 +80,7 @@ Measurements:
   overshoot_v: 0.0368791023 V [passed]  limit 0 to 0.5
 ```
 
-`channel://` means that a waveform is stored in a [channel](../data/channels.md), a named series of samples or traces. `sample_offset` says which trace of the session it is in the channel, counted from 0. `session` identifies the [session](../data/sessions.md), here one start of pytest. The remaining parts name the instrument, its channel and the pin. `observe` leaves them empty; TesterKit can fill them when it [records a driver call](../stations/recorded-calls.md) itself.
+`channel://` means that a waveform is stored in a [channel](../data/channels.md), a named series of samples or traces. `sample_offset` says which trace of the session it is in the channel, counted from 0. `session` identifies the [session](../data/sessions.md), here one start of pytest. The remaining parts name the instrument, its channel and the pin. `observe` leaves them empty.
 
 `XYData` is stored as a [file](../data/files.md) in NumPy's `.npz` format, and its reference starts with `file://`:
 

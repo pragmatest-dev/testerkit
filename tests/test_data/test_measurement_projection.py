@@ -711,7 +711,7 @@ def test_vectors_projection_matches_real_derive_output() -> None:
     assert v1["outcome"] == "failed"
     assert v1["measurement_count"] == 1
 
-    # Two distinct condition-point rows — the load_regulation-shape assertion
+    # Two distinct vector rows — the load_regulation-shape assertion
     # (docs/36 P1b done-when): a swept step's variants come through as
     # DISTINCT rows, not collapsed into one.
     assert v0["started_at"] != v1["started_at"]

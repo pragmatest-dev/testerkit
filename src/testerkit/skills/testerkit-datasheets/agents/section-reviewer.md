@@ -90,11 +90,11 @@ ONLY flag if a SINGLE capability block uses TWO DIFFERENT MeasurementFunction va
 
 Do NOT flag: multiple capability blocks for the same function (that's a valid pattern for different channel groups or option sets), design opinions about whether content belongs in this file, or cross-instrument relationships.
 
-### 4. SpecBand structure — correct `when` dimensions?
+### 4. SpecBand structure — correct `when` condition names?
 
 For each multi-row table in the inventory (values vary by some condition):
 - FAIL if YAML has NO SpecBands for it (values flattened to attributes or single top-level)
-- FAIL if `when` keys reference a dimension that doesn't match the inventory table's varying column
+- FAIL if `when` keys reference a condition name that doesn't match the inventory table's varying column
 - FAIL if `when` values are wrong (missing bands, swapped values, wrong ranges)
 
 Do NOT flag: single-value tables, structural preferences, or how option variants are modeled.

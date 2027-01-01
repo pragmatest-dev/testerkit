@@ -29,6 +29,7 @@ from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.models import CHANNELS_FLIGHT_DB
 from testerkit.data.channels.server import SQL_VERB_PREFIX
+from testerkit.data.data_dir import channels_folder, events_folder, runs_folder
 
 if TYPE_CHECKING:
     from buenavista import postgres  # pyright: ignore[reportMissingImports]
@@ -66,8 +67,8 @@ _VIEW_SQL: dict[str, str] = {
         "ended_at AT TIME ZONE 'UTC' AS ended_at, "
         "CAST(outcome AS VARCHAR) AS outcome, uut_serial_number, "
         "uut_part_number AS part_number, uut_lot_number AS lot, "
-        "station_definition, station_name, part_definition, part_name, "
-        "test_phase AS phase, run_rehearsal, num_measurements "
+        "station_hostname, station_definition, station_name, part_definition, part_name, "
+        "test_phase AS phase, sequence_id, run_rehearsal, num_measurements "
         "FROM runs"
     ),
     "instruments": (
@@ -142,7 +143,7 @@ class DaemonQueries:
             return client
         base = self._data_dir
         if store == "runs":
-            runs_dir = base / "runs"
+            runs_dir = runs_folder(base)
             runs_dir.mkdir(parents=True, exist_ok=True)
             client = FlightQueryClient(
                 runs_duckdb_manager.acquire(runs_dir),
@@ -151,7 +152,7 @@ class DaemonQueries:
                 label="grafana runs",
             )
         elif store == "events":
-            events_dir = base / "events"
+            events_dir = events_folder(base)
             events_dir.mkdir(parents=True, exist_ok=True)
             client = FlightQueryClient(
                 duckdb_manager.acquire(events_dir),
@@ -160,7 +161,7 @@ class DaemonQueries:
                 label="grafana events",
             )
         else:
-            channels_dir = base / "channels"
+            channels_dir = channels_folder(base)
             channels_dir.mkdir(parents=True, exist_ok=True)
             client = FlightQueryClient(
                 flight_manager.acquire(channels_dir),

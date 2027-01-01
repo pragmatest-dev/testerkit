@@ -297,9 +297,12 @@ Once a plan is approved, it is the contract. Execution is faithful execution.
   renders a real empty state (name the cause + a concrete next step), never "No
   data". **[hard rule]**
 - **Operator-facing identifiers are universal.** Surface the part number
-  (`uut_part_number`) and station hostname (`station_hostname`) — never internal
-  IDs (`product_id` / `station_id` / `station_name`) in any operator-facing label,
-  dropdown, filter, or column. (Corollary of §4's no-synthetic-identifiers rule.)
+  (`uut_part_number`), and where a run ran as "Hostname" (`station_hostname`) and "Station
+  definition" (`station_definition`): whatever counts, groups or filters uses both. "Station" is
+  only the station someone set up, shown for one run as its name with serial number. A hostname is
+  never called "Station" (Y359, Y408). Never internal IDs (`product_id` / `station_id`) in any
+  operator-facing label, dropdown, filter or column. (Corollary of §4's no-synthetic-identifiers
+  rule.)
 - **Self-test the UI before claiming it works.** Run it and verify with Playwright
   (snapshot + console errors). HTTP 200 is not correctness (§1).
 

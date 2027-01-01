@@ -54,7 +54,7 @@ from testerkit.models.names_and_units import project_root_for
 from testerkit.store import FILE_LOADERS, detect_file_type, read_yaml
 from testerkit.ui.pages.docs.heading_ids import HeadingSlugger
 from testerkit.validation import validate_yaml
-from tests.dead_names import DEAD_NAMES
+from tests.dead_names import DEAD_NAMES, without_guide_lines
 
 _REPO = Path(__file__).resolve().parent.parent
 _DOCS = _REPO / "docs"
@@ -588,10 +588,15 @@ def _prose_files() -> list[tuple[str, Path]]:
 
 def _check_dead_names(label: str, path: Path) -> list[Problem]:
     text = path.read_text()
+    if label == "deployment/upgrades.md":
+        text = without_guide_lines(text)
     problems = []
     for what, pattern in DEAD_NAMES.items():
         # The agent briefs under .claude/ are the owner's to change.
         if label.startswith(".claude/") and what.startswith("renamed station"):
+            continue
+        # The upgrade notes name the old reads to say what to change.
+        if label == "deployment/upgrades.md" and what.startswith("renamed read of context"):
             continue
         for match in pattern.finditer(text):
             line = text.count("\n", 0, match.start()) + 1

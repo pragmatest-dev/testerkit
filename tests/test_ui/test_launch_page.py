@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from nicegui import ui
+from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.api.models import LaunchRequest
@@ -479,3 +480,54 @@ async def test_a_profile_variable_is_named_and_can_be_switched_off(
 
         await user.open("/launch?test_profile=")
         assert _select_offering(user, "cold").value == ""
+
+
+_SITES = (
+    "name: Two\nsites:\n  - {name: left, connections: {}}\n  - {name: right, connections: {}}\n"
+)
+
+
+@pytest.mark.parametrize("named", [True, False])
+async def test_a_fixture_with_several_sites_takes_a_serial_number_for_each(
+    project: Path, started: list[LaunchRequest], named: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Named by ``default_fixture``, or the only fixture that fits."""
+    focused: list[str] = []
+
+    def run_method(field: ui.input, name: str, *_: Any) -> None:
+        if name == "focus":
+            focused.append(field.props["label"])
+
+    monkeypatch.setattr(ui.input, "run_method", run_method)
+    _write(project, "fixtures/two.yaml", _SITES)
+    if named:
+        _write(project, "testerkit.yaml", "name: demo\ndefault_fixture: two\n")
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch")
+        await user.should_see("UUT Serial Numbers (optional)")
+        fields = {e.props["label"]: e for e in user.find(ui.input).elements if "label" in e.props}
+        fields["left"].set_value("SN1")
+        user.find(content="Start Test").click()
+        await user.should_see("Give a serial number for every site, or for none", retries=50)
+        UserInteraction(user, {fields["left"]}, None).trigger("keydown.enter")
+        await _until(lambda: focused == ["right"])
+        fields["right"].set_value("SN1")
+        assert fields["right"].error == "Same serial number as site left"
+        user.find(content="Start Test").click()
+        await asyncio.sleep(0.5)  # time for the click to be handled
+        assert not started
+        fields["right"].set_value("SN2")
+        user.find(content="Start Test").click()
+        await _until(lambda: bool(started))
+    assert started[0].uut_serial_numbers == {"left": "SN1", "right": "SN2"}
+    assert started[0].uut_serial_number is None
+
+
+async def test_the_test_of_a_tests_page_is_filled_in_and_sent(
+    project: Path, started: list[LaunchRequest]
+) -> None:
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/launch?test=tests/test_rail.py")
+        user.find(content="Start Test").click()
+        await _until(lambda: bool(started))
+    assert started[0].test_path == "tests/test_rail.py"

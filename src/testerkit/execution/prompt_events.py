@@ -13,6 +13,7 @@ from typing import Any
 from uuid import UUID
 
 from testerkit.data.events import PromptAnswered, PromptOpened
+from testerkit.data.files import FileStore, run_file_store
 from testerkit.execution._state import get_event_store, get_session_scope
 from testerkit.execution.run_scope import launched_run_id
 
@@ -20,7 +21,7 @@ from testerkit.execution.run_scope import launched_run_id
 def _target(run_scope: Any) -> tuple[Any, UUID, UUID | None] | None:
     """Where an event goes: ``(event_log, session_id, run_id)``, or ``None``."""
     if run_scope is not None and run_scope.event_log is not None:
-        return run_scope.event_log, run_scope._session_id, run_scope.test_run.id
+        return run_scope.event_log, run_scope._session_id, run_scope.test_run.run_id
     session = get_session_scope()
     if session is not None and session.event_log is not None:
         return session.event_log, session.session_id, launched_run_id()
@@ -44,6 +45,13 @@ def relay_target(run_scope: Any) -> tuple[Any, UUID] | None:
     if target is None or store is None:
         return None
     return store, target[1]
+
+
+def picture_store(run_scope: Any) -> FileStore | None:
+    """The files store that the run's prompt events refer to; ``None`` with no event log."""
+    if (relay := relay_target(run_scope)) is None:
+        return None
+    return run_file_store(relay[0]._data_dir)
 
 
 def flush_events(run_scope: Any) -> None:
@@ -71,6 +79,7 @@ def emit_prompt_opened(
     input_type: str | None = None,
     agent_answers_allowed: bool | None = None,
     suggestions: list[str] | None = None,
+    image: str | None = None,
     flush: bool = False,
 ) -> None:
     """Emit ``PromptOpened`` into the run's event log, else the session's.
@@ -95,6 +104,7 @@ def emit_prompt_opened(
             input_type=input_type,
             agent_answers_allowed=agent_answers_allowed,
             suggestions=suggestions,
+            image=image,
         )
     )
     if flush:

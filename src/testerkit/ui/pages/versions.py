@@ -72,7 +72,6 @@ def _title(history: History, version: Version) -> tuple[str, str]:
             return commit.message, f"{commit.commit}, {commit.author}, {_day(commit.date)}"
         return "Where this clone's history starts", "no commit or author"
     on = f"based on {version.sha[:7]}" if version.sha else ""
-    on = ", ".join(filter(None, (version.applied, on)))
     if version.source == "file" and not version.runs:
         day = f"Changed {_day(version.changed_on_disk)}" if version.changed_on_disk else "Changed"
         if history.git == "found":
@@ -82,8 +81,7 @@ def _title(history: History, version: Version) -> tuple[str, str]:
         return "Commit not found here", f"{version.missing_commit}, run on {_day(version.first)}"
     if history.git == "found":
         return f"Not committed, {_day(version.first)}", on
-    used = ", ".join(filter(None, (version.applied, f"last used {_day(version.last)}")))
-    return f"First used {_day(version.first)}", used
+    return f"First used {_day(version.first)}", f"last used {_day(version.last)}"
 
 
 def _change(change: SettingChange, more: int) -> None:
@@ -151,16 +149,20 @@ def versions_tab(tabs: ui.tabs, kind: SectionKind, name: str) -> None:
 
 def observed_or(kind: SectionKind, name: str, back: str, missing: Callable[[], None]) -> None:
     """The page of a definition without a file: its versions when runs name it, else what
-    *missing* draws. The runs are asked off the event loop."""
+    *missing* draws, or the reason when no run can be known to be this project's. The runs are
+    asked off the event loop."""
     holder = ui.column().classes("testerkit-holder w-full")
 
     async def find() -> None:
         found = await run.io_bound(is_observed, kind, name)
+        findable = found or await run.io_bound(_runs_findable)
         with holder:
             if found:
                 observed_view(kind, name, back)
-            else:
+            elif findable:
                 missing()
+            else:
+                _no_runs_card()
 
     ui.timer(0, find, once=True)
 
@@ -168,11 +170,27 @@ def observed_or(kind: SectionKind, name: str, back: str, missing: Callable[[], N
 def is_observed(kind: SectionKind, name: str) -> bool:
     """Whether runs of this project name a definition of *kind* called *name*."""
     root = served_project_root()
+    project = get_project_name(root)
     with RunsQuery(_data_dir=resolve_data_dir()) as runs:
-        found = runs.configuration_runs(
-            project=get_project_name(root), kind=kind, definitions=(name,)
-        )
-    return bool(of_repository(found, get_git_remote(root)))
+        found = runs.configuration_runs(project=project, kind=kind, definitions=(name,))
+    return bool(of_repository(found, get_git_remote(root), named=project is not None))
+
+
+def _runs_findable() -> bool:
+    """Whether the project has a name or a git remote address to find its runs by."""
+    root = served_project_root()
+    return get_project_name(root) is not None or bool(get_git_remote(root))
+
+
+def _no_runs_card() -> None:
+    render_no_data_card(
+        ui.column().classes("w-full"),
+        title="No runs can be shown.",
+        reason=(
+            "This project has no name and no git remote address to find its runs by. "
+            "Set `name:` in testerkit.yaml."
+        ),
+    )
 
 
 def observed_view(kind: SectionKind, name: str, back: str) -> None:
@@ -236,16 +254,17 @@ class _View:
         await self._show_more(first=True)
 
     def _describe(self, keys: list[str]) -> dict[str, Detail]:
-        return describe_versions(
-            self.history, keys, project_dir=self.root, data_dir=resolve_data_dir()
-        )
+        return describe_versions(self.history, keys, project_dir=self.root)
 
     # -- the list ----------------------------------------------------------------
 
     def _draw(self) -> None:
         history = self.history
+        if history.runs_not_findable:
+            _no_runs_card()
         if not history.versions:
-            self._empty()
+            if not history.runs_not_findable:
+                self._empty()
             return
         self._summary()
         frame = el("div", "tk-config tk-versions")
@@ -378,7 +397,7 @@ class _View:
         with cell:
             if version.removed:
                 text("File removed", "tk-mute")
-            elif detail is None or detail.problem in ("unreadable", "content_missing"):
+            elif detail is None or detail.problem == "unreadable":
                 text("Cannot be read", "tk-mute")
             elif detail.changes:
                 _change(detail.changes[0], len(detail.changes) - 1)
@@ -417,11 +436,10 @@ class _View:
                 ui.run_javascript(PICKED_ABOVE_SHEET)
         if version.removed:
             return
-        data_dir = resolve_data_dir()
         written, reusable = await run.io_bound(
             lambda: (
-                version_text(self.history, key, project_dir=self.root, data_dir=data_dir),
-                reusable_text(self.history, key, project_dir=self.root, data_dir=data_dir),
+                version_text(self.history, key, project_dir=self.root),
+                reusable_text(self.history, key, project_dir=self.root),
             )
         )
         if self.picked != key:
@@ -444,8 +462,7 @@ class _View:
             elif version.missing_commit:
                 text(f"The runs name commit {version.missing_commit}, which is not here")
             elif version.sha:
-                said = f", {version.applied}" if version.applied else ""
-                text(f"Not committed{said}. Commit before it: {version.sha[:7]}")
+                text(f"Not committed. Commit before it: {version.sha[:7]}")
             else:
                 text("Not committed")
 
@@ -476,9 +493,7 @@ class _View:
             return
         if detail is None:
             return
-        if detail.problem == "content_missing":
-            ui.label("The run's configuration is no longer saved.")
-        elif detail.problem == "unreadable":
+        if detail.problem == "unreadable":
             ui.label("This version cannot be read by this release.")
         elif detail.changes:
             before = history.version(version.previous or "")
@@ -498,10 +513,8 @@ class _View:
         if written.text is None:
             ui.label(f"{written.why_not}.")
             return
-        if version.applied:
-            note = f"What the run used, {version.applied}: not the file."
-        elif written.written:
-            note = "Written from the settings the run saved. Comments of the file are not in it."
+        if version.source == "saved":
+            note = f"{version.path}, as the run saved it"
         else:
             at = f" at {version.commit.commit}" if version.commit else ""
             note = f"{version.path}{at}"
@@ -573,8 +586,6 @@ class _View:
                     "Use this version",
                     on_click=partial(self._use, version, reusable.text, url),
                 ).classes("testerkit-button").props("color=primary no-caps")
-                if reusable.written:
-                    ui.label("Comments of the file are not kept.").classes("tk-cfg-note tk-mute")
 
     def _use(self, version: Version, content: str, url: str) -> None:
         """Fill the editor with the version's settings; the editor saves, or not."""

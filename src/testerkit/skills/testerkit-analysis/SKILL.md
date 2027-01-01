@@ -12,6 +12,10 @@ detail, or an export is `testerkit-data`; diagnosing a single failure is
 
 ## 1. Which metric
 
+With the `testerkit_*` tools, use `testerkit_metrics` with the action of the same name
+(`time_loss` for `time-loss`) and `testerkit_history`. Its `pareto` ranks measurements; to rank
+parts or steps, use the command. Without the tools, use the commands for all of it.
+
 | Question | Reach for |
 |---|---|
 | First-pass / final / total yield, runs per unit, RTY, DPMO, counts | `testerkit metrics yield` (`--sequence-id` for one sequence) |
@@ -31,8 +35,8 @@ are evidence, not proof of a cause. Use `testerkit show` for an individual run's
 ## 2. `testerkit metrics`
 
 ```bash
-testerkit metrics yield --station-hostname bench_01 --since 7d --json
-testerkit metrics pareto --group-by step --top 5
+testerkit metrics yield --station-definition bench_01 --since 7d --json
+testerkit metrics pareto --group-by step --top-n 5
 testerkit metrics ppk --uut-part-number PN-1042 --min-samples 30
 testerkit metrics trend --period week
 testerkit metrics retest
@@ -40,8 +44,9 @@ testerkit metrics time-loss
 ```
 
 Every subcommand shares one filter set: `--since`/`--until` (relative
-`7d`/`4h`/`30m` or ISO, `--utc` for UTC interpretation), `--uut-part-number`, `--station-hostname` (never
-`station_definition`/`station_name`), `--test-phase` (omitted hides `development` only
+`7d`/`4h`/`30m` or ISO, `--utc` for UTC interpretation), `--uut-part-number`, `--station-hostname` (the computer that
+ran the test), `--station-definition` (the name of the station file; rows count by both, never by
+`station_name`), `--test-phase` (omitted hides `development` only
 when the other filters leave data from another phase; `all` = no filter),
 `--json`.
 

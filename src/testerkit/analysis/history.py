@@ -792,7 +792,8 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
     same.append(f"({counts_sql(None)} OR run_id = '{sql_escape(run.run_id or '')}')")
     history = query._query_dicts(
         "SELECT run_id, started_at, station_utc_offset_minutes, uut_serial_number, "
-        "uut_lot_number, station_definition, fixture_serial_number, sequence_id FROM runs "
+        "uut_lot_number, station_hostname, station_definition, fixture_serial_number, "
+        "sequence_id FROM runs "
         f"WHERE {' AND '.join(same)} AND outcome IS NOT NULL ORDER BY started_at, run_id"
     )
     here = next((i for i, r in enumerate(history) if r["run_id"] == run.run_id), None)
@@ -864,6 +865,7 @@ def _overview(query: RunsQuery, run: RunRow) -> tuple[str, int]:
         for name in (
             "uut_serial_number",
             "uut_lot_number",
+            "station_hostname",
             "station_definition",
             "fixture_serial_number",
         )

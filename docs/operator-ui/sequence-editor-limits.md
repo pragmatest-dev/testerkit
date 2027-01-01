@@ -61,7 +61,7 @@ The **History** tab lists up to five units: those that would fail, newest first,
 
 Some readings are shown and not judged: where the limit has bands, is calculated, is built by the test while it runs or differs between parts, and where the value is only recorded. A reading recorded in another unit than the limit's, such as 3300 mV under a limit in V, is converted, drawn and judged as a run does it. A reading in a unit that doesn't convert, such as A under a limit in V, is not drawn and not judged, and the line under the strip counts its units.
 
-Runs on simulated instruments count like any other. Readings of a renamed step or sequence, and of a measurement whose name has `*` or `?`, are not found.
+Runs on mock instruments count like any other. Readings of a renamed step or sequence, and of a measurement whose name has `*` or `?`, are not found.
 
 ## Related pages
 

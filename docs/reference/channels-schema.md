@@ -28,7 +28,7 @@ One row is one sample.
 | `sampled_at` | time in UTC, microseconds | when the instrument took it; empty if not known |
 | `value` | depends on the kind | the sample |
 | `sample_interval_seconds` | double | seconds between the values of an array. A record can use this name for its own data |
-| `driver_method` | text | what made the sample: the driver's method, such as `measure_dc_voltage`, the name of a setting, `observe` or `stream` |
+| `driver_method` | text | what made the sample, `observe` or `stream`; samples of earlier versions also name a driver's method, such as `measure_dc_voltage`, or a setting |
 | `session_id` | text | the session |
 | `sample_offset` | int64 | the position in the signal, from 0 |
 

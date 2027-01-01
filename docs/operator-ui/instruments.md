@@ -12,7 +12,7 @@ The Instruments screen shows the instrument models the project knows and the phy
 
 ## Actions
 
-- Click a type in the catalog to see its **Capabilities**, or its [**Versions**](versions.md). The tabs **SCPI Commands** and **Simulation** are always empty.
+- Click a type in the catalog to see its **Capabilities**, and click one of those, told apart by its **Channels**, for its signals, conditions, controls and attributes with their values, accuracy and units. Or see its [**Versions**](versions.md). The tabs **SCPI Commands** and **Simulation** are always empty.
 - Click a configured asset to see its calibration. **Linked Stations** are the stations with a role that uses the asset's definition, so another instrument of the same model may be the one connected there.
 
 - Click **New**, or **Edit** on a definition's page, to open the [instrument definition editor](instrument-editor.md).

@@ -17,7 +17,7 @@ from testerkit.ui.pages.stations import detail as station_page
 
 def _run(run_id: str, rehearsal: bool = False) -> RunSummary:
     return RunSummary(
-        test_run_id=run_id,
+        run_id=run_id,
         started_at=datetime(2030, 1, 1, tzinfo=UTC),
         ended_at=datetime(2030, 1, 1, tzinfo=UTC),
         uut_serial_number="SN1",
@@ -38,12 +38,12 @@ def _run(run_id: str, rehearsal: bool = False) -> RunSummary:
         ({"station_name": "Power bench"}, "Power bench"),
         ({"station_serial_number": "BENCH-1"}, "bench · BENCH-1"),
         ({}, "bench"),
-        ({"station_definition": ""}, "lab-pc"),
+        ({"station_definition": ""}, ""),  # no station: the hostname never stands in
     ],
 )
 def test_a_station_is_its_name_and_serial_number(known: dict[str, str], said: str) -> None:
     fields = {"station_definition": "bench", "station_hostname": "lab-pc", **known}
-    assert RunSummary.model_validate({"test_run_id": "r", **fields}).station_label == said
+    assert RunSummary.model_validate({"run_id": "r", **fields}).station_label == said
 
 
 async def test_two_benches_of_one_design_differ_on_the_dashboard() -> None:

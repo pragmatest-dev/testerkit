@@ -13,7 +13,7 @@ _T = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _run(run_id: str, index: int, name: str | None = None, **fields: Any) -> RunSummary:
-    return RunSummary(test_run_id=run_id, site_index=index, site_name=name, **fields)
+    return RunSummary(run_id=run_id, site_index=index, site_name=name, **fields)
 
 
 _LEFT, _RIGHT, _THIRD = _run("a", 0, "left"), _run("b", 1, "right"), _run("c", 2)
@@ -22,7 +22,7 @@ _LAUNCH = [_LEFT, _RIGHT, _THIRD]
 
 def _shown(site: str) -> list[str]:
     runs = detail._chosen_runs(_LAUNCH, detail._run_names(_LAUNCH), "b", site)
-    return [r.test_run_id for r in runs]
+    return [r.run_id for r in runs]
 
 
 def test_the_address_chooses_the_sites_and_the_pages_own_run_is_the_default() -> None:
@@ -38,9 +38,9 @@ def test_parallel_workers_of_one_unit_are_not_sites() -> None:
 
 
 def _data(run: RunSummary, vout: float) -> detail._RunData:
-    log = {"log": f"file://d/s/{run.test_run_id}.log"}
+    log = {"log": f"file://d/s/{run.run_id}.log"}
     vectors = [
-        StepRow(run_id=run.test_run_id, step_path="load", vector_index=v, inputs={"vin": v + 3})
+        StepRow(run_id=run.run_id, step_path="load", vector_index=v, inputs={"vin": v + 3})
         for v in (0, 1)
     ]
     vectors[1].outputs = log

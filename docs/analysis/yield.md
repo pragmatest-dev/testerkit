@@ -24,7 +24,7 @@ Yield counts every run, also one that saved no reading, such as a run that error
 
 **A unit's first attempt is its first ever** for that part, [phase](../profiles/phases.md) and [sequence](../sequences/sequences.md), the file that lists the steps of a test. Runs without a sequence are one group, `(no sequence)`.
 
-**A filter chooses which first attempts count. It never makes one.** `--since`, `--until`, the station, the lot and the profile pick the units whose first attempt they select, and the later attempts of these units count wherever and whenever they ran. A unit whose first attempt is outside them is in neither first-pass nor final yield. So a board that failed on one station and passed on a second is not a first pass on the second. To judge a station on its own runs, use total yield.
+**A filter chooses which first attempts count. It never makes one.** `--since`, `--until`, the hostname, the station definition, the lot and the profile pick the units whose first attempt they select, and the later attempts of these units count wherever and whenever they ran. A unit whose first attempt is outside them is in neither first-pass nor final yield. So a board that failed on one station and passed on a second is not a first pass on the second. To judge a station on its own runs, use total yield.
 
 **A unit that went through several sequences or phases** counts as passed only if it passed in each of them.
 
@@ -52,13 +52,13 @@ The commands give the same numbers. Some columns are left out:
 
 ```text
 $ testerkit metrics yield --test-phase production
-Period       Part     Sequence  Runs  Pass  Fail    FPY  Final  Total  Runs/unit    RTY
-2026-12-30   PB-100   board       12     9     2  80.0%  90.0%  75.0%       1.20  76.4%
+Period       Part number Sequence  Runs  Pass  Fail    FPY  Final  Total  Runs/unit    RTY
+2026-12-30   PB-100      board       12     9     2  80.0%  90.0%  75.0%       1.20  76.4%
 
 $ testerkit metrics trend --test-phase production
-Period         Sequence          Total  Passed   Yield
--------------------------------------------------------
-2026-12-30     board                12       9   75.0%
+Period         Hostname         Station definition Sequence          Total  Passed   Yield
+-------------------------------------------------------------------------------------------
+2026-12-30     BENCH-PC-001     bench_01           board                12       9   75.0%
 ```
 
 Total yield is 9 passed runs of 12, and each of the 10 boards had 12 / 10 = 1.2 runs.
@@ -75,7 +75,7 @@ Total yield is 9 passed runs of 12, and each of the 10 boards had 12 / 10 = 1.2 
 
 ## Screens and commands
 
-The **Yield** tab of the [Metrics screen](../operator-ui/metrics.md) shows these yields. `testerkit metrics yield` prints them for each part, station, phase, sequence and day, and `trend` prints the trend. `--sequence-id` selects one sequence.
+The **Yield** tab of the [Metrics screen](../operator-ui/metrics.md) shows these yields. `testerkit metrics yield` prints them for each part, hostname, station definition, phase, sequence and day, and `trend` prints the trend. `--sequence-id` selects one sequence.
 
 ## Related pages
 

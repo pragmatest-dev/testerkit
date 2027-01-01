@@ -7,8 +7,24 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import click
+from pydantic import TypeAdapter, ValidationError
 
-from testerkit.cli._common import _get_data_dir, argument
+from testerkit.api.params import (
+    HostnameFilter,
+    InstrumentRoleFilter,
+    InstrumentSerialFilter,
+    Limit,
+    LotFilter,
+    OutcomeFilter,
+    PartFilter,
+    PhaseFilter,
+    ProfileFilter,
+    RunsCursor,
+    SequenceFilter,
+    SerialFilter,
+    StationFilter,
+)
+from testerkit.cli._common import _get_data_dir, argument, help_of
 from testerkit.cli._time import format_ts, resolve_since_until, resolve_until, utc_or_variable
 from testerkit.cli.root import main
 from testerkit.data.data_dir import display_data_dir
@@ -74,6 +90,10 @@ _RUN_FILTERS = (
     "station_hostname",
     "test_phase",
     "outcome",
+    "profile_id",
+    "sequence_id",
+    "instrument_role",
+    "instrument_serial_number",
 )
 
 # ``ctx.meta`` key carrying ``testerkit runs --data-dir X`` to its subcommands.
@@ -82,7 +102,8 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
 
 @main.group(invoke_without_command=True)
 @click.option("--data-dir", default=None, help="Results directory")
-@click.option("--limit", default=20, help="Number of runs to show")
+@click.option("--limit", default=20, show_default=True, help=help_of(Limit))
+@click.option("--cursor", default=None, help=help_of(RunsCursor))
 @click.option(
     "--since",
     default=None,
@@ -113,24 +134,28 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
         "Also enabled by setting TESTERKIT_UTC=1 in the environment."
     ),
 )
-@click.option("--uut-serial-number", default=None, help="Only runs of this unit")
-@click.option("--uut-part-number", default=None, help="Only runs of this part number")
-@click.option("--uut-lot-number", default=None, help="Only runs of this lot")
-@click.option("--station-definition", default=None, help="Only runs on this station file's id")
-@click.option("--station-hostname", default=None, help="Only runs on this computer")
-@click.option("--test-phase", default=None, help="Only runs of this phase")
+@click.option("--uut-serial-number", default=None, help=help_of(SerialFilter))
+@click.option("--instrument-role", default=None, help=help_of(InstrumentRoleFilter))
+@click.option("--instrument-serial-number", default=None, help=help_of(InstrumentSerialFilter))
+@click.option("--uut-part-number", default=None, help=help_of(PartFilter))
+@click.option("--uut-lot-number", default=None, help=help_of(LotFilter))
+@click.option("--station-definition", default=None, help=help_of(StationFilter))
+@click.option("--station-hostname", default=None, help=help_of(HostnameFilter))
+@click.option("--test-phase", default=None, help=help_of(PhaseFilter))
 @click.option(
     "--outcome",
     type=click.Choice([o.value for o in Outcome]),
     default=None,
-    help="Only runs that ended so",
+    help=help_of(OutcomeFilter),
 )
+@click.option("--profile-id", default=None, help=help_of(ProfileFilter))
+@click.option("--sequence-id", default=None, help=help_of(SequenceFilter))
 @click.option(
     "--refused",
     is_flag=True,
-    help="List the runs the index could not show (older or newer format, damaged, not added, "
-    "not saved) with the reason for each. Cannot be combined with --limit, --since, --until "
-    "or a filter.",
+    help="List the runs the index could not show (older or newer format, damaged, not listed, "
+    "not saved) with the reason for each. Cannot be combined with --limit, --cursor, --since, "
+    "--until or a filter.",
 )
 @click.option("--json", "as_json", is_flag=True, help="Output as JSON")
 @click.pass_context
@@ -138,16 +163,21 @@ def runs(
     ctx: click.Context,
     data_dir: str | None,
     limit: int,
+    cursor: str | None,
     since: str | None,
     until: str | None,
     utc_mode: bool,
     uut_serial_number: str | None,
+    instrument_role: str | None,
+    instrument_serial_number: str | None,
     uut_part_number: str | None,
     uut_lot_number: str | None,
     station_definition: str | None,
     station_hostname: str | None,
     test_phase: str | None,
     outcome: str | None,
+    profile_id: str | None,
+    sequence_id: str | None,
     refused: bool,
     as_json: bool,
 ):
@@ -156,27 +186,33 @@ def runs(
         # The group's --data-dir applies to the subcommand too.
         ctx.meta[_GROUP_DATA_DIR] = data_dir
         return
-    from testerkit.analysis.runs_query import RunsQuery
+    from testerkit.analysis.runs_query import RunRow, RunsQuery, no_match_hint
     from testerkit.data._flight_errors import FlightPermanentError
+    from testerkit.data.page_cursor import CursorError
+    from testerkit.data.refused_runs import refused_runs_report
+    from testerkit.mcp.tools import runs_query
 
     data_dir = _get_data_dir(data_dir)
+    try:
+        TypeAdapter(RunsCursor).validate_python(cursor)
+    except ValidationError as exc:
+        raise click.BadParameter(exc.errors()[0]["msg"], param_hint="--cursor") from None
 
     if refused:
-        for option in ("limit", "since", "until", *_RUN_FILTERS):
+        for option in ("limit", "cursor", "since", "until", *_RUN_FILTERS):
             if ctx.get_parameter_source(option) is not click.core.ParameterSource.DEFAULT:
                 raise click.UsageError(
                     f"--refused lists every refused run; "
                     f"--{option.replace('_', '-')} does not apply."
                 )
         try:
-            with RunsQuery(_data_dir=data_dir) as q:
-                refused_runs = q.refused_runs()
+            report = refused_runs_report(data_dir=data_dir)
         except FlightPermanentError as exc:
             raise click.ClickException(str(exc)) from None
         if as_json:
-            click.echo(json.dumps([r.model_dump(mode="json") for r in refused_runs], indent=2))
+            click.echo(report.model_dump_json(indent=2))
         else:
-            _echo_refused_table(refused_runs, utc_mode)
+            _echo_refused_table(report.runs, utc_mode)
         return
 
     # Convert --since / --until to UTC strings before handing to the query layer.
@@ -187,34 +223,42 @@ def runs(
         raise click.BadParameter(str(exc)) from None
 
     try:
+        answer = runs_query(
+            limit=limit,
+            cursor=cursor,
+            data_dir=data_dir,
+            with_total=as_json,
+            asked={"since": since, "until": until},
+            since=since_utc,
+            until=until_utc,
+            uut_serial_number=uut_serial_number,
+            instrument_role=instrument_role,
+            instrument_serial_number=instrument_serial_number,
+            uut_part_number=uut_part_number,
+            uut_lot_number=uut_lot_number,
+            station_definition=station_definition,
+            station_hostname=station_hostname,
+            test_phase=test_phase,
+            outcome=outcome,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
+        )
         with RunsQuery(_data_dir=data_dir) as q:
-            test_runs = q.list_recent(
-                limit=limit,
-                since=since_utc,
-                until=until_utc,
-                include_incomplete=True,
-                serial=uut_serial_number,
-                part=uut_part_number,
-                lot=uut_lot_number,
-                station_definition=station_definition,
-                station=station_hostname,
-                phase=test_phase,
-                outcome=outcome,
-            )
             notice = q.refused_files().notice_lines(display_data_dir(data_dir))
     except FlightPermanentError as exc:
         raise click.ClickException(str(exc)) from None
+    except CursorError as exc:
+        raise click.BadParameter(str(exc), param_hint="--cursor") from None
 
-    if not test_runs:
-        if as_json:
-            click.echo("[]")
-        else:
-            click.echo("No test runs found.")
-    elif as_json:
-        runs_data = [r.model_dump(exclude={"file_path"}) for r in test_runs]
-        click.echo(json.dumps(runs_data, indent=2, default=str))
+    if as_json:
+        click.echo(json.dumps(answer, indent=2))
+    elif not answer["runs"]:
+        given = click.get_current_context().params
+        filters = {name: given[name] for name in (*_RUN_FILTERS, "since", "until")}
+        hint = None if cursor else no_match_hint(filters)
+        click.echo(hint or "No test runs found.")
     else:
-        _echo_runs_table(test_runs, utc_mode)
+        _echo_runs_table([RunRow(**run) for run in answer["runs"]], utc_mode)
 
     # The notice goes to stderr under --json so stdout stays valid JSON.
     for line in notice:
@@ -240,10 +284,13 @@ def add_again(ctx: click.Context, data_dir: str | None) -> None:
         elif run.outcome is TryAddingAgainOutcome.NO_LONGER_ON_DISK:
             gone = "file" if run.file else "events"
             click.echo(f"{who}: {gone} no longer on disk, removed from the list")
+        elif run.outcome is TryAddingAgainOutcome.END_NOT_SAVED:
+            click.echo(f"{who}: end not saved: {run.error}")
         else:
             click.echo(f"{who}: still not shown: {run.error or 'no reason recorded'}")
+    ends = f"{result.end_not_saved} end not saved, " if result.end_not_saved else ""
     click.echo(
-        f"{result.added} added, {result.still_not_added} still not shown, "
+        f"{result.added} now listed, {result.still_not_added} still not shown, {ends}"
         f"{result.no_longer_on_disk} no longer on disk."
     )
 
@@ -255,16 +302,17 @@ def _echo_refused_table(refused_runs: list[Any], utc_mode: bool) -> None:
         return
     click.echo(
         f"{'Run ID':<14} {'Started':<26} {'UUT Serial':<15} {'Project':<20} "
-        f"{'Station':<20} {'Reason':<13} Detail"
+        f"{'Station':<20} {'Hostname':<16} {'Reason':<13} Detail"
     )
-    click.echo("-" * 124)
+    click.echo("-" * 141)
     for run in refused_runs:
         started = format_ts(run.started_at, utc=utc_mode) if run.started_at else ""
         detail = (run.error or "").splitlines()[0] if run.error else ""
         click.echo(
             f"{short_run_id(run.run_id):<14} {started:<26} {run.uut_serial_number or '':<15} "
-            f"{run.project_name or '':<20} {run.station_name or '':<20} "
-            f"{run.reason_label:<13} {detail}" + (f"  [{run.file}]" if run.file else "")
+            f"{run.project_name or '-':<20} {run.station_label:<20} "
+            f"{run.station_hostname or '':<16} {run.reason_label:<13} {detail}"
+            + (f"  [{run.file}]" if run.file else "")
         )
 
 
@@ -275,26 +323,28 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
             name=run.station_name,
             definition=run.station_definition,
             serial_number=run.station_serial_number,
-            hostname=run.station_hostname,
         )
         for run in test_runs
     ]
     width = max([20, *map(len, stations)])
+    host = max([16, *(len(run.station_hostname or "") for run in test_runs)])
 
     click.echo(
         f"{'Run ID':<14} {'Started':<26} {'UUT Serial':<15} "
-        f"{'Project':<20} {'Station':<{width}} {'Outcome':<10} {'Phase':<16}"
+        f"{'Project':<20} {'Station':<{width}} {'Hostname':<{host}} {'Outcome':<10} "
+        f"{'Phase':<16}"
     )
-    click.echo("-" * (107 + width))
+    click.echo("-" * (108 + width + host))
 
     for run, station in zip(test_runs, stations, strict=True):
         run_id = short_run_id(run.run_id)
         started = format_ts(run.started_at, utc=utc_mode)
         uut = run.uut_serial_number or ""
-        project = run.project_name or ""
+        project = run.project_name or "-"
         outcome = run.outcome or "RUNNING"
         click.echo(
-            f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<{width}} {outcome:<10} "
+            f"{run_id:<14} {started:<26} {uut:<15} {project:<20} {station:<{width}} "
+            f"{run.station_hostname or '':<{host}} {outcome:<10} "
             f"{phase_label(run.test_phase, run.run_rehearsal):<16}"
         )
 
@@ -311,6 +361,12 @@ def _echo_runs_table(test_runs: list[Any], utc_mode: bool) -> None:
     help="Generate report in format",
 )
 @click.option("-o", "--output", default=None, help="Output file or directory")
+@click.option(
+    "--json",
+    "as_json",
+    is_flag=True,
+    help="Print the JSON report to standard output; writes no file. Not with -f or -o.",
+)
 @click.option("-t", "--template", default="default", help="Report template name")
 @click.option("--env", is_flag=True, default=False, help="Show environment snapshot")
 @click.option(
@@ -335,6 +391,7 @@ def show(
     data_dir: str | None,
     fmt: str | None,
     output: str | None,
+    as_json: bool,
     template: str,
     env: bool,
     verbose: bool,
@@ -344,13 +401,19 @@ def show(
 
     Without -f, prints a summary to the terminal.
     With -f, generates a report file (html, pdf, json, csv).
+    With --json, prints what -f json writes and makes no file.
 
     Examples:
         testerkit show abc123
         testerkit show abc123 -f html
         testerkit show abc123 -f pdf -o reports/
         testerkit show abc123 -f json -o result.json
+        testerkit show abc123 --json
     """
+    if as_json and (fmt is not None or output is not None):
+        other = "-f" if fmt is not None else "-o"
+        raise click.UsageError(f"--json prints the run and writes no file; {other} does not apply.")
+
     data_dir = _get_data_dir(data_dir)
 
     from testerkit.data.backends.parquet import ParquetBackend
@@ -358,9 +421,9 @@ def show(
 
     run_id = _whole_run_id(run_id, data_dir)
 
-    if fmt:
+    if fmt or as_json:
         # Report generation mode
-        from testerkit.reports.core import generate_report
+        from testerkit.reports.core import generate_report, report_json
 
         try:
             data = load_run_data(run_id, data_dir)
@@ -368,6 +431,9 @@ def show(
             click.echo(str(e), err=True)
             raise SystemExit(1)
 
+        if fmt is None:  # --json
+            click.echo(report_json(data, utc=utc_mode), nl=False)
+            return
         out_path = output or "."
         result = generate_report(data, out_path, fmt=fmt, template=template, utc=utc_mode)
         click.echo(f"Report generated: {result}")
@@ -397,6 +463,9 @@ def show(
     click.echo(f"Test Run: {data.run_id}")
     click.echo(f"  UUT Serial: {data.uut_serial_number}")
     click.echo(f"  Station: {data.station}")
+    click.echo(f"  Hostname: {data.station_hostname}")
+    if data.mock_roles:
+        click.echo(f"  Mock instruments: {', '.join(data.mock_roles)}")
     click.echo(f"  Outcome: {data.outcome or 'running'}")
     click.echo(f"  Phase: {data.test_phase or ''}")
     if data.run_rehearsal and data.test_phase:
@@ -465,6 +534,8 @@ def show(
                 line += f"  limit {limit}{unjudged}"
             if conditions := conditions_text(m.get("inputs") or {}):
                 line += f"  at {conditions}"
+            if note := data.mock_note(m):
+                line += f"  {note}"
             click.echo(line)
 
     if data.warnings and not env:

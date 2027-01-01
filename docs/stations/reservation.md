@@ -37,7 +37,7 @@ def test_output_voltage(pins, verify):
     verify("v_out", reading, limit=V_OUT, connection=vout)
 ```
 
-`pins` is a fixture from TesterKit that gives the test the [connection](../fixtures/connections.md) at a pin of its own board, with the instrument wired to it. With a stand-in for the meter that takes 1.5 s for a reading, the sites start together and one waits for the other. `site[0]` is `left`, the first in the file:
+`pins` is a fixture from TesterKit that gives the test the [connection](../fixtures/connections.md) at a pin of its own board, with the instrument wired to it. With a mock of the meter that takes 1.5 s for a reading, the sites start together and one waits for the other. `site[0]` is `left`, the first in the file:
 
 ```text
   site[0]: PASS  1 passed in 3.35s
@@ -84,7 +84,7 @@ cleanup:
     test: tests/test_supply.py::test_supply_off
 ```
 
-Here the supply is wired directly to the unit. `reserve` doesn't keep a route through a switch closed: [it opens after each step](../fixtures/routes.md#supply-through-a-switch), also while the supply is on.
+Here the supply is wired directly to the unit. `reserve` doesn't keep a route through a switch closed: [it opens at the latest after each step](../fixtures/routes.md#supply-through-a-switch), also while the supply is on.
 
 Two runs of this sequence at the same time take turns with the supply. Without `reserve`, the first run can switch it off just before the second one measures.
 

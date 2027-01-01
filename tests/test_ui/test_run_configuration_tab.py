@@ -113,8 +113,6 @@ async def test_changed_files_come_with_their_change_and_panel(
         await user.should_see("6 characteristics")
         user.find(marker="config-code").click()
         await user.should_see("The project had uncommitted changes")
-        user.find(marker="config-command").click()
-        await user.should_see("No options that choose the configuration.")
 
 
 async def test_what_cannot_be_told_is_said_and_the_other_file_named(
@@ -131,8 +129,6 @@ async def test_what_cannot_be_told_is_said_and_the_other_file_named(
                 kind="station",
                 name="bench",
                 state="modified",
-                elsewhere=True,
-                elsewhere_file="assets/b1.yaml",
                 history_cut=True,
                 changes=[SettingChange(setting="name", key="name", committed="a", run="b")],
             ),
@@ -149,10 +145,7 @@ async def test_what_cannot_be_told_is_said_and_the_other_file_named(
     monkeypatch.setattr(configuration, "_load", lambda ids: dict.fromkeys(ids, found))
     async with user_simulation(main_file=_MAIN) as user:
         await user.open(f"/results/{run_id}?tab=Configuration")
-        await user.should_see("settings that were not committed.", retries=50)
-        await user.should_see("The definition file is as in commit e7a41c9")
-        await user.should_see("The difference comes from another file")
-        await user.should_see("b1.")
+        await user.should_see("3 files changed and not committed.", retries=50)
         await user.should_see("The history here is incomplete")
         await user.should_not_see("Not committed, same settings")
         await user.should_see("Not compared")
@@ -199,7 +192,7 @@ async def test_each_run_keeps_its_own_site_and_a_live_one_is_awaited(
     monkeypatch.setattr(configuration, "render_configuration", lambda c, **_: drawn.extend(c))
     container = nullcontext()
     container.clear = lambda: None  # type: ignore[attr-defined]
-    runs = [SimpleNamespace(test_run_id=i) for i in ("r0", "r1")]
+    runs = [SimpleNamespace(run_id=i) for i in ("r0", "r1")]
     one = runs[1:] if settled else runs
     done = await configuration.load_configuration(
         container,  # type: ignore[arg-type]

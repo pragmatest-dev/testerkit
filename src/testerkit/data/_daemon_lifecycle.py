@@ -323,6 +323,31 @@ def _keep(proc: subprocess.Popen) -> None:
         _started.append(proc)
 
 
+class TesterKitUpdatedError(RuntimeError):
+    """This program still runs an older TesterKit than a running service it cannot use."""
+
+    __test__ = False  # the name starts like a test class
+
+
+_update_notice: str | None = None
+
+
+def note_update(message: str) -> None:
+    global _update_notice
+    _update_notice = message
+
+
+def update_notice() -> str | None:
+    """What this process was last told about a newer service, for a program that ends with
+    its own closing lines: the refusal itself may only have reached a log."""
+    return _update_notice
+
+
+def _this_program() -> str:
+    """The command this process was started with, shortened to what names it."""
+    return " ".join([Path(sys.argv[0]).name, *sys.argv[1:3]]).strip() or "python"
+
+
 class DaemonManager:
     """Base class for ref-counted daemon lifecycle management.
 
@@ -407,6 +432,8 @@ class DaemonManager:
                 try:
                     data = json.loads(state.read_text())
                     if service := self._service(data):
+                        if self._serves_this_folder(data) and not self._can_reuse(data):
+                            self._refuse_newer(data, service)
                         if self._can_reuse(data) and self._serves_this_folder(data):
                             refs: list[int] = data.get("refs", [])
                             if os.getpid() not in refs:
@@ -452,7 +479,10 @@ class DaemonManager:
         use, and return its Flight location. Raises otherwise: it starts and replaces nothing."""
         with self._hold_lock():
             data = self.read_state()
-            if not (self._service(data) and self._can_reuse(data)):
+            service = self._service(data)
+            if service and not self._can_reuse(data):
+                self._refuse_newer(data, service)
+            if not (service and self._can_reuse(data)):
                 raise RuntimeError(f"no {label} service is running: {self._dir}")
             if os.getpid() not in data.setdefault("refs", []):
                 data["refs"].append(os.getpid())
@@ -557,7 +587,9 @@ class DaemonManager:
         # A log line, not a warning, so a project with ``filterwarnings = error`` keeps its run.
         logger.warning("%s service at %s is not responding; replacing it", label, location)
         with self._hold_lock():
-            if self.read_state().get("pid") == pid:
+            running = self.read_state()
+            if running.get("pid") == pid:
+                self._refuse_newer(running, self._service(running))
                 self._stop_and_forget()
         self.acquire()
         return wait_for_location(self, self._dir, label)
@@ -568,6 +600,7 @@ class DaemonManager:
         ``while_stopped`` runs after the daemon is gone and before the lock is released,
         so no new daemon can start (or open the index) while it works."""
         with FileLock(self._dir / self._lock_name, timeout=10):
+            self.refuse_newer_running()
             self._stop_and_forget()
             if while_stopped is not None:
                 while_stopped()
@@ -611,6 +644,49 @@ class DaemonManager:
         """
         daemon_version = running_state.get("testerkit_version", "0.0.0")
         return _version_tuple(daemon_version) >= _version_tuple(_installed_version())
+
+    def _is_newer(self, running_state: dict[str, Any]) -> bool:
+        """Whether the running daemon belongs to a newer TesterKit than this program."""
+        daemon_version = running_state.get("testerkit_version", "0.0.0")
+        return _version_tuple(daemon_version) > _version_tuple(_installed_version())
+
+    def _refuse_newer(self, running_state: dict[str, Any], service: psutil.Process | None) -> None:
+        """Called before a running daemon this program cannot use would be stopped: an older
+        program never stops a newer service.
+
+        Raises:
+            TesterKitUpdatedError: The daemon is a newer TesterKit's.
+        """
+        if not self._is_newer(running_state):
+            return
+        theirs = running_state.get("testerkit_version")
+        mine = _installed_version()
+        # A program that started after the service did was never talking to an older one: what
+        # is old is its installation, and restarting it would change nothing.
+        if service is not None and psutil.Process().create_time() > service.create_time():
+            message = (
+                f"The service in {self._dir} belongs to a newer TesterKit ({theirs}) than "
+                f"this environment has ({mine}). Update TesterKit in this environment: "
+                f"{sys.prefix}"
+            )
+        else:
+            message = (
+                f"TesterKit was updated: the service in {self._dir} belongs to a newer "
+                f"TesterKit ({theirs}) than this program runs ({mine}). Restart this "
+                f"program: {_this_program()} (process {os.getpid()})."
+            )
+        note_update(message)
+        raise TesterKitUpdatedError(message)
+
+    def refuse_newer_running(self) -> None:
+        """Before files that a running service knows of are deleted.
+
+        Raises:
+            TesterKitUpdatedError: The running service is a newer TesterKit's.
+        """
+        state = self.read_state()
+        if service := self._service(state):
+            self._refuse_newer(state, service)
 
     def _spawn_cmd(self) -> list[str]:
         """Command to spawn the daemon process.

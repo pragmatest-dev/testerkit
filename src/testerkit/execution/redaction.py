@@ -1,19 +1,16 @@
-"""Redaction of secrets from recorded run config, applied before anything is hashed.
+"""Secrets hidden where configuration is shown. Saved files are not changed.
 
-Two passes, each only where the owner's ruling says. Recorded environment values and the
-free-form config values (``params``, ``mock_config``, ``connections``, ``auto_answers``) get
-the full pass: a secret-named key keeps its key and loses its value, and a secret-shaped string
-is replaced whole. Every string in a section also has the credentials in a URL's userinfo
-masked (instrument resource names, server URLs). Names the author chose (steps, limits, test
-paths, sections) are never redacted.
+Two passes. The free-form config values (``params``, ``mock_config``, ``connections``,
+``auto_answers``) get the full pass: a secret-named key keeps its key and loses its value, and
+a secret-shaped string is replaced whole. Every string also has the credentials in a URL's
+userinfo masked (instrument resource names, server URLs). Names the author chose (steps,
+limits, test paths, sections) are never redacted.
 """
 
 from __future__ import annotations
 
 import re
 from typing import Any
-
-from testerkit.models.run_config import LaunchValue
 
 REDACTED = "[redacted]"
 
@@ -142,8 +139,3 @@ def redact_section(value: Any) -> Any:
     if isinstance(value, str):
         return _mask_userinfo(value)
     return value
-
-
-def redact_value(name: str, value: str) -> LaunchValue:
-    """A launch name and value with the value redacted (by the name, then by its shape)."""
-    return LaunchValue(name=name, value=REDACTED if is_secret_key(name) else _redact_string(value))

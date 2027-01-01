@@ -60,5 +60,5 @@ def test_an_amount_that_empties_a_computed_limit_is_refused() -> None:
 
 @pytest.mark.parametrize("margin", [{"guardband_pct": 20}, {"guardband_abs": 1}])
 def test_a_margin_tightens_a_function_that_returns_one_end(margin: dict) -> None:
-    context = SimpleNamespace(params={})
+    context = SimpleNamespace(inputs={})
     assert _resolved({"callable": "Limit(high=5)", **margin}, context=context) == (None, 4)

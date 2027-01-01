@@ -10,7 +10,9 @@ reason each keep a third from appearing.
 a name breaks them. It has the rule for each kind of name, the word list with the words no longer used,
 and the exceptions with their reasons. Whoever needs a new name reads it first; a new kind of name needs
 a new rule from the owner. Names that users give their phases, steps or parts are never checked.
-*Why (owner):* "naming and consistency is so important to a good framework". Not built yet: #238.
+*Why (owner):* "naming and consistency is so important to a good framework". The word list is checked
+by `tests/test_naming.py`, which reads it from the page (#238). The page replaces the ontology file
+(`testerkit.ontology`), which only its own script and test read and which is removed.
 
 **Y352 – The list of condition names in `testerkit.yaml` is `condition_names:`, not `dimensions:`
 (2026-12-29).** *Why:* a "dimension" is a condition everywhere else. It is not `conditions:`, because that key
@@ -53,31 +55,47 @@ such as `avg_s` → `avg_seconds`. An old setting is an error that gives the new
 Saved results from 0.7.0 on still open. Stay: `dt` and `t0` of a `Waveform`, `station_utc_offset_minutes`.
 Another unit needs its own decision, and its name is written out as well (`_milliseconds`, not `_ms`). *Why:* a
 YAML key or a column has no other place for its unit, and tools on the same bench differ (PyVISA's `timeout`
-is in milliseconds). Kubernetes and Prometheus write it out too. *Not built yet: the saved names, once the
-timing is agreed with Cloud. The options of `testerkit forward` follow in Y370.*
+is in milliseconds). Kubernetes and Prometheus write it out too. The options of `testerkit forward` follow
+in Y370.
 
 **Y358 – A point in time ends in `_at` (2026-12-29):** the event in the past tense, then `_at`, as in
 `started_at`. So a reading's `timestamp`, also called `measurement_timestamp`, becomes `measured_at`
 everywhere, a channel's `first_seen` becomes `first_seen_at`, and the `last_attempt` of a run that couldn't be
 saved becomes `last_attempted_at`. Not covered: whole days (`since`, `until`, `day`, calibration dates),
 `value_timestamp` (now `value_datetime`, Y369), the column for a value that is itself a date, and `t0` of a `Waveform`. *Why:* the owner
-wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open. *Not built
-yet: #316, once the timing is agreed with Cloud.*
+wants one grammar, and a reading's time had two names. Saved results from 0.7.0 on still open.
 
 **Y359 – "Station" is the station's name with its serial number (2026-12-29),** such as
-`Power bench · BENCH-1-SIM`, in every table, page, answer of the metrics and terminal output. Without a name it
-is the name of the station's file, and without a station file the hostname, so a first `pytest` on a laptop
-shows the laptop. The serial number is added whenever there is one. The metrics count by the same value. The
-hostname has its own heading, "Hostname", never "Station". The saved run is unchanged: its station name stays
-empty until someone sets one. *Why:* the dashboard and the metrics showed the hostname also for a named
-station, and two benches built from one design looked the same. Accepted: two benches of one design without
-serial numbers count as one, and naming a bench later starts a new row. *Not built yet: #144.*
+`Power bench · BENCH-1-SIM`, in every table, page and terminal output that describes a run. Without a name it
+is the name of the station's file, and without a station file it is empty. The serial number is added whenever
+there is one. The hostname has its own heading, "Hostname", never "Station". The saved run is unchanged: its
+station name stays empty until someone sets one. *Why:* the dashboard and the metrics showed the hostname also
+for a named station, and two benches built from one design looked the same. *Amended on 2026-12-30 (Y408):*
+the metrics don't count by this value, and the hostname never stands in under "Station". *Built with #144.*
+
+**Y408 – A hostname is only ever called "Hostname", and "Station" is only ever the station someone set up
+(2026-12-30).** It holds for the whole product. Whatever counts, groups or filters runs or readings by where
+they ran (the metrics and the Measurements page) uses two saved fields, always both, neither a substitute
+for the other: `station_hostname`, which every run has, and `station_definition`, which is empty without a
+station file. Their headings are "Hostname" and "Station definition", and each has its own filter. The
+station's name and serial number don't affect the count. Whatever describes one run says "Station" as in Y359
+and shows the hostname separately. *Why:* the hostname is the one thing always known about a machine, and one
+rule holds for everybody. *Accepted:* a bench with a new computer starts a new row, and two benches of one
+design on one computer share one. *Built with #144.*
 
 **Y278 – Python uses the names of the saved data,** in queries and when it saves a run:
 `list_recent(uut_serial_number="SN001")`, not `serial=`. The same holds for part, lot, station, profile,
-sequence and `test_phase` (Y35). An old name is an error that gives the new one. Options of `pytest`
-may stay shorter (Y36). *Why:* the name you see in a result is the name you filter by. Not built yet:
-#229, #230, #236.
+sequence and `test_phase` (Y35). The rows of the metrics carry the same names, in Python, the HTTP API,
+the AI tools and `--json`: `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`. A column
+heading that a person reads stays a word (Part, Station, Phase). An old name is an error that gives the
+new one. Options of `pytest` may stay shorter (Y36). *Why:* the name you see in a result is the name you
+filter by.
+
+**Y424 – A serial number filter matches the whole number, and `*` stands for any characters (2026-12-31),**
+the same in commands, Python, HTTP, MCP and the search field on the Results page: `A-1` is only that unit,
+`A-1*` starts with it, `*17` ends with it. When nothing matches, the answer says how to search for a part.
+Instruments are filtered by `instrument_role` and `instrument_serial_number`, written with dashes in commands.
+*Why:* a script that asks for `A-1` must not get `A-17` as well.
 
 **Y282 – An agent that starts a run lists the values it only passes on:** `"relayed": ["uut_serial_number"]`,
 by the names in the request. Those are saved as `agent_relayed`, every other value it sends as `agent`
@@ -163,3 +181,31 @@ stuff can go to cli". So the MCP tool `testerkit_runs` loses `try_adding_again` 
 the refused runs. `testerkit runs add-again`, the Results page and the HTTP API keep the action. *Why:* one rare
 action that writes cost the whole tool its read-only mark, by which an assistant can tell that listing runs
 changes nothing. *Considered:* a tool of its own for the action. *Built with #224.*
+
+**Y395 – `context.inputs` and `context.outputs` (2026-12-30),** in place of `params`, `get_param`, `observations`
+and `get_observation`, and the same on `TestVector`. Both are read-only mappings; an unknown name in brackets is
+an error that names it and the closest one, and says when it is saved on the run. An old name is an error that
+gives the new one. Every part of `context` that a test reads or calls is a fixture of the same name, and is the
+same object; only `changed` and `last` stay on `context`. A project's own fixture of the name wins. *Why:* one
+word for what the saved data calls an input and an output, and context is made up of fixtures. `limits`, the
+`station` and `fixture` names and what only TesterKit used on `context` are #426.
+
+**Y433 – The warnings of `context` suggest no name (2026-12-31).** Whoever wants to know which inputs there are
+lists them, as with `list(context.inputs)`.
+
+**Y428 – `GET /api/files` is the list of files, and `GET /api/files/content?uri=…` the file itself
+(2026-12-31),** also part of it (`Range`). `/api/files/catalog` goes away, and TesterKit's own pages that link
+to a file change with it.
+
+**Y429 – A scan for instruments over HTTP is `POST /api/discover`, and a GET is answered with 405
+(2026-12-31).** The MCP tool and `testerkit discover` stay as they are, and so do the requests under
+`/metrics/` that read with POST, because their filters are nested. *Why:* a GET must be safe to repeat, and
+this request contacts the instruments.
+
+**Y427 – Asking for readings, steps and vectors by the values of their inputs comes after 0.8.0, as one
+feature (2026-12-31).** An input set is one unique combination of input values, with its names, units and
+pins; it exists only in the index and can be rebuilt from the runs. A request by values looks in the list of
+input sets first and then uses their codes, so the readings need no new index; that is measured with a long
+list before building. Steps and vectors get the same filter, which needs their code saved also for a vector
+that ended before its first reading. `input_set_code` stays, for links and charts. Open: what happens when
+the same input was saved in different units. *Not built yet: #440.*

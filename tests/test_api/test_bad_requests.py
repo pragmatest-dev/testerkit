@@ -44,7 +44,7 @@ def _refused(tool: str, **arguments: Any) -> dict[str, Any]:
         ("/events?since=20260101", "since"),
         ("/channels/x?until=yesterday", "until"),
         ("/prompts?run_id=nope", "run_id"),
-        ("/files?uri=x", "uri"),
+        ("/files/content?uri=x", "uri"),
         ("/metrics/trend?since=2026-W01", "since"),
         ("/metrics/trend?since=2026-01-01T14", "since"),
         ("/metrics/station-day-label?since=yesterday", "since"),
@@ -82,7 +82,7 @@ def test_an_empty_or_a_full_date_is_accepted(client: TestClient) -> None:
 def test_a_short_or_named_session_id_still_finds_channels_and_files(client: TestClient) -> None:
     """Channels take the start of a session id, and a file can be stored under any session name."""
     for session_id in ("b990248d", "bench-run-7"):
-        for path in ("/channels/no-such-channel", "/files/catalog"):
+        for path in ("/channels/no-such-channel", "/files"):
             answer = client.get(f"/api{path}", params={"session_id": session_id})
             assert answer.status_code != 422, (path, session_id, answer.text)
 
@@ -137,7 +137,7 @@ def test_an_unknown_run_is_a_404_for_its_steps(client: TestClient) -> None:
 
 
 def test_discover_takes_the_protocols_to_scan(client: TestClient) -> None:
-    answer = client.get("/api/discover", params={"protocols": "no-such-protocol"})
+    answer = client.post("/api/discover", params={"protocols": "no-such-protocol"})
     assert answer.status_code == 200, answer.text
     assert answer.json()["protocols_scanned"] == []
 
@@ -153,3 +153,13 @@ def test_mcp_reads_an_instrument_from_the_project_it_is_given(tmp_path: Path) ->
 def test_a_missing_docs_page_is_a_plain_404() -> None:
     answer = mcp_tools.testerkit_tool(action="read", path="docs:nope", project=".")
     assert (answer["status"], answer["type"]) == (404, "about:blank")
+
+
+def test_a_get_cannot_scan_for_instruments(client: TestClient) -> None:
+    """A scan contacts the instruments, so it isn't a request that may be repeated (Y429)."""
+    assert client.get("/api/discover").status_code == 405
+
+
+def test_a_file_address_with_a_null_byte_is_refused(client: TestClient) -> None:
+    answer = client.get("/api/files/content", params={"uri": "file://2026-01-01/s/a\x00"})
+    assert answer.status_code == 422, answer.text

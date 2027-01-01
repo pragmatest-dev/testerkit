@@ -59,6 +59,8 @@ cd first_board
 | `bench` | also a station with its instruments, a part, a fixture and a sequence, as YAML files | you know these files and want examples to change |
 | `factory` | also profiles for production, validation and characterization | you are setting up a production test |
 
+In a folder that already has its own station, part, fixture or sequence files, `init` adds no second one of that kind, nor an example that needs the one it left out.
+
 This is the test:
 
 ```python

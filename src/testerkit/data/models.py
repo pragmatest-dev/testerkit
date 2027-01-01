@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import socket
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 from testerkit.config_errors import ConfigError
 from testerkit.models.test_config import Limit
@@ -30,6 +31,25 @@ def ensure_utc(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC)
+
+
+def as_time(value: datetime | str | None, name: str) -> datetime | None:
+    """The time *value* in UTC, also when it is given as text, such as ``"2026-12-24"``.
+
+    A time without an offset is UTC, as with a ``datetime``.
+
+    Raises:
+        ValueError: the text is not a date or a time.
+    """
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value)
+        except ValueError:
+            raise ValueError(
+                f"{name}={value!r} is not a date or a time; write it as "
+                '"2026-12-24" or "2026-12-24T13:30:00"'
+            ) from None
+    return None if value is None else ensure_utc(value)
 
 
 class Outcome(StrEnum):
@@ -250,8 +270,8 @@ def retry_aware_rollup(steps: Iterable[TestStep]) -> Outcome | None:
 
 
 class RefusesOldNames(BaseModel):
-    """For a class that code of your own can construct: a field's old name is an error that
-    gives the new one, where it would otherwise be ignored without a word."""
+    """A field's old name is an error that gives the new one: passed to the constructor, where it
+    would otherwise be ignored without a word, and read as an attribute."""
 
     renamed_fields: ClassVar[Mapping[str, str]] = {}
 
@@ -267,6 +287,15 @@ class RefusesOldNames(BaseModel):
                         fix=f"pass {new!r}",
                     )
         return data
+
+    # Not seen by a type checker, which would take it to mean that any attribute exists.
+    if not TYPE_CHECKING:
+
+        def __getattr__(self, name: str) -> Any:
+            new = type(self).renamed_fields.get(name)
+            if new:
+                raise AttributeError(f"{type(self).__name__} has no {name!r}; it is now {new!r}")
+            return super().__getattr__(name)
 
 
 def refuse_old_value_type(owner: str, value_type: str | None) -> None:
@@ -350,8 +379,8 @@ class Measurement(RefusesOldNames):
         return self.outcome
 
 
-class TestVector(BaseModel):
-    """A test vector execution with its input parameters and observations.
+class TestVector(RefusesOldNames):
+    """A test vector execution with its inputs and outputs.
 
     Represents a single execution of a test with specific input values.
     Parameters are stored once here, not duplicated on each measurement.
@@ -367,26 +396,35 @@ class TestVector(BaseModel):
                 └── Measurement[] (values captured in that vector)
 
     Data categories:
-        - params (saved as inputs): Configuration - commanded values, setpoints, settings
-        - observations (saved as outputs): Measured context, environmental readings, raw data
+        - inputs: Configuration - commanded values, setpoints, settings
+        - outputs: Measured context, environmental readings, raw data
         - measurements: The actual test results (always scalars)
     """
 
     __test__ = False  # Prevent pytest collection
+    renamed_fields = {
+        "params": "inputs",
+        "observations": "outputs",
+        "param_units": "input_units",
+        "param_source_methods": "input_source_methods",
+        "observation_units": "output_units",
+        "observation_pins": "output_pins",
+        "observation_source_methods": "output_source_methods",
+    }
 
     id: UUID = Field(default_factory=uuid4)
     test_step_id: UUID | None = None  # FK to parent TestStep
     index: int = 0  # 0-based index in the parameter expansion
-    params: dict[str, Any] = Field(default_factory=dict)  # Input parameter values (→ inputs)
-    observations: dict[str, Any] = Field(default_factory=dict)  # Observed context (→ outputs)
-    # Optional engineering unit per param / observation name → the IO entry's unit field.
-    param_units: dict[str, str] = Field(default_factory=dict)
-    observation_units: dict[str, str] = Field(default_factory=dict)
-    observation_pins: dict[str, str] = Field(default_factory=dict)
-    # How each param / observation was captured (``operator`` / ``auto_answer``); a name not
+    inputs: dict[str, Any] = Field(default_factory=dict)  # Input values
+    outputs: dict[str, Any] = Field(default_factory=dict)  # Output values
+    # Optional engineering unit per input / output name → the IO entry's unit field.
+    input_units: dict[str, str] = Field(default_factory=dict)
+    output_units: dict[str, str] = Field(default_factory=dict)
+    output_pins: dict[str, str] = Field(default_factory=dict)
+    # How each input / output was captured (``operator`` / ``auto_answer``); a name not
     # listed was written by code.
-    param_source_methods: dict[str, str] = Field(default_factory=dict)
-    observation_source_methods: dict[str, str] = Field(default_factory=dict)
+    input_source_methods: dict[str, str] = Field(default_factory=dict)
+    output_source_methods: dict[str, str] = Field(default_factory=dict)
     retry: int = 0  # Retry counter — 0 for the first execution, N for the Nth retry
     max_retries: int = 0  # Maximum retries allowed (0 = no retries, single execution)
     outcome: Outcome | None = None
@@ -505,13 +543,20 @@ class CollectedItem(BaseModel):
     skip_reason: str | None = None
 
 
-class UUT(BaseModel):
+class UUT(RefusesOldNames):
     """Device under test identification."""
 
-    serial: str
-    part_number: str | None = None
-    revision: str | None = None
-    lot_number: str | None = None
+    renamed_fields: ClassVar[Mapping[str, str]] = {
+        "serial": "uut_serial_number",
+        "part_number": "uut_part_number",
+        "revision": "uut_revision",
+        "lot_number": "uut_lot_number",
+    }
+
+    uut_serial_number: str
+    uut_part_number: str | None = None
+    uut_revision: str | None = None
+    uut_lot_number: str | None = None
 
 
 def station_label(
@@ -519,19 +564,24 @@ def station_label(
     name: str | None = None,
     definition: str | None = None,
     serial_number: str | None = None,
-    hostname: str | None = None,
 ) -> str:
     """What every list calls the station of a run, such as ``Power bench · BENCH-1`` (Y359).
 
-    The station's name, else the name of its file, else the hostname; then its serial number.
+    The station's name, else the name of its file; then its serial number. Empty without a
+    station file: the computer's name is the hostname, never the station (Y408).
     """
-    return " · ".join(part for part in (name or definition or hostname, serial_number) if part)
+    return " · ".join(part for part in (name or definition, serial_number) if part)
 
 
-class RunSummary(BaseModel):
+class RunSummary(RefusesOldNames):
     """Lightweight run header read from parquet index (no steps/measurements)."""
 
-    test_run_id: str
+    renamed_fields: ClassVar[Mapping[str, str]] = {
+        "test_run_id": "run_id",
+        "operator": "operator_id",
+    }
+
+    run_id: str
     session_id: str | None = None
     # Optional to tolerate the pre-RunStarted-correlation in-flight row
     # (see ``_row_helpers.py``'s placeholder branch); persisted/correlated
@@ -550,7 +600,7 @@ class RunSummary(BaseModel):
     fixture_definition: str | None = None
     test_phase: str | None = None
     run_rehearsal: bool | None = None
-    operator: str | None = None
+    operator_id: str | None = None
     outcome: str | None = None
     total_measurements: int = 0
     total_steps: int = 0
@@ -564,16 +614,16 @@ class RunSummary(BaseModel):
             name=self.station_name,
             definition=self.station_definition,
             serial_number=self.station_serial_number,
-            hostname=self.station_hostname,
         )
 
 
-class TestRun(BaseModel):
+class TestRun(RefusesOldNames):
     """A complete test run with steps and measurements."""
 
     __test__ = False  # Prevent pytest collection
+    renamed_fields: ClassVar[Mapping[str, str]] = {"id": "run_id", "profile": "profile_id"}
 
-    id: UUID = Field(default_factory=uuid4)
+    run_id: UUID = Field(default_factory=uuid4)
     session_id: UUID = Field(default_factory=uuid4)  # Cross-store join key; set by logger
     started_at: datetime = Field(default_factory=_utcnow)
     ended_at: datetime | None = None
@@ -598,13 +648,19 @@ class TestRun(BaseModel):
 
     # Station traceability — ``station_definition`` is None for bringup tier
     # runs (no station YAML on disk; tests use conftest-defined
-    # instrument fixtures). ``station_hostname`` always populates from
-    # ``socket.gethostname()`` so the run is traceable to a machine
-    # even without a station id.
+    # instrument fixtures). ``station_hostname`` is always this computer's
+    # name unless given, however the run is saved, so every run is
+    # traceable to a machine.
     station_definition: str | None = None
+
+    @field_validator("station_definition")
+    @classmethod
+    def _empty_definition_is_none(cls, value: str | None) -> str | None:
+        return value or None
+
     station_name: str | None = None
     station_location: str | None = None
-    station_hostname: str | None = None
+    station_hostname: str | None = Field(default_factory=socket.gethostname)
     # The station copy this run used (an asset record's serial, or the serial given for a
     # new copy) and the station's make and model.
     station_serial_number: str | None = None
@@ -624,9 +680,10 @@ class TestRun(BaseModel):
     # ``get_or_create_machine_id()``.
     machine_id: str | None = None
 
-    # SHA-256 of the run's config manifest (the config sections it used). ``None`` when no
+    # SHA-256 of the run's run_config.yaml (the configuration files it used). ``None`` when no
     # manifest was written; additive on the run row, like ``machine_id``.
     config_hash: str | None = None
+    run_config_uri: str | None = None
 
     # Fixture traceability: the definition, the copy's serial and the fixture's make and model.
     fixture_definition: str | None = None
@@ -638,7 +695,7 @@ class TestRun(BaseModel):
     test_phase: str | None = None
     run_rehearsal: bool | None = None
     sequence_id: str | None = None  # the sequence the run followed; None on a bare run
-    profile: str | None = None  # active --test-profile name, if any
+    profile_id: str | None = None  # active --test-profile name, if any
     # Resolved required_inputs at session start (serial_number, operator, etc.).
     # Each project declares the keys; the values come from CLI flags, env
     # vars, or operator prompts at the start of the run.

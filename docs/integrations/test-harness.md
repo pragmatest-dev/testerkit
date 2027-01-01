@@ -55,7 +55,7 @@ with connect("bench_01", mock=True) as station:
         psu.disable_output()
         run = save(scope)
 
-print(run.outcome, run.id)
+print(run.outcome, run.run_id)
 ```
 
 ```bash
@@ -82,9 +82,9 @@ To repeat a vector that didn't pass, add `"retry": {"max_retries": 1}` to `CONFI
 
 ## Measurements
 
-Your function returns the readings by name, as `rail` does. It can also `yield` pairs such as `"v_rail", 3.31`, or call `harness.measure("v_rail", 3.31)`.
+Your function returns the readings by name, as `rail` does. It can also `yield` pairs such as `"v_rail", 3.31`, or call `harness.verify("v_rail", 3.31)`.
 
-Each reading is judged by the limit of that name in `CONFIG`. A reading without one is `done`: saved, not judged. Don't use `verify` from `testerkit` here. It doesn't see the limits in `CONFIG`, and saves the reading unjudged with a warning.
+Each reading is judged by the limit of that name in `CONFIG`. A reading without one is `done`: saved, not judged. `harness.measure` records a reading without judging it. Don't use `verify` from `testerkit` here. It doesn't see the limits in `CONFIG`, and saves the reading unjudged with a warning. A list or an array without names is saved as one output, [not checked](../reference/python-harness.md#harnessrun_with_retry).
 
 ## Saved run
 

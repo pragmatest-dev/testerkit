@@ -57,7 +57,7 @@ You don't need these for normal use.
 | `TESTERKIT_CHANNELS_SYNC_PUSH` | off | on sends each [channel](../data/channels.md) sample to the background service before the program goes on. It is slower, and only for finding faults |
 | `TESTERKIT_RUN_ORPHAN_TIMEOUT_SECONDS` | `900` | seconds without activity after which an unfinished run is closed as `aborted`, if TesterKit can't check its process, such as a run from another computer |
 | `TESTERKIT_MEASUREMENTS_CELL_LIMIT` | `5000` | the most rows of statistics that one request for a measurement chart may return; a larger request is refused with advice how to narrow it |
-| `TESTERKIT_MEASUREMENTS_TREND_LIMIT` | `10` | the most sets of conditions in a chart by day |
+| `TESTERKIT_MEASUREMENTS_TREND_LIMIT` | `10` | the most input sets in a chart by day |
 | `TESTERKIT_MEASUREMENTS_BATCH_LIMIT` | `150` | the most chart requests in one call of the [HTTP API](http-api.md) |
 
 The three chart limits must be whole numbers of at least 1. `testerkit forward` also reads variables that start with `TESTERKIT_FORWARD_` and `TESTERKIT_LIVE_`; each is named beside its option in [Command line](cli.md).

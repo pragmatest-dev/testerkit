@@ -135,8 +135,7 @@ With a switch in the station the result names it. Without one it says that someo
 during the test; the station is still `compatible`. A supply channel serves one input. *Why (owner):* "To use
 a multimeter on two test points through automation you'd need a switch/mux", and "some tests might have an
 operator manually move a test probe". Counting a meter once made the usual bench look incomplete. The
-station shows that a switch exists; only the fixture shows what is wired to it. *Not built yet: #138, #162.
-Amended by Y397.*
+station shows that a switch exists; only the fixture shows what is wired to it. *Amended by Y397.*
 
 **Y397 – A channel that sources serves everything asked of its pin:** it supplies the voltage, delivers
 the current and reads both back, and an SMU channel measures there too. Pins of one `net` are one pin.
@@ -197,7 +196,7 @@ and instruments that accept one connection only. *Not built yet: #150.*
 own routes. Whoever talks to the switch protects it. *Why:* opening everything would cut another
 site's power.
 
-**Y322 – The call to an instrument closes the route, not the loop.** Before every call TesterKit checks that
+**Y322 – The call to an instrument closes the route, not the loop.** *Replaced by Y412 for 0.8.0.* Before every call TesterKit checks that
 the route of the call's connection is closed. If not, it first opens the routes it closed itself that share
 the instrument channel or a switch channel, then closes this one and waits for it to settle.
 `connection.instrument` uses its own connection. A bare instrument uses the connection the loop is at, else
@@ -224,3 +223,29 @@ the vector breaks right after the change.
 value again. *Why:* the skip can come before the setting was made, and the next vectors were then
 measured at the old temperature and saved with the new one. Setting once more than needed is harmless.
 *Completes Y228.*
+
+**Y412 – 0.8.0 has only explicit routes.** TesterKit closes a route only where the test says so. Using a
+routed connection's instrument, or saving a reading for it, while the route isn't closed is an error.
+*Why (owner):* the automatic switching was too complex for the speed 0.8.0 needs, and people are not
+inconvenienced by a little more explicitness. Replaces Y322 for 0.8.0; automatic switching is designed
+after 0.8.0 (#271).
+
+**Y425 – The driver base classes are internal.** Shipped templates name none of them. *Why:* they are not
+part of what users build on.
+
+**Y438 – Calls to a driver are not recorded.** Channels hold what a test or script puts there. *Why:*
+recording by method name guesses what a call means.
+
+**Y439 – A route is closed and opened, on every surface:** `routes.close`, `routes.open`, `open_all`,
+`closed_routes`. *Why:* "connect" also means the link to an instrument, and "activate" suggests driving
+a signal.
+
+**Y440 – A station has no `configure`.** *Why:* it sent nothing to the instrument.
+
+**Y443 – `instrument.connected` is saved only for an instrument that connected.** A run lists only those.
+Replaces the declared entry of Y42 and Y115. *Why:* the station file saved with the run says what the
+station has.
+
+**Y448 – TesterKit does nothing by itself about relays a killed run left closed when no test uses the
+switch.** A run that does use the switch opens them, as before. *Why (owner):* a good sequence has a setup
+step that puts the signals in a known state before testing starts.

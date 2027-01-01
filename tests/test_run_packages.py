@@ -29,7 +29,6 @@ from testerkit.data.backends import parquet
 from testerkit.data.files import catalog, catalog_manager
 from testerkit.environment import EnvironmentSnapshot
 from testerkit.execution.run_config import write_package_list
-from testerkit.models.run_config import RunConfigManifest
 from testerkit.reports import core as reports_core
 
 
@@ -79,9 +78,12 @@ def _saved_run(data: Path, monkeypatch: pytest.MonkeyPatch, run_id: UUID, sessio
         run_id=str(run_id),
         uut_serial_number="SN",
         station="bench",
+        station_hostname="lab-3",
         outcome="passed",
         test_phase=None,
         run_rehearsal=False,
+        mock_roles=[],
+        mock_note=lambda _: "",
         started_at=now,
         ended_at=now,
         total_measurements=0,
@@ -188,18 +190,12 @@ def test_a_run_writes_its_files_into_its_data_dir(
 ) -> None:
     """What ``pytest --data-dir`` gives the run is where its run files go."""
     data = tmp_path / "given"
-    given: list[Path] = []
-
-    def build_config(_config: object, _get: object, data_dir: Path) -> RunConfigManifest:
-        given.append(data_dir)
-        return RunConfigManifest()
-
     monkeypatch.setattr(
         plugin,
         "_build_run_metadata",
         lambda *_: {"uut_serial": "SN", "station_definition": None, "data_dir": str(data)},
     )
-    monkeypatch.setattr(plugin, "_build_run_config", build_config)
+    monkeypatch.setattr(plugin, "_build_run_config", lambda *_: {})
     monkeypatch.setattr(plugin, "phase_rules", lambda _: SimpleNamespace(committed=False))
     for name in ("record_required_inputs", "_emit_run_start_events", "set_current_run_scope"):
         monkeypatch.setattr(plugin, name, lambda *_: None)
@@ -213,6 +209,5 @@ def test_a_run_writes_its_files_into_its_data_dir(
 
     scope = plugin._open_run(session, lambda _: None)  # type: ignore[arg-type]
 
-    assert given == [data]
-    rows = catalog_manager.list_artifacts(data / "files", run_id=str(scope.test_run.id))
-    assert sorted(row["name"] for row in rows) == ["packages.json", "run_config.json"]
+    rows = catalog_manager.list_artifacts(data / "files", run_id=str(scope.test_run.run_id))
+    assert sorted(row["name"] for row in rows) == ["packages.json", "run_config.yaml"]

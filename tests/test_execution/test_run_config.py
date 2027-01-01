@@ -1,118 +1,64 @@
-"""Run config provenance: the manifest, section source kinds, the phase decision, config_hash.
+"""The run configuration a run saves (``run_config.yaml``) and its ``config_hash``.
 
-Git is real (a throwaway repo under ``tmp_path``, ``GIT_*`` stripped); nothing here spawns a
-daemon.
+Nothing here spawns a daemon. That the git state does not change the hash is in
+``test_recent_inputs.py``, which has a committed repository.
 """
 
 from __future__ import annotations
 
-import os
-import subprocess
+import shutil
 import uuid
 from pathlib import Path
-from unittest.mock import patch
 
+import pyarrow.parquet as pq
 import pytest
 
+from testerkit.analysis.runs_query import RunsQuery
+from testerkit.config_errors import ConfigError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.events import RunStarted
 from testerkit.data.schemas import ADDITIVE_RUN_COLUMNS, RUN_ROW_SCHEMA
-from testerkit.execution._git import file_source_kinds
+from testerkit.execution.run_config import config_files, inline_key, key_place, project_key
+from testerkit.execution.run_config import config_hash as hash_of
 from testerkit.execution.run_scope import RunScope
-from testerkit.models.run_config import (
-    ConfigSection,
-    PhaseDecision,
-    RunConfigManifest,
-)
+from testerkit.pytest_plugin import run_config as run_config_plugin
+from testerkit.store import kind_yaml_files, parse_file_map
+from tests.polling import wait_until
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI
 
 pytest_plugins = ["pytester"]
 
 
-def _git(cwd: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", "-c", "user.email=t@t", "-c", "user.name=t", *args],
-        cwd=cwd,
-        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
+class TestKeys:
+    def test_from_the_project_folder_else_the_full_path(self, tmp_path: Path) -> None:
+        project = tmp_path / "project"
+        inside = project / "stations" / "a.yaml"
+        outside = tmp_path / "elsewhere" / "a.yaml"
+        assert project_key(inside, project) == "stations/a.yaml"
+        assert project_key(outside, project, "station") == "stations/_outside/a.yaml"
 
+    def test_inline(self) -> None:
+        assert inline_key("sequence") == "sequences/_inline/inline.yaml"
+        assert inline_key("profile") == "profiles/_inline/inline.yaml"
 
-def _section(name: str = "bench_a", content_hash: str = "a" * 64) -> ConfigSection:
-    return ConfigSection(
-        kind="station", name=name, source="committed", path="stations/bench_a.yaml",
-        content_hash=content_hash,
-    )  # fmt: skip
+    def test_a_key_stays_in_the_rebuilt_folder(self, tmp_path: Path) -> None:
+        for key in ("/shared/a.yaml", "../a.yaml"):
+            with pytest.raises(ValueError):
+                key_place(key, tmp_path)
 
-
-class TestManifest:
-    def test_hash_is_stable_and_follows_the_content(self) -> None:
-        one = RunConfigManifest(sections=[_section()])
-        same = RunConfigManifest(sections=[_section()])
-        other = RunConfigManifest(sections=[_section(content_hash="b" * 64)])
-        assert one.config_hash() == same.config_hash()
-        assert one.config_hash() != other.config_hash()
-        assert len(one.config_hash()) == 64
-
-    def test_derived_from_run_id_is_null_until_a_run_is_derived(self) -> None:
-        assert RunConfigManifest().derived_from_run_id is None
-
-    def test_source_kinds(self) -> None:
-        kinds = {"committed", "modified", "inline", "unknown"}
-        for kind in kinds:
-            ConfigSection.model_validate(
-                {"kind": "station", "name": "x", "source": kind, "content_hash": "a" * 64}
-            )
-        with pytest.raises(ValueError):
-            ConfigSection.model_validate(
-                {"kind": "station", "name": "x", "source": "bogus", "content_hash": "a" * 64}
-            )
-
-
-class TestSourceKinds:
-    @pytest.fixture(autouse=True)
-    def _no_git_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # Under pre-commit GIT_DIR / GIT_INDEX_FILE point at the repo being committed.
-        for name in [k for k in os.environ if k.startswith("GIT_")]:
-            monkeypatch.delenv(name)
-
-    def test_unknown_when_not_a_repo(self, tmp_path: Path) -> None:
-        f = tmp_path / "p.yaml"
-        f.write_text("id: p\n")
-        with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(tmp_path.parent)}):
-            assert file_source_kinds([f]) == {f: "unknown"}
-
-
-class TestSectionStore:
-    def test_content_lands_under_its_hash_and_is_written_once(self, tmp_path: Path) -> None:
-        from testerkit.execution.run_config import content_hash, section_path, store_section
-
-        content = PhaseDecision(requested="production", phase="development", reasons=["x"])
-        digest = store_section(content, tmp_path)
-        path = tmp_path / "files" / "_sections" / digest[:2] / f"{digest}.json"
-        assert digest == content_hash(content)
-        assert section_path(digest, tmp_path) == path
-        assert PhaseDecision.model_validate_json(path.read_text()) == content
-        path.write_text(path.read_text())  # unchanged bytes, new mtime
-        mtime = path.stat().st_mtime_ns
-        assert store_section(content, tmp_path) == digest
-        assert path.stat().st_mtime_ns == mtime  # not rewritten
-        assert [p.name for p in path.parent.iterdir()] == [path.name]  # no temp left
-
-    def test_different_content_has_a_different_file(self, tmp_path: Path) -> None:
-        from testerkit.execution.run_config import store_section
-
-        one = store_section(PhaseDecision(phase="a"), tmp_path)
-        two = store_section(PhaseDecision(phase="b"), tmp_path)
-        assert one != two
+    @pytest.mark.parametrize("name", ["_inline", "_outside"])
+    def test_the_folder_is_reserved(self, tmp_path: Path, name: str) -> None:
+        folder = tmp_path / "sequences" / name
+        folder.mkdir(parents=True)
+        (folder / "inline.yaml").write_text("steps: []\n")
+        with pytest.raises(ValueError, match="reserved"):
+            list(kind_yaml_files(tmp_path / "sequences"))
 
 
 class TestConfigHashColumn:
     def test_additive_nullable_run_column(self) -> None:
-        assert "config_hash" in ADDITIVE_RUN_COLUMNS
+        assert {"config_hash", "run_config_uri"} <= set(ADDITIVE_RUN_COLUMNS)
         field = RUN_ROW_SCHEMA.field("config_hash")
         assert field.nullable
 
@@ -124,81 +70,79 @@ class TestConfigHashColumn:
         assert RunStarted.model_fields["config_hash"].default is None
 
 
-@pytest.mark.parametrize(
-    ("args", "listed"),
-    [
-        (["--mock-instruments"], ["--mock-instruments"]),
-        (["--no-mock-instruments"], ["--no-mock-instruments"]),
-        ([], []),
-    ],
-)
-def test_the_overrides_name_the_mock_option_that_was_given(
-    pytester: pytest.Pytester, args: list[str], listed: list[str]
-) -> None:
-    from testerkit.pytest_plugin.run_config import overrides_given
-
-    given = overrides_given(pytester.parseconfig(*args))
-    assert [(o.name, o.value) for o in given] == [(name, "true") for name in listed]
-
-
-class TestRunWritesItsManifest:
-    def test_a_run_stamps_config_hash_and_writes_the_manifest_file(
-        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import json
-        import uuid
-
-        from testerkit.analysis.runs_query import RunsQuery
-        from testerkit.data.data_dir import resolve_data_dir
-        from tests.polling import wait_until
-        from tests.test_execution.inner_run import run_pytest
-        from tests.test_execution.test_sequence_run import INI
-
-        project = pytester.path
-        (project / "stations").mkdir()
-        (project / "pytest.ini").write_text(INI)
-        (project / "testerkit.yaml").write_text("name: demo\nphases:\n  production:\n")
-        (project / "stations" / "bench_a.yaml").write_text("name: Bench A\n")
-        (project / "conftest.py").write_text(
-            "import testerkit.execution._git as git\ngit.commit_problems = lambda *a, **k: []\n"
-        )
-        (project / "test_x.py").write_text("def test_ok(context):\n    pass\n")
-        run_id = str(uuid.uuid4())
-        monkeypatch.setenv("_TESTERKIT_RUN_ID", run_id)
-        monkeypatch.setenv("_TESTERKIT_SESSION_ID", run_id)
-        monkeypatch.delenv("TESTERKIT_USE_AUTO_ANSWERS", raising=False)
+def saved_run(
+    pytester: pytest.Pytester, *args: str, run_id: str | None = None
+) -> tuple[str, dict[str, str], str]:
+    """One inner run: its ``run_config.yaml`` text, its files, and the run row's hash."""
+    run_id = run_id or str(uuid.uuid4())
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("_TESTERKIT_RUN_ID", run_id)
+        env.setenv("_TESTERKIT_SESSION_ID", run_id)
         proc = run_pytest(
-            pytester,
-            "--test-phase=production",
-            f"--uut-serial-number=SN-{uuid.uuid4().hex[:10]}",
-            "-p",
-            "no:cacheprovider",
-        )
-        assert proc.ret == 0, proc.stdout.str()
+            pytester, f"--uut-serial-number=SN-{uuid.uuid4().hex[:10]}", "-p",
+            "no:cacheprovider", *args,
+        )  # fmt: skip
+    assert proc.ret == 0, proc.stdout.str()
+    (file,) = (resolve_data_dir() / "files").glob(f"*/{run_id}/run_config*.yaml")
+    text = file.read_bytes().decode("utf-8")
+    row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")
+    assert row.config_hash is not None
+    return text, parse_file_map(text), row.config_hash
 
-        files = list((resolve_data_dir() / "files").glob(f"*/{run_id}/run_config*.json"))
-        manifest_files = [f for f in files if not f.name.endswith(".meta.json")]
-        assert len(manifest_files) == 1
-        manifest = RunConfigManifest.model_validate(json.loads(manifest_files[0].read_text()))
-        assert manifest.phase is not None
-        assert (manifest.phase.requested, manifest.phase.phase) == ("production", "production")
-        assert any(s.kind == "station" and s.name == "bench_a" for s in manifest.sections)
-        assert any(o.name == "--test-phase" and o.value == "production" for o in manifest.overrides)
 
-        for section in manifest.sections:
-            stored = resolve_data_dir() / "files" / "_sections" / section.content_hash[:2]
-            assert (stored / f"{section.content_hash}.json").is_file()
+def _assert_every_row_links(run_id: str, field: str, text: str) -> None:
+    """Each row of the run file holds the address of the file with *text*."""
+    wait_until(
+        lambda: getattr(RunsQuery().get(run_id), "file_path", None),
+        timeout=60,
+        what="the run file",
+    )
+    row = RunsQuery().get(run_id)
+    assert row is not None and row.file_path
+    uri = getattr(row, field)
+    rows = pq.read_table(row.file_path, columns=["record_type", field]).to_pylist()
+    assert {r[field] for r in rows} == {uri}
+    assert {"run", "step", "vector"} <= {r["record_type"] for r in rows}
+    assert (resolve_data_dir() / "files" / uri.removeprefix("file://")).read_text() == text
 
-        row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")
-        assert row.config_hash == manifest.config_hash()
+
+def _project(pytester: pytest.Pytester) -> Path:
+    project = pytester.path
+    (project / "stations").mkdir()
+    (project / "pytest.ini").write_text(INI)
+    (project / "testerkit.yaml").write_text("name: demo\n")
+    (project / "stations" / "bench_a.yaml").write_text("# by the door\nname: Bench A\n")
+    (project / "test_x.py").write_text("def test_ok(context):\n    pass\n")
+    return project
+
+
+def test_a_run_saves_the_files_it_used_as_written(pytester: pytest.Pytester) -> None:
+    project = _project(pytester)
+    (project / "stations" / "unused.yaml").write_text("name: Unused\n")
+    sections = resolve_data_dir() / "files" / "_sections"
+    before = set(sections.rglob("*.json"))
+    # A sweep, so that the run file has vector rows too.
+    (project / "test_x.py").write_text(
+        "import pytest\n\n\n@pytest.mark.parametrize('v', [1, 2])\n"
+        "def test_ok(context, v):\n    pass\n"
+    )
+    run_id = str(uuid.uuid4())
+    text, files, config_hash = saved_run(pytester, "--station-definition=bench_a", run_id=run_id)
+    _assert_every_row_links(run_id, "run_config_uri", text)
+    assert files == {
+        "testerkit.yaml": "name: demo\n",
+        "stations/bench_a.yaml": "# by the door\nname: Bench A\n",
+    }
+    assert config_hash == hash_of(files)
+    assert set(sections.rglob("*.json")) == before
 
 
 @pytest.mark.parametrize("given_as", ["path", "id"])
-def test_a_definition_given_by_path_has_its_section(
+def test_a_definition_given_by_path_is_saved(
     pytester: pytest.Pytester, tmp_path_factory: pytest.TempPathFactory, given_as: str
 ) -> None:
-    """The station and fixture sections name the files the run used: given by path, also one
-    outside ``stations/`` with its base, or outside the project (#409)."""
+    """The saved files are the ones the run used: given by path, also one outside
+    ``stations/`` with its base, or outside the project (#409)."""
     project = pytester.path
     outside = tmp_path_factory.mktemp("elsewhere")
     for folder in ("stations", "config"):
@@ -207,7 +151,7 @@ def test_a_definition_given_by_path_has_its_section(
     (project / "testerkit.yaml").write_text("name: demo\n")
     (project / "stations" / "bench_a.yaml").write_text("name: Bench A\n")
     (project / "config" / "bench_base.yaml").write_text("name: Base\n")
-    # One id in two places: the section names the file that was given.
+    # One id in two places: the file that was given is saved.
     (project / "config" / "bench_a.yaml").write_text("base: bench_base\nname: Bench A\n")
     (outside / "rig.yaml").write_text("name: Rig\n")
     (project / "test_x.py").write_text("def test_ok(context):\n    pass\n")
@@ -216,25 +160,76 @@ def test_a_definition_given_by_path_has_its_section(
         if given_as == "path"
         else ["--station-definition=bench_a"]
     )
-    run_id = str(uuid.uuid4())
-    with pytest.MonkeyPatch.context() as env:
-        env.setenv("_TESTERKIT_RUN_ID", run_id)
-        env.setenv("_TESTERKIT_SESSION_ID", run_id)
-        proc = run_pytest(pytester, *args, "-p", "no:cacheprovider")
-    assert proc.ret == 0, proc.stdout.str()
-
-    (file,) = [
-        f
-        for f in (resolve_data_dir() / "files").glob(f"*/{run_id}/run_config*.json")
-        if not f.name.endswith(".meta.json")
-    ]
-    sections = {
-        s.kind: (s.name, s.path, s.source)
-        for s in RunConfigManifest.model_validate_json(file.read_text()).sections
-    }
+    _, files, _ = saved_run(pytester, *args)
     if given_as == "id":
-        assert sections["station"][:2] == ("bench_a", "stations/bench_a.yaml")
+        assert set(files) == {"testerkit.yaml", "stations/bench_a.yaml"}
         return
-    # Relative to the project folder, or the full path of a file outside it.
-    assert sections["station"] == ("bench_a", "config/bench_a.yaml", "unknown")
-    assert sections["fixture"][:2] == ("rig", (outside / "rig.yaml").resolve().as_posix())
+    assert set(files) == {
+        "testerkit.yaml",
+        "config/bench_a.yaml",
+        "config/bench_base.yaml",
+        "fixtures/_outside/rig.yaml",
+    }
+
+
+def test_two_outside_files_of_one_name_stop_the_launch(
+    pytester: pytest.Pytester,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(pytester)
+    one, other = (tmp_path_factory.mktemp(name) / "main.yaml" for name in ("one", "other"))
+    for file in (one, other):
+        file.write_text("steps:\n  - name: ok\n    test: test_x.py::test_ok\n")
+    (project / "sequences").mkdir()
+    shutil.copy(one, project / "sequences" / "main.yaml")
+    (project / "test_x.py").write_text(
+        "def test_ok(context):\n    pass\n\n\ndef test_too(context):\n    pass\n"
+    )
+    # No launch can name two such files today, so the sequence's files are given here.
+    monkeypatch.setattr(run_config_plugin, "sequence_files", lambda *_: [one, other])
+    session_id = str(uuid.uuid4())
+    monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
+
+    proc = run_pytest(pytester, "--uut-serial-number=SN-CLASH", "--sequence=main")
+
+    # One usage error before any test, not a setup error on each.
+    assert proc.ret == pytest.ExitCode.USAGE_ERROR
+    said = proc.stdout.str() + proc.stderr.str()
+    assert said.count("both be saved as") == 1
+    assert str(one) in said and str(other) in said and "sequences/_outside/main.yaml" in said
+    assert not list((resolve_data_dir() / "files").glob(f"*/{session_id}/run_config*"))
+
+
+def test_the_sequences_a_sequence_calls_are_saved(pytester: pytest.Pytester) -> None:
+    project = _project(pytester)
+    (project / "sequences").mkdir()
+    (project / "sequences" / "main.yaml").write_text(
+        "steps:\n  - name: power\n    sequence: rail\n"
+    )
+    (project / "sequences" / "rail.yaml").write_text(
+        "steps:\n  - name: ok\n    test: test_x.py::test_ok\n"
+    )
+    _, files, _ = saved_run(pytester, "--sequence=main")
+    assert {k for k in files if k.startswith("sequences/")} == {
+        "sequences/main.yaml",
+        "sequences/rail.yaml",
+    }
+
+
+def test_a_file_that_is_not_utf8_is_named(tmp_path: Path) -> None:
+    file = tmp_path / "bench.yaml"
+    file.write_bytes("name: Pr\u00fcfplatz\n".encode("latin-1"))
+    with pytest.raises(ConfigError, match="not UTF-8") as refused:
+        config_files([file], tmp_path)
+    assert "bench.yaml" in str(refused.value)
+
+
+def test_the_hash_is_over_paths_and_texts_in_a_fixed_form() -> None:
+    files = {"testerkit.yaml": "name: demo\n", "stations/a.yaml": "name: a\n"}
+    assert hash_of(files) == ("8b7efa0474b7568763671066c2ff54145133e59c0a45c04c94642b3c5011a56f")
+    assert hash_of(dict(reversed(files.items()))) == hash_of(files)
+    crlf = {path: text.replace("\n", "\r\n") for path, text in files.items()}
+    assert hash_of(crlf) == hash_of(files)
+    assert hash_of({"a": "x\r"}) != hash_of({"a": "x\n"})
+    assert hash_of({"a": "bc"}) != hash_of({"ab": "c"})

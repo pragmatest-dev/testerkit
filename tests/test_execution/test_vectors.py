@@ -26,7 +26,8 @@ class TestVector:
         """First vector should report all keys as changed."""
         v = Vector(voltage=3.3, _index=0)
         assert v.changed("voltage") is True
-        assert v.changed("nonexistent") is True
+        with pytest.warns(UserWarning, match='"nonexistent" is not an input of this test'):
+            assert v.changed("nonexistent") is False
 
     def test_changed_with_prev(self):
         """Check change detection against previous vector."""

@@ -1,13 +1,13 @@
 """Tests for observation pinning (#4 / #39).
 
 Verifies that uut_pin flows from _auto_traceability → Observation event →
-vector.observation_pins → at-rest outputs IO entry uut_pin → outputs.uut_pin.
+vector.output_pins → at-rest outputs IO entry uut_pin → outputs.uut_pin.
 
 Test plan:
   (a) observe() inside an active connection lands uut_pin on the Observation event
-      and mirrors onto vector.observation_pins.
+      and mirrors onto vector.output_pins.
   (b) observe() with no active connection yields uut_pin=None on the event and empty
-      observation_pins on the vector.
+      output_pins on the vector.
   (c) encode_io_structs with pins passes uut_pin into the IO struct; without pins
       uut_pin is None.
   (d) At-rest parquet written with pinned outputs lands uut_pin in the
@@ -59,13 +59,13 @@ class _FakeEventLog:
 
 @dataclass
 class _FakeTestRun:
-    id: UUID
+    run_id: UUID
 
 
 class _FakeRunScope:
     def __init__(self, event_log: _FakeEventLog, run_id: UUID) -> None:
         self.event_log = event_log
-        self.test_run = _FakeTestRun(id=run_id)
+        self.test_run = _FakeTestRun(run_id=run_id)
         self._current_step_index = 0
 
     def announce_vector(self, vector: object) -> None:
@@ -120,7 +120,7 @@ def test_pin_on_event_and_vector_with_connection(
     events = _observation_events(_event_log)
     assert len(events) == 1
     assert events[0].uut_pin == "VOUT"
-    assert vec.observation_pins.get("vout") == "VOUT"
+    assert vec.output_pins.get("vout") == "VOUT"
 
 
 def test_multiple_pins_all_stamped(_ctx_with_logger: Context, _event_log: _FakeEventLog) -> None:
@@ -135,7 +135,7 @@ def test_multiple_pins_all_stamped(_ctx_with_logger: Context, _event_log: _FakeE
         reset_active_connection(t_conn)
         reset_current_vector(t_vec)
 
-    assert vec.observation_pins == {"vin": "VIN", "vin_ripple": "VIN"}
+    assert vec.output_pins == {"vin": "VIN", "vin_ripple": "VIN"}
     events = _observation_events(_event_log)
     assert all(e.uut_pin == "VIN" for e in events)
 
@@ -158,7 +158,7 @@ def test_no_connection_uut_pin_is_none(
     events = _observation_events(_event_log)
     assert len(events) == 1
     assert events[0].uut_pin is None
-    assert vec.observation_pins == {}
+    assert vec.output_pins == {}
 
 
 # ---------------------------------------------------------------------------

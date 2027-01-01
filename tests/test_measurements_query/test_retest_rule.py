@@ -11,9 +11,10 @@ from .test_yield_rule import _ingest, _Run
 
 def _retest(part: str, **filters) -> list[tuple[str, str, int, int, float | None]]:
     with MeasurementsQuery() as q:
-        rows = q.retest(part=part, phase="all", **filters)
+        rows = q.retest(uut_part_number=part, test_phase="all", **filters)
     return [
-        (r.station, str(r.period), r.total_serials, r.retested_count, r.avg_retries) for r in rows
+        (r.station_hostname, str(r.period), r.total_serials, r.retested_count, r.avg_retries)
+        for r in rows
     ]
 
 
@@ -28,8 +29,8 @@ def test_a_retest_on_another_day_and_station_counts_where_the_unit_was_first_tes
 
     assert _retest(part) == [("rt-a", "2026-03-02", 2, 1, 0.5)]
     # A filter chooses units by their first attempt; it never makes a retest into one.
-    assert _retest(part, station="rt-a") == [("rt-a", "2026-03-02", 2, 1, 0.5)]
-    assert _retest(part, station="rt-b") == []
+    assert _retest(part, station_hostname="rt-a") == [("rt-a", "2026-03-02", 2, 1, 0.5)]
+    assert _retest(part, station_hostname="rt-b") == []
     assert _retest(part, since="2026-03-03") == []
 
 
