@@ -901,7 +901,7 @@ class Project {
 
   openRun(run) {
     const title = [run.uut_serial_number || 'Run', run.sequence_id].filter(Boolean).join(' · ');
-    return this.openPage(title, (run.ended_at ? 'results/' : 'live/') + run.run_id);
+    return this.openPage(title, 'results/' + run.run_id);
   }
 
   /** One of TesterKit's own pages, in a tab of its own. A click never splits the editor: that halves the width of both. */
@@ -921,8 +921,8 @@ class Project {
       const outside = await vscode.env.asExternalUri(vscode.Uri.parse(`http://127.0.0.1:${port}/`));
       const url = outside.toString(true).replace(/\/?$/, '/') + where;
       log('page: ' + url);
-      // For a tab that is open already this is the same text and does nothing, unless the server is a new one.
-      panel.webview.html = `<!DOCTYPE html><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${outside.scheme}://${outside.authority}; style-src 'unsafe-inline'"></head><body style="padding:0;margin:0;height:100vh;overflow:hidden"><iframe src="${url.replace(/"/g, '&quot;')}" style="border:0;width:100%;height:100%"></iframe></body></html>`;
+      // The time makes the text new: VS Code ignores the same text, and the user can have gone to another page in the tab.
+      panel.webview.html = `<!DOCTYPE html><!-- ${Date.now()} --><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${outside.scheme}://${outside.authority}; style-src 'unsafe-inline'"></head><body style="padding:0;margin:0;height:100vh;overflow:hidden"><iframe src="${url.replace(/"/g, '&quot;')}" style="border:0;width:100%;height:100%"></iframe></body></html>`;
     } catch (e) {
       panel.dispose();
       vscode.window.showErrorMessage('The page did not open: ' + e.message);

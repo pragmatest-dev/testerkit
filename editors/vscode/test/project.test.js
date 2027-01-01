@@ -404,7 +404,10 @@ test('a page opens as a tab where the user is, never in a split, and only once',
   await project.openPage('Results', 'results');
   assert.deepEqual(tabs(), [['Results', -1, 1]]);
   await project.openPage('SN-1', 'results/1');
+  const before = state.panels[0].webview.html;
+  await new Promise((resolve) => setTimeout(resolve, 2));
   await project.openPage('Results', 'results');
+  assert.notEqual(state.panels[0].webview.html, before, 'it loads its page again: the user can have left it in the tab');
   assert.deepEqual(tabs(), [['Results', -1, 2], ['SN-1', -1, 1]], 'the open tab comes to the front');
   state.panels[0].dispose();
   await project.openPage('Results', 'results');
