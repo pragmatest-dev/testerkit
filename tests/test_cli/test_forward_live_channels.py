@@ -34,19 +34,19 @@ from testerkit.data.live_channels import (
     LiveChannelDescriptor,
     LiveChannelsPush,
     LiveChannelsResponse,
-    StreamId,
     descriptor_from_registry,
 )
 
 T0 = datetime(2026, 10, 3, 12, 0, tzinfo=UTC)
 # The registry rows below are wired through an instrument role "dmm": the stream's tag.
 _WIRING = wiring_tag("dmm", None, None) or ""
-_KEY: StreamId = ("ch0", "s1", _WIRING)
+_KEY: tuple[str, str, str] = ("ch0", "s1", _WIRING)
 CHANNEL_FIELDS = {
     "channel_id",
     "session_id",
     "wiring",
     "site_index",
+    "writer_key",
     "value_type",
     "unit",
     "hostname",
@@ -61,6 +61,7 @@ CHUNK_FIELDS = {
     "session_id",
     "wiring",
     "site_index",
+    "writer_key",
     "lo",
     "hi",
     "sample_offset",
@@ -138,6 +139,7 @@ def _batch(
     value: Any = None,
     wiring: str = _WIRING,
     site_index: int | None = None,
+    writer_key: str = "",
 ) -> pa.RecordBatch:
     samples = [
         ChannelSample(
@@ -150,6 +152,7 @@ def _batch(
             sample_interval_seconds=0.001 if i % 3 else None,
             session_id=session,
             sample_offset=i,
+            writer_key=writer_key,
         )
         for i in offsets
     ]
@@ -208,9 +211,7 @@ def test_a_chunk_is_the_batch_columns_exactly() -> None:
     assert chunk.channel_id == "ch0" and chunk.session_id == "s1"
 
     body = json.loads(push.body())
-    assert (
-        set(body) == {"v", "channels", "chunks", "gaps"} and body["v"] == 3
-    )  # 3: site_index and the renamed columns
+    assert set(body) == {"v", "channels", "chunks", "gaps"} and body["v"] == 4  # 4: writer_key
     assert set(body["chunks"][0]) == CHUNK_FIELDS
     assert set(body["channels"][0]) == CHANNEL_FIELDS
     assert body["chunks"][0]["value"] == local["value"]  # the local JSON text, untouched
@@ -224,6 +225,7 @@ def test_the_descriptor_carries_the_registry_columns_and_the_channel_attributes(
         "session_id": "s1",
         "wiring": _WIRING,
         "site_index": None,
+        "writer_key": "",
         "value_type": "float",
         "unit": None,
         "hostname": "bench-1",
@@ -234,6 +236,27 @@ def test_the_descriptor_carries_the_registry_columns_and_the_channel_attributes(
         "attributes": {"calibrated": True},
     }
     assert descriptor_from_registry(_registry_row()).attributes is None
+
+
+def test_two_writers_of_one_stream_are_two_chunks_and_no_false_gap() -> None:
+    outbox = ChannelsOutbox()
+    for writer in ("w1", "w2"):
+        assert outbox.add_batch(_batch(range(5), writer_key=writer), {_KEY: _descriptor()}) == set()
+    outbox.add_batch(_batch(range(9, 11), writer_key="w2"), {_KEY: _descriptor()})
+    ((push, _),) = outbox.pushes()
+
+    assert [d.writer_key for d in push.channels] == ["w1", "w2"]
+    assert [(c.writer_key, c.lo, c.hi) for c in push.chunks] == [
+        ("w1", 0, 4),
+        ("w2", 0, 4),
+        ("w2", 9, 10),
+    ]
+    assert [(g.writer_key, g.lo, g.hi) for g in push.gaps] == [("w2", 5, 8)]
+
+    outbox.clear()
+    outbox.add_batch(_batch(range(5, 6), writer_key="w1"), {_KEY: _descriptor()})
+    ((push, _),) = outbox.pushes()
+    assert [(g.writer_key, g.lo, g.hi) for g in push.gaps] == [("w1", 0, 4)]
 
 
 def test_wire_models_forbid_extra_fields_and_malformed_chunks() -> None:

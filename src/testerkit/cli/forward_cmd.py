@@ -105,7 +105,6 @@ from testerkit.data.live_channels import (
     LiveChannelDescriptor,
     LiveChannelsPush,
     LiveChannelsResponse,
-    StreamId,
     descriptor_from_registry,
 )
 from testerkit.data.live_channels import MAX_BODY_BYTES as LIVE_CHANNELS_MAX_BODY_BYTES
@@ -3588,7 +3587,7 @@ class ChannelsLivePusher:
             chunk_max_bytes=self._settings.chunk_max_bytes,
             max_buffer_bytes=self._settings.max_buffer_bytes,
         )
-        self._descriptors: dict[StreamId, LiveChannelDescriptor] = {}
+        self._descriptors: dict[tuple[str, str, str], LiveChannelDescriptor] = {}
         self._held: list[pa.RecordBatch] = []  # batches waiting on a registry row, in order
         self._held_bytes = 0
         self._held_overflowed = 0
