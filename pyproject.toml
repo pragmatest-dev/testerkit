@@ -228,7 +228,9 @@ target-version = "py311"
 extend-exclude = ["tests/fixtures/vscode_python"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP"]
+# TC004: a type imported only for the type checker, in an annotation that Python before 3.14
+# reads at import: the module doesn't load there.
+select = ["E", "F", "I", "UP", "TC004"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

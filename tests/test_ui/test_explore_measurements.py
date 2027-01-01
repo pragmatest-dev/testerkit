@@ -76,7 +76,7 @@ def _ingest(
     started: datetime,
     station: str,
     phase: str | None = "production",
-    bench: str | None = None,
+    bench: str | None = "STA-RM-1",
 ):
     runs_dir = resolve_data_dir() / "runs" / "test-explore-measurements"
     # a run may have no part or phase: the event models allow it, the helper just types them str

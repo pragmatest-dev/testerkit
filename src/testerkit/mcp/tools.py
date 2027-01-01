@@ -1710,7 +1710,7 @@ def _events_until(value: str) -> str:
 
 
 def _events_page(
-    store: EventStore,
+    store: "EventStore",
     kind: str,
     key: str,
     limit: int,
