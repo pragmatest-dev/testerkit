@@ -12,6 +12,10 @@ detail, or an export is `testerkit-data`; diagnosing a single failure is
 
 ## 1. Which metric
 
+With the `testerkit_*` tools, use `testerkit_metrics` with the action of the same name
+(`time_loss` for `time-loss`) and `testerkit_history`. Its `pareto` ranks measurements; to rank
+parts or steps, use the command. Without the tools, use the commands for all of it.
+
 | Question | Reach for |
 |---|---|
 | First-pass / final / total yield, runs per unit, RTY, DPMO, counts | `testerkit metrics yield` (`--sequence-id` for one sequence) |
