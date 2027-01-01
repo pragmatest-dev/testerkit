@@ -121,3 +121,15 @@ async def test_a_project_no_run_can_be_found_for_says_so(monkeypatch: pytest.Mon
         await user.should_see("This project has no name and no git remote address")
         await user.should_see("Set `name:` in testerkit.yaml.")
         await user.should_not_see("No versions yet.")
+
+
+async def test_an_observed_page_no_run_can_be_found_for_says_why(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(versions, "is_observed", lambda kind, name: False)
+    monkeypatch.setattr(versions, "get_project_name", lambda root: None)
+    monkeypatch.setattr(versions, "get_git_remote", lambda root: None)
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/stations/gone_bench")
+        await user.should_see("No runs can be shown.", retries=50)
+        await user.should_see("Set `name:` in testerkit.yaml.")
