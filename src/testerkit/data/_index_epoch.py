@@ -180,6 +180,15 @@ INDEX_ERRORS = (
 NOT_THE_FILE = (OSError, *INDEX_ERRORS)
 
 
+# A catch-up reads files in groups, one row insert and one ledger write each. A group is all
+# in memory, so it is cut when it holds this many files or this many rows (a file with more
+# rows is a group of its own). Measured on small channel segments, each held file takes about
+# 10 KB, and the time per file falls from 24 ms alone to 0.45 ms at 500, no further at 2,000.
+GROUP_FILES = 500
+# Also keeps a group's rows in one DuckDB row group, so they are numbered in file order.
+GROUP_ROWS = 50_000
+
+
 def folders_to_scan(
     store_dir: Path, watermark: str | None, *, today: date | None = None
 ) -> tuple[list[Path], bool]:
