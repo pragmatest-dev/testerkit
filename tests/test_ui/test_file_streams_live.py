@@ -212,3 +212,46 @@ async def test_the_session_filter_covers_the_live_rows(files_service: None) -> N
         assert _rows(user, name) == [("● live", f"{name}-mine")]
     for sink in sinks:
         sink.close()
+
+
+async def test_a_stream_closed_after_its_session_ended_becomes_done(files_service: None) -> None:
+    sid = uuid4()
+    sink = _stream(sid, f"late-{sid.hex[:8]}")
+    events = EventStore.get_shared(resolve_data_dir())
+
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/panel?session={sid}")
+        await user.should_see("still being written", retries=50)
+        events.emit(SessionEnded(session_id=sid))
+        events.flush()
+        await user.should_see("NOT CLOSED", retries=100)
+
+        sink.close()
+        events.flush()
+        await user.should_see("DONE", retries=100)
+        await user.should_not_see("NOT CLOSED")
+        await user.should_see(ui.link)
+
+
+async def test_the_files_page_keeps_one_read_while_the_streams_are_not_known(
+    files_service: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sid = uuid4()
+    name = f"one-{sid.hex[:8]}"
+    sink = _stream(sid, name)
+    read = services.list_with_streams
+    unknown_reads: list[None] = []
+
+    def unknown(files_dir: Path, query: services.ListingQuery) -> tuple[list, None]:
+        unknown_reads.append(None)
+        return read(files_dir, query)[0], None
+
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open(f"/files?session_id={sid}")
+        await _until(lambda: _rows(user, name) == [("● live", name)])
+        monkeypatch.setattr(services, "list_with_streams", unknown)
+        sink.close()  # saved, and the page is told
+        EventStore.get_shared(resolve_data_dir()).flush()
+        await _until(lambda: bool(unknown_reads))
+        await asyncio.sleep(0.6)
+        assert _rows(user, name) == [("● live", name)]

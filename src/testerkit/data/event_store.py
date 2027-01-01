@@ -666,10 +666,10 @@ class EventStore:
             conditions.append(f"run_id = '{_sql_escape(run_id)}'")
         ended = "coalesce(session_id IN (SELECT session_id FROM sealed_sessions), false)"
         if not (session_id or run_id):
-            file_id = "json_extract_string(json, '$.file_id')"
             conditions.append(
-                f"(NOT {ended} OR (event_type = 'file.started' AND {file_id} NOT IN "
-                f"(SELECT {file_id} FROM events WHERE event_type = 'file.ended')))"
+                f"(NOT {ended} OR (event_type = 'file.started' AND NOT EXISTS "
+                "(SELECT 1 FROM events AS closed WHERE closed.event_type = 'file.ended' "
+                "AND closed.file_id = events.file_id)))"
             )
         rows = self._flight_query(f"""
             SELECT {_PROJECTION}, {ended} AS session_ended
@@ -678,6 +678,17 @@ class EventStore:
             ORDER BY received_at ASC, event_number ASC
         """)
         return [{**_parse_event_row(row), "session_ended": row["session_ended"]} for row in rows]
+
+    def _ended_file_ids(self, file_ids: list[str]) -> set[str]:
+        """Which of ``file_ids`` have a ``file.ended``. A pure reader."""
+        found: set[str] = set()
+        for i in range(0, len(file_ids), 200):
+            ids = ", ".join(f"'{_sql_escape(f)}'" for f in file_ids[i : i + 200])
+            rows = self._flight_query(
+                f"SELECT file_id FROM events WHERE event_type = 'file.ended' AND file_id IN ({ids})"
+            )
+            found.update(row["file_id"] for row in rows)
+        return found
 
     def _latest_rows(
         self, projection: str, conditions: list[str], limit: int, *, newest: int | None = None

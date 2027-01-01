@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
+import pyarrow as pa
 import pytest
 
 from testerkit.data.data_dir import files_folder, resolve_data_dir
@@ -150,11 +151,12 @@ def test_a_writer_killed_after_saving_leaves_no_not_closed_row(files_dir: Path) 
         assert _unscoped(files_dir, sid) == []
 
 
-def _listing_hook(monkeypatch: pytest.MonkeyPatch, files_dir: Path) -> Callable[[str], Any]:
-    """The listing handler of a files service run in this process, which serves nothing."""
-    hooks: dict[str, Callable[[str], Any]] = {}
+def _hooks(monkeypatch: pytest.MonkeyPatch, files_dir: Path) -> dict[str, Callable[..., Any]]:
+    """The handlers of a files service run in this process, which serves nothing."""
+    hooks: dict[str, Callable[..., Any]] = {}
 
     def serve(**kwargs: Any) -> tuple[object, None, None]:
+        hooks["put"] = kwargs["put_hook"]
         kwargs["extra_setup"](
             SimpleNamespace(
                 register_put_hook=lambda *_: None,
@@ -171,7 +173,7 @@ def _listing_hook(monkeypatch: pytest.MonkeyPatch, files_dir: Path) -> Callable[
     monkeypatch.setattr(_catalog_daemon, "shutdown_flight_server_in_daemon", lambda *_: None)
     monkeypatch.setattr(_catalog_daemon, "build_until_done", lambda *_: None)
     _catalog_daemon.daemon_run(files_dir)
-    return hooks[LISTING_DB]
+    return hooks
 
 
 @pytest.mark.parametrize("says_built", [False, True])
@@ -195,7 +197,7 @@ def test_the_list_does_not_wait_for_the_events_index(
             raise OSError("cannot be read")
 
     monkeypatch.setattr(_catalog_daemon, "EventStore", Building)
-    hook = _listing_hook(monkeypatch, tmp_path)
+    hook = _hooks(monkeypatch, tmp_path)[LISTING_DB]
 
     started = time.monotonic()
     answers = [hook(ListingQuery().model_dump_json()) for _ in range(2)]
@@ -203,3 +205,45 @@ def test_the_list_does_not_wait_for_the_events_index(
     assert time.monotonic() - started < 5
     assert all(STREAMS_UNKNOWN in answer.schema.metadata for answer in answers)
     assert opened == [False]  # once, and without starting the events service
+
+
+def test_the_service_forgets_addresses_of_closed_streams_it_does_not_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    uri = "file://2026-01-01/s/capture.bin"
+    started = {
+        "event_type": "file.started",
+        "file_id": "f1",
+        "session_id": "s",
+        "occurred_at": "2026-01-01T00:00:00+00:00",
+        "session_ended": False,
+    }
+    listed: list[dict[str, Any]] = []  # a list asked for other sessions
+    ended: set[str] = set()
+
+    class Events:
+        def __init__(self, **_: Any) -> None:
+            pass
+
+        def index_built(self) -> bool:
+            return True
+
+        def _file_stream_events(self, **_: Any) -> list[dict[str, Any]]:
+            return listed
+
+        def _ended_file_ids(self, file_ids: list[str]) -> set[str]:
+            return ended & set(file_ids)
+
+    monkeypatch.setattr(_catalog_daemon, "EventStore", Events)
+    hooks = _hooks(monkeypatch, tmp_path)
+    row = dict.fromkeys(CATALOG_ARROW_SCHEMA.names) | {"uri": uri}
+    saved = pa.Table.from_pylist([row], schema=CATALOG_ARROW_SCHEMA)
+    hooks["put"](saved.replace_schema_metadata({"file_id": "f1"}))
+
+    ended.add("f1")
+    hooks[LISTING_DB](ListingQuery().model_dump_json())
+
+    # Asked again as if it had no ``file.ended``: only a forgotten address leaves it open.
+    listed.append(started)
+    [answer] = hooks[LISTING_DB](ListingQuery().model_dump_json()).to_pylist()
+    assert answer["state"] == "open"

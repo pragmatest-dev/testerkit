@@ -99,9 +99,12 @@ def daemon_run(files_dir: Path) -> None:
     events_lock = threading.Lock()
     event_stores: list[EventStore] = []  # the one this service reads with, once opened
 
-    def _stream_events(query: ListingQuery) -> list[dict] | None:
-        """The stream events asked for, or ``None`` when they cannot be known now. Never
-        starts the events service and never waits for its index."""
+    def _stream_events(
+        query: ListingQuery, mapped: list[str]
+    ) -> tuple[list[dict], set[str]] | None:
+        """The stream events asked for and which of the ``mapped`` file_ids have ended, or
+        ``None`` when that cannot be known now. Never starts the events service and never
+        waits for its index."""
         try:
             with events_lock:
                 if not event_stores:
@@ -109,24 +112,27 @@ def daemon_run(files_dir: Path) -> None:
             with using(SCREEN):
                 if not event_stores[0].index_built():
                     return None
-                return event_stores[0]._file_stream_events(
+                events = event_stores[0]._file_stream_events(
                     session_id=query.session_id, run_id=query.run_id
                 )
+                return events, event_stores[0]._ended_file_ids(mapped)
         except Exception as exc:  # noqa: BLE001 - the saved files are listed without them
             logger.debug("Files being written are not known now: %s", exc)
             return None
 
     def _listing_hook(payload: str) -> pa.Table:
         query = ListingQuery.model_validate_json(payload)
-        events = _stream_events(query)
+        with write_lock:
+            mapped = list(uri_by_file_id)
+        read = _stream_events(query, mapped)
+        events, ended = read if read is not None else (None, set())
         with write_lock:
             listing = listing_table(conn.cursor(), query, events, uri_by_file_id)
             # A stream with a ``file.ended`` carries its address itself. Without one the
             # address is kept, also past the session's end: a writer killed right after
             # saving its file leaves no other record of which file that was.
-            for event in events or []:
-                if event["event_type"] == "file.ended":
-                    uri_by_file_id.pop(event["file_id"], None)
+            for file_id in ended:
+                uri_by_file_id.pop(file_id, None)
         return listing
 
     def _register_frames(server: object) -> None:

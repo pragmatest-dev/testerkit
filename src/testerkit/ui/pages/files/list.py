@@ -252,24 +252,29 @@ def files_page(
     status: IndexStatus | None = None
     dir_exists = True
     loaded = False
+    streams_known = False  # the streams have been read at least once
     broken = False  # testerkit.yaml does not load
     retry_at = [0.0]  # when to read again; 0 while nothing is missing
     one_read = asyncio.Lock()  # so that an older read never replaces a newer one
 
     async def _load() -> None:
-        nonlocal all_entries, streams, failure, status, dir_exists, loaded
+        nonlocal all_entries, streams, failure, status, dir_exists, loaded, streams_known
         retry_at[0] = 0.0
         listing = await run.io_bound(_read_listing)
         if listing is None:  # the server is stopping
             return
         loaded = True
         failure, status, dir_exists = listing.failure, listing.status, listing.dir_exists
+        if listing.streams is None:
+            # Not known now: the rows of the last whole read stay, files and streams
+            # together, so that no stream shows both live and saved.
+            retry_at[0] = time.monotonic() + _RETRY_SECONDS
+            if streams_known:
+                return
+        else:
+            streams, streams_known = listing.streams, True
         if listing.entries is not None:
             all_entries = listing.entries
-        if listing.streams is None:  # not known now: the rows that are there stay
-            retry_at[0] = time.monotonic() + _RETRY_SECONDS
-        else:
-            streams = listing.streams
 
     with page_layout():
         page_header("Files")

@@ -36,6 +36,12 @@ _STATUS_OPEN_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-run-soft text-r
 _STATUS_DONE_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-pass-soft text-pass"
 _STATUS_CUT_CLS = "px-2 py-0.5 rounded text-xs font-semibold bg-warn-soft text-warn"
 
+_STATUS = {
+    "open": ("OPEN", _STATUS_OPEN_CLS),
+    "done": ("DONE", _STATUS_DONE_CLS),
+    "not closed": ("NOT CLOSED", _STATUS_CUT_CLS),
+}
+
 # How long until the list is asked for again after it could not be read.
 _RETRY_SECONDS = 2.0
 
@@ -66,8 +72,10 @@ def create_file_streams_panel(
     """
     # file_id → (the row, its site label, what the site filter reads)
     lines: dict[str, tuple[ui.row, ui.label | None, dict[str, str | None]]] = {}
-    # file_id → (status_label, size_label, link_container) of the rows still open
-    open_rows: dict[str, tuple[ui.label, ui.label, ui.row]] = {}
+    # file_id → (status_label, size_label, link_container)
+    cells: dict[str, tuple[ui.label, ui.label, ui.row]] = {}
+    # file_id → what its row shows now: a row not closed becomes done on a late close
+    shown: dict[str, tuple[str, str | None, int | None]] = {}
 
     container = ui.column().classes("w-full gap-2")
 
@@ -122,18 +130,28 @@ def create_file_streams_panel(
                     "w-20 text-xs text-muted gt-xs"
                 )
                 link_container = ui.row().classes("w-14 items-center")
-        open_rows[stream.file_id] = (status_lbl, size_lbl, link_container)
+        cells[stream.file_id] = (status_lbl, size_lbl, link_container)
+        shown[stream.file_id] = ("open", None, None)
         lines[stream.file_id] = (line, site_lbl, event)
         line.set_visibility(scope is None or scope.shows(event))
 
-    def _finish(stream: FileStream) -> None:
-        status_lbl, size_lbl, link_container = open_rows.pop(stream.file_id)
-        done = stream.state == "done"
-        status_lbl.set_text("DONE" if done else "NOT CLOSED")
-        status_lbl.classes(remove=_STATUS_OPEN_CLS)
-        status_lbl.classes(add=_STATUS_DONE_CLS if done else _STATUS_CUT_CLS)
-        size_lbl.set_text("" if stream.size_bytes is None else _format_size(stream.size_bytes))
-        if stream.uri:
+    def _update(stream: FileStream) -> None:
+        now = (stream.state, stream.uri, stream.size_bytes)
+        if shown[stream.file_id] == now:
+            return
+        shown[stream.file_id] = now
+        status_lbl, size_lbl, link_container = cells[stream.file_id]
+        text, cls = _STATUS[stream.state]
+        status_lbl.set_text(text)
+        status_lbl.classes(remove=" ".join(c for _, c in _STATUS.values()))
+        status_lbl.classes(add=cls)
+        if stream.state == "open":
+            size_lbl.set_text("still being written")
+        else:
+            size = stream.size_bytes
+            size_lbl.set_text("" if size is None else _format_size(size))
+        link_container.clear()
+        if stream.uri and stream.state == "done":
             with link_container:
                 # /api/files/content resolves file:// URIs via FileStore (the run
                 # may not be materialized yet, so /api/runs/{id}/ref isn't
@@ -159,12 +177,12 @@ def create_file_streams_panel(
         listed = {s.file_id for s in streams}
         for file_id in [f for f in lines if f not in listed]:
             lines.pop(file_id)[0].delete()
-            open_rows.pop(file_id, None)
+            cells.pop(file_id)
+            shown.pop(file_id)
         for stream in streams:
             if stream.file_id not in lines:
                 _add(stream)
-            if stream.state != "open" and stream.file_id in open_rows:
-                _finish(stream)
+            _update(stream)
 
     def _apply_site_filter() -> None:
         for line, site_lbl, event in lines.values():
