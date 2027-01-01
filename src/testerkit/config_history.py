@@ -29,6 +29,8 @@ from testerkit.analysis.runs_query import ConfigurationRuns, RunRow, RunsQuery
 from testerkit.config_errors import ConfigError
 from testerkit.config_versions import (
     KIND_FOLDERS,
+    MAX_BASES,
+    WITH_BASE,
     CommitInfo,
     CommitNotFound,
     CommitSnapshot,
@@ -36,6 +38,7 @@ from testerkit.config_versions import (
     RunConfigUnreadable,
     Setting,
     SettingChange,
+    commit_reader,
     commit_snapshot,
     definition_ids,
     link_target,
@@ -44,6 +47,7 @@ from testerkit.config_versions import (
     read_run_config,
     saved_project,
     saved_settings,
+    section_files,
     section_in_snapshot,
     section_model,
     section_text,
@@ -51,6 +55,7 @@ from testerkit.config_versions import (
     setting_changes,
     settings_fingerprint,
     shallow_cuts,
+    source_at,
     stated_text,
 )
 from testerkit.execution._git import (
@@ -60,12 +65,11 @@ from testerkit.execution._git import (
     repository_address,
 )
 from testerkit.execution.redaction import redact_section
+from testerkit.execution.run_config import OUTSIDE_FOLDER
 from testerkit.models.names_and_units import reset_project_root, set_project_root
-from testerkit.models.run_config import ConfigSection, SectionKind, sha256_hex
+from testerkit.models.run_config import ConfigSection, SectionKind, SectionSource, sha256_hex
 
-_WITH_BASE: tuple[SectionKind, ...] = ("station", "fixture", "part", "instrument")
 # How many ``base:`` files of a chain are followed.
-_MAX_BASES = 8
 # How many runs of one configuration are asked for its saved file, newest first.
 _TRIES = 3
 _EARLIEST = datetime.min.replace(tzinfo=UTC)
@@ -267,7 +271,7 @@ def _steps(renames: Sequence[_Rename], path: str) -> list[_Rename]:
     """The renames that led to *path*, newest first."""
     found: list[_Rename] = []
     current = path
-    for _ in range(_MAX_BASES):
+    for _ in range(MAX_BASES):
         step = next((r for r in renames if r.new == current), None)
         if step is None or step in found:
             break
@@ -349,7 +353,7 @@ def _states(
     chains = {c: [state] for c, state in zip(graph.order, own) if state}
     names: dict[str, str | None] = {}
     todo = list(chains)
-    for _ in range(_MAX_BASES):
+    for _ in range(MAX_BASES):
         unread = sorted({chains[c][-1][1] for c in todo} - names.keys())
         for oid, data in zip(unread, read_blobs(repository, unread)):
             names[oid] = _base_name(data, repository / "base.yaml")
@@ -492,34 +496,6 @@ class _Run(BaseModel):
         return (self.group.git_commit or "").removesuffix("-dirty")
 
 
-def _section_files(
-    kind: SectionKind, files: Mapping[str, str], section: ConfigSection
-) -> dict[str, str]:
-    """Of the saved *files*, the section's own and each one it builds on."""
-    found = {section.path: files[section.path]}
-    if kind not in _WITH_BASE:
-        return found
-    at = section.path
-    for _ in range(_MAX_BASES):
-        try:
-            base = store.parse_definition_text(files[at], Path(at)).get("base")
-        except ConfigError:
-            break
-        folder = PurePosixPath(at).parent
-        at = next(
-            (
-                key
-                for key in sorted(files, key=lambda k: PurePosixPath(k).parent != folder)
-                if base and PurePosixPath(key).stem == str(base) and key not in found
-            ),
-            "",
-        )
-        if not at:
-            break
-        found[at] = files[at]
-    return found
-
-
 def _saved_configs(
     groups: Sequence[ConfigurationRuns], data_dir: Path
 ) -> dict[str, dict[str, str] | None]:
@@ -656,7 +632,7 @@ def _git_history(
     resolved = {c: sha for c, sha in zip(short, found) if sha}
     graph = _graph(top, sorted({head, *resolved.values()}))
     lineage = _Lineage(graph, renames, path)
-    states = _states(top, graph, lineage, candidates if kind in _WITH_BASE else {}, links)
+    states = _states(top, graph, lineage, candidates if kind in WITH_BASE else {}, links)
     return _GitHistory(
         top=top,
         prefix=prefix,
@@ -692,7 +668,7 @@ def _unreadable(exc: Exception, path: str, root: Path) -> str:
 
 def _chain(kind: SectionKind, name: str, path: str, root: Path) -> list[Path]:
     """The files the definition on disk is built from."""
-    if kind in _WITH_BASE:
+    if kind in WITH_BASE:
         found = store.merged_definition_files(kind, name, project_root=root)
         if found.chain:
             return [Path(found.relative_to) / f.path for f in found.chain]
@@ -770,7 +746,8 @@ def load_history(kind: SectionKind, name: str, *, project_dir: Path, data_dir: P
         for section in sections_of(files, definition_ids(group)):
             if section.kind != kind or section.source == "inline":
                 continue
-            outside = history.git == "outside" and PurePosixPath(section.path).is_absolute()
+            parts = PurePosixPath(section.path).parts
+            outside = history.git == "outside" and OUTSIDE_FOLDER in parts
             gone = not now.exists and PurePosixPath(section.path).stem == name
             if (
                 kind == "project"
@@ -779,14 +756,19 @@ def load_history(kind: SectionKind, name: str, *, project_dir: Path, data_dir: P
                 or gone
                 or (outside and section.name == name)
             ):
-                own = _section_files(kind, files, section)
+                own = section_files(kind, files, section.path)
                 used.append(_Run(group=group, section=section, files=own))
 
     committed: dict[str, list[_Run]] = {}
     saved: dict[tuple[str, str], list[_Run]] = {}
+    sources: dict[tuple[str, str], SectionSource | None] = {}
     for run in used:
         sha = git.resolved.get(run.commit) if git else None
         if git and sha:
+            text = (sha, _digest(run.files))
+            if text not in sources:
+                sources[text] = source_at(run.files, commit_reader(git.top, sha, prefix))
+            run.section = run.section.model_copy(update={"source": sources[text]})
             expected = git.lineage.at(sha).removeprefix(prefix)
             if kind != "project" and run.section.path not in (expected, now.path):
                 continue

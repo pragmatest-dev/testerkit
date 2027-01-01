@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import pytest
 
-from testerkit import config_history, config_versions
+from testerkit import config_history
 from testerkit.analysis.runs_query import ConfigurationRuns, RunRow, RunsQuery
 from testerkit.config_history import (
     History,
@@ -465,10 +465,9 @@ def test_use_this_version_saves_nothing_and_loses_nothing(
 
 
 def test_settings_committed_later_belong_to_that_commit(
-    project: Path, data: Path, runs: list[ConfigurationRuns], monkeypatch: pytest.MonkeyPatch
+    project: Path, data: Path, runs: list[ConfigurationRuns]
 ) -> None:
     # The run tried the settings before the last commit had them.
-    monkeypatch.setattr(config_versions, "_source_of", lambda key: "modified")
     runs.append(_group(_run_solo(project, data, commit=2)))
     history = _load(project, data, "solo")
     assert _named(history) == [("Room 2", 1, True), ("First bench", 0, False)]

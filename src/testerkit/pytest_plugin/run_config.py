@@ -7,6 +7,7 @@ the instrument definitions the run's roles name, each with the files it builds o
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -17,6 +18,7 @@ from testerkit.execution._state import get_active_profile, get_active_profile_na
 from testerkit.execution.inline import inline_profile_path
 from testerkit.execution.run_config import config_files, file_text, inline_key
 from testerkit.execution.sequence import sequence_files
+from testerkit.models.run_config import SectionKind
 from testerkit.pytest_plugin.helpers import (
     PROJECT_FILE_KEY,
     select_fixture,
@@ -73,38 +75,43 @@ def build_run_config(
     part: Any | None,
     instrument_definitions: Iterable[str],
 ) -> dict[str, str]:
-    """The text of each configuration file this run used, by project path."""
-    files: list[Path] = []
+    """The text of each configuration file this run used, by project path.
+
+    Raises:
+        ConfigError: two files outside the project cannot be told apart once saved.
+    """
+    files: dict[SectionKind, list[Path]] = defaultdict(list)
+    project: list[Path] = []
     inline: dict[str, str] = {}
 
     project_file = config.stash.get(PROJECT_FILE_KEY, None)
     if project_file is not None:
-        files.append(project_file)
+        project.append(project_file)
 
     profile_name = get_active_profile_name()
     if profile_name and get_active_profile() is not None:
         if (launched := inline_profile_path()) is not None:
             inline[inline_key("profile")] = file_text(launched)
         else:
-            files += [
+            files["profile"] += [
                 f for f in kind_yaml_files(project_dir / "profiles") if f.stem == profile_name
             ][:1]
 
-    files += _definition(
+    files["station"] += _definition(
         "station",
         station_config,
         project_dir,
         _used_files(select_station(config), station_config, station_base_chain),
     )
-    files += _definition("part", part, project_dir)
-    files += _definition(
+    files["part"] += _definition("part", part, project_dir)
+    files["fixture"] += _definition(
         "fixture",
         fixture_config,
         project_dir,
         _used_files(select_fixture(config), fixture_config, fixture_base_chain),
     )
     for definition in sorted(set(instrument_definitions)):
-        files += chain_files("instrument", definition, project_dir)
+        files["instrument"] += chain_files("instrument", definition, project_dir)
 
     chosen = select_sequence(config)
     if chosen is not None:
@@ -112,6 +119,9 @@ def build_run_config(
         if why == "inline":
             inline[inline_key("sequence")] = file_text(sequence_file)
         else:
-            files += sequence_files(load_sequence(sequence_file), sequence_file)
+            files["sequence"] += sequence_files(load_sequence(sequence_file), sequence_file)
 
-    return {**config_files(files, project_dir), **inline}
+    saved = config_files(project, project_dir)
+    for kind, of_kind in files.items():
+        saved |= config_files(of_kind, project_dir, kind)
+    return {**saved, **inline}

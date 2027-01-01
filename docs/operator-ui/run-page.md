@@ -22,16 +22,25 @@ The top has the outcome, part number, serial number, station, hostname, project 
 
 ## Configuration tab
 
-The tab shows the [run configuration](../data/run-configuration.md) that a `pytest` run saved. It has one line for each definition the run used, then **Test code**.
+The tab shows the [run configuration](../data/run-configuration.md) that a `pytest` run saved. It has one line for each definition the run used, the changed ones first, then **Test code**.
 
 | Line says | Meaning |
 |---|---|
-| **Saved settings** | The settings of the file as the run saved it. |
+| **As committed** | The file was the one in git. |
+| **Not committed** | The settings differed from git. The line shows the first setting that differs, with the value in the commit and the value in the run. |
+| **Not committed, same settings** | The file differed, but no setting did, such as after a change of a comment. |
+| **Saved settings** | Whether the file was committed is [not known](../data/run-configuration.md#committed-or-not), so the line has only what the run saved. |
 | **Given at launch** | The launch passed the settings, without a file. |
 
-A click on a line shows its details beside the list, or over it on a phone: the saved settings that are not defaults. **All versions of** opens the [versions](versions.md) of that file. A password or token under `params`, `mock_config`, `connections` or `auto_answers`, and the user and password of an address, are shown hidden. The tab does not say whether a file was committed, and does not list the options or environment variables of the launch.
+A click on a line shows its details beside the list, or over it on a phone: the last commit that changed the file, and every setting that differs, by instrument, step or other entry. Without a commit to compare with, it lists the saved settings that are not defaults. **All versions of** opens the [versions](versions.md) of that file.
+
+- **cleared** is a `null` in the file that takes a setting away. Any other written `null` shows as **null**.
+- For a file that wasn't committed, the details name the TesterKit release that ran the test when it isn't the one serving the page, because releases have different settings.
+- A password or token under `params`, `mock_config`, `connections` or `auto_answers`, and the user and password of an address, are shown hidden, so a change of one can't be seen, and the details say so.
 
 **Test code** says **May have changed** when the project had uncommitted changes, because the run doesn't save them.
+
+The files are compared in the git repository of the folder that `testerkit serve` was started in. A symlinked file is followed inside that repository. In a shallow clone, a last commit that the history doesn't reach is left out. When TesterKit can't read something, the line or its details say what: for example **Commit not found here**, or **This version cannot be read by this release**.
 
 A run that saved no configuration, or whose configuration [pruning](../data/manage-data.md#pruning) has removed, says so on the tab. A run that is still going shows its configuration as soon as it is saved. If loading fails, **Try again** loads it once more.
 

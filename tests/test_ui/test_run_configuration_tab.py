@@ -61,8 +61,6 @@ async def test_changed_files_come_with_their_change_and_panel(
         branch="main",
         dirty=True,
         git="found",
-        options=[],
-        env=[],
         sections=[
             SectionVersion(
                 kind="station",
@@ -115,8 +113,6 @@ async def test_changed_files_come_with_their_change_and_panel(
         await user.should_see("6 characteristics")
         user.find(marker="config-code").click()
         await user.should_see("The project had uncommitted changes")
-        user.find(marker="config-command").click()
-        await user.should_see("No options that choose the configuration.")
 
 
 async def test_what_cannot_be_told_is_said_and_the_other_file_named(

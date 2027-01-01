@@ -31,7 +31,7 @@ A run belongs to the version that holds the same settings as the file it saved: 
 
 ## Runs of a changed file
 
-A run of a file that was not committed moves to a commit's line once those settings are committed. A comment does not count.
+A run of a file that was not committed moves to a commit's line once those settings are committed. A comment does not count. The line's details then say how many of its runs were [not committed](../data/run-configuration.md#committed-or-not), with the same settings.
 
 A run keeps a line of its own when no file gives its settings. A hidden password or token can't be compared, and the details say so.
 

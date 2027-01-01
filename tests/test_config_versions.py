@@ -172,16 +172,6 @@ def _station(found: RunConfiguration) -> SectionVersion:
 
 
 @pytest.fixture
-def committed_source(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(config_versions, "_source_of", lambda key: "committed")
-
-
-@pytest.fixture
-def modified_source(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(config_versions, "_source_of", lambda key: "modified")
-
-
-@pytest.fixture
 def data(tmp_path: Path) -> Path:
     return tmp_path / "data"
 
@@ -195,22 +185,48 @@ def _load(run: RunRow, project: Path, data: Path) -> RunConfiguration:
     return load_run_configuration(run, project_dir=project, data_dir=data)
 
 
-def test_the_saved_files_are_shown_and_not_compared(project: Path, data: Path) -> None:
-    found = _load(_run(project, data), project, data)
+def test_a_commit_that_is_not_here_leaves_the_saved_settings(project: Path, data: Path) -> None:
+    found = _load(_run(project, data, commit="0" * 12), project, data)
     section = _station(found)
     assert (found.git, section.kind, section.name, section.state, section.problem) == (
-        "not_compared",
+        "commit_not_found",
         "station",
         "bench",
-        "saved",
-        None,
+        "unknown",
+        "commit_not_found",
     )
     assert section.summary == "1 instrument"
     assert "instruments.dmm.driver" in [s.setting for s in section.settings]
-    assert (found.options, found.env) == (None, None)
 
 
-@pytest.mark.usefixtures("committed_source")
+def test_line_ends_are_not_a_change(project: Path, data: Path) -> None:
+    for name in ("bench.yaml", "base_bench.yaml"):
+        file = project / "stations" / name
+        file.write_bytes(file.read_bytes().replace(b"\n", b"\r\n"))
+    assert _station(_load(_run(project, data), project, data)).state == "committed"
+
+
+def test_a_file_from_outside_the_project_is_not_compared(
+    project: Path, data: Path, tmp_path: Path
+) -> None:
+    rig = tmp_path / "elsewhere" / "rig.yaml"
+    rig.parent.mkdir()
+    rig.write_text("name: Rig\n")
+    saved = config_files([rig], project, "station")
+    assert list(saved) == ["stations/_outside/rig.yaml"]
+    run_id, session_id = uuid4(), uuid4()
+    write_run_config(saved, run_id=run_id, session_id=session_id, data_dir=data)
+    run = RunRow(
+        run_id=str(run_id),
+        session_id=str(session_id),
+        started_at=datetime.now(UTC),
+        git_commit=get_git_commit(project),
+        station_definition="rig",
+    )
+    section = _station(_load(run, project, data))
+    assert (section.name, section.state, section.problem) == ("rig", "unknown", "outside_project")
+
+
 def test_committed(project: Path, data: Path) -> None:
     found = _load(_run(project, data), project, data)
     section = _station(found)
@@ -224,7 +240,6 @@ def test_committed(project: Path, data: Path) -> None:
     assert (section.last_change.author, section.last_change.message) == ("Kim", "First bench")
 
 
-@pytest.mark.usefixtures("modified_source")
 @pytest.mark.parametrize(
     ("name", "label", "kind"),
     [
@@ -246,14 +261,12 @@ def test_modified_value_in_the_file_or_its_base(
     assert (_station(found).state, change.label, change.kind) == ("modified", label, kind)
 
 
-@pytest.mark.usefixtures("modified_source")
 def test_comment_only_has_the_same_settings(project: Path, data: Path) -> None:
     _edit(project, "bench.yaml", "name: Bench", "# by the window\nname: Bench")
     section = _station(_load(_run(project, data), project, data))
     assert (section.state, section.changes, section.problem) == ("same_settings", [], None)
 
 
-@pytest.mark.usefixtures("modified_source")
 def test_a_redacted_secret_stays_redacted_on_both_sides(project: Path, data: Path) -> None:
     _edit(project, "base_bench.yaml", "first-secret", "second-secret")
     found = _load(_run(project, data), project, data)
@@ -261,14 +274,12 @@ def test_a_redacted_secret_stays_redacted_on_both_sides(project: Path, data: Pat
     assert "secret" not in found.model_dump_json()
 
 
-@pytest.mark.usefixtures("modified_source")
 def test_a_changed_address_password_is_not_called_the_same(project: Path, data: Path) -> None:
     _edit(project, "web.yaml", "u:one", "bob:two")
     section = _station(_load(_station_run(project, data, "stations/web.yaml"), project, data))
     assert (section.state, section.changes, section.hidden) == ("same_settings", [], True)
 
 
-@pytest.mark.usefixtures("modified_source")
 def test_never_tracked_file_shows_what_the_run_saved(project: Path, data: Path) -> None:
     (project / "stations" / "new.yaml").write_text(_STATION)
     section = _station(_load(_run(project, data, name="new"), project, data))
@@ -282,11 +293,10 @@ def test_no_git(tmp_path: Path, data: Path) -> None:
     (folder / "stations" / "base_bench.yaml").write_text(_BASE)
     (folder / "stations" / "bench.yaml").write_text(_STATION)
     found = _load(_run(folder, data), folder, data)
-    assert (found.commit, found.git, _station(found).state) == (None, "no_git", "saved")
+    assert (found.commit, found.git, _station(found).state) == (None, "no_git", "unknown")
     assert _station(found).settings
 
 
-@pytest.mark.usefixtures("modified_source")
 @pytest.mark.parametrize("commit", ["abcdef123456", "--upload-pack=x"])
 def test_commit_not_here(project: Path, data: Path, commit: str) -> None:
     _edit(project, "base_bench.yaml", "10.0.0.2", "10.0.0.12")
@@ -295,7 +305,6 @@ def test_commit_not_here(project: Path, data: Path, commit: str) -> None:
     assert (_station(found).problem, _station(found).changes) == ("commit_not_found", [])
 
 
-@pytest.mark.usefixtures("modified_source")
 def test_project_in_a_subfolder(project: Path, data: Path) -> None:
     benches = project / "benches"
     _edit(benches, "base_bench.yaml", "10.0.0.2", "10.0.0.12")
@@ -304,14 +313,12 @@ def test_project_in_a_subfolder(project: Path, data: Path) -> None:
     assert section.last_change is not None and section.last_change.message == "First bench"
 
 
-@pytest.mark.usefixtures("modified_source")
 def test_committed_file_this_release_cannot_read(project: Path, data: Path) -> None:
     _edit(project, "odd.yaml", "\nno_such_key: 1", "")
     section = _station(_load(_run(project, data, name="odd"), project, data))
     assert (section.state, section.problem) == ("modified", "unreadable")
 
 
-@pytest.mark.usefixtures("modified_source")
 @pytest.mark.parametrize(
     ("added", "setting"),
     [
@@ -329,7 +336,6 @@ def test_a_written_null_is_cleared(project: Path, data: Path, added: str, settin
     assert (section.state, change.label, change.run) == ("modified", setting, "cleared")
 
 
-@pytest.mark.usefixtures("committed_source")
 @pytest.mark.parametrize(
     ("file", "base"),
     [("stations/linked.yaml", None), ("stations/virtual.yaml", "stations/linked.yaml")],
@@ -344,7 +350,6 @@ def test_a_symlinked_definition_is_read_through_its_link(
     assert section.last_change is not None
 
 
-@pytest.mark.usefixtures("modified_source")
 def test_a_link_out_of_the_repository_is_its_own_state(project: Path, data: Path) -> None:
     link = project / "config" / "away.yaml"
     link.unlink()
@@ -353,7 +358,6 @@ def test_a_link_out_of_the_repository_is_its_own_state(project: Path, data: Path
     assert section.problem == "link_not_followed"
 
 
-@pytest.mark.usefixtures("modified_source")
 def test_a_file_outside_the_definition_folders_is_compared(project: Path, data: Path) -> None:
     file = project / "config" / "elsewhere.yaml"
     file.write_text(_BASE.replace("10.0.0.2", "10.0.0.3"))
@@ -361,7 +365,6 @@ def test_a_file_outside_the_definition_folders_is_compared(project: Path, data: 
     assert (section.problem, [c.label for c in section.changes]) == (None, ["dmm resource_name"])
 
 
-@pytest.mark.usefixtures("committed_source")
 def test_a_shallow_clone_names_no_last_change(project: Path, data: Path) -> None:
     head = (project / ".git" / "refs" / "heads" / "main").read_text()
     (project / ".git" / "shallow").write_text(head)
@@ -369,7 +372,6 @@ def test_a_shallow_clone_names_no_last_change(project: Path, data: Path) -> None
     assert (section.last_change, section.history_cut) == (None, True)
 
 
-@pytest.mark.usefixtures("committed_source")
 def test_a_missing_submodule_commit_touches_only_its_folder(
     project: Path, data: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -394,7 +396,7 @@ def test_a_missing_submodule_commit_touches_only_its_folder(
 def test_a_saved_file_that_does_not_load_is_said(project: Path, data: Path) -> None:
     (project / "stations" / "bench.yaml").write_text("no_such_key: 1\n")
     section = _station(_load(_station_run(project, data, "stations/bench.yaml"), project, data))
-    assert (section.state, section.problem) == ("saved", "content_unreadable")
+    assert (section.state, section.problem) == ("modified", "content_unreadable")
 
 
 def test_a_config_that_is_gone_or_cannot_be_read(project: Path, data: Path) -> None:
@@ -467,7 +469,6 @@ def test_setting_changes(committed, ran, stated, expected) -> None:
     assert _changes(committed, ran, stated) == expected
 
 
-@pytest.mark.usefixtures("modified_source")
 def test_a_linked_file_finds_its_base_where_the_link_stands(project: Path, data: Path) -> None:
     link = project / "stations" / "derived.yaml"
     base = project / "stations" / "base_bench.yaml"
@@ -477,7 +478,6 @@ def test_a_linked_file_finds_its_base_where_the_link_stands(project: Path, data:
     assert (section.state, section.problem) == ("same_settings", None)
 
 
-@pytest.mark.usefixtures("modified_source")
 def test_links_that_lead_round_copy_nothing_twice(project: Path, data: Path) -> None:
     _edit(project, "base_bench.yaml", "10.0.0.2", "10.0.0.12")
     section = _station(_load(_run(project, data), project, data))

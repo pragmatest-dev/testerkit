@@ -28,6 +28,12 @@ TesterKit saves it whether or not the files are committed. The run's [git commit
 
 > **Nothing is hidden in the saved file.** A password or token written in one of these files is in `run_config.yaml` too.
 
+The file holds no options of the `pytest` command and no environment variables. Whether a session ran with mocks in place of the instruments is `mock_instruments` on its [`session.started`](../reference/event-types.md#mock_instruments) event.
+
+## Committed or not
+
+The saved file does not say whether a file was committed. It is worked out when the configuration is shown, in the project folder where you look at it: a file whose saved text is the text at the run's git commit is **As committed**, and any other is **Not committed**. Line endings don't count. It is not known when the run names no git commit, when there is no repository or no such commit, and for a file from outside the project.
+
 ## Configuration comparison
 
 Each run also saves `config_hash`, the SHA-256 of its `run_config.yaml`. Two runs with the same `config_hash` used the same files with the same text. A changed comment gives another one. The phase, the serial numbers, the options of the `pytest` command and the git state don't change it.

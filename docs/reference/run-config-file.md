@@ -31,8 +31,8 @@ A file that another one is built on with [`base:`](../configuration/base-definit
 | File | Path |
 |---|---|
 | in the project folder | from the project folder, such as `stations/bench_01.yaml` |
-| outside the project folder | its full path |
+| outside the project folder | its kind's folder, then `_outside` and the file name, such as `stations/_outside/bench.yaml`; where the file was is not saved |
 | a sequence the launch passed without a file | `sequences/_inline/inline.yaml` |
 | a profile the launch passed without a file | `profiles/_inline/inline.yaml` |
 
-The folder name `_inline` is reserved: a definition in a folder of that name in the project is a load error.
+The folder names `_inline` and `_outside` are reserved: a definition in a folder of either name in the project is a load error. Two files from outside the project with the same kind and file name can't be saved apart, so a run that used both doesn't start.

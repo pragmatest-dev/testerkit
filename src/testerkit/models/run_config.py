@@ -47,12 +47,3 @@ class ConfigSection(BaseModel):
     source: SectionSource | None = None
     # The key of the definition's file in ``run_config.yaml``.
     path: str
-
-
-class LaunchValue(BaseModel):
-    """A name and value that came from the launch (an environment variable or a flag)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-    value: str

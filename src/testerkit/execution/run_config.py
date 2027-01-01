@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from uuid import UUID
 
+from testerkit.config_errors import ConfigError
 from testerkit.data.files import write_run_file
 from testerkit.environment import PackageList, installed_packages
 from testerkit.execution.inline import INLINE_FOLDER, INLINE_NAME
@@ -26,9 +27,9 @@ RUN_CONFIG_NAME = "run_config"
 # The file-store name, and ``kind`` attribute, of the package list (``packages.json``).
 PACKAGES_NAME = "packages"
 
-# The folder, inside the folder a saved configuration is rebuilt in, of files whose key is
-# a full path.
-_OUTSIDE = "_outside"
+# The folder, inside a kind folder of ``run_config.yaml``, of files from outside the project.
+# Reserved: no definition of the project may lie in a folder of this name.
+OUTSIDE_FOLDER = "_outside"
 
 
 def fixture_at_site(fixture: FixtureDefinition, site_index: int) -> FixtureDefinition:
@@ -44,18 +45,23 @@ def fixture_at_site(fixture: FixtureDefinition, site_index: int) -> FixtureDefin
     )
 
 
-def project_key(file: Path, project_dir: Path) -> str:
+def project_key(file: Path, project_dir: Path, kind: SectionKind | None = None) -> str:
     """The path a file is saved under in ``run_config.yaml``: from the project folder, as the
-    project names it (a link keeps its own path); a file outside it, its full path."""
+    project names it (a link keeps its own path). A file outside the project is saved under
+    its kind, as ``<kind folder>/_outside/<file name>``; where it was is saved nowhere.
+
+    Raises:
+        ValueError: the file is outside the project and *kind* is not given.
+    """
     named, root = Path(os.path.abspath(file)), Path(os.path.abspath(project_dir))
     if named.is_relative_to(root):
         return named.relative_to(root).as_posix()
     resolved, root = file.resolve(), project_dir.resolve()
-    return (
-        resolved.relative_to(root).as_posix()
-        if resolved.is_relative_to(root)
-        else resolved.as_posix()
-    )
+    if resolved.is_relative_to(root):
+        return resolved.relative_to(root).as_posix()
+    if kind is None:
+        raise ValueError(f"{file} is outside the project: its kind is needed")
+    return f"{kind}s/{OUTSIDE_FOLDER}/{file.name}"
 
 
 def key_place(key: str, root: Path) -> Path:
@@ -65,10 +71,8 @@ def key_place(key: str, root: Path) -> Path:
         ValueError: the key would leave *root*.
     """
     path = PurePosixPath(key)
-    if ".." in path.parts:
+    if ".." in path.parts or path.is_absolute() or PureWindowsPath(key).drive:
         raise ValueError(f"not a saved file path: {key!r}")
-    if path.is_absolute() or PureWindowsPath(key).drive:
-        return root.joinpath(_OUTSIDE, *(p.strip(":") for p in path.parts if p != "/"))
     return root.joinpath(*path.parts)
 
 
@@ -82,9 +86,29 @@ def file_text(file: Path) -> str:
     return file.read_bytes().decode("utf-8")
 
 
-def config_files(files: Iterable[Path], project_dir: Path) -> dict[str, str]:
-    """Each file's text by the path it is saved under."""
-    return {project_key(file, project_dir): file_text(file) for file in files}
+def config_files(
+    files: Iterable[Path], project_dir: Path, kind: SectionKind | None = None
+) -> dict[str, str]:
+    """Each file's text by the path it is saved under; *kind* names the folder of a file
+    outside the project.
+
+    Raises:
+        ConfigError: two files outside the project have the same kind and file name.
+    """
+    saved: dict[str, Path] = {}
+    for file in files:
+        key = project_key(file, project_dir, kind)
+        other = saved.setdefault(key, file)
+        if other.resolve() != file.resolve():
+            raise ConfigError(
+                file=file,
+                problem=(
+                    f"the run cannot save its configuration: {other} and {file} are both "
+                    f"outside the project and would both be saved as {key}"
+                ),
+                fix="rename one of the two files, or move it into the project",
+            )
+    return {key: file_text(file) for key, file in saved.items()}
 
 
 class _RunConfigText:

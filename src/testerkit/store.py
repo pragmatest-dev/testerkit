@@ -36,6 +36,7 @@ import re
 import time
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext, suppress
+from contextvars import ContextVar
 from io import StringIO
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar
@@ -266,6 +267,7 @@ __all__ = [
     "id_key_error",
     "merged_definition_files",
     "kind_yaml_files",
+    "reading_saved_config",
     "check_instrument_types",
     # A file's own text (testerkit.editing)
     "pending_texts",
@@ -459,6 +461,20 @@ def _is_skipped(inside: tuple[str, ...]) -> bool:
     return inside[-1].startswith("_")
 
 
+# Set while the files of a saved run configuration are read, which do use the reserved folders.
+_SAVED_CONFIG: ContextVar[bool] = ContextVar("testerkit_saved_config", default=False)
+
+
+@contextmanager
+def reading_saved_config() -> Iterator[None]:
+    """Read definitions from a project rebuilt from a run's ``run_config.yaml``."""
+    token = _SAVED_CONFIG.set(True)
+    try:
+        yield
+    finally:
+        _SAVED_CONFIG.reset(token)
+
+
 def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
     """Iterate the definition files below one kind folder, sorted, subfolders included.
 
@@ -478,10 +494,11 @@ def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
         )
     for yaml_file in pending.rglob(kind_dir, "*.yaml"):
         inside = yaml_file.relative_to(kind_dir).parts
-        if "_inline" in inside[:-1]:
+        reserved = next((name for name in ("_inline", "_outside") if name in inside[:-1]), None)
+        if reserved and not _SAVED_CONFIG.get():
             raise ConfigError(
                 file=yaml_file,
-                problem="the folder name `_inline` is reserved",
+                problem=f"the folder name `{reserved}` is reserved",
                 fix="move the file, or rename the folder",
             )
         if not _is_skipped(inside):

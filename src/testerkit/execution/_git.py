@@ -10,7 +10,7 @@ import logging
 import os
 import re
 import subprocess
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -294,31 +294,3 @@ def commit_problems(cwd: Path | str | None = None, loaded_files: Iterable[Path] 
 def is_git_clean(cwd: Path | str | None = None) -> bool:
     """Whether the code at *cwd* is committed (:func:`commit_problems` finds nothing)."""
     return not commit_problems(cwd)
-
-
-def file_source_kinds(files: Sequence[Path]) -> dict[Path, str]:
-    """Whether each config file's content is the one committed at ``HEAD``.
-
-    ``committed``: the file's git blob hash equals the blob at ``HEAD``. ``modified``: it
-    differs, or the file is not in git (untracked, or no commit yet). ``unknown``: git is
-    unavailable or the file is not inside a repository. Each file is looked up from its own
-    folder, so in the repository that holds it: a submodule's files are not in the project's.
-    """
-    return {file: _file_source_kind(file) for file in files}
-
-
-def _file_source_kind(file: Path) -> str:
-    resolved = file.resolve()
-    cwd, spec = resolved.parent, resolved.name
-    try:
-        if _run_git("rev-parse", "--git-dir", cwd=cwd).returncode != 0:
-            return "unknown"
-        working = _run_git("hash-object", "--", spec, cwd=cwd)
-        if working.returncode != 0:
-            return "unknown"
-        head = _run_git("rev-parse", f"HEAD:./{spec}", cwd=cwd)
-    except (subprocess.TimeoutExpired, FileNotFoundError):
-        return "unknown"
-    if head.returncode == 0 and head.stdout.strip() == working.stdout.strip():
-        return "committed"
-    return "modified"

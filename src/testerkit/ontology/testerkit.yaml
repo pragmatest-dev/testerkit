@@ -1505,5 +1505,3 @@ ontology_ignored:
     reason: A profile paired with its name for the browsing scan; ProfileConfig is the concept.
   - model: testerkit.models.run_config.ConfigSection
     reason: One definition among the files of a run's saved configuration; a record of what ran, not authored config.
-  - model: testerkit.models.run_config.LaunchValue
-    reason: One name and value (an option or environment variable) of a run's launch.

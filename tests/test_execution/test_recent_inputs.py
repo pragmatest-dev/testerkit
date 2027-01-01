@@ -21,7 +21,6 @@ import testerkit.prompts.core as prompts_core
 from testerkit.execution import _git as git_module
 from testerkit.execution._git import (
     commit_problems,
-    file_source_kinds,
     get_git_commit,
     is_git_clean,
 )
@@ -275,7 +274,7 @@ def committed_project(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return path
 
 
-def test_a_config_file_is_committed_modified_or_untracked_in_its_project_dir(
+def test_what_makes_a_projects_code_not_committed(
     committed_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Under pre-commit GIT_DIR / GIT_INDEX_FILE point at the repo being committed.
@@ -283,20 +282,11 @@ def test_a_config_file_is_committed_modified_or_untracked_in_its_project_dir(
         monkeypatch.delenv(name)
     committed = committed_project / "stations" / "a.yaml"
     edited = committed_project / "stations" / "b.yaml"
-    alone = committed_project / "p.yaml"
     untracked = committed_project / "stations" / "c.yaml"
-    # Read through the file's own folder, not the process's cwd.
-    elsewhere = committed_project.parent / "not-a-repo-cwd"
-    elsewhere.mkdir(exist_ok=True)
-    with monkeypatch.context() as m:
-        m.chdir(elsewhere)
-        assert file_source_kinds([alone]) == {alone: "committed"}
-    assert commit_problems(committed_project, [committed, alone]) == []
+    assert commit_problems(committed_project, [committed]) == []
     try:
         edited.write_text("name: changed\n")
         untracked.write_text("id: c\n")
-        kinds = file_source_kinds([committed, edited, untracked])
-        assert kinds == {committed: "committed", edited: "modified", untracked: "modified"}
         # What makes the run's code "not committed": a changed tracked file, a loaded
         # untracked one. An untracked file nothing loaded (an export, a note) does not.
         assert commit_problems(committed_project) == ["stations/b.yaml is changed"]
@@ -307,27 +297,6 @@ def test_a_config_file_is_committed_modified_or_untracked_in_its_project_dir(
     finally:
         edited.write_text("name: b\n")
         untracked.unlink(missing_ok=True)
-
-
-def test_a_file_in_a_submodule_is_compared_with_the_submodules_commit(
-    committed_project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    for name in [k for k in os.environ if k.startswith("GIT_")]:
-        monkeypatch.delenv(name)
-    # The layout `git submodule add` makes, copied from one repository: it starts no git here.
-    project = shutil.copytree(committed_project, tmp_path / "project")
-    shutil.copytree(committed_project, project / "shared", ignore=shutil.ignore_patterns(".git"))
-    shutil.copytree(committed_project / ".git", project / ".git" / "modules" / "shared")
-    (project / "shared" / ".git").write_text("gitdir: ../.git/modules/shared\n")
-    committed = project / "shared" / "stations" / "a.yaml"
-    edited = project / "shared" / "stations" / "b.yaml"
-    untracked = project / "shared" / "stations" / "c.yaml"
-
-    edited.write_text("name: changed\n")
-    untracked.write_text("id: c\n")
-
-    kinds = file_source_kinds([committed, edited, untracked])
-    assert kinds == {committed: "committed", edited: "modified", untracked: "modified"}
 
 
 def test_a_hidden_change_and_a_link_out_of_the_repository_are_not_committed(

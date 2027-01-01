@@ -20,7 +20,7 @@ import json
 import posixpath
 import re
 import tempfile
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from difflib import SequenceMatcher
@@ -38,14 +38,13 @@ from testerkit.execution._git import git_output
 from testerkit.execution.inline import INLINE_FOLDER
 from testerkit.execution.phase_policy import policy_for
 from testerkit.execution.redaction import redact_section
-from testerkit.execution.run_config import RUN_CONFIG_NAME, key_place
+from testerkit.execution.run_config import OUTSIDE_FOLDER, RUN_CONFIG_NAME, key_place
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.names_and_units import reset_project_root, set_project_root
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import DEVELOPMENT, ProfileConfig, ProjectConfig
 from testerkit.models.run_config import (
     ConfigSection,
-    LaunchValue,
     SectionKind,
     SectionSource,
     canonical_json,
@@ -65,6 +64,7 @@ from testerkit.store import (
     merged_definition_files,
     parse_definition_text,
     parse_file_map,
+    reading_saved_config,
     resolve_catalog_ref,
 )
 
@@ -94,7 +94,7 @@ _KIND_ORDER: tuple[SectionKind, ...] = (
     "project",
 )
 
-SectionState = Literal["committed", "modified", "same_settings", "saved", "inline"]
+SectionState = Literal["committed", "modified", "same_settings", "unknown", "inline"]
 
 Problem = Literal[
     "no_git",
@@ -194,14 +194,15 @@ class RunConfiguration(BaseModel):
     branch: str | None = None
     # The project had changes that were not committed when the run started.
     dirty: bool = False
-    # ``not_compared``: no file is compared, so git was not asked.
-    git: Literal["found", "no_git", "commit_not_found", "not_compared"] = "no_git"
+    git: Literal["found", "no_git", "commit_not_found"] = "no_git"
     sections: list[SectionVersion] = Field(default_factory=list)
-    # The options and environment variables of the launch; ``None``: the run saved none.
-    options: list[LaunchValue] | None = None
-    env: list[LaunchValue] | None = None
     # The run's TesterKit and the installed one, when the run saved another.
     other_release: tuple[str, str] | None = None
+
+
+# Definitions that build on others with ``base:``, and how far that is followed.
+WITH_BASE: tuple[SectionKind, ...] = ("station", "fixture", "part", "instrument")
+MAX_BASES = 8
 
 
 class GitUnavailable(Exception):
@@ -441,8 +442,8 @@ class _Blocked(Exception):
 
 
 def _outside(path: str) -> bool:
-    """Whether a saved file's path leaves the project folder."""
-    return PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts
+    """Whether a saved file was outside the project folder."""
+    return OUTSIDE_FOLDER in PurePosixPath(path).parts
 
 
 def project_settings(project: ProjectConfig) -> ProjectConfig:
@@ -964,8 +965,102 @@ def _compare(
         reset_project_root(token)
 
 
+def _source_at_snapshot(
+    section: ConfigSection, files: Mapping[str, str], snapshot: CommitSnapshot
+) -> tuple[SectionSource | None, Problem | None]:
+    """:func:`_source_of` against the copy of the run's commit, or why it is not known."""
+
+    def at_commit(key: str) -> bytes | None:
+        if _outside(key):
+            raise _Blocked("outside_project")
+        if any(key.startswith(folder) for folder in snapshot.unknown):
+            raise _Blocked("submodule_commit_unknown")
+        place = _place(snapshot, section) if key == section.path else key
+        if (snapshot.root / place).is_file():
+            return (snapshot.root / place).read_bytes()
+        if any(key == link or key.startswith(f"{link}/") for link in snapshot.broken):
+            raise _Blocked("link_not_followed")
+        if _in_submodule(snapshot, key):
+            raise _Blocked("submodule_commit_unknown")
+        return None
+
+    try:
+        return _source_of(section_files(section.kind, files, section.path), at_commit), None
+    except _Blocked as blocked:
+        return None, blocked.problem
+
+
+def commit_reader(repository: Path, sha: str, prefix: str) -> Callable[[str], bytes | None]:
+    """Reads a saved file's path as the commit *sha* has it, ``None`` when it does not.
+
+    The reader is for :func:`source_at`, which answers ``None`` where the commit does not tell.
+    """
+
+    def read(key: str) -> bytes | None:
+        if _outside(key):
+            raise _Blocked("outside_project")
+        path = prefix + key
+        entries = _tree(repository, sha, [path])
+        if not entries:
+            above = [p.as_posix() for p in PurePosixPath(path).parents][:-1]
+            listed = (
+                _git_text("ls-tree", "--full-tree", sha, "--", *above, cwd=repository)
+                if above
+                else None
+            )
+            if any(line.startswith((_SUBMODULE, _SYMLINK)) for line in (listed or "").splitlines()):
+                raise _Blocked("link_not_followed")
+            return None
+        mode, obj, found = entries[0]
+        if mode == _SYMLINK:
+            leads = _follow(repository, sha, found, obj)
+            if leads is None or [entry[2] for entry in leads[1]] != [leads[0]]:
+                raise _Blocked("link_not_followed")
+            obj = leads[1][0][1]
+        return git_output("cat-file", "blob", obj, cwd=repository)
+
+    return read
+
+
+def source_at(
+    files: Mapping[str, str], at_commit: Callable[[str], bytes | None]
+) -> SectionSource | None:
+    """:func:`_source_of` with :func:`commit_reader`: ``None`` where it is not known."""
+    try:
+        return _source_of(files, at_commit)
+    except (_Blocked, GitUnavailable):
+        return None
+
+
+def section_files(kind: SectionKind, files: Mapping[str, str], path: str) -> dict[str, str]:
+    """Of the saved *files*, the one at *path* and each one it builds on."""
+    found = {path: files[path]}
+    if kind not in WITH_BASE:
+        return found
+    at = path
+    for _ in range(MAX_BASES):
+        try:
+            base = parse_definition_text(files[at], Path(at)).get("base")
+        except ConfigError:
+            break
+        folder = PurePosixPath(at).parent
+        at = next(
+            (
+                key
+                for key in sorted(files, key=lambda k: PurePosixPath(k).parent != folder)
+                if base and PurePosixPath(key).stem == str(base) and key not in found
+            ),
+            "",
+        )
+        if not at:
+            break
+        found[at] = files[at]
+    return found
+
+
 def _section_version(
     section: ConfigSection,
+    files: Mapping[str, str],
     saved_root: Path,
     snapshot: CommitSnapshot | None,
     git_problem: Problem | None,
@@ -975,25 +1070,30 @@ def _section_version(
         kind=section.kind,
         name=section.name,
         path=section.path,
-        state=section.source or "saved",
+        state="unknown",
     )
+    source, problem = section.source, None
+    if source is None:
+        if snapshot is None:
+            problem = git_problem
+        elif other:
+            problem = "other_project"
+        else:
+            source, problem = _source_at_snapshot(section, files, snapshot)
+    section = section.model_copy(update={"source": source})
+    version.state, version.problem = source or "unknown", problem
     saved, saved_problem = _saved_content(section, saved_root)
     if saved is not None:
         version.summary = _summary(section.kind, json.loads(saved))
-    if section.source in ("committed", "modified"):
-        if snapshot is None:
-            version.problem = git_problem
-        elif other:
-            version.problem = "other_project"
-        else:
-            _compare(section, version, saved, snapshot)
-    # The run found a committed file committed: nothing is in question.
+    if source in ("committed", "modified") and snapshot is not None:
+        _compare(section, version, saved, snapshot)
+    # The run used what its commit has: nothing is in question.
     if section.source == "committed":
         version.problem = None
         return version
     if saved is None:
         version.problem = saved_problem
-    elif version.state in ("saved", "inline") or (
+    elif version.state in ("unknown", "inline") or (
         version.state == "modified" and version.problem is not None
     ):
         version.settings = saved_settings(section.kind, saved)
@@ -1054,13 +1154,27 @@ def saved_project(files: Mapping[str, str]) -> Iterator[Path]:
         yield root
 
 
-def _source_of(key: str) -> SectionSource | None:
-    """What is known of where the file saved under *key* came from.
+def _lines(content: bytes) -> bytes:
+    return content.replace(b"\r\n", b"\n")
 
-    The one place that says whether a file was committed: ``run_config.yaml`` does not, so
-    only an inline file is told apart.
+
+def _source_of(
+    files: Mapping[str, str], at_commit: Callable[[str], bytes | None] | None = None
+) -> SectionSource | None:
+    """Where the saved *files* of one definition came from, worked out when it is shown.
+
+    ``inline`` by their path; else ``committed`` when each is the text *at_commit* gives
+    (line endings aside) and ``modified`` when one is not. ``None`` without a commit to read.
     """
-    return "inline" if INLINE_FOLDER in PurePosixPath(key).parts else None
+    if any(INLINE_FOLDER in PurePosixPath(key).parts for key in files):
+        return "inline"
+    if at_commit is None:
+        return None
+    for key, text in files.items():
+        committed = at_commit(key)
+        if committed is None or _lines(committed) != _lines(text.encode("utf-8")):
+            return "modified"
+    return "committed"
 
 
 def _stated(key: str, text: str) -> dict[str, Any]:
@@ -1111,7 +1225,7 @@ def sections_of(
         kind, stem = kinds[key], PurePosixPath(key).stem
         if kind is None or ((kind, stem) in bases and (kind, stem) not in used):
             continue
-        source = _source_of(key)
+        source = _source_of({key: files[key]})
         name = stem
         if kind == "project":
             name = str(stated[key].get("name") or stem)
@@ -1151,19 +1265,16 @@ def load_run_configuration(run: RunRow, *, project_dir: Path, data_dir: Path) ->
     result.other_release = _other_release(run, data_dir)
     sections = sections_of(files, definition_ids(run))
 
-    with saved_project(files) as saved_root:
+    with saved_project(files) as saved_root, reading_saved_config():
 
         def versions(snapshot: CommitSnapshot | None, problem: Problem | None) -> None:
             other = snapshot is not None and _other_project(snapshot, sections, project_dir)
             result.sections = [
-                _section_version(s, saved_root, snapshot, problem, other) for s in sections
+                _section_version(s, files, saved_root, snapshot, problem, other) for s in sections
             ]
 
         if not commit:
             versions(None, "no_git")
-        elif not any(s.source in ("committed", "modified") for s in sections):
-            result.git = "not_compared"
-            versions(None, None)
         else:
             try:
                 paths = [s.path for s in sections if not _outside(s.path)]

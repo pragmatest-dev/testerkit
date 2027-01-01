@@ -6,6 +6,7 @@ Nothing here spawns a daemon. That the git state does not change the hash is in
 
 from __future__ import annotations
 
+import shutil
 import uuid
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from testerkit.data.schemas import ADDITIVE_RUN_COLUMNS, RUN_ROW_SCHEMA
 from testerkit.execution.run_config import inline_key, key_place, project_key
 from testerkit.execution.run_scope import RunScope
 from testerkit.models.run_config import sha256_hex
+from testerkit.pytest_plugin import run_config as run_config_plugin
 from testerkit.store import kind_yaml_files, parse_file_map
 from tests.polling import wait_until
 from tests.test_execution.inner_run import run_pytest
@@ -33,19 +35,20 @@ class TestKeys:
         inside = project / "stations" / "a.yaml"
         outside = tmp_path / "elsewhere" / "a.yaml"
         assert project_key(inside, project) == "stations/a.yaml"
-        assert project_key(outside, project) == outside.resolve().as_posix()
+        assert project_key(outside, project, "station") == "stations/_outside/a.yaml"
 
     def test_inline(self) -> None:
         assert inline_key("sequence") == "sequences/_inline/inline.yaml"
         assert inline_key("profile") == "profiles/_inline/inline.yaml"
 
     def test_a_key_stays_in_the_rebuilt_folder(self, tmp_path: Path) -> None:
-        assert key_place("/shared/a.yaml", tmp_path).is_relative_to(tmp_path)
-        with pytest.raises(ValueError):
-            key_place("../a.yaml", tmp_path)
+        for key in ("/shared/a.yaml", "../a.yaml"):
+            with pytest.raises(ValueError):
+                key_place(key, tmp_path)
 
-    def test_the_inline_folder_is_reserved(self, tmp_path: Path) -> None:
-        folder = tmp_path / "sequences" / "_inline"
+    @pytest.mark.parametrize("name", ["_inline", "_outside"])
+    def test_the_folder_is_reserved(self, tmp_path: Path, name: str) -> None:
+        folder = tmp_path / "sequences" / name
         folder.mkdir(parents=True)
         (folder / "inline.yaml").write_text("steps: []\n")
         with pytest.raises(ValueError, match="reserved"):
@@ -164,5 +167,29 @@ def test_a_definition_given_by_path_is_saved(
         "testerkit.yaml",
         "config/bench_a.yaml",
         "config/bench_base.yaml",
-        (outside / "rig.yaml").resolve().as_posix(),
+        "fixtures/_outside/rig.yaml",
     }
+
+
+def test_two_outside_files_of_one_name_stop_the_launch(
+    pytester: pytest.Pytester,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = _project(pytester)
+    one, other = (tmp_path_factory.mktemp(name) / "main.yaml" for name in ("one", "other"))
+    for file in (one, other):
+        file.write_text("steps:\n  - name: ok\n    test: test_x.py::test_ok\n")
+    (project / "sequences").mkdir()
+    shutil.copy(one, project / "sequences" / "main.yaml")
+    # No launch can name two such files today, so the sequence's files are given here.
+    monkeypatch.setattr(run_config_plugin, "sequence_files", lambda *_: [one, other])
+    session_id = str(uuid.uuid4())
+    monkeypatch.setenv("_TESTERKIT_SESSION_ID", session_id)
+
+    proc = run_pytest(pytester, "--uut-serial-number=SN-CLASH", "--sequence=main")
+
+    assert proc.ret != 0
+    said = proc.stdout.str() + proc.stderr.str()
+    assert str(one) in said and str(other) in said and "sequences/_outside/main.yaml" in said
+    assert not list((resolve_data_dir() / "files").glob(f"*/{session_id}/run_config*"))
