@@ -11,6 +11,9 @@ what actually happened.
 
 ## 0. Triage sequence
 
+With the `testerkit_*` tools: `testerkit_runs` to find the run, its action `get` to read it, then
+`testerkit_history` if a limit failed. Without them:
+
 ```bash
 testerkit runs --since 1h                 # 1. find it — run_id, UUT serial, station, outcome
 testerkit show <run_id>                   # 2. read it — per-step outcomes, first failure

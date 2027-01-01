@@ -107,7 +107,8 @@ repos:
           with npm (https://nodejs.org). Install it and commit again."; exit 1; };
           npm --prefix editors/vscode test'
         language: system
-        files: ^editors/vscode/
+        # paused_step.py is what the Step view reads.
+        files: ^(editors/vscode/|src/testerkit/execution/paused_step\.py$)
         pass_filenames: false
 
       # Verify reference docs match what the generators would produce
