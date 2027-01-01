@@ -57,4 +57,4 @@ const vscode = {
 const load = Module._load;
 Module._load = (request, ...rest) => (request === 'vscode' ? vscode : load(request, ...rest));
 
-module.exports = { state, reset() { Object.assign(state, { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {} }); vscode.window.terminals = []; }, window: vscode.window };
+module.exports = { state, reset() { Object.assign(state, { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {} }); vscode.window.terminals = []; delete vscode.debug.activeStackItem; }, window: vscode.window, debug: vscode.debug };

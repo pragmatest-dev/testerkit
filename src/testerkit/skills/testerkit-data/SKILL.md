@@ -25,14 +25,12 @@ from the event log:
 
 | Store | Holds | Read via |
 |---|---|---|
-| runs / measurements | tabular run → step → measurement records | CLI (`testerkit runs`/`show`/`steps`/`history`), Query API, `testerkit_runs`/`testerkit_steps` |
-| channels | streaming / waveform samples | `testerkit.channels` module, `testerkit channels <id>`, `testerkit_channels`, UI |
-| files | blobs & growing artifacts (photos, logs, vendor captures) | `testerkit.files` module, `testerkit files`, `testerkit_files`, UI |
-| events | the append-only log every store is derived from | `testerkit events`/`sessions`, `testerkit_events`/`testerkit_sessions`, UI |
+| runs / measurements | tabular run → step → measurement records | `testerkit_runs`/`testerkit_steps`/`testerkit_history`; without the tools, CLI (`testerkit runs`/`show`/`steps`/`history`); in a script, the Query API |
+| channels | streaming / waveform samples | `testerkit_channels`; without the tools, `testerkit channels <id>`; in a script, the `testerkit.channels` module; UI |
+| files | blobs & growing artifacts (photos, logs, vendor captures) | `testerkit_files`; without the tools, `testerkit files`; in a script, the `testerkit.files` module; UI |
+| events | the append-only log every store is derived from | `testerkit_events`/`testerkit_sessions`; without the tools, `testerkit events`/`sessions`; UI |
 
-Tabular runs data has a first-class **CLI**; channels, files, and events read
-through the UI, MCP, HTTP, or the Python modules — there is no `testerkit
-channels`/`files`/`events` subcommand.
+Each store can also be read over HTTP.
 
 ## 2. The model
 
