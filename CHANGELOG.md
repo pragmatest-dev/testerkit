@@ -23,6 +23,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- The indexes of events and channels are built and caught up faster: the events index keeps its sessions, open prompts and runs to save for a batch of events at a time, and saved channel files go in in groups ([#357](https://github.com/pragmatest-dev/testerkit/issues/357)). A saved channel file that can't be read or converted is left out with a warning, and the others are indexed. A database or disk error stops the catch-up, which is run again later.
 - Event files are named `{session_id}-{writer8}_{n}.arrow` in place of `{session_id}-{pid}.arrow`: one set of files for each writer, so a writer never overwrites another's. A file now also ends at the UTC date change, and its header entry `testerkit.process` names the writing process. Files saved by 0.7 are still read ([#356](https://github.com/pragmatest-dev/testerkit/issues/356), Y360, Y361, Y362).
 - The operator UI, messages, the VS Code extension and the documentation call a mock instrument "mock", no longer "simulated" or "stand-in" ([#238](https://github.com/pragmatest-dev/testerkit/issues/238), Y279).
 - The `testerkit.ontology` module, a list of concepts that nothing in TesterKit used, is removed ([#238](https://github.com/pragmatest-dev/testerkit/issues/238), Y279).
