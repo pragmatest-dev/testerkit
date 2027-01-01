@@ -4,7 +4,7 @@ At the end of this page, a test and a script each record a voltage over time, an
 
 The files are those of a copy of the [`09-instrument-streaming` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/09-instrument-streaming), whose driver for the multimeter, `dmm`, is a mock class that makes up its readings.
 
-You don't need a stream for the plain readings of a station's instruments. TesterKit already records each one, here in the channel `dmm.voltage`. Use a stream for a value you calculate, or to give a signal a name of its own.
+A call to a driver [records nothing](../stations/recorded-calls.md). A stream saves the readings you write to it, and values you calculate.
 
 ## Test recording
 
@@ -41,8 +41,6 @@ Run it from the project folder with `python -m pytest tests/test_rail_drift.py`;
 Measurements:
   v_rail_lowest: 3.29542146 V [passed]  limit 3.2 to 3.4
 ```
-
-**Don't stream a reading under the name TesterKit already uses for it,** such as `dmm.voltage`. Reading that channel back would give every value twice.
 
 For one sample at a time, the `stream` fixture is shorter: `stream("v_rail_drift", volts)`.
 

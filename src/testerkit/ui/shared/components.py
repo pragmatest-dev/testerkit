@@ -2247,7 +2247,8 @@ class InstrumentToggle:
         if evt.get("role") != self.role:
             return
 
-        if et == "instrument.connected":
+        # Runs of 0.7 saved an entry with `connected: false` for every instrument of the station.
+        if et == "instrument.connected" and evt.get("connected") is not False:
             self._other_sessions.add(sid)
             self._sync()
         elif et == "instrument.disconnected":

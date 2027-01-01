@@ -6,7 +6,7 @@ The Files screen lists the files that tests saved, such as pictures, logs and in
 
 ## Contents
 
-Each row has the **Filename**, **Type**, **Size** and time **Created**, newest first. `run_config.yaml` and `packages.json` are written by TesterKit: they are the [configuration the run used](../data/run-configuration.md) and the [packages it used](../data/trace-a-unit.md#environment).
+Each row has the **Filename**, **Type**, **Size** and time **Created**, newest first. `run_config.yaml` and `packages.json` are written by TesterKit: they are the [configuration the run used](../data/run-configuration.md) and the [packages it used](../data/trace-a-unit.md#environment). A file named by a long run of letters and digits is [kept once](../data/files.md#files-kept-once), such as a prompt's picture; it has no session.
 
 **Live** says **● live** for a file that is still being written with `testerkit.files.stream`, also one that was started before you opened the screen, **○ done** for a saved file, and **not closed** for one whose session ended while it was being written, such as when the program was killed. A **not closed** row has no size and no link.
 

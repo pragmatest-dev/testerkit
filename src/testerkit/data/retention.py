@@ -15,16 +15,19 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pyarrow as pa
+import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 from filelock import FileLock
+from pydantic import BaseModel
 
 from testerkit.config_errors import warn
+from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME
 from testerkit.data._events_prune import prune_events_index
 from testerkit.data._index_epoch import all_run_files, run_files, runs_scan_roots
 from testerkit.data._run_refusals import RefusalReason, unreadable_run
 from testerkit.data._runs_prune import prune_runs_index
 from testerkit.data.backends.parquet import RunFileUnreadable, extract_refs
-from testerkit.data.channels.models import SEGMENT_STEM_RE
+from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
 from testerkit.data.data_dir import channels_folder, events_folder, files_folder, runs_folder
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
 from testerkit.data.index_wait import PYTHON, current_policy, using
@@ -53,6 +56,11 @@ FORWARD_UNREAD_PREFIX = "unread:"
 # aside in a log beside the sent list.
 _FORWARD_WATERMARKS_NAME = "_forward_watermarks.json"
 _FORWARD_CONFLICTS_NAME = "_forward_conflicts.jsonl"
+# Beside the signals list: the numbers below a stream's sent number that did not arrive, files
+# that could not be read when their turn came (``skipped``) and files the server did not take
+# when they were sent later (``dropped``). A file of its own, because an earlier version
+# rewrites the list with its own fields only.
+FORWARD_PASSED_OVER_NAME = "_forward_passed_over.json"
 
 # The watermarks file also holds a change token: a pass reads it when it takes its windows and
 # advances a mark only if it is unchanged, so a full check requested meanwhile is not undone.
@@ -64,7 +72,27 @@ FORWARD_RUNS_MARK = "run_files"
 # TesterKit 0.7 searched only the local folder for files and recorded that under "files", so a
 # configured files backend is searched in full once under a name of its own.
 FORWARD_FILES_MARK = "stored_files"
-FORWARD_STORES = ("events", "channels", "files", "runs", FORWARD_RUNS_MARK, FORWARD_FILES_MARK)
+# Earlier versions dropped signal streams from the sent list and recorded the watermark under
+# "channels", so one pass reads every date folder once and completes the list.
+FORWARD_CHANNELS_MARK = "listed_channels"
+FORWARD_STORES = (
+    "events",
+    "channels",
+    "files",
+    "runs",
+    FORWARD_RUNS_MARK,
+    FORWARD_FILES_MARK,
+    FORWARD_CHANNELS_MARK,
+)
+# The watermarks a pass over a store writes, under any version.
+FORWARD_STORE_MARKS = {
+    "channels": ("channels", FORWARD_CHANNELS_MARK),
+    "files": ("files", FORWARD_FILES_MARK),
+}
+# In the watermarks file, what the uploader's passes said about a store: ``{store: false}`` once
+# a pass included it, ``{store: true}`` while every pass has left it out (``--no-files``,
+# ``--no-channels``). A store it does not name has no record.
+FORWARD_LEFT_OUT_KEY = "left_out"
 FORWARD_LOCK_SUFFIX = ".lock"
 FORWARD_TEMP_PREFIX = "._fwd-"
 # Every file the uploader keeps inside a data folder, by name; a copy of a data folder leaves
@@ -75,6 +103,7 @@ FORWARD_RECORD_NAMES = frozenset(
         _FORWARD_WATERMARKS_NAME,
         _FORWARD_WATERMARKS_NAME + FORWARD_LOCK_SUFFIX,
         _FORWARD_CONFLICTS_NAME,
+        FORWARD_PASSED_OVER_NAME,
     }
 )
 
@@ -128,6 +157,13 @@ KEPT_EVENTS_UNCONFIRMED = (
 )
 KEPT_EVENTS_BEING_WRITTEN = "they hold a file that is still being written"
 KEPT_EVENTS_WAITING = "they hold events that `testerkit forward` has not sent"
+
+# Why `data prune` keeps a file or a signal file older than the cutoff, where uploading is set up.
+KEPT_NOT_SENT = "`testerkit forward` has not sent them"
+KEPT_HALF_WRITTEN = "they cannot be read to their end (still being written, or damaged)"
+KEPT_UNFINISHED = "the recording was not finished"
+KEPT_NOTES_UNREADABLE = "the notes on what did not arrive can't be read"
+KEPT_NOT_TAKEN = "the server did not take them; `testerkit forward --full-check` tries again"
 
 
 def parse_duration(s: str) -> timedelta:
@@ -344,6 +380,9 @@ class PruneNotes:
     # Event date folders older than the cutoff that were kept, by reason: one path for each, the
     # file that keeps it or the folder itself.
     kept_event_folders: dict[str, list[Path]] = field(default_factory=dict)
+    # Files and signal files older than the cutoff that were kept, by reason.
+    kept_files: dict[str, list[Path]] = field(default_factory=dict)
+    kept_channels: dict[str, list[Path]] = field(default_factory=dict)
 
 
 @dataclass
@@ -402,6 +441,74 @@ def _blocked_by_unreadable_runs(refs: _RunRefs, notes: PruneNotes | None) -> boo
     return True
 
 
+class ChannelsPassedOver(BaseModel):
+    """``FORWARD_PASSED_OVER_NAME``, beside the channels cursor: per stream, the numbers that
+    did not arrive. ``skipped``: files that could not be read when their turn came, tried
+    again by each pass. ``dropped``: files the server did not take when they were sent later,
+    tried again by a full check."""
+
+    skipped: dict[str, list[int]]
+    dropped: dict[str, list[int]]
+
+
+def read_passed_over(data_dir: Path) -> ChannelsPassedOver | None:
+    """The uploader's notes on what did not arrive; ``None`` when they can't be read. No file
+    means nothing was noted, unless a pass of this version has finished: it writes the file."""
+    path = channels_folder(data_dir) / FORWARD_PASSED_OVER_NAME
+    try:
+        return ChannelsPassedOver.model_validate_json(path.read_bytes())
+    except FileNotFoundError:
+        marks = _read_json(events_folder(data_dir) / _FORWARD_WATERMARKS_NAME)
+        if FORWARD_CHANNELS_MARK in marks:
+            return None
+        return ChannelsPassedOver(skipped={}, dropped={})
+    except (OSError, ValueError):
+        return None
+
+
+class _SentChannels:
+    """The signal files on the uploader's sent list. Nothing else counts as sent.
+
+    The list holds, for each stream, the number up to which it was sent; the numbers below it
+    that did not arrive are in ``FORWARD_PASSED_OVER_NAME``.
+    """
+
+    def __init__(self, data_dir: Path) -> None:
+        folder = channels_folder(data_dir)
+        cursor = _read_json(folder / _FORWARD_CURSOR_NAME)
+        self._streams: dict = cursor.get("streams") or {}
+        self._paths = set(cursor.get("sent") or [])  # the list in its older form
+        passed = read_passed_over(data_dir)
+        self._notes_unreadable = passed is None
+        self._skipped, self._dropped = (
+            {(stream, seq) for stream, seqs in noted.items() for seq in seqs}
+            for noted in ((passed.skipped, passed.dropped) if passed else ({}, {}))
+        )
+
+    def why_kept(self, segment: Path) -> str | None:
+        """Why *segment* does not count as sent, or ``None`` when it does."""
+        if self._notes_unreadable:
+            return KEPT_NOTES_UNREADABLE  # any of them may be one that did not arrive
+        day = segment.parent.name
+        m = SEGMENT_STEM_RE.match(segment.stem)
+        if m is None:
+            return KEPT_NOT_SENT
+        stream, seq = f"{day}/{segment_stream_stem(m)}", int(m["seq"] or 0)
+        if (stream, seq) in self._dropped:
+            return KEPT_NOT_TAKEN
+        listed = seq <= self._streams.get(stream, -1) and (stream, seq) not in self._skipped
+        return None if listed or f"{day}/{segment.name}" in self._paths else KEPT_NOT_SENT
+
+
+def _read_to_its_end(segment: Path) -> bool:
+    try:
+        with pa.OSFile(str(segment), "rb") as source:
+            ipc.open_stream(source).read_all()
+    except (OSError, pa.ArrowException):
+        return False
+    return True
+
+
 def _prune_channels_ref_aware(
     data_dir: Path,
     cutoff: date,
@@ -417,6 +524,9 @@ def _prune_channels_ref_aware(
     copy. Unreferenced slices age out. Replaces the old copy-on-prune
     (``materialize_channel_refs``), which duplicated referenced data into FileStore.
     Returns the segment files removed (a now-empty date dir is removed too).
+
+    Where signals go to a server (:func:`_goes_to_server`), a segment is also kept unless it can be
+    read to its end and the uploader has sent it; ``notes`` lists those by reason.
 
     The links are read from the run files in both run folders. A run file that cannot be
     read makes what it references unknown, so nothing is deleted: the files are listed in
@@ -457,11 +567,18 @@ def _prune_channels_ref_aware(
     if _blocked_by_unreadable_runs(refs, notes):
         return removed
     referenced = refs.channels
+    sent = _SentChannels(data_dir) if _goes_to_server(data_dir, "channels") else None
 
     for date_dir, segs in old.items():
         for seg, cid, sess in segs:
             if (cid, sess) in referenced:
                 continue  # pinned — a run references this slice (evidence)
+            if sent is not None:
+                reason = sent.why_kept(seg) if _read_to_its_end(seg) else KEPT_HALF_WRITTEN
+                if reason is not None:
+                    if notes is not None:
+                        notes.kept_channels.setdefault(reason, []).append(seg)
+                    continue
             removed.append(seg)
             if not dry_run:
                 seg.unlink(missing_ok=True)
@@ -486,6 +603,32 @@ def _prune_inline_leftovers(files_dir: Path, cutoff: date, *, dry_run: bool) -> 
     return removed
 
 
+# What a save into the content folder that was killed leaves beside its destination
+# (``BlobBackend.stage_path``).
+_PART_FILE = re.compile(r"\.part-[0-9a-f]{8}(\.[^.]+)?$")
+
+
+def _prune_part_files(files_dir: Path, *, dry_run: bool) -> list[Path]:
+    """Remove the part files of the content folder's saves that stopped: those not written
+    to for a day. A save there takes seconds. A part file in a date folder can be a recording
+    that is still going on, and ages out with its folder like any other file."""
+    old = (datetime.now(UTC) - timedelta(days=1)).timestamp()
+    removed: list[Path] = []
+    for part in sorted((files_dir / CONTENT_FOLDER).glob("*.part-*")):
+        # A file with a sidecar is a saved file that only looks like one.
+        if not _PART_FILE.search(part.name) or part.with_name(part.name + _SIDECAR_SUFFIX).exists():
+            continue
+        try:
+            if not part.is_file() or part.stat().st_mtime >= old:
+                continue
+            if not dry_run:
+                part.unlink()
+        except OSError:
+            continue  # gone meanwhile, or a process still has it open
+        removed.append(part)
+    return removed
+
+
 def _prune_files_ref_aware(
     data_dir: Path,
     cutoff: date,
@@ -503,6 +646,9 @@ def _prune_files_ref_aware(
     sidecar is removed with its blob. ``exts`` (lowercase, no dot) restricts pruning to
     those file types — tiered retention (e.g. age out ``tdms`` raw, keep ``png`` evidence).
     Returns the files removed.
+
+    Where files go to a server (:func:`_goes_to_server`), a file that is not on the uploader's
+    sent list is also kept, and listed in ``notes``.
 
     A run file that cannot be read makes what it references unknown, so nothing is deleted:
     the unreadable files are listed in ``notes`` and the result is empty.
@@ -522,7 +668,11 @@ def _prune_files_ref_aware(
         return removed
     if exts is None:
         removed += _prune_inline_leftovers(files_dir, cutoff, dry_run=dry_run)
+        removed += _prune_part_files(files_dir, dry_run=dry_run)
     referenced = refs.files
+    sent: set[str] | None = None
+    if _goes_to_server(data_dir, "files"):
+        sent = set(_read_json(files_dir / _FORWARD_CURSOR_NAME).get("sent_uris", []))
 
     for date_dir in sorted(files_dir.iterdir()):
         if not date_dir.is_dir():
@@ -540,6 +690,12 @@ def _prune_files_ref_aware(
             key = blob.relative_to(files_dir).as_posix()
             if key in referenced:
                 continue  # pinned — a run references this file (evidence)
+            if sent is not None and FILE_URI_SCHEME + key not in sent:
+                if notes is not None:
+                    finished = blob.with_name(blob.name + _SIDECAR_SUFFIX).exists()
+                    reason = KEPT_NOT_SENT if finished else KEPT_UNFINISHED
+                    notes.kept_files.setdefault(reason, []).append(blob)
+                continue
             removed.append(blob)
             if not dry_run:
                 blob.unlink(missing_ok=True)
@@ -589,9 +745,10 @@ class _UploadState:
 
 
 def _upload_state(data_dir: Path) -> _UploadState | None:
-    """The uploader's records, or ``None`` when this bench never uploaded (none of its files
-    exists: the four stores' cursors, the set-aside log, and watermarks for any store; a
-    watermarks file holding only a change token does not count).
+    """The uploader's records, or ``None`` when uploading was never set up here (none of its
+    records exists: the four stores' cursors, the set-aside log, watermarks for any store, and
+    the record of the stores a pass included or left out, which is there also when no upload
+    got through; a watermarks file holding only a change token does not count).
 
     A run is known to have reached the server only when its ``(run_id, hash)`` is in the sent
     list; no date folder is assumed finished.
@@ -606,11 +763,27 @@ def _upload_state(data_dir: Path) -> _UploadState | None:
         ),
         conflicts_path,
     ]
-    has_marks = any(store in _read_json(marks_path) for store in FORWARD_STORES)
+    marks = _read_json(marks_path)
+    has_marks = any(key in marks for key in (*FORWARD_STORES, FORWARD_LEFT_OUT_KEY))
     if not has_marks and not any(f.exists() for f in uploader_files):
         return None
     sent = {(str(r), str(h)) for r, h in _read_json(cursor_path).get("sent_runs", [])}
     return _UploadState(sent, set_aside_ids(conflicts_path, "run_id"))
+
+
+def _goes_to_server(data_dir: Path, store: str) -> bool:
+    """Whether prune must keep what of *store* was not sent: uploading is set up, and the
+    store is not one every upload pass was told to leave out. A sent list or a watermark of
+    the store shows that some pass did send it, whatever the record says."""
+    if _upload_state(data_dir) is None:
+        return False
+    marks = _read_json(events_folder(data_dir) / _FORWARD_WATERMARKS_NAME)
+    if (marks.get(FORWARD_LEFT_OUT_KEY) or {}).get(store) is not True:
+        return True
+    folder = {"channels": channels_folder, "files": files_folder}[store](data_dir)
+    return (folder / _FORWARD_CURSOR_NAME).exists() or any(
+        key in marks for key in FORWARD_STORE_MARKS[store]
+    )
 
 
 def _why_kept(run_file: Path, *, state: _UploadState) -> str | None:
@@ -789,7 +962,8 @@ def prune_all(
 
     Channels and files use reference-aware retention: a slice/file a run references
     is pinned (kept; its ``channel://``/``file://`` ref stays valid — no copy),
-    unreferenced data ages out. Events prune whole date dirs older than the cutoff,
+    unreferenced data ages out. Where uploading is set up, a slice or file that was not
+    uploaded is kept too. Events prune whole date dirs older than the cutoff,
     EXCEPT a date dir holding any WAL segment the forwarder hasn't sent yet
     (``skip_unforwarded`` — docs/36 P2, testerkit-server docs/06 F10) — pinned
     until forwarded, never silently lost. Runs, when named, are pruned last: a run

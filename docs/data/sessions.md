@@ -51,7 +51,7 @@ With the session ID you can [read the events](read-events.md) of all its runs to
 
 - **Runs,** beside the run ID.
 - **Events.** The events of a run and its steps, such as the start of a step, have the run ID too. Others, such as the start and end of the session, have only the session ID.
-- **[Channel data](channels.md),** a signal recorded over time. In the example, the sites share a multimeter, and the readings of each site are saved with the session ID and the name of the site.
+- **[Channel data](channels.md),** a signal recorded over time. What a test or script saves to a channel has the session ID and, from a site's run, the name of the site.
 - **[Attached files](files.md),** such as a photo of the board. A file saved with `testerkit.files` during a test has the run ID too. For one saved with `observe`, the run holds the link.
 
 ## Related pages

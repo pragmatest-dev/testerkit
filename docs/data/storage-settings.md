@@ -52,7 +52,7 @@ These keys work in tests started with `pytest` and in scripts that connect to a 
 
 The list of files and `testerkit forward` search the current place, including files saved while no service was running. The first saved file makes the folder. If a folder in which files were found before is not there, such as a share that isn't mounted, both say so with its address. `testerkit forward` then still sends the runs and the other data, and `--once` ends with an error.
 
-If a share was mounted late, files that were saved on it before can be missing. This checks it in full: `testerkit data index build --rebuild --store files` for the list, and `testerkit forward --once --no-cursor` for the upload. The second sends all the data again, and the server takes each item once.
+If a share was mounted late, files that were saved on it before can be missing. This checks it in full: `testerkit data index build --rebuild --store files` for the list, and `testerkit forward --once --full-check` for the upload. The second looks through every date folder and sends what was not sent before.
 
 TesterKit looks for files only in the current place. Files saved before a change stay where they are, and their links stop working until you set the old place again or move the files.
 

@@ -12,6 +12,8 @@ Code:
 - src/testerkit/execution/harness.py
 Decisions: none (no recorded reason for the files store; asked of the owner)
 Claims:
+- "once pruning has removed the events", "removes after a day": src/testerkit/ui/pages/results/prompt_pictures.py; src/testerkit/data/retention.py, _prune_part_files
+- "Files kept once": src/testerkit/data/files/store.py, FileStore._keep_content; src/testerkit/data/_catalog_keys.py, CONTENT_FOLDER; src/testerkit/data/retention.py, _prune_files_ref_aware (date folders only); src/testerkit/replication.py, read_new_file_records; Y218 (110)
 - "`_` for a character that isn't possible in a file name": src/testerkit/data/_catalog_keys.py, file_name_part; src/testerkit/data/files/store.py, FileStore._claim_key
 - "The type of the value decides the format of the file": src/testerkit/data/files/serializers.py, _register_builtins; src/testerkit/data/ref.py, classify_value; src/testerkit/execution/harness.py, Context.observe
 - "saved with Python's `pickle`", "a warning that names the type": src/testerkit/data/files/serializers.py, find_serializer

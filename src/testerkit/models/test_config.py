@@ -11,6 +11,7 @@ import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
+from pathlib import PureWindowsPath
 from typing import Any, Literal, Self
 
 from pydantic import (
@@ -1194,6 +1195,23 @@ def _check_text(message: Any) -> None:
         )
 
 
+def _check_image(image: Any) -> None:
+    """A prompt's picture is named by a path inside the project."""
+    if not isinstance(image, str) or not image.strip():
+        raise ConfigError(
+            field="image",
+            problem="`image:` has no path",
+            fix="name a picture in the project, such as images/connect_j3.png",
+        )
+    written = PureWindowsPath(image)  # reads both kinds of slash, and a drive
+    if written.drive or written.root or ".." in written.parts:
+        raise ConfigError(
+            field="image",
+            problem=f"the picture {image!r} is outside the project",
+            fix="give a path from the project's folder, such as images/connect_j3.png",
+        )
+
+
 def _check_choices(choices: Any) -> None:
     """YAML reads an unquoted `off`, `on`, `yes` or `no` as true or false: say so, and how
     to write it as text."""
@@ -1286,6 +1304,13 @@ class PromptConfig(BaseModel):
     unit: UnitSymbol | None = Field(
         default=None, description="Unit of the number that the operator enters."
     )
+    image: str | None = Field(
+        default=None,
+        description=(
+            "Picture shown with the question: a file in the project, as a path from the "
+            "project's folder, such as `images/connect_j3.png`."
+        ),
+    )
     limit: MeasurementLimitConfig | None = Field(
         default=None,
         description=(
@@ -1302,6 +1327,8 @@ class PromptConfig(BaseModel):
         if isinstance(data, dict):
             _check_text(data.get("message"))
             _check_choices(data.get("choices"))
+            if data.get("image") is not None:
+                _check_image(data["image"])
             if data.get("prompt_type") == "input":
                 raise ConfigError(
                     field="prompt_type",

@@ -1,8 +1,7 @@
 """One ``instruments[]`` entry per role, folded from the instrument events.
 
-The run-start emission is declared (``connected=False``); the pool's connect
-emission is real (``connected=True``). Each field takes its latest non-empty
-value; ``connected`` takes the latest event's value.
+Runs of 0.7 saved a run-start entry with ``connected=False`` too. Each field takes its latest
+non-empty value; ``connected`` takes the latest event's value.
 """
 
 from __future__ import annotations
@@ -20,7 +19,6 @@ from testerkit.data.backends._event_accumulator import (
 from testerkit.data.backends._row_helpers import INSTRUMENT_STRUCT_FIELDS
 from testerkit.data.events import InstrumentConnected, RunStarted
 from testerkit.execution.instrument_events import emit_instrument_events
-from testerkit.instruments.pool import InstrumentPool
 from testerkit.models.instrument import InstrumentRecord
 
 
@@ -74,7 +72,7 @@ def test_two_role_run_has_two_entries():
     assert all(r["connected"] is True for r in records)
 
 
-def test_run_stopped_before_connect_keeps_declared_entries():
+def test_an_old_run_stopped_before_connect_reads_with_nothing_connected():
     acc, sid, rid = _acc()
     for role in ("dmm", "psu"):
         acc.on_event(_declared(sid, rid, role))
@@ -102,27 +100,16 @@ class _Log:
         self.events.append(event)
 
 
-def test_run_start_emission_is_declared_and_pool_connect_is_real():
-    record = InstrumentRecord(
-        role="dmm",
-        resource_name="FAKE::dmm",
-        definition="acme_dmm",
-    )
-
-    declared_log = _Log()
+def test_only_connected_instruments_are_reported():
+    record = InstrumentRecord(role="dmm", resource_name="FAKE::dmm", definition="acme_dmm")
+    unused = InstrumentRecord(role="psu", resource_name="FAKE::psu")
+    log = _Log()
     scope = SimpleNamespace(_session_id=uuid4(), test_run=SimpleNamespace(run_id=uuid4()))
-    emit_instrument_events(scope, declared_log, {"dmm": record})  # type: ignore[arg-type]
-    (declared,) = declared_log.events
-    assert declared.connected is False
-    assert declared.definition == "acme_dmm"
-    assert declared.resource_name == "FAKE::dmm"
 
-    connect_log = _Log()
-    pool = InstrumentPool(session_id=uuid4(), event_log=connect_log, channel_store=None)  # type: ignore[arg-type]
-    pool._emit_connected("dmm", record)
-    (connected,) = connect_log.events
-    assert connected.connected is True
-    assert connected.definition == "acme_dmm"
+    emit_instrument_events(scope, log, {"dmm": record, "psu": unused}, {"dmm"})  # type: ignore[arg-type]
+
+    (event,) = log.events
+    assert (event.role, event.connected, event.definition) == ("dmm", True, "acme_dmm")
 
 
 def test_materialized_columns_match_struct_fields():

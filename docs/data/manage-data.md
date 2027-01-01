@@ -84,6 +84,8 @@ Without `--dry-run`, the data is deleted. `--store` is required:
 | `events` | old events that were sent to a TesterKit server, which collects the data of several computers |
 | `all` | all of these |
 
+A [prompt's picture](files.md#files-kept-once) is never deleted, whatever its age. A part file that a stopped save of such a picture left is deleted once it is a day old, whatever `--older-than` says. Other part files age out like any other file.
+
 Files and signals go first and runs last. What only the deleted runs linked to is therefore deleted the next time you prune. If a run file can't be read, files and signals are kept. If a run folder can't be read, a link in the runs folder leads nowhere, or `runs` or a date folder is a link to an empty folder, as with a disk that isn't connected, the command stops and deletes nothing.
 
 Runs that this version can't show, the [refused runs](refused-runs.md), are kept. The command counts them for each reason and names the two commands:
@@ -98,11 +100,21 @@ To delete them: testerkit data prune --store runs --older-than 90d --refused
 
 `testerkit forward` sends every run, also the runs saved through the [results client](../integrations/results-client.md). TesterKit 0.7 did not send those, and `prune` on such a computer always kept them: the first `forward` after an upgrade sends the ones already saved, and `prune` then deletes the old ones like any other run. It can't be undone.
 
-On a computer that sends its data to a server with `testerkit forward`, a run is deleted only when it is known to have arrived there. The command says what it kept and why. That holds with `--refused` too. Events that were never sent are kept, also on a computer that uses no server:
+On a computer that sends its data to a server with `testerkit forward`, runs, files, signals and events are deleted only when `forward` has noted that it sent them. The exception are files and signals that every `forward` leaves out, see below. A run is deleted only when it is known to have arrived, also with `--refused`. Events that were never sent are kept, also on a computer that uses no server. The command says how many it kept and why:
 
 ```text
+Kept 4 file(s) older than 90d: `testerkit forward` has not sent them.
+Kept 1 signal file(s) older than 90d: `testerkit forward` has not sent them.
 Kept 1 event folder(s) older than 90d: they hold events that `testerkit forward` has not sent.
 ```
+
+A computer that never ran `forward` deletes runs, files and signals by age. A computer that ran it counts as sending, also when no upload got through.
+
+Files that every `forward` leaves out with `--no-files`, and signals with `--no-channels`, are deleted by age. Once one `forward` without the option has run, for example in a second scheduled task, they are deleted only when sent. A computer that has sent files or signals once keeps the unsent ones, also after every `forward` leaves them out. Where a second task sends them, run it once before the first `prune`: until then they are deleted by age.
+
+Also kept are a file that the server refused, a signal file that can't be read to its end, and a recording that was not finished. So is a signal file that could not be read when its turn came and that the server did not take later. `prune` names these with a reason of their own, and `testerkit forward --once --full-check` tries them again. All signals are kept if `channels/_forward_passed_over.json`, `forward`'s notes on what did not arrive, is missing or can't be read.
+
+What `forward --no-cursor` sends is not noted, so `prune` keeps it. `testerkit forward --once --full-check` sends what is not noted and notes it. After an upgrade from an earlier version, signals that it sent can be kept until one `forward` has run: that one reads every date folder and notes what the server has.
 
 If `forward` can't read an event file, it sends what it can and keeps the folder. After you repair the file, `forward` sends it again, and clears it on a later pass in which the file has not changed. With `--once`, run it twice.
 

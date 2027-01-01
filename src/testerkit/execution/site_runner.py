@@ -63,6 +63,7 @@ from testerkit.instruments.pool import (
 )
 from testerkit.instruments.route_manager import recover_switch_orphans
 from testerkit.instruments.server import InstrumentServer
+from testerkit.instruments.switch import RouteConflictError
 from testerkit.instruments.visa_library import connect_error_text
 from testerkit.models.instrument import (
     SERVED_IDENTITIES,
@@ -961,6 +962,10 @@ def _recover_switch_orphans(
         )
     except ConfigError:
         raise
+    except RouteConflictError as exc:  # a message for the person, not a traceback
+        import pytest
+
+        raise pytest.UsageError(f"instruments.{role}: {exc}") from exc
     except Exception as exc:
         raise RuntimeError(
             f"Failed to open orphaned channels on shared switch {role!r}: {exc}"

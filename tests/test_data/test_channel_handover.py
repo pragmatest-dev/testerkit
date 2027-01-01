@@ -9,13 +9,16 @@ watermark on the next start; files in older folders wait for an explicit rebuild
 
 from __future__ import annotations
 
+import os
 import shutil
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
+import pytest
 
 from testerkit.data.channels.models import ChannelSample, StreamKey, sample_to_batch
 from testerkit.data.channels.store import ChannelStore
@@ -105,7 +108,7 @@ def test_a_notify_lost_while_the_daemon_was_down_is_caught_up_on_start(tmp_path:
     again.close()
 
 
-def test_a_file_in_an_older_folder_waits_for_the_explicit_rebuild(tmp_path: Path) -> None:
+def test_an_older_folder_is_read_when_it_was_written_since(tmp_path: Path) -> None:
     index = ChannelStore(tmp_path, uuid4(), index=True)
     index.open()
     index.close()
@@ -114,10 +117,51 @@ def test_a_file_in_an_older_folder_waits_for_the_explicit_rebuild(tmp_path: Path
     old.mkdir(parents=True)
     shutil.move(segment, old / segment.name)  # dropped into a long-past folder
 
+    os.utime(old, (0, 0))  # not written since: the catch-up scan does not read it
+
     again = ChannelStore(tmp_path, uuid4(), index=True)
     again.open()
-    assert again.query("ch").num_rows == 0  # not found by the catch-up scan
+    assert again.query("ch").num_rows == 0
     again.close()
+
+    os.utime(old)  # a session of several days has written into it
+    later = ChannelStore(tmp_path, uuid4(), index=True)
+    later.open()
+    assert _values(later) == [9.0]
+    later.close()
+
+
+def test_a_written_older_folder_is_listed_again_only_when_it_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ChannelStore(tmp_path, uuid4(), index=True)
+    store.open()
+    _, segment = _segment(tmp_path, [9.0])
+    old = tmp_path / "channels" / "2020-01-01"
+    old.mkdir(parents=True)
+    shutil.move(segment, old / segment.name)
+    written = time.time() - 60
+    os.utime(old, (written, written))
+    listed: list[Path] = []
+    real = Path.glob
+
+    def glob(self: Path, pattern: str, **kwargs):
+        listed.append(self)
+        return real(self, pattern, **kwargs)
+
+    monkeypatch.setattr(Path, "glob", glob)
+    assert store._index is not None
+    store._index._scan_disk()
+    store._index._scan_disk()
+    once = listed.count(old)
+    store._index._scan_disk()
+    assert listed.count(old) == once
+
+    os.utime(old)
+    store._index._scan_disk()
+    assert listed.count(old) > once
+    assert _values(store) == [9.0]
+    store.close()
 
 
 def test_two_streams_of_one_name_each_keep_their_own_offsets(tmp_path: Path) -> None:

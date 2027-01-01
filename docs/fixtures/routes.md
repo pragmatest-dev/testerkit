@@ -34,9 +34,9 @@ connections:
 
 The switch needs a [driver](../stations/drivers.md) of yours with the methods `close_channels(channels)`, `open_channels(channels)` and `open_all()`.
 
-## Automatic switching
+## Closing a route
 
-`routes`, an argument from TesterKit, closes the route to a pin for as long as a `with` block lasts:
+Closing a route makes the connection: the relays close, and the instrument reaches the pin. **TesterKit closes a route only where your test says so.** `routes`, an argument from TesterKit, closes the route to a pin for as long as a `with` block lasts:
 
 ```python
 # tests/test_rails.py
@@ -54,34 +54,39 @@ The board already has power. The multimeter has one input and the switch selects
 
 The switch closes 101, the multimeter reads, the switch opens 101, and the same follows with 102. [`measure`](../tests/measurements.md) saves each reading with its pin.
 
-**The loop alone closes nothing, and neither does `dmm`.** Without the `with` block, this test also passes: it reads an open input and saves the value as that of the pin. Take the reading from the connection's `instrument`, or use `routes`.
+Inside the block, `dmm` and the connection's `instrument`, such as `pins["VOUT"].instrument`, are the same meter. `routes.close("vout")` and `routes.open("vout")` do the same without a block, by connection name. A block inside another one for the same pin leaves the route closed until the outer block ends. If closing fails, TesterKit tries once to open the channels again; if that fails too, the error says that the relay may still be closed.
 
-A connection's `instrument` switches by itself, whether it came from a loop, `pins["VOUT"]` or `connections["vout"]`. The route closes at the first use and stays closed until the test ends:
+## Route not closed
 
-```python
-vout = pins["VOUT"]
-measure("v_pin", vout.instrument.measure_dc_voltage(), unit="V", connection=vout)
-```
-
-So a test can use only one pin per instrument channel this way, and a loop over two such pins needs the `with` block above. The second pin is otherwise an error:
+Taking a routed connection's `instrument` moves no relay. Using it while the route isn't closed is an error, and nothing reaches the instrument:
 
 ```text
-RouteConflictError: Cannot activate route for 'vin': instrument channel (dmm, None) is already routed to 'vout'
+RouteNotClosedError: step 'test_rails': dmm was not called: the route to VOUT is not closed (connection `vout` in fixtures/switched.yaml).
+If an output on this route is on, switch it off first with the instrument itself (`dmm`). Then take `routes` as an argument of the test and write:
+    with routes.for_pin("VOUT"):
 ```
+
+Saving a reading for such a connection is an error too, also when it was taken from `dmm` in a loop over `connections`, or after the `with` block ended. This is so for `verify` and `measure` with a `connection` or inside such a loop, and for `observe` inside one. The value is saved, and the step ends `errored`.
+
+**A reading without a connection is not checked.** Outside a loop, `dmm` with no route closed reads an open input, and `measure("v_out", ...)` saves the value with no pin.
+
+A route also counts as closed when the test closed its channels with the switch's `close_channels`. If the test calls any other method of the switch, also one that only reads, or sets a property of it, TesterKit forgets which channels are closed. What is closed afterwards through `routes` or `close_channels` is known again. For the other channels it can't tell until the switch's `open_all`: it gives no error, only one warning for the switch in that test.
+
+**A channel that couldn't be opened stops the switch.** Before it closes a route, TesterKit tries again to open what was left closed; while that fails, no route closes on the switch, and the error names the channels.
+
+**A part of a driver taken inside the block isn't checked afterwards.** After `ch = pins["VOUT"].instrument.ch_1`, a call such as `ch.measure()` reaches the instrument also when the route is open again. Take it inside each block.
+
+**Switch outputs off through the instrument itself,** such as `psu`, not through a connection's `instrument`: in a cleanup the route is no longer closed, so the connection's instrument is refused, and closing the route there would close the relay onto a live supply. A call through `psu` is not checked.
 
 ## Supply through a switch
 
-**Don't switch a supply that must stay on over several tests through a route. Wire it directly to the pin.** A route that a connection's `instrument` closed opens at the end of each test, while the supply is still on. Each step of a [sequence](../sequences/sequences.md) counts as a test, also a setup or cleanup step, and so does each value of a [sweep](../tests/sweeps.md) and each attempt of a retry.
+**Don't switch a supply that must stay on over several tests through a route. Wire it directly to the pin.** A route opens when its `with` block ends, and at the latest at the end of the test. Each step of a [sequence](../sequences/sequences.md) counts as a test, also a setup or cleanup step, and so does each value of a [sweep](../tests/sweeps.md) and each attempt of a retry.
 
-For example, a setup step switches the supply on with `pins["VIN"].instrument`, and the next step measures the output:
-
-1. The first step closes the route and switches the supply on. At its end, the relay opens under load.
-2. The next step measures a board without power. There is no message, and a limit such as "at most 0.1 V" passes.
-3. The cleanup step closes the relay again with the supply on, so the board gets power for a moment, and then switches the supply off.
+A setup step that closes a route and switches the supply on leaves the supply on when the relay opens, under load. The next step measures a board without power, and a limit such as "at most 0.1 V" passes.
 
 The same happens when a [class-scoped fixture](https://docs.pytest.org/en/stable/how-to/fixtures.html#scope-sharing-fixtures-across-classes-modules-packages-or-session) switches the supply on: from the second test of the class, the board has no power. `reserve` in a sequence doesn't change it: it keeps the instrument, not the route.
 
-If the supply has to go through the switch, switch it on and off in one test, with the switch-off in a `finally`, so that it also runs after a failure.
+If the supply has to go through the switch, switch it on and off inside one `with` block, with the switch-off in a `finally`, so that it also runs after a failure.
 
 ## Route ownership
 
@@ -93,7 +98,18 @@ This works between runs of one user on one computer, if the switch has a `resour
 
 A class-scoped fixture keeps its channels of a switch for all tests of the class. If one of those tests takes the whole switch, the class keeps the whole switch from its first test, so other runs may wait longer.
 
-A route is opened when its `with` block ends or, for a route that a connection's `instrument` closed, at the end of the test, also after a failure. **If the program is killed, the relays stay as they are.** Switch off the supplies by hand before you touch the unit. If the switch has a `resource_name`, the next run that uses it opens the channels that were left closed before its first test. Without one, they stay closed.
+A route opens when its `with` block ends, or else at the end of the test, also after a failure. **If the program is killed, the relays stay as they are.** Switch off the supplies by hand before you touch the unit. If the switch has a `resource_name`, the next run that uses it opens the channels that were left closed before its first test. If one can't be opened, the run stops and names the file that records it; check the relays by hand, then delete that file. Without a `resource_name`, they stay closed.
+
+A run that doesn't use the switch leaves them as they are. Put the signals in a known state in a [setup step](../sequences/setup-and-cleanup.md) before testing starts:
+
+```python
+# tests/test_safe_state.py
+def test_safe_state(scanner, psu):
+    psu.disable_output()
+    scanner.open_all()
+```
+
+`scanner` is the switch's role in the station file. Its `open_all()` opens every channel; `routes.open_all()` opens only the routes that this run closed.
 
 ## Settling time
 

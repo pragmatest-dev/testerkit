@@ -95,11 +95,11 @@ A driver can tell TesterKit which instrument it is connected to. All of this is 
 
 `*IDN?`, the standard identity question, is the only command TesterKit sends by itself, and it sends it through your `query()`. Everything else the instrument receives comes from the driver: when it connects and disconnects, when TesterKit reads its [identity](#reported-identity), when a [route](../fixtures/routes.md) is switched, and when your tests call it.
 
-Your tests call the driver's methods with their own names and arguments, and get back what they return. TesterKit [records some of these calls](recorded-calls.md) by their names.
+Your tests call the driver's methods with their own names and arguments, and get back what they return. It [records none of these calls](recorded-calls.md).
 
 ## Related pages
 
 - [Bring a driver](bring-a-driver.md): use a library's class or write your own.
-- [Recorded driver calls](recorded-calls.md): which method names are saved.
+- [What is recorded](recorded-calls.md): how to save a reading.
 - [Addresses](addresses.md): what to write as `resource_name`.
 - [Mocks](mocks.md): objects that take the place of a driver and return the values you gave them.

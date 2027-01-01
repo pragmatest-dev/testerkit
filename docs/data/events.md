@@ -38,7 +38,7 @@ The first part of the type is its group:
 | `vector` | the start and end of a [vector](data-model.md#vector) in a loop |
 | `measurement` | a measurement |
 | `output` | a value saved with `observe` |
-| `instrument` | connecting, identifying and disconnecting an instrument, a setting changed, a call that configures, a [reservation](../stations/reservation.md) taken or released |
+| `instrument` | connecting, identifying and disconnecting an instrument, a [reservation](../stations/reservation.md) taken or released |
 | `route` | a [switch route](../fixtures/routes.md) closed or opened |
 | `channel` | the start and end of a [channel](channels.md) |
 | `file` | the start and end of a file written during the test |
@@ -70,11 +70,11 @@ While a run is going on, its state in the operator UI comes from its events. Whe
 
 The events are saved during the test, so a run whose process was killed can still get a file: see [Crash behavior](data-stores.md#crash-behavior).
 
-Events of a run carry its run ID. Some have only the session ID: the start and end of the session, connecting an instrument before the run began, setting an instrument that the session opened, and the start and end of its channels. To see everything around a run, list the events of its session.
+Events of a run carry its run ID. Some have only the session ID: the start and end of the session, connecting an instrument before the run began, and the start and end of its channels. To see everything around a run, list the events of its session.
 
 ## Event uses
 
-- **Follow the order of a failure.** The settings of an instrument, its reservations and the measurements stand in one list with their times.
+- **Follow the order of a failure.** The connections of the instruments, their reservations and the measurements stand in one list with their times.
 - **See what happened without a run.** A script that [connects to the station](../runs/bench-sessions.md) leaves events too.
 
 For results, such as the yield of a part or the history of a measurement, use the [saved runs](../analysis/query-from-python.md).

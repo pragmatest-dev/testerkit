@@ -24,6 +24,7 @@ import json
 import logging
 import os
 import threading
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -297,6 +298,7 @@ class ChannelIndex:
 
     def __init__(self, channels_dir: Path) -> None:
         self._channels_dir = channels_dir
+        self._listed_at: dict[Path, int] = {}  # older folders: their time at the last listing
         # Served descriptor caches, read back from the registry on open and kept current by
         # absorb_descriptor: the newest per stream, and the listing (the newest session's
         # descriptor per stream and kind). Then each live session's own.
@@ -696,8 +698,9 @@ class ChannelIndex:
     def _scan_disk(self) -> None:
         """Catch-up scan for segments whose notify was lost (daemon down).
 
-        Reads the date folders from the scan watermark (one day back) forward — or
-        every folder once for an index with no watermark — and ingests the segments
+        Reads the date folders from the scan watermark (one day back) forward, and those
+        written since (a session that goes on for days writes into the folder of its first
+        day) — or every folder once for an index with no watermark — and ingests the segments
         the ledger does not hold. The ledger is probed per path, never loaded whole.
 
         A segment the system cannot read is passed, and the watermark does not pass its
@@ -711,12 +714,27 @@ class ChannelIndex:
         with self._index_lock:
             watermark = _index_epoch.get_scan_watermark(self._index_db)
         folders, _full = _index_epoch.folders_to_scan(self._channels_dir, watermark)
+        # An older folder written since is listed when its time has changed since the last
+        # scan that read all of it.
+        changed: dict[Path, int] = {}
+        older: set[Path] = set()
+        if watermark is not None:
+            written = _index_epoch.written_date_folders([self._channels_dir], watermark)
+            older = set(written) - set(folders)
+            for folder in older:
+                try:
+                    mtime = folder.stat().st_mtime_ns
+                except OSError:
+                    continue
+                if self._listed_at.get(folder) != mtime:
+                    changed[folder] = mtime
+        reading = sorted({*folders, *changed})
         self.build.listed(
-            total=sum(1 for f in folders for _ in self.build.finding(f.glob("*.arrow")))
+            total=sum(1 for f in reading for _ in self.build.finding(f.glob("*.arrow")))
         )
         unreadable: dict[Path, str] = {}
         looked: list[Path] = []
-        for folder in folders:
+        for folder in reading:
             files = sorted(self.build.looking(folder.glob("*.arrow")))
             with self._index_lock:
                 seen = _index_epoch.known_paths(
@@ -729,6 +747,14 @@ class ChannelIndex:
             unreadable |= self._ingest_segments(new)
             if unreadable:  # told to whoever waits for the rest of the build
                 self.build.cannot_read(_named(unreadable))
+            # A time from this moment can stay the same through one more write.
+            if folder in changed and time.time() - changed[folder] / 1e9 > 2.0:
+                with self._index_lock:
+                    held = _index_epoch.known_paths(
+                        self._index_db, "_ingested", [str(f) for f in files]
+                    )
+                if len(held) == len(files):  # else the next scan tries the rest again
+                    self._listed_at[folder] = changed[folder]
         self.trim_live()
         self.build.cannot_read(_named(unreadable))
         for path, why in unreadable.items():
@@ -741,7 +767,7 @@ class ChannelIndex:
             oldest = min(path.parent.name for path in unreadable)
             folders = [folder for folder in folders if folder.name <= oldest]
         with self._index_lock:
-            _index_epoch.bump_after_scan(self._index_db, folders)
+            _index_epoch.bump_after_scan(self._index_db, sorted({*folders, *older}))
         self.build.done()
 
     def start_background_scan(self, interval: float = 5.0) -> None:

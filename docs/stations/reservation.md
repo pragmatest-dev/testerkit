@@ -84,7 +84,7 @@ cleanup:
     test: tests/test_supply.py::test_supply_off
 ```
 
-Here the supply is wired directly to the unit. `reserve` doesn't keep a route through a switch closed: [it opens after each step](../fixtures/routes.md#supply-through-a-switch), also while the supply is on.
+Here the supply is wired directly to the unit. `reserve` doesn't keep a route through a switch closed: [it opens at the latest after each step](../fixtures/routes.md#supply-through-a-switch), also while the supply is on.
 
 Two runs of this sequence at the same time take turns with the supply. Without `reserve`, the first run can switch it off just before the second one measures.
 

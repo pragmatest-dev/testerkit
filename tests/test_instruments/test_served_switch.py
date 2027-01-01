@@ -19,7 +19,15 @@ import pytest
 
 from testerkit.execution import site_runner
 from testerkit.execution.site_runner import _recover_served_switch_orphans
-from testerkit.instruments.locks import ResourceMeta, lock_holder, orphaned_keys, owned_keys
+from testerkit.instruments.locks import (
+    ResourceMeta,
+    acquire_resource,
+    clear_holder,
+    lock_holder,
+    orphaned_keys,
+    owned_keys,
+    release_resource,
+)
 from testerkit.instruments.pool import InstrumentPool
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.instruments.server import (
@@ -27,7 +35,12 @@ from testerkit.instruments.server import (
     RemoteInstrumentProxy,
     RouteRefusal,
 )
-from testerkit.instruments.switch import RouteConflictError, channel_key, open_all_refused_message
+from testerkit.instruments.switch import (
+    RouteConflictError,
+    SwitchRecords,
+    channel_key,
+    open_all_refused_message,
+)
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
 from tests.polling import wait_until
@@ -68,6 +81,7 @@ class _ServedPool:
     def __init__(self, proxies: dict[str, RemoteInstrumentProxy]) -> None:
         self._proxies = proxies
         self.active = dict(proxies)
+        self.switch_records = SwitchRecords()
 
     def remote_proxy(self, role: str) -> RemoteInstrumentProxy | None:
         return self._proxies.get(role)
@@ -163,40 +177,40 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Rig]:
 
 def test_a_served_route_holds_its_channel_lock_file_until_it_opens(rig: _Rig) -> None:
     manager = rig.manager(rig.site(), "rail_a")
-    manager.activate("rail_a")
+    manager.close("rail_a")
     assert [m.channel for m in owned_keys(f"{rig.resource}#ch#")] == ["101"]
     assert rig.switch.calls == [("close", ["101"])]
-    manager.deactivate("rail_a")
+    manager.open("rail_a")
     assert rig.switch.calls[-1] == ("open", ["101"])
     assert orphaned_keys(f"{rig.resource}#ch#") == []
 
 
 def test_a_conflicting_served_route_waits_then_fails_with_the_local_text(rig: _Rig) -> None:
     owner = rig.manager(rig.site(), "rail_a")
-    owner.activate("rail_a")
+    owner.close("rail_a")
     other_site = rig.site()
     refusal = other_site.close_route(["101"], _right(), 0.0)
     assert isinstance(refusal, RouteRefusal) and refusal.kind == "channel"
     waiter = rig.manager(other_site, "rail_a")
     started = time.monotonic()
     with pytest.raises(RouteConflictError) as error:
-        waiter.activate("rail_a")
+        waiter.close("rail_a")
     assert time.monotonic() - started >= 0.5
     assert str(error.value) == waiter._owned_message("rail_a", rig.resource, "101", refusal.holder)
     assert refusal.holder is not None and refusal.holder.channel == "101"
     assert refusal.holder.key == channel_key(rig.resource, "101")
-    owner.deactivate("rail_a")
+    owner.open("rail_a")
 
 
 def test_served_routes_on_different_channels_close_at_once(rig: _Rig) -> None:
     first = rig.manager(rig.site(), "rail_a")
     second = rig.manager(rig.site(), "rail_b")
     started = time.monotonic()
-    first.activate("rail_a")
-    second.activate("rail_b")
+    first.close("rail_a")
+    second.close("rail_b")
     assert time.monotonic() - started < 0.5
-    first.deactivate("rail_a")
-    second.deactivate("rail_b")
+    first.open("rail_a")
+    second.open("rail_b")
 
 
 def test_a_route_takes_its_channels_all_or_nothing(rig: _Rig) -> None:
@@ -254,9 +268,43 @@ def test_a_served_close_that_raises_is_recorded_orphaned_and_the_client_gets_the
     rig.switch.close_channels = refuse  # type: ignore[method-assign]
     with pytest.raises(RuntimeError, match="relay driver fault"):
         site_a.close_route(["101"], _left(), 1.0)
-    # The half-closed relay is retried (opened) at the next route operation on the switch.
+    # The half-closed relay is opened at once, and its channel is free.
+    assert rig.switch.calls[-1] == ("open", ["101"])
     assert site_b.close_route(["102"], _right(), 1.0) is None
     assert ("open", ["101"]) in rig.switch.calls
+
+
+def test_a_served_close_and_open_that_raise_keep_the_relay_findable(rig: _Rig) -> None:
+    site_a, site_b = rig.site(), rig.site()
+    working = rig.switch.close_channels
+
+    def refuse(channels: list[str]) -> None:
+        rig.switch.close_channels = working  # type: ignore[method-assign]
+        raise OSError("relay driver fault")
+
+    rig.switch.close_channels = refuse  # type: ignore[method-assign]
+    rig.switch.fail_open = True
+    with pytest.raises(RuntimeError, match="the relay may still be closed"):
+        site_a.close_route(["101"], _left(), 1.0)
+    rig.switch.fail_open = False
+    assert site_b.close_route(["102"], _right(), 1.0) is None
+    assert rig.switch.calls[-2:] == [("open", ["101"]), ("close", ["102"])]
+
+
+def test_no_served_route_closes_beside_a_channel_that_could_not_be_opened(rig: _Rig) -> None:
+    site_a, site_b = rig.site(), rig.site()
+    assert site_a.close_route(["101"], _left(), 1.0) is None
+    rig.switch.fail_open = True
+    with pytest.raises(RuntimeError):
+        site_a.open_route(["101"], 1.0)
+
+    with pytest.raises(RuntimeError, match="101"):
+        site_b.close_route(["102"], _right(), 1.0)
+    assert ("close", ["102"]) not in rig.switch.calls
+
+    rig.switch.fail_open = False
+    assert site_b.close_route(["102"], _right(), 1.0) is None
+    assert rig.switch.calls[-2:] == [("open", ["101"]), ("close", ["102"])]
 
 
 def test_open_all_is_refused_while_another_site_owns_a_channel(rig: _Rig) -> None:
@@ -382,3 +430,28 @@ def test_a_lazily_connected_switch_has_local_orphans_opened_before_it_is_served(
     # The orphan opens before the request the site made is served.
     assert switch.calls == [("open", ["101"]), ("open_all",)]
     assert orphaned_keys(f"{resource}#ch#") == []
+
+
+@pytest.mark.parametrize("gone", ["held by another run", "note gone"])
+def test_a_leftover_that_is_no_longer_one_is_not_opened(rig: _Rig, gone: str) -> None:
+    site_a, site_b = rig.site(), rig.site()
+    assert site_a.close_route(["101"], _left(), 1.0) is None
+    rig.switch.fail_open = True
+    with pytest.raises(RuntimeError):
+        site_a.open_route(["101"], 1.0)
+    rig.switch.fail_open = False
+
+    key = channel_key(rig.resource, "101")
+    if gone == "note gone":
+        clear_holder(key)
+        assert site_b.close_route(["102"], _right(), 1.0) is None
+    else:  # another run opened the leftover and closed the channel for itself
+        other = _holder("elsewhere", "rail").model_copy(update={"session_id": uuid4()})
+        lock = acquire_resource(key, other)
+        try:
+            assert site_b.close_route(["102"], _right(), 1.0) is None
+        finally:
+            release_resource(key, lock)
+        assert site_b.close_route(["103"], _right(), 1.0) is None  # forgotten for good
+
+    assert ("open", ["101"]) not in rig.switch.calls

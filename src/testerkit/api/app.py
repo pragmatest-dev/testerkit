@@ -182,6 +182,7 @@ from testerkit.data.data_dir import (
 from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
 from testerkit.data.models import Waveform
 from testerkit.data.page_cursor import CursorError
+from testerkit.data.pictures import content_response, is_content_key
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsBatchRequest,
@@ -828,6 +829,10 @@ def create_api_router() -> APIRouter:
         if isinstance(result, str) and is_file_reference(uri) and result == uri:
             raise HTTPException(status_code=404, detail=f"Ref payload not found: {uri}")
 
+        key = uri.removeprefix("file://")
+        if is_content_key(key) and isinstance(result, bytes):
+            media_type, headers = content_response(key)
+            return Response(content=result, media_type=media_type, headers=headers)
         return _serialize_ref(result)
 
     @router.get(
@@ -858,7 +863,12 @@ def create_api_router() -> APIRouter:
     def get_file(
         uri: Annotated[
             FileUri,
-            Field(description="Address of the file, as `file://<date>/<session id>/<file name>`."),
+            Field(
+                description=(
+                    "Address of the file, as `file://<date>/<session id>/<file name>`, or "
+                    "`file://_content/<file name>` for a file kept once, such as a picture."
+                )
+            ),
         ],
         request: Request,
     ) -> Response:
@@ -884,7 +894,12 @@ def create_api_router() -> APIRouter:
         if file_size is None:
             raise HTTPException(status_code=404, detail=f"Not found: {uri}")
 
-        content_type = sniff_mime(store.read_range(uri, offset=0, length=64) or b"")
+        key = uri.removeprefix("file://")
+        extra: dict[str, str] = {}
+        if is_content_key(key):
+            content_type, extra = content_response(key)
+        else:
+            content_type = sniff_mime(store.read_range(uri, offset=0, length=64) or b"")
 
         range_header = request.headers.get("range")
         if not range_header:
@@ -902,7 +917,7 @@ def create_api_router() -> APIRouter:
             return StreamingResponse(
                 _body(),
                 media_type=content_type,
-                headers={"Accept-Ranges": "bytes", "Content-Length": str(file_size)},
+                headers={"Accept-Ranges": "bytes", "Content-Length": str(file_size), **extra},
             )
 
         # Parse a single ``bytes=start-end`` range (open-ended ends ok).
@@ -934,6 +949,7 @@ def create_api_router() -> APIRouter:
                 "Content-Range": f"bytes {start}-{end}/{file_size}",
                 "Accept-Ranges": "bytes",
                 "Content-Length": str(len(chunk)),
+                **extra,
             },
         )
 

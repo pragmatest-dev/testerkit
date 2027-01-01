@@ -7,6 +7,7 @@ Code:
 - src/testerkit/ui/shared/layout.py
 - src/testerkit/cli/serve_cmd.py
 - src/testerkit/connect.py
+- examples/07-profiles/tests/test_rail.py
 Decisions: Y258, Y298, Y403, Y406
 Claims:
 - the names, the classes made from them, the chart theme and the defaults for tabs and fields: src/testerkit/ui/shared/theme.py and ui/static/theme.css; which functions bring the styles: tests/test_ui/test_theme.py

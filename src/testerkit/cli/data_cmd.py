@@ -18,6 +18,7 @@ import click
 
 from testerkit.cli._common import _get_data_dir, argument
 from testerkit.cli.root import main
+from testerkit.data._catalog_keys import CONTENT_FOLDER
 from testerkit.data._index_epoch import all_run_files
 from testerkit.data.data_dir import (
     channels_folder,
@@ -192,6 +193,9 @@ def data_prune(
     ``--refused`` deletes those runs instead, and no other. If any
     run file cannot be read, files and channels pruning delete nothing and name that run,
     because the data it uses is unknown.
+
+    A bench that uploads also keeps files and signals that ``testerkit forward`` has not sent,
+    and a signal file that cannot be read to its end, and prints how many and why.
     """
     from testerkit.data._flight_errors import FlightPermanentError
     from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, REASON_WORDS
@@ -253,6 +257,9 @@ def data_prune(
         for path in folders:
             name = f"{path.parent.name}/{path.name}" if path.suffix else f"{path.name}/"
             click.echo(f"  {name}")
+    for what, by_reason in (("file", notes.kept_files), ("signal file", notes.kept_channels)):
+        for reason, paths in by_reason.items():
+            click.echo(f"Kept {len(paths)} {what}(s) older than {older_than}: {reason}.")
     if notes.unreadable_runs:
         click.echo(
             f"Files and channels were not pruned: {len(notes.unreadable_runs)} run file(s) "
@@ -322,7 +329,7 @@ def _run_refs(parquet_path: Path) -> _RunRefs:
     sessions = {sid for _cid, sid in channels}
     for key in files:
         parts = key.split("/")  # file://{date}/{session}/{filename}
-        if len(parts) >= 2:
+        if len(parts) >= 3:  # a file kept once is _content/{filename}
             sessions.add(parts[1][:8])
     try:
         own = pq.read_table(parquet_path, columns=["session_id"])
@@ -406,6 +413,8 @@ def _plan_data_copy(
 
     skip_channels = {c for r in skipped for c in r.channels} - {c for r in kept for c in r.channels}
     skip_files = {f for r in skipped for f in r.files} - {f for r in kept for f in r.files}
+    # A file kept once per project may be used by any run, also by a prompt no run file names.
+    skip_files = {f for f in skip_files if not f.startswith(f"{CONTENT_FOLDER}/")}
     skip_sessions = {x for r in skipped for x in r.sessions} - {x for r in kept for x in r.sessions}
 
     def _dated(store: str, pattern: str) -> list[Path]:

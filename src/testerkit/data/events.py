@@ -727,7 +727,8 @@ class InstrumentConnected(EventBase):
     connected: bool = Field(
         default=False,
         description=(
-            "True after the instrument was connected; false for the entry at the start of the run."
+            "True: the instrument was connected. Runs of 0.7 and earlier also saved `false`, "
+            "for an instrument of the station that nothing connected."
         ),
     )
 
@@ -1220,7 +1221,7 @@ class StepsDiscovered(EventBase):
 
 
 class RouteClosed(EventBase):
-    """Emitted when switch channels are closed to activate a route."""
+    """Emitted when the switch channels of a route are closed."""
 
     event_type: Literal["route.closed"] = "route.closed"
     connection_name: str = Field(
@@ -1231,7 +1232,7 @@ class RouteClosed(EventBase):
 
 
 class RouteOpened(EventBase):
-    """Emitted when switch channels are opened to deactivate a route."""
+    """Emitted when the switch channels of a route are opened."""
 
     event_type: Literal["route.opened"] = "route.opened"
     connection_name: str = Field(
@@ -1336,7 +1337,7 @@ class ChannelCheckpointed(EventBase):
 
 
 class InstrumentSet(EventBase):
-    """Emitted when a driver set method is called via proxy."""
+    """Saved by TesterKit 0.7 and earlier when a driver's set method was called."""
 
     event_type: Literal["instrument.set"] = "instrument.set"
     instrument_role: str = Field(
@@ -1350,7 +1351,7 @@ class InstrumentSet(EventBase):
 
 
 class InstrumentConfigured(EventBase):
-    """Emitted when a driver configure method is called via proxy."""
+    """Saved by TesterKit 0.7 and earlier when a driver's configure method was called."""
 
     event_type: Literal["instrument.configured"] = "instrument.configured"
     instrument_role: str = Field(
@@ -1494,6 +1495,12 @@ class PromptOpened(EventBase):
     )
     suggestions: list[str] | None = Field(
         default=None, description="Values that were entered for this prompt before, newest first."
+    )
+    image: str | None = Field(
+        default=None,
+        description=(
+            "Address of the picture shown with the question, as `file://_content/<sha256>.<ext>`."
+        ),
     )
 
 

@@ -1148,6 +1148,8 @@ async def test_a_development_only_measurement_shows_its_rows_and_the_note() -> N
 async def test_the_phase_choice_is_remembered_in_the_browser_and_the_url_wins(
     explore_user: User, explore_part: str
 ) -> None:
+    # The page offers, and restores, only phases that occur in the saved runs.
+    _ingest([_vec(0, 3.3, 1.0, 3.4)], explore_part, _DAY1, "bench-a", phase="validation")
     sent: list[str] = []
 
     def remember(match: re.Match) -> None:

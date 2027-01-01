@@ -39,6 +39,8 @@ from testerkit.instruments.locks import (
     acquire_resource,
     describe_holder,
     lock_holder,
+    note_file,
+    orphaned_keys,
     owned_keys,
     release_resource,
 )
@@ -46,10 +48,12 @@ from testerkit.instruments.switch import (
     RouteConflictError,
     channel_key,
     gate_key,
+    open_after_failed_close,
     open_all_refused_message,
     other_reservations,
     other_route_owners,
     reserve_key,
+    stuck_channels_message,
     whole_switch_key,
 )
 from testerkit.models.instrument import ServedIdentity
@@ -847,10 +851,27 @@ class InstrumentServer:
         for channel in channels:
             self._file_keys.drop(channel_key(resource, channel), keep_holder=keep_holder)
 
-    def _retry_orphans(self, resource: str) -> None:
-        """Try again to open each orphaned channel of *resource* (call under the gate)."""
+    def _retry_orphans(self, resource: str) -> tuple[str, list[str], Exception] | None:
+        """Try again to open each orphaned channel of *resource* (call under the gate).
+
+        A channel a connected client holds is not touched. Returns the switch role, the
+        channels that still could not be opened and why, else ``None``.
+        """
+        failed: tuple[str, list[str], Exception] | None = None
+        if resource in self._lockable:
+            # A note on disk says a channel is still left over: none is when another process
+            # holds the channel now, or has opened it and taken the note away.
+            left = {meta.key for meta in orphaned_keys(f"{resource}#ch#")}
+            with self._route_lock:
+                for k in list(self._orphans):
+                    if k[0] == resource and channel_key(*k) not in left:
+                        del self._orphans[k]
         with self._route_lock:
-            pending = sorted((k, v) for k, v in self._orphans.items() if k[0] == resource)
+            pending = sorted(
+                (k, v)
+                for k, v in self._orphans.items()
+                if k[0] == resource and k not in self._channel_owners
+            )
         for key, (role, holder) in pending:
             found = self._driver_for(resource, role)
             if found is None:
@@ -868,6 +889,7 @@ class InstrumentServer:
                     _holder_text(holder),
                     exc,
                 )
+                failed = (role, [*(failed[1] if failed else []), key[1]], exc)
                 continue
             with self._route_lock:
                 self._orphans.pop(key, None)
@@ -878,6 +900,7 @@ class InstrumentServer:
                 role,
                 _holder_text(holder),
             )
+        return failed
 
     def _orphan_channels(
         self,
@@ -914,7 +937,14 @@ class InstrumentServer:
             refusal: RouteRefusal | None = None
             taken: list[str] = []
             try:
-                self._retry_orphans(resource)
+                stuck = self._retry_orphans(resource)
+                if stuck is not None:
+                    notes = (
+                        [note_file(channel_key(resource, channel)) for channel in stuck[1]]
+                        if resource in self._lockable
+                        else []
+                    )
+                    raise RouteConflictError(stuck_channels_message(*stuck, notes))
                 with self._route_lock:
                     whole = self._whole_switch.get(resource)
                     if whole is not None and not self._same_owner(whole.conn, conn_id):
@@ -953,12 +983,19 @@ class InstrumentServer:
                 if refusal is None:
                     try:
                         driver.close_channels(channels)
-                    except BaseException:
-                        # A half-closed relay must stay findable: record it orphaned, and
-                        # keep the note of its lock file for whoever uses the switch next.
+                    except BaseException as exc:
+                        if open_after_failed_close(driver, role, channels, exc):
+                            with self._route_lock:
+                                for channel in wanted:
+                                    self._channel_owners.pop((resource, channel), None)
+                            self._drop_channel_keys(resource, wanted)
+                            raise
+                        # A relay that may be closed must stay findable: record it orphaned,
+                        # and keep the note of its lock file for whoever uses the switch next.
                         self._orphan_channels(resource, role, wanted, conn_id, holder)
                         self._drop_channel_keys(resource, wanted, keep_holder=True)
-                        raise
+                        # The client gets the text only, not the note.
+                        raise RuntimeError(" ".join([str(exc), *exc.__notes__])) from exc
                     return None
                 self._drop_channel_keys(resource, taken)
             finally:

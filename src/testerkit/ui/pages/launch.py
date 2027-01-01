@@ -3,14 +3,19 @@
 import logging
 from collections.abc import Callable
 from functools import partial
+from urllib.parse import quote
 
-from nicegui import ui
+from fastapi import HTTPException
+from fastapi.responses import Response
+from nicegui import app, ui
 from nicegui.elements.mixins.validation_element import ValidationElement
 
 from testerkit.api.models import LaunchRequest
 from testerkit.api.runner import get_runner, served_project_root
 from testerkit.config_errors import ConfigError
+from testerkit.data.pictures import content_response
 from testerkit.execution.profiles import launch_rules_phase, load_project_defaults
+from testerkit.execution.prompt_images import read_picture
 from testerkit.models.test_config import PromptConfig
 from testerkit.store import scan_assets, scan_parts, scan_stations
 from testerkit.ui.shared.components import (
@@ -20,6 +25,7 @@ from testerkit.ui.shared.components import (
     push_url_state,
     render_definition_error,
 )
+from testerkit.ui.shared.dialogs import picture_shown
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     asset_definition_problems,
@@ -573,7 +579,34 @@ def _required_input(
             if prompt.prompt_type == "number":
                 element.props("inputmode=decimal")
         element.bind_value(values, value_key).classes("w-full")
+        if prompt.image:
+            _show_picture(key, prompt.image)
     return label, element
+
+
+def _show_picture(name: str, image: str) -> None:
+    """The picture of the required input *name*: the page holds its address, not its bytes."""
+    try:
+        read_picture(image, served_project_root())
+    except ConfigError as exc:
+        ui.label(exc.problem).classes("text-sm text-warn")
+        return
+    picture_shown(f"/launch-pictures/{quote(name, safe='')}")
+
+
+@app.get("/launch-pictures/{name:path}")
+def serve_input_picture(name: str) -> Response:
+    """The picture of the project's required input *name*, read from the project's file (the
+    run keeps it). The browser names the input and never a file."""
+    try:
+        prompt = load_project_defaults().required_inputs.get(name)
+        if prompt is None or prompt.image is None:
+            raise HTTPException(status_code=404)
+        data, ending = read_picture(prompt.image, served_project_root())
+    except ConfigError as exc:
+        raise HTTPException(status_code=404, detail=exc.problem) from exc
+    media_type, headers = content_response(ending)
+    return Response(content=data, media_type=media_type, headers=headers)
 
 
 def _labeled_input(form: dict, key: str, label: str, placeholder: str):

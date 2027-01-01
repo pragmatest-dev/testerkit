@@ -43,6 +43,11 @@ have the answer judged: a number is also a measurement, a miss fails the test.
 A text or choice prompt's `limit:` is a text `nominal` (EQ or NE); a confirm
 takes none. An operator Stop is never retried, even in a step with `retry:`.
 
+A prompt can show a picture: `image: images/connect_j3.png`, a path from the
+project's folder. The operator screens show it and the terminal prints the path.
+PNG, JPEG, GIF or WebP. A missing or other file is an error before the first
+step.
+
 In a sequence, a prompt can be a step of its own (`- name: x` +
 `prompt: "message"`, or a mapping with `message`/`prompt_type`/`limit`); a test
 step takes `requires: [x]` and `{output: x}` to use the answer.
@@ -93,7 +98,8 @@ edit the wording without code (`testerkit docs show tests/ask-the-operator`).
 
 A run you start with the `testerkit_run` MCP tool asks its questions of you, the agent
 (any run's open questions show, whoever started it): poll `testerkit_prompts`
-(`action="list"`) between `testerkit_run_status` checks, relay each question to the user,
+(`action="list"`) between `testerkit_run_status` checks, relay each question to the user (a question with
+an `image` has a picture: `action="get"` returns it, so show it too),
 and `answer` with what they said. Every answer says `answered_by`: `"agent_relayed"` for
 one the user named or said yes to, `"agent"` for one you chose or worked out yourself (also
 from a file, a photo or an earlier run). A run whose phase has `require_operator_answers`
@@ -198,7 +204,6 @@ import testerkit
 with testerkit.connect("cell-7", mock=True) as station:
     dmm = station.instrument("dmm")                    # reserves, then connects
     v = dmm.measure_voltage()
-    station.configure("scope", "start_continuous", channel="CH1")  # log a UI-initiated action
     uri = station.observe("dmm.voltage", v, unit="V")   # -> channel:// URI
 ```
 
@@ -213,9 +218,8 @@ a value that differs from the run's is an error.
 `station.instrument(role, reserve=True, timeout=0)` locks and then connects by
 default (`reserve=False` for connect-only); `station.reserve(role)` /
 `.release_reservation(role)` manage the lock explicitly, and
-`station.reservation(role)` is the RAII form. `station.configure(role, method,
-**params)` logs a UI-driven action that isn't a driver call (e.g. changing
-scope display mode) — it does not call the driver itself.
+`station.reservation(role)` is the RAII form. To change something on an
+instrument, call its driver.
 
 Live monitoring outside a page uses the module-level `testerkit.channels`
 verbs, not a `StationConnection` method — `channels.latest(name, cb)` (newest

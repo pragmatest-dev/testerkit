@@ -46,6 +46,7 @@ from testerkit.execution.connections import (
     function_misfit,
 )
 from testerkit.execution.limits import band_gap_error
+from testerkit.execution.prompt_images import check_prompt_pictures
 from testerkit.execution.sidecar import (
     bare_tolerance,
     bare_tolerance_error,
@@ -2131,6 +2132,7 @@ def check_sequence(
                     unfilled.extend(found)
                     notes.extend(w.line() for w in found)
                 notes.extend(pass_notes)
+                _check_pictures(effective.entry.prompts, step.where, file, layer)
                 prompt_names.update(effective.entry.prompts)
                 written = effective.written_sweep_layers
                 vectors.append(_Vectors(p.above, effective.entry.sweeps))
@@ -2213,6 +2215,17 @@ def _collecting(failed: list[ConfigError]) -> Iterator[None]:
         yield
     except ConfigError as exc:
         failed.append(exc)
+
+
+def _check_pictures(
+    prompts: Mapping[str, PromptConfig | None], where: str, file: Path, layer: Layer | None
+) -> None:
+    """The pictures of a test step's prompts, its test's own included."""
+    try:
+        with _blaming(layer):
+            check_prompt_pictures(prompts, f"{where}.prompts")
+    except ConfigError as exc:
+        raise _with_file(exc, file) from exc
 
 
 def _blaming(layer: Layer | None, within: str = "") -> AbstractContextManager[None]:
@@ -2430,6 +2443,7 @@ def _call_previews(
                     unfilled += _roles_not_taken(step, func)
                     _check_connections(step, effective_child, connections, run_file)
                     unfilled += _misfit_warnings(step, effective_child, code, connections, parts)
+                    _check_pictures(effective_child.entry.prompts, name, run_file, layer)
                     own_written = effective_child.written_sweep_layers
                     vectors.append(_Vectors(p.above, effective_child.entry.sweeps))
                 previews.extend(dict.fromkeys(w.line() for w in unfilled))

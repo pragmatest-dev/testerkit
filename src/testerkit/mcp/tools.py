@@ -89,6 +89,7 @@ from testerkit.data.channels.models import (
     parse_channel_kind,
 )
 from testerkit.data.data_dir import channels_folder, files_folder, project_data_dir
+from testerkit.data.files import run_file_store
 from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import Outcome, ensure_utc
 from testerkit.data.page_cursor import decode_cursor, encode_cursor
@@ -1142,27 +1143,32 @@ NOTES
 
 INSTRUMENT_TEMPLATE = '''"""{instrument_name} driver.
 
-Supports both real hardware (VISA) and mock mode (--mock-instruments).
+Name it in the station file, `driver: drivers.{class_name}`. TesterKit passes the role's
+`resource_name` as `resource`. A mocked role needs nothing here.
 """
 
-from typing import Any
-
-from testerkit.instruments.visa import VisaInstrument
+import pyvisa
 
 
-class {class_name}(VisaInstrument):
+class {class_name}:
     """{instrument_name} driver."""
 
-    def __init__(
-        self,
-        resource: str,
-        simulate: bool = False,
-        mock_config: dict[str, Any] | None = None,
-    ):
-        super().__init__(resource=resource, simulate=simulate, sim_config=mock_config)
+    def __init__(self, resource: str) -> None:
+        self.resource = resource
 
+    def connect(self) -> None:
+        self._visa = pyvisa.ResourceManager().open_resource(
+            self.resource, read_termination="\\n", write_termination="\\n", timeout=5000
+        )
+        self.query("*IDN?")  # raises an error here if the instrument doesn't answer
 
-    # Implement capability methods here
+    def disconnect(self) -> None:
+        self._visa.close()
+
+    def query(self, command: str) -> str:
+        return self._visa.query(command)
+
+    # Add the methods your tests call, with the commands of your instrument's manual:
     # def measure_voltage(self) -> float:
     #     return float(self.query("MEAS:VOLT:DC?"))
 '''
@@ -1524,6 +1530,11 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
     except NotADirectoryError as exc:
         return problem(404, str(exc))
     return launched.model_dump(mode="json", exclude_none=True)
+
+
+def prompt_picture_bytes(uri: str, project: str | None = None) -> bytes | None:
+    """The picture at *uri* (an open prompt's ``image``) from the project's files store."""
+    return run_file_store(_resolve_data_dir(project)).read(uri)
 
 
 def prompts_tool(

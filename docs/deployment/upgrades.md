@@ -242,6 +242,39 @@ vout.instrument.measure_dc_voltage(vout.instrument_channel)
 - In the results client and the test harness, a limit that can't judge, such as `nominal` alone, raises `ConfigError`. Add `low`, `high` or `comparator="EQ"`, and in the results client, call `abort()` when an error stops your script.
 
 `context` and the [fixtures](../reference/pytest-fixtures.md) use the same names for the same things. In your tests and `conftest.py`, rename the fixtures `station_config` to `station` and `fixture_config` to `fixture`, and `get_limit(name)` of `context` to `context.limits.get(name)`. `context.limits` now gives each limit worked out, as `verify` uses it, not as written.
+### Switch routes
+
+TesterKit closes a [route](../fixtures/routes.md) only where the test says so. In 0.7, the first use of a connection's `instrument` closed it. Now that use, and saving a reading for the connection, is an error while the route isn't closed. `validate` doesn't report it. Put the use inside a block:
+
+```python
+def test_output(pins, routes, verify):
+    with routes.for_pin("VOUT"):
+        vout = pins["VOUT"]
+        verify("v_out", vout.instrument.measure_dc_voltage(), connection=vout)
+```
+
+A cleanup that switches a supply off through its connection is now refused once the `with` block has ended. Switch outputs off through the instrument itself, such as `psu`, which is not checked; don't close the route again onto a live supply.
+
+`fixture_manager.route(role)` closes no route either: it raises while the route of the loop's connection isn't closed, so call it inside the block.
+
+`routes.activate`, `deactivate`, `deactivate_all` and `active_routes` are now `routes.close`, `open`, `open_all` and `closed_routes`.
+
+### Driver calls
+
+A call to your driver is no longer recorded ([What is recorded](../stations/recorded-calls.md)). New runs have no channels named after your driver's methods, such as `dmm.voltage`, and no `instrument.set` or `instrument.configured` events. A dashboard, script or page that reads one gets nothing new. Custom observers (`testerkit.observers` entry points) get no calls any more. Record what you need:
+
+```python
+channels.write("dmm.voltage", dmm.measure_voltage(), instrument_role="dmm")
+```
+
+or `observe("v_rail", dmm.measure_voltage())` in a test. Channels and events that 0.7 saved still open.
+
+`station.configure` of `connect()` is gone: call your driver, such as `station.instrument("psu").set_current_limit(0.5)`.
+
+A run lists only the instruments it connected. In 0.7 it listed every instrument of the station.
+
+In a run, `connect()` refuses a mock in a phase with `require_real_hardware`, as `instrument()` does.
+
 ### Inputs after a reading
 
 `context.configure` after a `verify`, `measure` or `observe` in the same step or vector is an error. Before, the earlier readings were saved with the new value. Move the call above the first reading, or use a [sweep](../tests/sweeps.md) to measure at several values.
@@ -416,7 +449,9 @@ A sequence param declared without a value, such as `supply:`, has to be given on
 
 Every run file is now saved in `data/runs/<date>/`. The runs of `pytest` that 0.7 saved stay in `data/runs/runs/`. They are still listed, pruned, promoted and uploaded, but scripts that look there have to change.
 
-On a computer that sends its data to a server, restart `testerkit forward`. It now also uploads the runs saved through `TesterKitClient`, including those that 0.7 never sent. Once they are on the server, `testerkit data prune` deletes the old ones like any other run, where 0.7 always kept them. A deletion can't be undone, so run it with `--dry-run` first.
+On a computer that sends its data to a server, restart `testerkit forward`. It now also uploads the runs saved through `TesterKitClient`, including those that 0.7 never sent. Once they are on the server, `testerkit data prune` deletes the old ones like any other run, where 0.7 always kept them. A deletion can't be undone, so run it with `--dry-run` first. The prune also keeps the files and signals that were not sent, which 0.7 deleted by age. Files that every `forward` leaves out with `--no-files`, and signals with `--no-channels`, are still deleted by age. `forward` records that on its next pass, so run it once before you prune.
+
+The first `forward` after the upgrade reads every date folder of signals once, and sends those that it has no note of. The server takes each sample once. A signal file that 0.7 passed over because it could not be read counts as sent, since 0.7's list says so. To send recordings that ran for days and that 0.7 missed, run `testerkit forward --once --full-check`.
 
 If `files.backend` is set, `testerkit forward` now uploads the files saved there. 0.7 sent none of them: the first pass reads every date folder of that place.
 

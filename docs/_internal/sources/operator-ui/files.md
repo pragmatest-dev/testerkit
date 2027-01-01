@@ -5,6 +5,7 @@ Code:
 - src/testerkit/ui/pages/files/detail.py
 Decisions: none
 Claims:
+- "kept once ... no session": src/testerkit/data/files/store.py, FileStore._keep_content; src/testerkit/ui/pages/files/detail.py
 - "newest 1000", "up to 200": files/list.py, _LIST_LIMIT, _PAGE_LIMIT
 - "● live": files/list.py, _on_stream_started (subscribes from the time the page opens), _row_for_open_stream (read, not run)
 - "over 2 MB, which have no preview" and the types with a preview: files/detail.py, _render_viewer

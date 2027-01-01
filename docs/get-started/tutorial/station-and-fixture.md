@@ -120,7 +120,7 @@ sequences/power_board.yaml::rail[vin=5.0] PASSED                         [ 75%]
 sequences/power_board.yaml::rail[vin=5.5] PASSED                         [100%]
 ```
 
-`testerkit show` now has `Station: bench_01`. It also lists `observed` lines, which are [recorded driver calls](../../stations/recorded-calls.md). To see where a reading was taken, write the run to a file:
+`testerkit show` now has `Station: bench_01`. To see where a reading was taken, write the run to a file:
 
 ```bash
 testerkit show <run id> -f json -o reports/board.json

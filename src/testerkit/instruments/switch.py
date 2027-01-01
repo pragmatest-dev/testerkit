@@ -18,6 +18,7 @@ import os
 import time
 from collections.abc import Iterable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
@@ -262,6 +263,119 @@ def take_channels(
 
 
 _KEY_SESSION = UUID(int=0)
+
+
+_SWITCH_CALLS = frozenset({"close_channels", "open_channels", "open_all"})
+_MOCK_CONTROLS = frozenset({"reset_mock_state", "set_mock_value"})
+
+
+def open_after_failed_close(
+    switch: Any, role: str, channels: list[str], failure: BaseException
+) -> bool:
+    """Try once to open what a ``close_channels`` that raised may have left closed.
+
+    True when the opening returned. Otherwise *failure* gets a note that says so.
+    """
+    try:
+        switch.open_channels(channels)
+    except BaseException as exc:
+        failure.add_note(
+            f"Opening channels {channels} of `{role}` failed too ({exc}): "
+            "the relay may still be closed."
+        )
+        return False
+    return True
+
+
+def stuck_channels_message(
+    role: str,
+    channels: Iterable[str],
+    failure: BaseException,
+    notes: Iterable[Path] = (),
+) -> str:
+    """The error for channels left closed that could not be opened. *notes* are the files
+    that record them, on a switch with a resource name."""
+    message = (
+        f"channel(s) {', '.join(sorted(channels))} of switch `{role}` were left closed and "
+        f"could not be opened ({failure}): they may still be closed, and nothing more is "
+        "closed on this switch until they open."
+    )
+    files = ", ".join(str(note) for note in notes)
+    if files:
+        message += (
+            " If one can never open, such as a channel the switch doesn't have: check the "
+            f"relays by hand, then delete {files}."
+        )
+    return message
+
+
+class SwitchRecords:
+    """Which channels this run's switches have closed, from the calls made on their drivers.
+
+    Only the three :class:`SwitchDriver` methods say what they close and open. After any other
+    call, or a property set, nothing recorded as closed can be relied on: it is forgotten, and
+    what isn't recorded as closed can't be read until the next ``open_all``.
+    """
+
+    def __init__(self) -> None:
+        self._closed: dict[str, set[str]] = {}
+        self._unread: set[str] = set()
+        self._taken: set[str] = set()  # the switches the running test took itself
+
+    def begin_test(self, roles: Iterable[str]) -> None:
+        """Start a test that takes the instruments of *roles* itself."""
+        self._taken = set(roles)
+
+    def closed(self, role: str, channels: Iterable[str]) -> None:
+        self._closed.setdefault(role, set()).update(channels)
+
+    def opened(self, role: str, channels: Iterable[str]) -> None:
+        self._closed.get(role, set()).difference_update(channels)
+
+    def before_call(
+        self,
+        role: str,
+        method: str,
+        args: tuple[Any, ...] = (),
+        kwargs: dict[str, Any] | None = None,
+    ) -> None:
+        """A call on the driver of *role* starts (``method`` is empty for a property set)."""
+        if method in _MOCK_CONTROLS:  # TesterKit's own calls on a mock: they move no relay
+            return
+        if method not in _SWITCH_CALLS:  # TesterKit's routes make none of these
+            self._taken.add(role)
+            self._closed.pop(role, None)
+            self._unread.add(role)
+        elif method != "open_all":
+            # Forgotten before the switch answers: a call that raises leaves them unsure.
+            channels = args[0] if args else (kwargs or {}).get("channels")
+            if isinstance(channels, (list, tuple, set)):
+                self.opened(role, [str(channel) for channel in channels])
+            else:
+                self._closed.pop(role, None)
+
+    def after_call(
+        self, role: str, method: str, args: tuple[Any, ...], kwargs: dict[str, Any]
+    ) -> None:
+        """A call on the driver of *role* returned: note what it closed or opened."""
+        if method == "open_all":
+            self._closed.pop(role, None)
+            self._unread.discard(role)
+        elif method in _SWITCH_CALLS:
+            channels = args[0] if args else kwargs.get("channels")
+            if not isinstance(channels, (list, tuple, set)):
+                self._unread.add(role)
+                return
+            note = self.closed if method == "close_channels" else self.opened
+            note(role, [str(channel) for channel in channels])
+
+    def is_closed(self, role: str, channels: Iterable[str]) -> bool:
+        return set(channels) <= self._closed.get(role, set())
+
+    def cannot_read(self, role: str) -> bool:
+        """True when the running test takes switch *role* itself and drives it in a way that
+        says nothing about which channels are closed."""
+        return role in self._unread and role in self._taken
 
 
 @runtime_checkable

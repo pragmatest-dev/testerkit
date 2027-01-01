@@ -14,6 +14,7 @@ from typing import Any
 
 from nicegui import run, ui
 
+from testerkit.data._catalog_keys import CONTENT_FOLDER
 from testerkit.data.files import get_filestore
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.ui.shared.components import (
@@ -44,6 +45,12 @@ _VIDEO_EXTS = {".mp4", ".webm"}
 _TEXT_EXTS = {".txt", ".log", ".md"}
 
 
+@ui.page("/files/_content/{filename}")
+def content_file_page(filename: str) -> None:
+    """A file kept once per project (a prompt's picture): it belongs to no session."""
+    _file_page(f"{CONTENT_FOLDER}/{filename}", filename, None)
+
+
 @ui.page("/files/{date}/{session_id}/{filename}")
 def file_detail_page(date: str, session_id: str, filename: str) -> None:
     """Show one FileStore artifact with metadata + inline viewer + download.
@@ -53,8 +60,12 @@ def file_detail_page(date: str, session_id: str, filename: str) -> None:
     was hand-placed). Falls back to a metadata-only card for binary
     types or files larger than the viewer cap.
     """
+    _file_page(f"{date}/{session_id}/{filename}", filename, session_id)
+
+
+def _file_page(key: str, filename: str, session_id: str | None) -> None:
     create_layout("File")
-    uri = f"file://{date}/{session_id}/{filename}"
+    uri = f"file://{key}"
 
     with page_layout():
         page_header(
@@ -79,7 +90,7 @@ def file_detail_page(date: str, session_id: str, filename: str) -> None:
             return
         body.clear()
         with body:
-            _render_artifact(date, session_id, filename, found)
+            _render_artifact(key, filename, session_id, found)
 
     ui.timer(0, load, once=True)
 
@@ -111,24 +122,22 @@ def _read_artifact(uri: str, filename: str) -> _Artifact | None:
 
 
 def _render_artifact(
-    date: str, session_id: str, filename: str, found: _Artifact | str | None
+    key: str, filename: str, session_id: str | None, found: _Artifact | str | None
 ) -> None:
     if found is None or isinstance(found, str):
         with ui.card().classes("w-full p-6"):
-            ui.label(found or f"File not found: file://{date}/{session_id}/{filename}").classes(
-                "text-muted"
-            )
+            ui.label(found or f"File not found: file://{key}").classes("text-muted")
             ui.link("← Back to Files", "/files").classes("text-accent hover:underline")
         return
     ext = PurePosixPath(filename).suffix.lower()
-    download_url = f"/files-static/{date}/{session_id}/{filename}?download=1"
-    view_url = f"/files-static/{date}/{session_id}/{filename}"
+    download_url = f"/files-static/{key}?download=1"
+    view_url = f"/files-static/{key}"
     _render_metadata_card(session_id, found.meta, found.modified, download_url)
     _render_viewer(ext, found, view_url)
 
 
 def _render_metadata_card(
-    session_id: str,
+    session_id: str | None,
     meta: FileArtifactMetadata,
     modified: datetime | None,
     download_url: str,
@@ -149,16 +158,17 @@ def _render_metadata_card(
             # asymmetry with a regular "(unknown)" string is visible,
             # matching ``session_filter_banner``'s found/not-found
             # state distinction.
-            session_label, session_found = lookup_session_label(session_id)
-            if session_found:
-                info_field("Session", session_label)
-            elif (building := index_being_built("events")) is not None:
-                info_field("Session", f"events index still being built: {building.counts()}")
-            else:
-                info_field(
-                    "Session",
-                    f'<span class="text-warn">{session_label} (session not found)</span>',
-                )
+            if session_id is not None:
+                session_label, session_found = lookup_session_label(session_id)
+                if session_found:
+                    info_field("Session", session_label)
+                elif (building := index_being_built("events")) is not None:
+                    info_field("Session", f"events index still being built: {building.counts()}")
+                else:
+                    info_field(
+                        "Session",
+                        f'<span class="text-warn">{session_label} (session not found)</span>',
+                    )
             ui.button(
                 "Download",
                 icon="download",

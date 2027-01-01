@@ -39,6 +39,34 @@ Python's own `input()` works only at the keyboard and leaves no record. A prompt
 - **`text`** takes typed or scanned text, such as a label.
 - **`number`** takes a number, such as a thermometer reading. `unit` sets its unit.
 
+## Pictures
+
+A prompt can show a picture beside its question, such as which connector to use. `image:` names a file in the project, as a path from the project's folder:
+
+```yaml
+# sequences/buck.yaml (under steps:)
+  - name: connect_j3
+    prompt:
+      message: "Connect J3 as shown."
+      image: images/connect_j3.png
+```
+
+The marker `testerkit_prompts` takes the same setting.
+
+- The browser shows the picture with the question.
+- The terminal prints the path.
+- An AI agent gets the picture with the prompt and can show it in the chat.
+
+The picture is a PNG, JPEG, GIF or WebP file. TesterKit tells them by their contents, not by the name, and doesn't make a large picture smaller. A PNG or JPEG file that is cut off is refused.
+
+TesterKit reads the pictures before the first step, of every test that will run. A picture that is missing or can't be shown is an error then, and the run does nothing. `testerkit validate` reports it too, for a test's marker when a sequence runs the test. The run also stops before the first step when it can't save a picture in the files store. A picture that only your code names, as in `ask(PromptConfig(image=...))`, can't be checked before: the prompt is then asked without it, says that the picture can't be shown, and the run has a warning.
+
+The run keeps the picture that the operator saw: TesterKit saves it in the [files store](../data/files.md#files-kept-once), one copy for each data folder. A later change to the file in the project, also during the run, changes nothing in what was saved. The run's page lists the pictures on its **Files** tab.
+
+An assistant gets a picture of up to 1 MB with the prompt; for a larger one it gets the address. When the saved picture is gone or damaged, the browser and the assistant say that it can't be shown.
+
+`image:` also works in `required_inputs:` of `testerkit.yaml`. The **Launch Test** page shows the picture under the field.
+
 ## Prompts in tests
 
 A test can ask in the middle of its work, for example while a button is held:

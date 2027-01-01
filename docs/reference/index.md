@@ -31,7 +31,6 @@ A word you don't know is in the [Glossary](glossary.md).
 - [Results client](python-client.md): save the results of another program.
 - [Query API](python-queries.md): read saved results.
 - [Test harness](python-harness.md): run a test without pytest.
-- [Driver libraries](driver-libraries.md): what is recorded from each library.
 
 ## HTTP and MCP
 

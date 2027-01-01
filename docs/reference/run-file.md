@@ -109,7 +109,7 @@ def whole_number(entry):
 
 In `value_json`, such a number is a plain number with all its digits.
 
-The column `instruments` is a list. The `run` row has every instrument, the other rows those the step used:
+The column `instruments` is a list. The `run` row has every instrument the run connected, the other rows those the step used:
 
 | Field | What it holds |
 |---|---|

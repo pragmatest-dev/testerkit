@@ -32,7 +32,7 @@ testerkit serve
 
 1. Click the bell at the top right. It lists the waiting questions of the project, each with its step and the unit's serial number.
 2. Click **Go →** beside your run. The [run page](../operator-ui/run-page.md) opens and shows the question.
-3. Pick an answer and click **OK**. For a confirm prompt the button is **Confirm**.
+3. Pick an answer and click **OK**. For a confirm prompt the button is **Confirm**. A [picture](../tests/prompts.md#pictures) of the prompt shows with the question.
 
 **Stop run** stops the run, after it asks once. Its cleanup steps run, and it is saved as `terminated`. **Keep testing** goes back to the question. If you close the question with Esc, it stays open: click **Answer** on the amber line to see it again.
 

@@ -12,13 +12,16 @@ Save this file in the project folder, beside `testerkit.yaml`:
 # monitor.py
 import time
 
-from testerkit import connect
+from testerkit import channels, connect
 
 with connect("bench_01") as station:
     dmm = station.instrument("dmm")
-    for _ in range(600):
-        print(f"{dmm.measure_voltage():.3f} V")
-        time.sleep(0.1)
+    with channels.stream("dmm.voltage", instrument_role="dmm") as recording:
+        for _ in range(600):
+            volts = dmm.measure_voltage()
+            recording.write(volts)
+            print(f"{volts:.3f} V")
+            time.sleep(0.1)
 ```
 
 `bench_01` is the name of the station file in `stations/`, `dmm` is a role in it, and `measure_voltage` is a method of your driver.
@@ -42,7 +45,7 @@ $ python monitor.py
 
 A `ConfigWarning` above the readings says that the multimeter has no calibration record.
 
-Each reading is also saved, in the [channel](../data/channels.md) `dmm.voltage`: the role, then the method's name without `measure_`.
+Each reading is also saved, in the [channel](../data/channels.md) `dmm.voltage`, because the script writes it there. A call to your driver alone saves nothing.
 
 ## Live view
 

@@ -199,14 +199,17 @@ def _validate_project(
     kept: ProfilesRun | None,
 ) -> ValidationReport:
     from testerkit.cli.validate_profiles import check_profile_file, skip_lines
+    from testerkit.execution.prompt_images import picture_problems
     from testerkit.execution.role_clashes import project_clashes
     from testerkit.execution.sequence import check_sequence
     from testerkit.pytest_plugin.step_code import code_layers, import_step_test
     from testerkit.store import (
+        FILE_LOADERS,
         definition_files,
         detect_file_type,
         listed_parts,
         load_profile,
+        load_project_file,
         load_sequence,
         load_station,
         scan_assets,
@@ -445,6 +448,11 @@ def _validate_project(
             ]
         if not errors and kind == "asset":
             errors = _station_address_errors(root, f)
+        # Only a file that passed everything else is known to load.
+        if not errors and kind in ("sequence", "profile", "project"):
+            # the project file alone: a broken profile is that file's to report
+            definition = load_project_file(f.parent) if kind == "project" else FILE_LOADERS[kind](f)
+            errors = [with_file(p, f) for p in picture_problems(definition, root)]
         if kind == "sequence":
             sequences_failed[f.resolve()] = bool(errors)
         # What the file writes is said of a file that failed too: it may be the reason.

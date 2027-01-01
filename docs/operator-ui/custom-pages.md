@@ -39,9 +39,9 @@ def bringup():
 
 ## Live data
 
-`channel_data("dmm.dc_voltage")` calls `show` for each new reading. The name is a [channel](../data/channels.md): the instrument's role, then what the driver method `measure_dc_voltage` measures. The [Channels](channels.md) screen lists the names in your project.
+`channel_data("dmm.dc_voltage")` calls `show` for each new reading. The name is a [channel](../data/channels.md). A test or a script saves readings to it, for example with [`stream`](../tests/stream-a-signal.md); a driver call [saves nothing](../stations/recorded-calls.md). The [Channels](channels.md) screen lists the names in your project.
 
-The page doesn't touch an instrument. It shows what runs and scripts of the same project read, so it says "No reading yet" until one of them reads. **In a project with real instruments, `pytest` controls them.** In the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles) they are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. To see the gauge move, run a test there in another terminal:
+The page doesn't touch an instrument. It shows what runs and scripts of the same project save, so it says "No reading yet" until one of them saves a reading. **In a project with real instruments, `pytest` controls them.** In the [`07-profiles` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/07-profiles) they are [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. Its test saves each voltage with `stream("dmm.dc_voltage", reading)`. To see the gauge move, run a test there in another terminal:
 
 ```bash
 pytest
@@ -80,7 +80,12 @@ def monitor():
     channel_data("dmm.dc_voltage").subscribe(
         lambda sample: reading.set_text(f"{sample.value:.3f} V")
     )
-    ui.timer(1.0, lambda: bench.instrument("dmm").measure_dc_voltage())
+
+    def read():
+        volts = bench.instrument("dmm").measure_dc_voltage()
+        bench.observe("dmm.dc_voltage", volts, unit="V")
+
+    ui.timer(1.0, read)
 
 
 ui.run(host="127.0.0.1", reload=False)

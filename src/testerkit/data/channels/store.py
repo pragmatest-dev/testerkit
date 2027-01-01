@@ -11,6 +11,7 @@ import logging
 import numbers
 import socket
 import threading
+import time
 import weakref
 from collections.abc import Callable, Hashable, Iterator, Sequence
 from contextlib import contextmanager
@@ -26,6 +27,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.flight as flight
 import pyarrow.ipc as ipc
+from filelock import Timeout
 
 from testerkit.config_errors import warn
 from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
@@ -72,6 +74,8 @@ from testerkit.utils.renamed_keywords import renamed_keywords
 
 logger = logging.getLogger(__name__)
 
+# After a failed push, the service is looked up again this often at most.
+_FLIGHT_LOOKUP_INTERVAL_S = 5.0
 _WRITE_ERRORS = (OSError, pa.ArrowException)  # type: ignore[attr-defined]
 _OLD_WRITE_KEYWORDS = {
     "resource": "instrument_resource_name",
@@ -376,6 +380,7 @@ class ChannelStore:
         # interactive bringup).
         self._channel_run_ids: dict[StreamKey, UUID | None] = {}
         self._closed = False
+        self._next_flight_lookup = 0.0
         # Lazy daemon spin: the store object is cheap, but ``open()`` (Flight
         # serve + push thread) is the ~per-session cost. A session that writes
         # zero channels must spin no daemon, so ``open()`` is deferred to the
@@ -1810,6 +1815,23 @@ class ChannelStore:
                 pass
         self._flight_writers.clear()
         self._flight_client = None
+        # A service that was started again has another address. The lookup can wait on the
+        # service's lock, so it runs on a thread of its own, never on the writing one.
+        if not self._closed and time.monotonic() >= self._next_flight_lookup:
+            self._next_flight_lookup = time.monotonic() + _FLIGHT_LOOKUP_INTERVAL_S
+            threading.Thread(
+                target=self._look_up_flight, name="channel-service-lookup", daemon=True
+            ).start()
+
+    def _look_up_flight(self) -> None:
+        """Take the address of the running service, if there is one. Starts none."""
+        manager = flight_manager.FlightDaemonManager(
+            self._channels_dir, self._flight_host, self._flight_port
+        )
+        try:
+            self._flight_location = manager.acquire_running("channels")
+        except (OSError, RuntimeError, TesterKitUpdatedError, Timeout) as exc:
+            logger.debug("No channels service to push to yet: %s", exc)
 
     @property
     def options(self) -> ChannelOptions:

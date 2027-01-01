@@ -26,7 +26,7 @@ import duckdb
 import pyarrow as pa
 
 from testerkit.data import _index_epoch
-from testerkit.data._catalog_keys import FILE_URI_SCHEME
+from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data._json_numbers import spell_floats
 from testerkit.data._sql_helpers import sql_escape
@@ -369,7 +369,7 @@ def upsert_rows(conn: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
 def catalog_row(
     *,
     uri: str,
-    session_id: str,
+    session_id: str | None,
     name: str,
     key: str,
     meta: FileArtifactMetadata,
@@ -446,7 +446,9 @@ def scan_sidecars(
         if watermark is None
         else backend.existing_dates(_index_epoch.recent_dates(watermark))
     )
-    stored = [f for day in dates for f in build.finding(backend.stored_files(day))]
+    # The content folder is no date folder and a file in it keeps its age: read on every scan.
+    folders = [*dates, CONTENT_FOLDER]
+    stored = [f for folder in folders for f in build.finding(backend.stored_files(folder))]
     build.listed(total=len(stored))
     added = 0
     for start in range(0, len(stored), _SCAN_BATCH):
@@ -492,7 +494,7 @@ def _sidecar_rows(
         uri = f"{FILE_URI_SCHEME}{file.key}"
         if uri in known:
             continue
-        _date, session_id, name = file.key.split("/")
+        session_id, name = file.session_id, file.name
         sidecar = f"{backend.root}/{file.key}{SIDECAR_SUFFIX}"
         try:
             # Read the raw dict first so an ABSENT ``schema_version`` is

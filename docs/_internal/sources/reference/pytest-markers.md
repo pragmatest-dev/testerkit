@@ -8,6 +8,7 @@ Code:
 - src/testerkit/execution/connections.py
 - src/testerkit/execution/mocks.py
 Claims:
+- "`image`": src/testerkit/models/test_config.py, PromptConfig.image
 - "A test can have each marker once": src/testerkit/pytest_plugin/markers.py, enforce_no_inline_stacking
 - "Limits from the class and from the test are combined": src/testerkit/pytest_plugin/autouse.py, limits_of
 - "stops pytest with an INTERNALERROR": src/testerkit/pytest_plugin/autouse.py, limits_of (seen in a run)

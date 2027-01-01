@@ -12,6 +12,7 @@ Code:
 - src/testerkit/config_versions.py
 Decisions: Y150, Y255, Y398
 Claims:
+- "below them the pictures of the prompts": src/testerkit/ui/pages/results/prompt_pictures.py
 - All versions of: results/configuration.py, _section_panel
 - the Configuration tab's lines, their words and order: src/testerkit/ui/pages/results/configuration.py, _STATES, _section_row, _code_row, _command_row; src/testerkit/config_versions.py, load_run_configuration
 - the last commit and the differing settings: src/testerkit/config_versions.py, last_change, setting_changes
