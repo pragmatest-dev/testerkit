@@ -44,6 +44,9 @@ class ChannelTicket(BaseModel):
     sample_count: int | None = None
     # Optional wiring filter parsed from the URI query (see ``WiringFilter``).
     wiring: WiringFilter = Field(default_factory=WiringFilter)
+    # The start (8 characters) of the id of the writer whose samples the link names.
+    # None, as in every 0.7 link, reads every writer of the session.
+    writer_key: str | None = None
 
     @property
     def predates_wiring(self) -> bool:
@@ -131,6 +134,7 @@ def make_channel_uri(
     site_index: int | None = None,
     site: str | None = None,
     sample_count: int | None = None,
+    writer_key: str | None = None,
 ) -> str:
     """Build a ``channel://`` URI for a channel data reference.
 
@@ -147,7 +151,9 @@ def make_channel_uri(
     wiring fields, an absent one as an empty value, so an unwired link matches the unwired
     stream exactly and resolves to one sample; a whole-channel link without wiring opens
     every wiring of the name. A sample link with no wiring field is a link written before
-    wiring existed.
+    wiring existed. ``writer_key`` is the id of the writer (one producing process) whose
+    samples the link names: its first 8 characters, as in the file name, come last in the
+    link. A link without it reads every writer of the session.
 
     >>> make_channel_uri("scope.ch1.waveform", "abc123")
     'channel://scope.ch1.waveform?session=abc123'
@@ -159,6 +165,8 @@ def make_channel_uri(
     'channel://v_sense?session=abc123&sample_offset=3&instrument_role=dmm&instrument_channel=&uut_pin=TP2'
     >>> make_channel_uri("v_sense", "abc123", 3)
     'channel://v_sense?session=abc123&sample_offset=3&instrument_role=&instrument_channel=&uut_pin='
+    >>> make_channel_uri("v_sense", "abc123", writer_key="9c1b7e22-55aa-4f10-8a31-0d6f2b9e7c44")
+    'channel://v_sense?session=abc123&writer_key=9c1b7e22'
     """
     query = urlencode({"session": session_id})
     if sample_offset is not None:
@@ -188,6 +196,8 @@ def make_channel_uri(
         )
         if not wiring.is_any:
             query += f"&{urlencode(wiring.to_query_params())}"
+    if writer_key:
+        query += f"&{urlencode({'writer_key': writer_key[:8]})}"
     return f"channel://{quote(channel_id, safe='.')}?{query}"
 
 
@@ -196,6 +206,8 @@ def stream_uri(
     session_id: str,
     sample_offset: int | None = None,
     sample_count: int | None = None,
+    *,
+    writer_key: str | None = None,
 ) -> str:
     """The ``channel://`` URI for the stream ``key`` names — :func:`make_channel_uri`
     from a :class:`~testerkit.data.channels.models.StreamKey`."""
@@ -209,6 +221,7 @@ def stream_uri(
         site_index=key.site_index,
         site=key.site,
         sample_count=sample_count,
+        writer_key=writer_key,
     )
 
 
@@ -234,6 +247,7 @@ def parse_channel_uri(uri: str) -> ChannelTicket:
     rest = uri[len("channel://") :]
     sample_offset: int | None = None
     sample_count: int | None = None
+    writer_key: str | None = None
     if "?" in rest:
         channel_id, query = rest.split("?", 1)
         params = parse_qs(query, keep_blank_values=True)
@@ -244,6 +258,7 @@ def parse_channel_uri(uri: str) -> ChannelTicket:
         raw_sample_count = params.get("sample_count", [None])[0]
         if raw_sample_count:
             sample_count = int(raw_sample_count)
+        writer_key = params.get("writer_key", [""])[0] or None
         wiring = WiringFilter.from_query_params(params)
     else:
         channel_id = rest
@@ -269,6 +284,7 @@ def parse_channel_uri(uri: str) -> ChannelTicket:
         sample_offset=sample_offset,
         sample_count=sample_count,
         wiring=wiring,
+        writer_key=writer_key,
     )
 
 

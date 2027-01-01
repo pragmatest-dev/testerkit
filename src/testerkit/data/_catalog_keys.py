@@ -62,6 +62,7 @@ FILES_KEY: tuple[str, ...] = ("uri",)
 SAMPLE_CHANNEL_COL = "channel_id"
 SAMPLE_WIRING_COL = "wiring"
 SAMPLE_SESSION_COL = "session_id"
+SAMPLE_WRITER_COL = "writer_key"
 SAMPLE_OFFSET_COL = "sample_offset"
 
 CHANNEL_SAMPLE_KEY: tuple[str, ...] = (

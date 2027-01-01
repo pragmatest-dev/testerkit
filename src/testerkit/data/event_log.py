@@ -474,6 +474,11 @@ class EventLog:
         return self._session_id
 
     @property
+    def writer_key(self) -> str:
+        """The id of this writer (one producing process), set at construction."""
+        return self._writer_key
+
+    @property
     def path(self) -> Path:
         return self._ipc.path
 

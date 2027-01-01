@@ -230,14 +230,24 @@ def parse_channel_kind(kind: str | None) -> ChannelKind | None:
 
 
 SEGMENT_STEM_RE = re.compile(
-    r"^(?P<name>[^~]+)(?:~(?P<wiring>[0-9a-f]{8}))?_(?P<session>[0-9a-f]{8})(?:_(?P<seq>\d+))?$"
+    r"^(?P<name>[^~]+)(?:~(?P<wiring>[0-9a-f]{8}))?_(?P<session>[0-9a-f]{8})"
+    r"(?:-(?P<writer>[0-9a-f]{8}))?(?:_(?P<seq>\d+))?$"
 )
-"""A channel segment file stem: ``{name}[~{wiring}]_{session8}[_{seq}]``."""
+"""A channel segment file stem: ``{name}[~{wiring}]_{session8}[-{writer8}][_{seq}]``.
+
+``writer8`` is the start of the writer's id; TesterKit 0.7 files have none. ``seq`` is not
+padded, so files of one writer are ordered by the number, never by the name."""
+
+WRITER_KEY_METADATA = b"testerkit.writer_key"
+"""Arrow schema metadata key of a channel file: the full id of the writer that wrote it."""
 
 
 def segment_stream_stem(m: re.Match[str]) -> str:
-    """The stream part of a segment stem: ``{name}[~{wiring}]_{session8}``."""
-    return m["name"] + (f"~{m['wiring']}" if m["wiring"] else "") + f"_{m['session']}"
+    """One writer's files of a stream, as the stem without its number:
+    ``{name}[~{wiring}]_{session8}[-{writer8}]``."""
+    wiring = f"~{m['wiring']}" if m["wiring"] else ""
+    writer = f"-{m['writer']}" if m["writer"] else ""
+    return f"{m['name']}{wiring}_{m['session']}{writer}"
 
 
 class SubscribePolicy(StrEnum):
@@ -432,11 +442,14 @@ class ChannelSample(RefusesOldNames):
     session_id: str | None = None
     sample_offset: int = -1
     """Monotonic write position of the sample's stream (a channel name plus its
-    wiring) within its session, stamped by the producer; each stream counts from 0.
-    Carried identically into the live batch and the durable segment so a
-    history-to-live stitch can dedup on (session_id, wiring, sample_offset)
+    wiring) within its session, stamped by the producer; each writer counts each
+    stream from 0. Carried identically into the live batch and the durable segment so a
+    history-to-live stitch can dedup on (session_id, wiring, writer_key, sample_offset)
     without timestamp ties. ``-1`` means unstamped. Internal ordering
     cursor — never a verb parameter."""
+    writer_key: str = ""
+    """The full id of the writer that produced the sample, read from the live batch's
+    ``writer_key`` column (``""`` = data written by TesterKit 0.7)."""
     wiring: str = ""
     """The wiring tag (:attr:`StreamKey.tag`, ``""`` = unwired) of the sample's stream,
     read from the live batch's ``wiring`` column. A consumer of several streams of one
