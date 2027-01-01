@@ -66,9 +66,9 @@ from testerkit.execution._git import (
 )
 from testerkit.execution.inline import INLINE_FOLDER
 from testerkit.execution.redaction import redact_section
-from testerkit.execution.run_config import OUTSIDE_FOLDER
+from testerkit.execution.run_config import OUTSIDE_FOLDER, config_hash
 from testerkit.models.names_and_units import reset_project_root, set_project_root
-from testerkit.models.run_config import ConfigSection, SectionKind, SectionSource, sha256_hex
+from testerkit.models.run_config import ConfigSection, SectionKind, SectionSource
 
 # How many ``base:`` files of a chain are followed.
 # How many runs of one configuration are asked for its saved file, newest first.
@@ -506,8 +506,8 @@ def _saved_configs(
         if group.config_hash:
             by_hash.setdefault(group.config_hash, []).append(group)
     found: dict[str, dict[str, str] | None] = {}
-    for config_hash, of_it in by_hash.items():
-        found[config_hash] = None
+    for saved_hash, of_it in by_hash.items():
+        found[saved_hash] = None
         for group in sorted(of_it, key=lambda g: g.last, reverse=True)[:_TRIES]:
             row = RunRow(run_id=group.run_id, run_config_uri=group.run_config_uri)
             try:
@@ -515,14 +515,14 @@ def _saved_configs(
             except RunConfigUnreadable:
                 continue
             if files is not None:
-                found[config_hash] = files
+                found[saved_hash] = files
                 break
     return found
 
 
 def _digest(files: Mapping[str, str]) -> str:
     """One name for the saved texts of a definition."""
-    return sha256_hex(store.dump_file_map(files))
+    return config_hash(dict(files))
 
 
 def _units(runs: Sequence[_Run], version: Version) -> None:

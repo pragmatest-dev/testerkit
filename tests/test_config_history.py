@@ -642,3 +642,54 @@ def test_an_outside_base_is_not_looked_for_in_the_project(project: Path) -> None
     )
     history = History(kind="station", name="solo", path="stations/solo.yaml")
     assert not config_history._base_changed(history, version, project)
+
+
+def test_line_ends_alone_do_not_make_a_second_saved_version(
+    project: Path, data: Path, runs: list[ConfigurationRuns]
+) -> None:
+    (project / "stations" / "solo.yaml").write_text("name: Solo\nlocation: now\n")
+    # Two runs of the same station, from a checkout with LF and one with CRLF. Their other
+    # files differ, so each run has a config_hash of its own.
+    for number, end in enumerate(("\n", "\r\n")):
+        saved = {
+            "stations/solo.yaml": end.join(("name: Solo", "location: then", "")),
+            "testerkit.yaml": f"name: cfg-history\n# {number}\n",
+        }
+        run_id, session_id = uuid4(), uuid4()
+        uri = run_config.write_run_config(
+            saved, run_id=run_id, session_id=session_id, data_dir=data
+        )
+        row = RunRow(
+            run_id=str(run_id),
+            session_id=str(session_id),
+            started_at=datetime.now(UTC),
+            config_hash=run_config.config_hash(saved),
+            run_config_uri=uri,
+        )
+        runs.append(_group(row, f"SN{number}", station_definition="solo"))
+
+    history = _load(project, data, "solo")
+
+    assert [len(v.units) for v in history.versions if v.source == "saved"] == [2]
+
+
+def test_an_outside_file_is_not_filed_under_a_project_file_with_its_settings(
+    project: Path, data: Path, runs: list[ConfigurationRuns]
+) -> None:
+    # The project had stations/gone.yaml with this text until the last commit removed it.
+    saved = {"stations/_outside/gone.yaml": "name: Gone\n"}
+    run_id, session_id = uuid4(), uuid4()
+    uri = run_config.write_run_config(saved, run_id=run_id, session_id=session_id, data_dir=data)
+    row = RunRow(
+        run_id=str(run_id),
+        session_id=str(session_id),
+        started_at=datetime.now(UTC),
+        git_commit=_commit(project, 1),
+        config_hash=run_config.config_hash(saved),
+        run_config_uri=uri,
+    )
+    runs.append(_group(row, station_definition="gone"))
+
+    history = _load(project, data, "gone")
+
+    assert {(v.source, len(v.units)) for v in history.versions if v.units} == {("saved", 1)}
