@@ -289,6 +289,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Reading or forwarding a streamed record with a list named `value` and a `sample_interval_seconds` field keeps every field ([#405](https://github.com/pragmatest-dev/testerkit/issues/405)).
 - Checking whether a process is running on Windows no longer risks sending it Ctrl+C ([#421](https://github.com/pragmatest-dev/testerkit/issues/421)).
 - The runs index keeps inputs and outputs with names such as `switch_channel` and `heater_resource`. Reading vectors from Parquet also keeps those inputs ([#412](https://github.com/pragmatest-dev/testerkit/issues/412)).
 - A chart's axis no longer starts or ends with a number of 16 digits, such as `3.1073973343483576` on **Measurements** ([#414](https://github.com/pragmatest-dev/testerkit/issues/414)). An end worked out from the data has no label.
