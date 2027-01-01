@@ -16,22 +16,38 @@ when there is a reason, such as a group name (`setup:`) or a clause (`when:`); t
 the naming page. *Why:* the key should tell the user whether to write one value or several, without
 forcing an awkward name. Keys that differ without a recorded reason: #316.
 
+**Y431 – `reserve:` in a sequence, `mock_config:` on a station's instrument, and `channels:` and `files:` in
+`testerkit.yaml` keep their names (2026-12-31).** The naming page records the reasons. *Why:* `reserve` is an
+instruction like `setup:`, `mock_config` is one configuration, and `channels` and `files` name what is set up.
+*Completes Y75.*
+
 **Y263 – Each run saves the configuration it used as one `run_config.yaml` in the files store:**
 a flat map of project path to that file's text, exactly as written, holding only the files the run
 used. No top-level key, no redaction, saved whatever the git state; the existing loaders read it back,
 and the run's `config_hash` is computed from it. *Why (owner):* it may be the only record of what an
 agent's or an unpushed run used, and "it should be the same as our config objects everywhere", with no
-second format. Not built yet: #196.
+second format.
 
 **Y264 – An inline sequence or profile is saved in `run_config.yaml` at `sequences/_inline/inline.yaml`
 or `profiles/_inline/inline.yaml`;** `_inline/` is reserved in project folders. *Why:* the folder gives
 the kind like any other file, the inline file is deleted after the run, and a project's own
-`inline.yaml` can't collide. Not built yet: #196.
+`inline.yaml` can't collide.
 
 **Y341 – `run_config.yaml` holds no asset records.** *Why (owner):* asset records are lab inventory that changes on its own
 schedule, not test settings, and the calibration facts a run used (serial, calibration dates,
-certificate, lab and where each came from) are already saved on every row of the run. Not built yet:
-#196.
+certificate, lab and where each came from) are already saved on every row of the run.
+
+**Y413 – A config file from outside the project is saved in `run_config.yaml` in a reserved folder of its
+kind,** such as `stations/_outside/bench.yaml`. `_outside/` is reserved in project folders, like `_inline/`.
+Two outside files of the same kind with the same file name in one run are reported before the run starts.
+*Why:* the folder gives the kind, as for every other file and for `_inline/` (Y264); the same file gets the
+same name on every computer, so `config_hash` stays comparable; and no personal folder names are saved.
+
+**Y445 – `config_hash` ignores how lines end (2026-12-31).** The hash is taken over each file's path and its
+text with uniform line ends (CRLF counts as LF), in a fixed form of TesterKit's own, so it no longer depends
+on how the YAML library lays out the saved map. The saved `run_config.yaml` stays exactly as the files were
+written. *Why:* the same commit gives the same hash on Windows and Linux, and a library update changes no
+hash.
 
 **Y269 – `run_config.yaml` holds configuration only, never test code.** Test code is covered by the
 run's `git_commit` and its `-dirty` mark, and by the `files_committed` setting. *Why (owner):* tests
@@ -42,14 +58,13 @@ the files store is a later feature (ROADMAP).
 0.7.0 or newer open in 0.8.0. Settings files are not converted: `testerkit validate` and an upgrade
 guide say what to change, and the user commits it. *Why (owner):* "Configs are easy, we just need to
 give guidance or run tools against existing and they can do change commits." Nobody can repair saved
-results by hand. Replaces Y71 and the part of Y52 that refuses older data, from 0.7.0 on. Not built
-yet: #295.
+results by hand. Replaces Y71 and the part of Y52 that refuses older data, from 0.7.0 on.
 
 **Y277 – Every event name is the thing and then what happened to it, in the past tense:**
 `instrument.connected`, `step.started`, `vector.ended`, `site.ended`, `instrument.configured`. The
 thing is the word used in the saved data. No `test.` or `fixture.` in front of another thing. Events
 saved by 0.7.0 or newer are shown under the new names (Y272); a filter with an old name is an error
-that gives the new one. *Why (owner):* "consistency is king". Not built yet: #243.
+that gives the new one. *Why (owner):* "consistency is king".
 
 **Y324 – TesterKit's warnings are saved as events of the run,** `warning.raised`, with the text and the step.
 The terminal, the result with its Events tab, `show`, the reports, API and MCP all have the same warning. Those
@@ -137,7 +152,7 @@ still called `test_voltage`; a list adds the file where two share a name. A test
 starts a new history. A step of a sequence keeps its own name as identity (Y76), whatever code it runs.
 In a table the user chooses the grouping. *Why:* one line that mixes two tests looks normal, two lines
 that belong together are easy to see. The number in an STDF file still leaves out the file (Y304).
-*Completes Y76. Not built yet: #256.*
+*Completes Y76.*
 
 **Y405 – The CSV and JSON exports say which test a reading is from, in `step_target` (2026-12-30).** The CSV
 export has it as a column, the last of the fixed ones, so the others keep their names and places; the JSON
@@ -150,7 +165,7 @@ files already written don't change. When read, a field that a sample didn't have
 leaves out a field is saved. The fields join within one channel name only, so each kind of record has a
 name of its own: `psu.status`, `chamber.status`. *Why:* a value was lost without a message, and capturing
 no data is the worst case. Accepted: a misspelled field becomes a field of its own. A declared type for
-records can come when someone needs it. *Not built yet: #175.*
+records can come when someone needs it.
 
 **Y315 – A default value that a test's argument used is saved as an input,** with the source `code` (Y280):
 `def test_rail(vin=5.0)` gives "at vin=5" when nothing else sets `vin`. Only plain values: a number, a text,
@@ -166,7 +181,7 @@ in commands and Python after 60 seconds without progress or when the index servi
 (status 503 with `Retry-After`) and the MCP tools after 10 seconds. What a call returns doesn't change. Screens don't wait:
 they show what has been read and say that it is incomplete. The limit is on the time without progress, not on
 the whole time, so that a large store can finish. *Why:* a part looks like a complete answer, and a wait
-without a sign of life looks like a hang. Not built yet: #120.
+without a sign of life looks like a hang.
 
 **Y336 – `data prune` keeps the runs that this version can't show.** A refused run, whatever the reason, is kept
 by default. The command says how many it kept and why, and names the command that lists them and the one that
@@ -344,3 +359,24 @@ stays the whole file. *Why:* the link covered what other tests had written to th
 **Y432 – A query for a name that doesn't exist says so (2026-12-31).** An empty answer for a channel or an event
 type that doesn't exist comes with a warning, once for a name, that suggests no other name. Channel names come
 from the service's own list, event types from the code. *Decides #160.*
+
+**Y426 – A vector, an input set and a condition are three things, and nothing is renamed (2026-12-31).** A
+vector is what the test plans to run: one combination of input values from a sweep. An input set is the
+inputs a reading was really taken with, swept or not; a value set with `context.configure` during a vector is
+part of the input set, not of the plan. A condition is one input value. *Why:* an input set is the saved
+`inputs`, so the names `input_set` and `input_set_code` stay.
+
+**Y430 – A run that can't be shown has one of five codes as its `reason` (2026-12-31):** `older_format`,
+`newer_format`, `damaged_file` (was `unreadable`), `not_saved` and `other` (was `not_stored`). The cause
+stays in `error`, as text for people, and its wording can change. The list on the Results page is headed
+"N runs are missing from this list"; its Reason column shows the cause itself for `other` and "Could not be
+saved: <cause>" for `not_saved`; the button says "Try again"; a full disk is named in plain words. The word
+"added" goes away on the page, in the commands and in the docs. A run listed because its real end could not
+be written is not missing: its reason says "Its real end could not be saved". Entries saved in the index under
+the old codes are renamed, or the index is rebuilt once. More exact codes or texts on what to do can come
+later. *Not built yet: "added" is still in the command and the HTTP API (#239).*
+
+**Y434 – A run's `project_name` is the name written in `testerkit.yaml`, and empty without one
+(2026-12-31);** lists show a dash. `testerkit init` still writes a name. Runs saved earlier keep their name.
+*Why:* a guessed name could differ between two copies of one project, and its runs were split under two names
+without a message.

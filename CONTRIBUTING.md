@@ -90,7 +90,7 @@ class Context:
     # Inputs: stored in this scope's `_params`
     def configure(key: str, value: Any, *, unit: str | None = None) -> None
 
-    # Observations: stored in this scope's `_observations`
+    # Outputs: stored in this scope's `_observations`
     def observe(key: str, value: Any, ...) -> None
 
     # Change detection and previous-vector lookup for loops
@@ -117,7 +117,7 @@ At rest, `inputs` and `outputs` are written as nested lists of the same names (s
 ### Vector vs Context
 
 - **Vector** (`testerkit/execution/vectors.py`): a `dict` subclass for one expanded parameter set. `Vector.params()` returns the non-`_`-prefixed keys; `Vector.changed(key)` compares against the previous vector. Used by `TestHarness` and the `vectors` fixture.
-- **Context** (`testerkit/execution/harness.py`): what a test receives. Holds the vector's params plus inherited run/step data, observations and access to limits.
+- **Context** (`testerkit/execution/harness.py`): what a test receives. Holds the vector's params plus inherited run/step data, outputs and access to limits.
 
 Under pytest, loops are declared as `sweeps:` in the sidecar (or `@pytest.mark.parametrize`). The plugin turns each `sweeps:` entry into a `parametrize` call (`pytest_plugin/sweeps.py`), so each vector is one pytest case. A test that takes the `vectors` fixture runs as one case and iterates the matrix itself.
 

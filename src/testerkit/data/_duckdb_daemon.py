@@ -1313,13 +1313,19 @@ def _ingest_named_files(
     Returns whether every one of them has now been read (late rows that are left out count
     as read), and the rows this added to the index, for the live subscribers.
     """
-    files: list[tuple[Path, os.stat_result]] = []
-    ids: list[str] = []
+    stats: list[tuple[Path, os.stat_result]] = []
     for path in paths:
         try:
-            files.append((path, path.stat()))
+            stats.append((path, path.stat()))
         except FileNotFoundError:
             continue
+    # A file the index holds as it is now is not read again: a caller may name thousands.
+    # One it could not read is tried again.
+    files = _not_held(cur, stats)
+    if not files:
+        return True, None
+    ids: list[str] = []
+    for path, _ in files:
         table = read_ipc_batches(path)
         if table is not None and "id" in table.column_names:
             ids.extend(table.column("id").to_pylist())
@@ -1337,6 +1343,15 @@ def _ingest_named_files(
     ledger = _index_epoch.ledger_rows(cur, "_ingested", [str(p) for p, _ in files], "mtime, size")
     read = all(ledger.get(str(p)) == (stat.st_mtime, stat.st_size) for p, stat in files)
     return read, added if added.num_rows else None
+
+
+def _not_held(
+    cur: duckdb.DuckDBPyConnection, stats: list[tuple[Path, os.stat_result]]
+) -> list[tuple[Path, os.stat_result]]:
+    """The files in *stats* whose events the index does not hold as the file is now."""
+    paths = [str(p) for p, _ in stats]
+    known = _index_epoch.ledger_rows(cur, "_ingested", paths, "mtime, size, status")
+    return [(p, s) for p, s in stats if known.get(str(p)) != (s.st_mtime, s.st_size, "ok")]
 
 
 def _read_event_files(
@@ -1506,8 +1521,11 @@ def daemon_run(events_dir: Path) -> None:
         # The runs daemon's orphan sweep has a dead process's files read before it ends a run.
         def _ingest_action(body: bytes) -> bytes:
             paths = [Path(p) for p in json.loads(body)]
-            read = _read_event_files(server, _events_cursor(), paths)
-            return json.dumps({"read": read}).encode()
+            cur = _events_cursor()
+            read = _read_event_files(server, cur, paths)
+            stats = [(p, p.stat()) for p in paths if p.exists()]
+            unread = [str(p) for p, _ in _not_held(cur, stats)]
+            return json.dumps({"read": read, "unread": unread}).encode()
 
         server.register_action(INGEST_FILES_ACTION, _ingest_action)
         server.register_action(

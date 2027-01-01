@@ -541,7 +541,7 @@ class StationConnection:
         unit: str | None = None,
         sample_interval_seconds: float | None = None,
     ) -> str:
-        """Write an observation to the ChannelStore.
+        """Write an output to the ChannelStore.
 
         Interactive equivalent of ``context.observe(key, value)`` in pytest.
 

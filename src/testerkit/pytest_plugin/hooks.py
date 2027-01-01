@@ -3374,7 +3374,7 @@ def _extract_code_identity(item: pytest.Item) -> dict[str, str | None]:
 def pytest_runtest_setup(item):
     """Per-test setup: clear aliases/config, capture code identity.
 
-    What the test takes is reserved, and the stand-ins are reset, by
+    What the test takes is reserved, and the mocks are reset, by
     :class:`_ReserveBeforeFixtures`, between pytest's own skip evaluation and the setup of the
     first fixture. :func:`pytest_runtest_teardown` gives it back after the teardown has finished.
     """
@@ -3402,7 +3402,7 @@ class _ReserveBeforeFixtures:
 
     def pytest_runtest_setup(self, item: pytest.Item) -> None:
         _reserve_before_setup(item)
-        # Reset the stand-ins once the test holds what it takes. A served instrument another site
+        # Reset the mocks once the test holds what it takes. A served instrument another site
         # holds refuses the question; it is not this test's to reset.
         for inst in get_active_instruments().values():
             try:
@@ -4276,9 +4276,9 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
             step_path=group.path if group is not None else None,
             inputs=group.params if group is not None else None,
         )
-        # A class-outer vector is a real condition point ONLY when the class
+        # A class-outer vector is a real vector ONLY when the class
         # carries a ``testerkit_sweeps`` marker (``condition`` non-empty). For
-        # an unswept container there is no condition point: pushing one would
+        # an unswept container there is no vector: pushing one would
         # (a) write a spurious empty vector row and (b) install a bogus
         # enclosing vector for the methods, mis-routing their measurements off
         # their own vectors and onto the step row. So open the outer vector
@@ -4290,7 +4290,7 @@ def _ensure_class_container(logger_inst: Any, item: pytest.Item) -> None:
                 index=vi,
                 inputs=dict(want["condition"]),
                 # A sequence's sweeps are its file's; a class's are a marker's.
-                param_source_methods=(
+                input_source_methods=(
                     dict.fromkeys(dict(want["condition"]), "config") if group is not None else {}
                 ),
             )
@@ -4487,7 +4487,7 @@ def _record_setup_failure_step(
         vector = TestVector(
             index=index,
             inputs=dict(inputs),
-            param_source_methods=item_value_sources(item),
+            input_source_methods=item_value_sources(item),
             outcome=outcome,
             message=message,
         )
@@ -4540,7 +4540,7 @@ def pytest_runtest_call(item: pytest.Item) -> Iterator[None]:
             outer_vec = TestVector(
                 index=vec_idx if vec_idx is not None else 0,
                 inputs=dict(inputs),
-                param_source_methods=item_value_sources(item),
+                input_source_methods=item_value_sources(item),
             )
             logger_inst.begin_outer_vector(outer_vec)
         item.stash[_BODY_RUNNING] = True

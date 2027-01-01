@@ -30,7 +30,7 @@ In the browser, on the **Launch Test** page, `http://localhost:8000/launch`:
 | UUT Serial Number | `SN001` |
 | Run as | Development |
 | Profile | `characterization` |
-| Mock Hardware | checked |
+| Mock instruments | checked |
 
 `characterization` is a [profile](../profiles/profiles.md), a named set of settings, and `development` is the [phase](../profiles/phases.md), the stage of testing the product is in. `mock_instruments` replaces the instruments with [mocks](../stations/mocks.md), objects that take the place of the drivers and return preset values. With `false`, the run controls the real ones, except a role with `mock: true` in the station file.
 
@@ -78,7 +78,7 @@ uut_serial: Extra inputs are not permitted
 
 - **The HTTP API** takes every field.
 - **AI tools** use `testerkit_run`, a tool of TesterKit's [MCP server](../ai-agents/agent-runs.md), the program that gives AI assistants access to it. It has the same fields, except `started_by`, which is always `agent`, so a call that sends one of the values above needs `relayed`. An agent can't combine `use_auto_answers`, which answers the operator's questions automatically, with real instruments.
-- **The form** has fewer fields. It always sends the **Mock Hardware** box. **Unchecked, the run controls the real instruments,** even if `testerkit.yaml` has `mock_instruments: true`.
+- **The form** has fewer fields. It always sends the **Mock instruments** box. **Unchecked, the run controls the real instruments,** even if `testerkit.yaml` has `mock_instruments: true`.
 
 **The form's profile** starts at the one a run would use, such as the project's `default_profile`. With `(none)`, the form sends `no_test_profile`.
 

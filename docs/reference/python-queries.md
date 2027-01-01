@@ -143,7 +143,7 @@ Return every step row across every run sharing a `session_id`.
 
 `StepsQuery.list_vectors_for_run(run_id: str, *, include_incomplete: bool = False, step_section: str | list[str] | None = None) → list[StepRow]`
 
-Return the condition-point (vector) rows for a run.
+Return the vector rows for a run.
 
 #### `StepsQuery.pareto`
 
@@ -348,6 +348,12 @@ The folder this store's event files are in.
 `EventStore.events_for_unmaterialized_runs(*, since: datetime | None = None, until: str | None = None, until_event_number: int | None = None) → list[dict]`
 
 Return events for runs that have `RunStarted` but no `RunMaterialized`.
+
+#### `EventStore.files_not_taken`
+
+`EventStore.files_not_taken(paths: list[Path]) → list[Path]`
+
+`ingest_files`, giving the files whose events the index still does not hold: those it could not read.
 
 #### `EventStore.flush`
 

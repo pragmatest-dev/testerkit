@@ -69,7 +69,8 @@ checks them (Y279).
 - `text`: a sentence that TesterKit shows, or a docs page, skill or example;
 - empty: not checked, because the word also means something else or an issue about it is open.
 
-A word that an open issue is about is not checked until the issue is decided (#233, #235, #239, #240, #247).
+A word that an open issue is about is not checked until the issue is decided (#239, #240). Some old words are not
+checked because they also have a good use: "stand in" as a verb, a driver's own "simulation", "added", "never ran".
 
 | Word | Meaning | No longer used | Checked in | Decision |
 |---|---|---|---|---|
@@ -81,11 +82,15 @@ A word that an open issue is about is not checked until the issue is decided (#2
 | resource name | The text a driver uses to reach a device | address, resource | whole names | Y57, Y102 |
 | Station | The station someone set up: its name with its serial number, else the name of its file; empty without a station file | "Station" for a computer's name | | Y359, Y408 |
 | Hostname | The network name of the computer that ran the run, which every run has | "Station" | | Y408 |
-| mock | What a run uses in place of real hardware | | | Y73, Y270, #233 |
+| mock | What a run uses in place of real hardware | mock hardware, launch with mocks | text | Y73, Y270, #233 |
 | sweep | The values to loop over, as written | | | Y3 |
-| vector | One set of values that a step runs with | point | | Y3, Y11, #235 |
+| vector | One combination of input values that the test plans to run, from a sweep | point | | Y3, Y11, Y426 |
+| vector | As above | condition point | names, text | Y426 |
+| input set | The inputs a reading was really taken with, swept or not: its saved `inputs` | | | Y426 |
+| condition | One input value | | | Y426 |
 | param | A value that a step gives a test | | | Y53, #234 |
 | input | A value that the run records as given | | | Y53, #234 |
+| output | A value that the run records without judging it, such as with `observe` | observation | names, text | Y53, Y395, #234 |
 | low, high | The ends of a limit, band condition or range | min, max, lower, upper | whole names | Y22, Y24 |
 | condition name | A name that a `when:` may use, listed in `condition_names:` | dimension | names | Y352, #234 |
 | policy | One thing a phase asks of a run | requirement, rule | | Y260, Y270, #285 |
@@ -120,3 +125,6 @@ The words for how a step or a run ended (Y75, Y218, Y238):
 | Addresses of the pages in the browser | Name of the column | People read and share them, so they may be short | Y208 |
 | `setup:`, `main:`, `cleanup:` | Key | Each names a group of steps, not the steps it holds | Y75, Y259 |
 | `when:` | Key | It names a condition, a clause, not a collection | Y75 |
+| `reserve:` in a sequence | Key | It is an instruction, like `setup:` | Y431 |
+| `mock_config:` on a station's instrument | Key | It is one configuration | Y431 |
+| `channels:` and `files:` in `testerkit.yaml` | Key | Each names what is set up | Y431 |

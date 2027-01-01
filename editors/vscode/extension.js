@@ -847,11 +847,11 @@ class Project {
     return [
       ...group('Inputs', 'symbol-parameter', now.inputs.map(value)),
       ...group('Limits', 'law', now.limits.map(limit)),
-      ...group('Observations', 'eye', now.observations.map(value)),
+      ...group('Outputs', 'eye', now.outputs.map(value)),
       ...line('Vector', 'symbol-array', now.vector_index > 0 ? String(now.vector_index) : ''),
       ...line('Retry', 'refresh', now.retry ? String(now.retry) : ''),
       ...line('Connection', 'plug', c && [c.uut_pin, c.net, [c.instrument_role, c.instrument_channel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
-      ...line('Station', 'server-environment', now.station && now.station + (now.simulated.length ? ` · mocked: ${now.simulated.join(', ')}` : '')),
+      ...line('Station', 'server-environment', now.station && now.station + (now.mocked.length ? ` · mocked: ${now.mocked.join(', ')}` : '')),
       ...line('Part', 'circuit-board', now.part),
       ...line('Profile', 'settings', now.profile),
       ...line('Section', 'list-ordered', now.section && now.section !== 'main' ? now.section : ''),

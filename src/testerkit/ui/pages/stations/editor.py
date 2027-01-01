@@ -177,7 +177,7 @@ class StationEditorPage(EditorPage):
                         ui.label(card.role)
                 el("span", "tk-mute tk-what", card.what)
                 if card.mock:
-                    editor.chip("simulated", "act")
+                    editor.chip("mock", "act")
                 if card.inherited:
                     editor.chip(f"from {self.station.own.get('base')}")
             said = card.address or "no address"

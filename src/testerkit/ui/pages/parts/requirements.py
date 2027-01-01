@@ -155,7 +155,7 @@ def _render_requirements(part_id: str, part: dict):
             on_click=lambda: ui.navigate.to(f"/parts/{part_id}/stations"),
         ).classes("testerkit-button").props("outline")
         ui.button(
-            "Launch with Mocks",
+            "Launch with mock instruments",
             icon="play_arrow",
             on_click=lambda: ui.navigate.to(f"/launch?part={part_id}&mock=1"),
         ).classes("testerkit-button").props("color=primary")

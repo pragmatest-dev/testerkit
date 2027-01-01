@@ -249,7 +249,7 @@ testerkit_schema(yaml_type="part"). Show the draft spec (YAML preview) built fro
 </step>
 
 <step id="4.3">
-End with specific observations about the spec — missing guardbands, additional testable specs you noticed, anything that looks off. Ask a CONTEXTUAL question, e.g.:
+End with what you noticed about the spec — missing guardbands, additional testable specs, anything that looks off. Ask a CONTEXTUAL question, e.g.:
 - "I notice the efficiency spec varies with load. Should we test at all three load points?"
 - "The thermal limits assume natural convection. Are you adding a heatsink?"
 

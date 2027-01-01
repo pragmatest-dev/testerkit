@@ -501,9 +501,9 @@ def launch_page(
                     ).classes("w-full").props("" if default_profile else "clearable")
                 apply_profile()
 
-                # 6. Simulate checkbox
+                # 6. Mock instruments checkbox
                 with ui.row().classes("items-center gap-2 mt-2"):
-                    ui.checkbox("Mock Hardware").bind_value(form, "mock").on_value_change(
+                    ui.checkbox("Mock instruments").bind_value(form, "mock").on_value_change(
                         lambda e: on_mock_change(e.value)
                     )
                     ui.label("Run without real instruments").classes("text-xs text-muted")

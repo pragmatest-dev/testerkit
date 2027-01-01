@@ -135,8 +135,7 @@ With a switch in the station the result names it. Without one it says that someo
 during the test; the station is still `compatible`. A supply channel serves one input. *Why (owner):* "To use
 a multimeter on two test points through automation you'd need a switch/mux", and "some tests might have an
 operator manually move a test probe". Counting a meter once made the usual bench look incomplete. The
-station shows that a switch exists; only the fixture shows what is wired to it. *Not built yet: #138, #162.
-Amended by Y397.*
+station shows that a switch exists; only the fixture shows what is wired to it. *Amended by Y397.*
 
 **Y397 – A channel that sources serves everything asked of its pin:** it supplies the voltage, delivers
 the current and reads both back, and an SMU channel measures there too. Pins of one `net` are one pin.

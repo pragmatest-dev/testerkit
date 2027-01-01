@@ -1495,7 +1495,7 @@ _STEP_COLUMNS = [
     # Inputs = commanded sweep params for this (step, vector) — populated
     # by StepsQuery from the recorded inputs; empty for non-swept rows.
     {"name": "inputs", "label": "Inputs", "field": "inputs", "align": "left", **_WIDE},
-    # Outputs = recorded vector-level observations, the recorded outputs.
+    # Outputs = the vector's recorded outputs.
     {"name": "outputs", "label": "Outputs", "field": "outputs", "align": "left", **_WIDE},
 ]
 

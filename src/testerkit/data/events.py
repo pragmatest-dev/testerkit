@@ -845,7 +845,7 @@ class MeasurementRecorded(EventBase, RefusesOldNames):
             "Path of the step: the names of the steps around it and its own, joined with `/`."
         ),
     )
-    # NULL ⟺ an ambient / step-scope measurement (no owning condition point);
+    # NULL ⟺ an ambient / step-scope measurement (no owning vector);
     # 0..N ⟺ the owning vector's index. The enclosing outer condition rides
     # ``vector_outer_index``. Defaults to None (ambient) — a measurement with no
     # known vector is step-scope, NOT a fake vector 0; defaulting to 0 would let
@@ -925,8 +925,8 @@ class MeasurementRecorded(EventBase, RefusesOldNames):
 class OutputRecorded(EventBase):
     """Emitted by ``Context.observe(key, value)``.
 
-    Carries the observation that landed in the vector's outputs IO entry
-    (role ``output``, name = the observation key). Value is the scalar
+    Carries the output that landed in the vector's outputs IO entry
+    (role ``output``, name = the output key). Value is the scalar
     inline when scalar, or the claim URI string (``channel://…`` or
     ``file://…``) when the value was routed to a store.
 
@@ -937,8 +937,8 @@ class OutputRecorded(EventBase):
     event_type: Literal["output.recorded"] = "output.recorded"
 
     # Step/vector context (matches MeasurementRecorded shape). vector_index
-    # defaults to None (ambient / step-scope) — an observation with no owning
-    # condition point must not default to a fake vector 0 (it would key into
+    # defaults to None (ambient / step-scope) — an output with no owning
+    # vector must not default to a fake vector 0 (it would key into
     # ``obs_by_key`` at vector 0 and collide with the loop's real vector 0).
     step_name: str = Field(default="", description="Name of the step.")
     step_index: int = Field(
@@ -961,7 +961,7 @@ class OutputRecorded(EventBase):
         default=0, description="Attempt: 0 for the first one, 1 for the first retry."
     )
 
-    # Observation
+    # Output
     name: str = Field(description="Name of the output.")
     value: Any = Field(default=None, description="Value of the output.")
     unit: str | None = Field(default=None, description="Unit of the value.")
@@ -1008,7 +1008,7 @@ class StepEnded(EventBase):
 
     # A step has NO own vector_index — canonically NULL (see StepStarted). The
     # enclosing sweep condition lives in ``vector_outer_index``. ``outputs``
-    # carries step-level observations not tied to a specific measurement.
+    # carries step-level outputs not tied to a specific measurement.
     vector_index: int | None = Field(
         default=None, description="Always empty: a step has no number of its own."
     )
@@ -1121,7 +1121,7 @@ class VectorStarted(EventBase):
 
 class VectorEnded(EventBase):
     """Completion of an in-body loop vector (Mode 2). Carries the vector's
-    verdict and its observations, mirroring ``StepEnded`` at vector grain.
+    verdict and its outputs, mirroring ``StepEnded`` at vector grain.
     """
 
     event_type: Literal["vector.ended"] = "vector.ended"

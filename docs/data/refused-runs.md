@@ -54,7 +54,7 @@ One case is in both places. A run that was saved as aborted, because TesterKit l
 
 Right after the service for events starts, it first reads its event files. A run that is tried in that time stays in the list, with that as its reason. Try it again a moment later.
 
-A run whose events were deleted, for example with `testerkit data prune`, can't be saved any more. It leaves the list when you try it again.
+`testerkit data prune` keeps the events of a run that is not saved. A run whose events were deleted by hand can't be saved any more. It leaves the list when you try it again.
 
 Versions before this one did not list such a run. After the upgrade, TesterKit tries to save those runs too, as far as their events still exist.
 
@@ -67,6 +67,8 @@ testerkit data prune --store runs --older-than 90d --refused
 ```
 
 A deleted run also leaves the list.
+
+This deletes run files. A run that was never saved has no file, so `--refused` doesn't delete it. `prune` keeps its events, files and signals and names the two commands: `testerkit runs --refused` lists the runs that could not be saved, and `testerkit runs add-again` tries to save them.
 
 ## Trying again
 

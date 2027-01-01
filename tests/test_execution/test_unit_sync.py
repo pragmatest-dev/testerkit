@@ -132,7 +132,7 @@ def test_end_outer_vector_syncs_live_context_units_onto_vectorended() -> None:
     tok = push_current_context(ctx)
     try:
         # In-body configure()/observe() with units — the bug: these never
-        # reached ``vector.param_units`` / ``vector.observation_units``.
+        # reached ``vector.input_units`` / ``vector.output_units``.
         ctx.configure("vin_5v0", 5.01, unit="V")
         ctx.observe("iout", 0.5, unit="A")
         rs.end_outer_vector(vec)
@@ -154,9 +154,9 @@ def test_end_outer_vector_preserves_vector_seeded_units_when_no_live_context() -
     vec = TestVector(
         index=0,
         inputs={"vin_5v0": 5.0},
-        param_units={"vin_5v0": "V"},
+        input_units={"vin_5v0": "V"},
         outputs={"iout": 0.5},
-        observation_units={"iout": "A"},
+        output_units={"iout": "A"},
     )
 
     rs.start_step("t_sweep", step_index=0)
@@ -201,8 +201,8 @@ def test_run_vector_syncs_live_context_units_onto_vectorended_mode2() -> None:
     # _append_step_rows``) reads units straight off the TestVector object,
     # bypassing the event log entirely — so the object itself must carry
     # the same synced units, not just the emitted event.
-    assert tv.param_units == {"vin_5v0": "V"}
-    assert tv.observation_units == {"iout": "A"}
+    assert tv.input_units == {"vin_5v0": "V"}
+    assert tv.output_units == {"iout": "A"}
 
 
 # ---------------------------------------------------------------------------

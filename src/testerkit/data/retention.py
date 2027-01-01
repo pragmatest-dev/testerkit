@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
@@ -161,6 +162,12 @@ KEPT_EVENTS_WAITING = "they hold events that `testerkit forward` has not sent"
 # Why `data prune` keeps a file or a signal file older than the cutoff, where uploading is set up.
 KEPT_NOT_SENT = "`testerkit forward` has not sent them"
 KEPT_HALF_WRITTEN = "they cannot be read to their end (still being written, or damaged)"
+# For event folders, files and signal files alike.
+KEPT_RUN_NOT_SAVED = "they are from a run that has no saved run file"
+KEPT_NOT_KNOWN = (
+    "the events service could not say whether they are from a run that is not saved; "
+    "try again later"
+)
 KEPT_UNFINISHED = "the recording was not finished"
 KEPT_NOTES_UNREADABLE = "the notes on what did not arrive can't be read"
 KEPT_NOT_TAKEN = "the server did not take them; `testerkit forward --full-check` tries again"
@@ -233,7 +240,10 @@ def _load_forward_cursor(events_dir: Path) -> dict[str, int]:
 
 
 def _why_events_kept(
-    date_dir: Path, cursor: dict[str, int], rejected: set[str]
+    date_dir: Path,
+    cursor: dict[str, int],
+    rejected: set[str],
+    runs_in: dict[Path, set[str]] | None = None,
 ) -> tuple[str, Path] | None:
     """Why the events date folder *date_dir* must be kept, with the file that says so (the
     folder when no file can be named), or ``None`` when every event in it is known to have
@@ -243,6 +253,8 @@ def _why_events_kept(
     the server rejected is not on it, although the cursor moves past it once a later event of
     the same writer is accepted. An event past the cursor was not sent. A folder with no rows
     has nothing to lose.
+
+    ``runs_in``, when given, is filled with the run ids each file holds events of.
     """
     from testerkit.data.event_log import event_file_may_be_written, read_event_file
 
@@ -258,6 +270,9 @@ def _why_events_kept(
                 )
             if table is None or table.num_rows == 0:
                 continue
+            if runs_in is not None and "run_id" in table.column_names:
+                if ids := {str(r) for r in table.column("run_id").unique().to_pylist() if r}:
+                    runs_in[seg] = ids
             if "event_offset" not in table.column_names:
                 found.setdefault(KEPT_EVENTS_TOO_OLD, seg)
                 continue
@@ -291,6 +306,109 @@ def _why_events_kept(
     return None
 
 
+# How long prune waits for an events service that just started to read its event files.
+_EVENTS_WAIT_SECONDS = 20.0
+
+
+@dataclass(frozen=True)
+class _Unsaved:
+    """What belongs to the runs that started and have no saved run file."""
+
+    runs: set[str]
+    sessions: set[str]
+    files: set[str]  # the keys of the files their events link to
+    # Sessions with an event file the service could not read: what they hold is not known.
+    unread: set[str]
+
+
+def _files_before(events_dir: Path, day: date) -> list[Path]:
+    """The event files in the date folders older than *day*."""
+    files: list[Path] = []
+    for child in events_dir.iterdir():
+        try:
+            if child.is_dir() and date.fromisoformat(child.name) < day:
+                files.extend(child.glob("*.arrow"))
+        except ValueError:
+            continue
+    return sorted(files)
+
+
+# An event file's name starts with its session id.
+_SESSION_ID_LENGTH = len(str(uuid.UUID(int=0)))
+
+
+class _UnsavedRuns:
+    """The runs with no saved run file, as the events service knows them: asked once per
+    prune, on first use, before any run file is read. A run saved meanwhile then counts as
+    unsaved, and what is its stays.
+
+    The service first reads what it has not read of the event files in date folders before
+    *events_before*: a send may have failed, and then only the file has the event."""
+
+    def __init__(self, data_dir: Path, events_before: date) -> None:
+        self._data_dir = data_dir
+        self._events_before = events_before
+        self._asked = False
+        self._answer: _Unsaved | None = None
+
+    def get(self) -> _Unsaved | None:
+        """``None`` when the service can't say, so that whatever may be theirs is kept."""
+        if not self._asked:
+            self._asked = True
+            self._answer = self._ask()
+        return self._answer
+
+    def _ask(self) -> _Unsaved | None:
+        events_dir = events_folder(self._data_dir)
+        if not any(events_dir.glob("*/*.arrow")):  # no events, so no run that waits
+            return _Unsaved(set(), set(), set(), set())
+        # Lazy: the event store imports the data package.
+        from testerkit.data.event_store import EventStore
+
+        policy = current_policy() if current_policy().waits else PYTHON
+        try:
+            with using(policy):
+                store = EventStore(_data_dir=self._data_dir)
+                try:
+                    old = _files_before(store.events_dir, self._events_before)
+                    unread = store.files_not_taken(old) if old else []
+                    # The query waits for the index; new files are read after it is built.
+                    store.events_for_unmaterialized_runs(until_event_number=0)
+                    deadline = time.monotonic() + _EVENTS_WAIT_SECONDS
+                    while not store.caught_up():
+                        if time.monotonic() >= deadline:
+                            return None
+                        time.sleep(0.1)
+                    rows = store._unsaved_runs()
+                finally:
+                    store.close()
+        except Exception as exc:  # noqa: BLE001 - not known is answered by keeping
+            warn(f"The events service did not answer ({exc}): what may be of a run is kept.")
+            return None
+        return _Unsaved(
+            runs={str(row["run_id"]) for row in rows},
+            sessions={str(row["session_id"]) for row in rows},
+            files={uri.removeprefix(FILE_URI_SCHEME) for row in rows for uri in row["files"] or []},
+            unread={path.name[:_SESSION_ID_LENGTH] for path in unread},
+        )
+
+
+def _why_of_an_unsaved_run(
+    unsaved: _Unsaved | None, session: str, *, linked: bool = False
+) -> str | None:
+    """Why what *session* holds is kept for a run with no saved run file, or ``None``.
+
+    *session* is a session id, or the start of one. *linked* says such a run links to it.
+    """
+    if unsaved is None:
+        return KEPT_NOT_KNOWN
+    if linked or any(s.startswith(session) for s in unsaved.sessions):
+        return KEPT_RUN_NOT_SAVED
+    if any(s.startswith(session) for s in unsaved.unread):
+        return KEPT_NOT_KNOWN
+    return None
+
+
 def prune_date_dirs(
     base_dir: Path,
     cutoff: date,
@@ -299,6 +417,7 @@ def prune_date_dirs(
     skip_unforwarded: bool = False,
     removed_files: list[Path] | None = None,
     kept: dict[str, list[Path]] | None = None,
+    unsaved: _UnsavedRuns | None = None,
 ) -> list[Path]:
     """Delete date-named subdirectories older than *cutoff*.
 
@@ -316,6 +435,9 @@ def prune_date_dirs(
     channels/files reference-aware pruning already pins unreferenced-but-
     unproven data rather than guessing.
 
+    It also keeps the files of a run that has no saved run file, sent or not, and deletes the
+    other files of their folder.
+
     ``removed_files``, when given, is filled with the ``*.arrow`` files inside the
     directories that were (or would be) deleted, so the caller can tidy what indexes them.
     ``kept``, when given, is filled by reason with one entry for each pinned directory older than
@@ -325,7 +447,8 @@ def prune_date_dirs(
         PermissionError: If *base_dir* is not owned by the current project.
 
     Returns:
-        List of directories that were (or would be) deleted.
+        List of directories that were (or would be) deleted, and of the files deleted from
+        a directory that is kept for another file.
     """
     if not _is_project_owned(base_dir):
         raise PermissionError(
@@ -342,6 +465,8 @@ def prune_date_dirs(
         cursor = _load_forward_cursor(base_dir)
         # The uploader's set-aside log lives beside the runs, for runs and events alike.
         rejected = set_aside_ids(runs_folder(base_dir.parent) / _FORWARD_CONFLICTS_NAME, "event_id")
+    old: list[Path] = []
+    runs_in: dict[Path, set[str]] = {}
     for child in sorted(base_dir.iterdir()):
         if not child.is_dir():
             continue
@@ -351,16 +476,41 @@ def prune_date_dirs(
             continue
         if dir_date >= cutoff:
             continue
-        why = _why_events_kept(child, cursor, rejected) if skip_unforwarded else None
+        named: dict[Path, set[str]] = {}
+        why = _why_events_kept(child, cursor, rejected, named) if skip_unforwarded else None
         if why is not None:
             if kept is not None:
                 kept.setdefault(why[0], []).append(why[1])
             continue  # pinned — not known to be on the server, F10's guard
-        removed.append(child)
+        old.append(child)
+        runs_in.update(named)
+    # The files that hold events of a run with no saved run file: its only record.
+    held_back: set[Path] = set()
+    reason = KEPT_RUN_NOT_SAVED
+    if runs_in:
+        answer = (unsaved or _UnsavedRuns(base_dir.parent, cutoff)).get()
+        if answer is None:
+            held_back, reason = set(runs_in), KEPT_NOT_KNOWN
+        else:
+            held_back = {seg for seg, ids in runs_in.items() if ids & answer.runs}
+    for child in old:
+        files = sorted(child.glob("*.arrow"))
+        if held := [f for f in files if f in held_back]:
+            if kept is not None:
+                kept.setdefault(reason, []).append(held[0])
+            gone = [f for f in files if f not in held_back]
+            removed.extend(gone)
+        else:
+            gone = files
+            removed.append(child)
         if removed_files is not None:
-            removed_files.extend(sorted(child.glob("*.arrow")))
+            removed_files.extend(gone)
         if not dry_run:
-            shutil.rmtree(child)
+            if held:
+                for f in gone:
+                    f.unlink(missing_ok=True)
+            else:
+                shutil.rmtree(child)
     return removed
 
 
@@ -397,14 +547,16 @@ class _RunRefs:
     channels: set[tuple[str, str]]
     files: set[str]
     unreadable: list[Path]
+    runs: set[str] = field(default_factory=set)  # the ids of the runs that have a file
 
 
 class _RunRefsScan:
     """Reads the run files at most once, on first use, and shares the result."""
 
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, data_dir: Path, unsaved: _UnsavedRuns) -> None:
         self._data_dir = data_dir
         self._refs: _RunRefs | None = None
+        self.unsaved = unsaved
 
     def get(self) -> _RunRefs:
         if self._refs is None:
@@ -425,6 +577,7 @@ def _scan_run_refs(data_dir: Path) -> _RunRefs:
             continue
         refs.channels |= {(name, session[:8]) for name, session in channels}
         refs.files |= files
+        refs.runs.add(_run_id_in(pq_file) or "")
     return refs
 
 
@@ -563,7 +716,9 @@ def _prune_channels_ref_aware(
     if not old:
         return removed
 
-    refs = (scan or _RunRefsScan(data_dir)).get()
+    scan = scan or _RunRefsScan(data_dir, _UnsavedRuns(data_dir, cutoff))
+    unsaved = scan.unsaved.get()  # before the run files are read
+    refs = scan.get()
     if _blocked_by_unreadable_runs(refs, notes):
         return removed
     referenced = refs.channels
@@ -573,6 +728,10 @@ def _prune_channels_ref_aware(
         for seg, cid, sess in segs:
             if (cid, sess) in referenced:
                 continue  # pinned — a run references this slice (evidence)
+            if why := _why_of_an_unsaved_run(unsaved, sess):
+                if notes is not None:
+                    notes.kept_channels.setdefault(why, []).append(seg)
+                continue
             if sent is not None:
                 reason = sent.why_kept(seg) if _read_to_its_end(seg) else KEPT_HALF_WRITTEN
                 if reason is not None:
@@ -629,6 +788,18 @@ def _prune_part_files(files_dir: Path, *, dry_run: bool) -> list[Path]:
     return removed
 
 
+def _is_package_list_of(blob: Path, runs: set[str]) -> bool:
+    """Whether *blob* is the package list of one of *runs*. No run links to its list: the
+    file's own record names the run."""
+    # Lazy: the execution package imports the data package.
+    from testerkit.execution.run_config import PACKAGES_NAME
+
+    meta = _read_json(blob.with_name(blob.name + _SIDECAR_SUFFIX))
+    return (meta.get("attributes") or {}).get("kind") == PACKAGES_NAME and meta.get(
+        "run_id"
+    ) in runs
+
+
 def _prune_files_ref_aware(
     data_dir: Path,
     cutoff: date,
@@ -663,7 +834,9 @@ def _prune_files_ref_aware(
     removed: list[Path] = []
     if not files_dir.is_dir():
         return removed
-    refs = (scan or _RunRefsScan(data_dir)).get()
+    scan = scan or _RunRefsScan(data_dir, _UnsavedRuns(data_dir, cutoff))
+    unsaved = scan.unsaved.get()  # before the run files are read
+    refs = scan.get()
     if _blocked_by_unreadable_runs(refs, notes):
         return removed
     if exts is None:
@@ -690,6 +863,15 @@ def _prune_files_ref_aware(
             key = blob.relative_to(files_dir).as_posix()
             if key in referenced:
                 continue  # pinned — a run references this file (evidence)
+            if _is_package_list_of(blob, refs.runs):
+                continue
+            # ``{date}/{session}/...``: no run file yet links to what an unsaved run holds.
+            session = blob.relative_to(files_dir).parts[1]
+            linked = unsaved is not None and key in unsaved.files
+            if why := _why_of_an_unsaved_run(unsaved, session, linked=linked):
+                if notes is not None:
+                    notes.kept_files.setdefault(why, []).append(blob)
+                continue
             if sent is not None and FILE_URI_SCHEME + key not in sent:
                 if notes is not None:
                     finished = blob.with_name(blob.name + _SIDECAR_SUFFIX).exists()
@@ -1009,7 +1191,9 @@ def prune_all(
         if "runs" in data_types:
             RunsDuckDBManager(runs_folder(data_dir)).refuse_newer_running()
     result: dict[str, list[Path]] = {}
-    scan = _RunRefsScan(data_dir)  # channels and files share one read of the run files
+    # One answer on unsaved runs for every store, and one read of the run files.
+    unsaved = _UnsavedRuns(data_dir, cutoff)
+    scan = _RunRefsScan(data_dir, unsaved)
     for subdir in sorted(data_types, key=lambda name: name == "runs"):
         if subdir == "channels":
             result["channels"] = _prune_channels_ref_aware(
@@ -1034,6 +1218,7 @@ def prune_all(
                     skip_unforwarded=True,
                     removed_files=event_files,
                     kept=None if notes is None else notes.kept_event_folders,
+                    unsaved=unsaved,
                 )
             except BaseException:
                 failed = True

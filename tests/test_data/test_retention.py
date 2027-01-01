@@ -7,11 +7,15 @@ import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
+from uuid import uuid4
 
+import pyarrow.parquet as pq
 import pytest
 
 from testerkit.data import retention
+from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.data.retention import PruneNotes, parse_duration, prune_all, prune_date_dirs
+from testerkit.execution.run_config import PACKAGES_NAME
 from tests.test_data.real_run import write_run
 
 
@@ -276,6 +280,29 @@ class TestFilesRefAware:
         assert result["files"] == []
         assert (fdir / "saved").exists()
         assert (fdir / "saved.meta.json").exists()
+
+    def test_the_package_list_of_a_kept_run_is_kept(self, project_dir: Path) -> None:
+        """No run links to ``packages.json``; its sidecar names the run."""
+        run_file = write_run(project_dir / "runs", {})
+        run_id = pq.read_table(run_file, columns=["run_id"]).column("run_id")[0].as_py()
+        old = (date.today() - timedelta(days=60)).isoformat()
+        fdir = project_dir / "files" / old / "sess"
+        fdir.mkdir(parents=True)
+        for name, run in (("packages.json", run_id), ("packages_2.json", str(uuid4()))):
+            (fdir / name).write_text("{}")
+            sidecar = FileArtifactMetadata(
+                mime="application/json",
+                extension="json",
+                size_bytes=2,
+                attributes={"kind": PACKAGES_NAME},
+                run_id=run,
+            )
+            (fdir / f"{name}.meta.json").write_text(sidecar.model_dump_json())
+
+        result = prune_all(project_dir, "30d", data_types=("files",))
+
+        assert result["files"] == [fdir / "packages_2.json"]
+        assert (fdir / "packages.json").exists()
 
     def test_recent_files_untouched(self, project_dir: Path) -> None:
         recent = (date.today() - timedelta(days=5)).isoformat()

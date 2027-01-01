@@ -1,6 +1,6 @@
 """JSON-safe coercion for event payloads.
 
-Vector params, observations, and other dynamic dicts end up in event
+Vector params, outputs, and other dynamic dicts end up in event
 ``model_dump_json()`` calls.  Most parametrize values are scalars, lists,
 or dicts — fine as-is.  Bytes / class types / arbitrary objects (e.g. a
 parametrize value that happens to be a class) need stringification or
@@ -107,7 +107,7 @@ def coerce_dict(d: dict[str, Any] | None) -> dict[str, Any]:
 
     Used at every site that builds an event payload from a dict that may
     contain non-JSON-safe values (vector params from pytest parametrize,
-    harness observations, etc.).
+    harness outputs, etc.).
     """
     if d is None:
         return {}

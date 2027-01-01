@@ -4,7 +4,7 @@ The station editor changes a [station file](../stations/stations.md). Open it at
 
 ## Instruments
 
-There is one card for each role: the instrument, its address, how much of its calibration period has gone, and its channels with the pins that fixtures wire to them. The calibration is that of the asset file with the role's definition and serial number, the one a run takes. A card marked **simulated** has `mock: true`, and a dashed one comes from the station this one builds on. **+ Add an instrument** adds a role named `new_role`.
+There is one card for each role: the instrument, its address, how much of its calibration period has gone, and its channels with the pins that fixtures wire to them. The calibration is that of the asset file with the role's definition and serial number, the one a run takes. A card marked **mock** has `mock: true`, and a dashed one comes from the station this one builds on. **+ Add an instrument** adds a role named `new_role`.
 
 Pick a card to set it up:
 

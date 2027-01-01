@@ -209,7 +209,7 @@ def test_observe_and_configure_mark_the_vector_and_the_event(
         ctx.observe("temp", 25.0)
     finally:
         reset_current_vector(token)
-    assert vec.observation_source_methods == {"lux": "auto_answer"}
+    assert vec.output_source_methods == {"lux": "auto_answer"}
     events = {e.name: e for e in log.events if isinstance(e, OutputRecorded)}
     assert events["lux"].source_method == "auto_answer"
     assert events["temp"].source_method is None

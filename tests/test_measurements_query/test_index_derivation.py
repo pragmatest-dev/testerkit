@@ -7,7 +7,7 @@ and the inputs/outputs IO tables (and re-computed for not-yet-materialized
 inflight rows by the ``measurements`` view). Its whole correctness claim is:
 
   * it is **0-based** per ``(run_id, measurement_name)``,
-  * a **sweep** yields ``0..N-1`` across its condition points,
+  * a **sweep** yields ``0..N-1`` across its vectors,
   * **retried** attempts of one position **share** an index — retry-stability
     inherited from the step/vector coordinates (which already encode retries
     correctly), leaving **no gap** in the sequence.

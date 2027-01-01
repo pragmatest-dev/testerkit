@@ -9,7 +9,7 @@ EventSubscriber that accumulates events and writes TDMS on close.
       └── Channels: rectangular dataframe per step
           - vector_index: int channel
           - in_{param}: input parameter channels
-          - out_{obs}: observation channels
+          - out_{obs}: output channels
           - {meas_name}: measurement value channels (props: limits/unit)
           - {meas_name}_outcome: outcome string channels
 

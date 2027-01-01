@@ -1065,7 +1065,7 @@ def _run_subprocess_mode(
 
     # A mocked shared role is served too, but only for its turns: the server holds its own
     # reservation (`mock:<role>`), the sites take turns on it as on a real instrument, and each
-    # site keeps its own stand-in, so a faked method never leaves its site.
+    # site keeps its own mock, so a faked method never leaves its site.
     served_roles: set[str] = set()
     turn_stand_ins: dict[str, Any] = {}
     identities: dict[str, ServedIdentity] = {}
@@ -1080,7 +1080,7 @@ def _run_subprocess_mode(
             if inst_cfg is None:
                 continue
             if inst_cfg.is_mocked(mock_all):
-                turn_stand_ins[role] = Mock()  # never called: a site uses its own stand-in
+                turn_stand_ins[role] = Mock()  # never called: a site uses its own mock
                 served_roles.add(role)
                 if is_switch(role, inst_cfg, fixture):
                     concurrent_roles.add(role)

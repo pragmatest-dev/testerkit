@@ -839,7 +839,7 @@ def create_mcp_server() -> FastMCP:
         run's content, which is these arguments: `test_path` (what runs), `sequence` and
         `test_profile` (the names of the sequence and profile that apply), `inline_sequence` and
         `inline_profile` (a whole sequence or profile given in the call, shown to the user in full)
-        and `mock_instruments` (simulated or real hardware). Set them explicitly so the user sees
+        and `mock_instruments` (mock or real instruments). Set them explicitly so the user sees
         what will run.
 
         Poll `testerkit_run_status` for progress; read results with `testerkit_runs`.

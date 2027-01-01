@@ -95,7 +95,8 @@ def _write_the_rest(folder: Path) -> None:
 @pytest.fixture(scope="module")
 def committed(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """One repository for the module, copied by each test: a project at its root, another in
-    ``benches/``, symlinked definitions, an asset and a station this release cannot read."""
+    ``benches/``, symlinked definitions, an asset, a station this release cannot read, and a
+    third project in ``shared/`` whose ``stations/`` is a real submodule."""
     folder = tmp_path_factory.mktemp("repository")
     _write_project(folder)
     _write_project(folder / "benches")
@@ -103,12 +104,23 @@ def committed(tmp_path_factory: pytest.TempPathFactory) -> Path:
     (folder / "config").mkdir(exist_ok=True)
     (folder / "config" / "rig_base.yaml").write_text(_BASE)
     (folder / "config" / "rig.yaml").write_text("base: rig_base\nname: Rig\n")
-    for args in (
+    stations = tmp_path_factory.mktemp("stations_repository")
+    _write_project(folder / "shared")
+    shutil.copytree(folder / "shared" / "stations", stations, dirs_exist_ok=True)
+    shutil.rmtree(folder / "shared" / "stations")
+    submodule = ("-c", "protocol.file.allow=always", "submodule", "add", "-q", str(stations))
+    first = (
         ("init", "-q", "-b", "main"),
         ("add", "-A"),
         ("commit", "-q", "--no-verify", "-m", "First bench"),
+    )
+    for where, args in (
+        *((stations, args) for args in first),
+        *((folder, args) for args in first[:2]),
+        (folder, (*submodule, "shared/stations")),
+        (folder, first[2]),
     ):
-        git_in(folder, *args)
+        git_in(where, *args)
     return folder
 
 
@@ -529,3 +541,16 @@ def test_a_base_outside_the_definition_folders_is_compared_too(project: Path, da
     section = _station(_load(_write(project, data, files, station_definition="rig"), project, data))
 
     assert (section.name, section.state, section.problem) == ("rig", "committed", None)
+
+
+def test_a_committed_definition_in_a_submodule_is_not_modified(project: Path, data: Path) -> None:
+    """#390: a real submodule, whose files only its own repository has."""
+    shared = project / "shared"
+
+    committed_run = _station(_load(_run(shared, data), shared, data))
+    _edit(shared, "bench.yaml", "name:", "description: edited\nname:")
+    edited_run = _station(_load(_run(shared, data), shared, data))
+
+    assert (committed_run.state, committed_run.problem) == ("committed", None)
+    # With anything uncommitted, which commit of the submodule the run used is not recorded.
+    assert (edited_run.state, edited_run.problem) == ("unknown", "submodule_commit_unknown")

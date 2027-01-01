@@ -129,14 +129,14 @@ _INSTRUMENT_LIST = pa.list_(_INSTRUMENT_STRUCT)
 #     (a non-looping step can have zero vector rows — the step row carries
 #     its own data, no synthesized scope vector). ``vector_index`` is always
 #     NULL on this row kind.
-#   * ``record_type = 'vector'`` — one condition-point execution carrier: a
+#   * ``record_type = 'vector'`` — one vector execution carrier: a
 #     swept step's own sweep variant, or an in-body ``vectors`` loop
 #     iteration. Holds the ``inputs``/``outputs`` IO lists and the nested
 #     ``measurements`` list for that execution; ``vector_index`` is its own
 #     0..N position.
 #
 # ``inputs`` / ``outputs`` are nested ``LIST<STRUCT<io>>`` columns (see
-# ``_IO_STRUCT``), not wide ``in_*``/``out_*`` columns; the DuckDB daemon
+# ``_IO_STRUCT``), not a column for each name; the DuckDB daemon
 # UNNESTs them into the honestly-named ``inputs``/``outputs`` EAV tables (one
 # per role, no ``role`` column) for queries. ``measurements`` is a nested
 # ``LIST<STRUCT>`` on the vector row; the daemon UNNESTs it into the flat

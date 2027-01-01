@@ -7,7 +7,7 @@ loop says which characteristic's pins it visits with
 ``characteristic`` / ``spec_ref`` / ``uut_pin``. Single-pin characteristics
 iterate once; multi-pin ones iterate per pin — same loop shape either way.
 ``observe`` inside the loop is pinned the same way — the active connection
-stamps ``uut_pin`` on the observation, not just on judged measurements.
+stamps ``uut_pin`` on the output, not just on judged measurements.
 """
 
 from __future__ import annotations

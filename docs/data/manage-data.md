@@ -79,14 +79,20 @@ Without `--dry-run`, the data is deleted. `--store` is required:
 | `--store` | What is deleted |
 |---|---|
 | `runs` | old runs |
-| `files` | old files that no saved run links to, and the [configuration](run-configuration.md) of old runs, even of runs you keep |
+| `files` | old files that no saved run links to. A run's [configuration](run-configuration.md) and [package list](trace-a-unit.md#environment) are kept as long as the run |
 | `channels` | old signals that no saved run links to |
-| `events` | old events that were sent to a TesterKit server, which collects the data of several computers |
+| `events` | old events that were sent to a TesterKit server, which collects the data of several computers. Events of a run that has no saved run file are kept |
 | `all` | all of these |
 
 A [prompt's picture](files.md#files-kept-once) is never deleted, whatever its age. A part file that a stopped save of such a picture left is deleted once it is a day old, whatever `--older-than` says. Other part files age out like any other file.
 
 Files and signals go first and runs last. What only the deleted runs linked to is therefore deleted the next time you prune. If a run file can't be read, files and signals are kept. If a run folder can't be read, a link in the runs folder leads nowhere, or `runs` or a date folder is a link to an empty folder, as with a disk that isn't connected, the command stops and deletes nothing.
+
+A run that started and has no saved run file, such as one whose file [could not be written](refused-runs.md), has only its events. `prune` keeps the event files that hold them, also when they were sent, and deletes the other event files of that day. The files and signals of that run's session are kept too, and the files of other sessions that its events link to. Where an event file cannot be read, for example because it is damaged, the files and signals of its session are kept, because the events may belong to such a run. `prune` then names the commands that [list such runs and try to save them](refused-runs.md):
+
+```text
+Kept 1 event folder(s) older than 90d: they are from a run that has no saved run file.
+```
 
 Runs that this version can't show, the [refused runs](refused-runs.md), are kept. The command counts them for each reason and names the two commands:
 

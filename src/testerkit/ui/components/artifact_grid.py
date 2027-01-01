@@ -77,7 +77,7 @@ def captures_by_step(rows: list[StepRow]) -> SavedGroups:
 
 
 class SavedBy(NamedTuple):
-    """The step execution and condition point that saved a file or took a measurement."""
+    """The step execution and vector that saved a file or took a measurement."""
 
     step: str
     step_retry: int

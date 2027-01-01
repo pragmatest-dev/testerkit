@@ -164,7 +164,7 @@ note: params.supply: `supply` has no value, so step `power_on` can't run until i
 
 ## Recorded inputs
 
-The values under a step's `params` are saved as [inputs](../tests/inputs-and-outputs.md) of that step, the conditions its readings were taken under. `testerkit show` prints them after `at`, here with a stand-in for the multimeter:
+The values under a step's `params` are saved as [inputs](../tests/inputs-and-outputs.md) of that step, the conditions its readings were taken under. `testerkit show` prints them after `at`, here with a mock of the multimeter:
 
 ```text
 Measurements:

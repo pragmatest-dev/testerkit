@@ -1651,7 +1651,7 @@ def get_run_detail(run_id: str):
 
 
 def get_run_vectors(run_id: str) -> list[StepRow]:
-    """The run's vector rows, each with the inputs and outputs of its own condition point; a
+    """The run's vector rows, each with the inputs and outputs of its own vector; a
     step's row holds only the last vector's."""
     with StepsQuery(_data_dir=resolve_data_dir()) as q:
         return q.list_vectors_for_run(run_id, include_incomplete=True)

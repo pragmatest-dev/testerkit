@@ -20,7 +20,7 @@ Schema design:
 - One row per measurement
 - All metadata denormalized onto each row
 - Inputs IO list: LIST<STRUCT> of stimulus conditions (role='input')
-- Outputs IO list: LIST<STRUCT> of observations (scalars inline, URIs for large data)
+- Outputs IO list: LIST<STRUCT> of outputs (scalars inline, URIs for large data)
 - Config snapshots in Parquet file-level metadata
 """
 
@@ -341,11 +341,11 @@ class ParquetBackend:
                     ended_at=vector.ended_at or step_ended,
                     inputs=dict(vector.inputs),
                     outputs=build_output_columns(vector, ref_saver=ref_saver),
-                    input_units=dict(vector.param_units),
-                    output_units=dict(vector.observation_units),
-                    output_pins=dict(vector.observation_pins),
-                    input_source_methods=dict(vector.param_source_methods),
-                    output_source_methods=dict(vector.observation_source_methods),
+                    input_units=dict(vector.input_units),
+                    output_units=dict(vector.output_units),
+                    output_pins=dict(vector.output_pins),
+                    input_source_methods=dict(vector.input_source_methods),
+                    output_source_methods=dict(vector.output_source_methods),
                     measurements=[build_measurement_struct(m) for m in vector.measurements],
                     instrument_records=instruments,
                 )
@@ -604,7 +604,7 @@ def _build_unified_rows_from_acc(
 
     Record order: one ``run`` row, then ``vector`` rows (each carrying its
     nested ``measurements``), then ``step`` rows. No fabricated rows: a
-    verify-less vector / assert fail / observation-only execution is
+    verify-less vector / assert fail / output-only execution is
     represented by its vector or step record, never a synthesized
     measurement.
     """

@@ -1019,8 +1019,8 @@ class RunScope:
         # ``vector_index`` (that overload is what vector_outer_index replaced).
         enc_voi: int | None = enclosing.index if enclosing is not None else None
         enc_inputs = coerce_dict(enclosing.inputs) if enclosing is not None else {}
-        enc_units = dict(enclosing.param_units) if enclosing is not None else {}
-        enc_sources = dict(enclosing.param_source_methods) if enclosing is not None else {}
+        enc_units = dict(enclosing.input_units) if enclosing is not None else {}
+        enc_sources = dict(enclosing.input_source_methods) if enclosing is not None else {}
         # What a step declares for itself is a call's ``params:``, from the sequence file.
         given_sources = {**enc_sources, **dict.fromkeys(declared or {}, "config")}
         if is_start:
@@ -1158,7 +1158,7 @@ class RunScope:
             # enclosing outer condition (if any) rides ``vector_outer_index``
             # below, NOT here — so a pre-loop measure() stamps NULL and never
             # collides with the in-body loop's real vector 0 (which would fold
-            # the ambient measurement onto that condition point at rest).
+            # the ambient measurement onto that vector at rest).
             event_vi = vector.index if vector is not None else None
             event_retry = vector.retry if vector is not None else 0
             # The outer (class-level) vector this step runs inside; from the step's saved enclosing.
@@ -1395,7 +1395,7 @@ class RunScope:
                 retry=occurrence,
                 step_retry=getattr(step, "retry", 0) if step else 0,
                 inputs=coerce_dict(vector.inputs),
-                input_units=dict(vector.param_units),
+                input_units=dict(vector.input_units),
                 step_target=getattr(step, "step_target", None) if step else None,
             )
         )
@@ -1474,14 +1474,14 @@ class RunScope:
                     message=vector.message,
                     inputs={**coerce_dict(vector.inputs), **end_configured},
                     outputs=coerce_dict(vector.outputs),
-                    input_units={**dict(vector.param_units), **end_configured_units},
-                    output_units={**dict(vector.observation_units), **end_observed_units},
-                    output_pins=dict(vector.observation_pins),
+                    input_units={**dict(vector.input_units), **end_configured_units},
+                    output_units={**dict(vector.output_units), **end_observed_units},
+                    output_pins=dict(vector.output_pins),
                     input_source_methods=_sources_over(
-                        vector.param_source_methods, end_configured, end_configured_sources
+                        vector.input_source_methods, end_configured, end_configured_sources
                     ),
                     output_source_methods={
-                        **dict(vector.observation_source_methods),
+                        **dict(vector.output_source_methods),
                         **end_observed_sources,
                     },
                     step_target=getattr(step, "step_target", None) if step else None,

@@ -37,7 +37,7 @@ def test_output_voltage(pins, verify):
     verify("v_out", reading, limit=V_OUT, connection=vout)
 ```
 
-`pins` is a fixture from TesterKit that gives the test the [connection](../fixtures/connections.md) at a pin of its own board, with the instrument wired to it. With a stand-in for the meter that takes 1.5 s for a reading, the sites start together and one waits for the other. `site[0]` is `left`, the first in the file:
+`pins` is a fixture from TesterKit that gives the test the [connection](../fixtures/connections.md) at a pin of its own board, with the instrument wired to it. With a mock of the meter that takes 1.5 s for a reading, the sites start together and one waits for the other. `site[0]` is `left`, the first in the file:
 
 ```text
   site[0]: PASS  1 passed in 3.35s

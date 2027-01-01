@@ -14,7 +14,7 @@ The list updates when a run starts or ends.
 
 ### Runs with mocks
 
-**The list does not mark a run with [mocks](../stations/mocks.md).** Mocks take the place of the instruments and return preset values, so a pass made with them looks like a real one here. Runs with mocks are always in the `development` phase, but `development` can also have runs with real instruments. To find out, open the run: its [run page](run-page.md) names the **Mock instruments** the run used, also when a station sets `mock: true` with **Mock Hardware** unchecked.
+**The list does not mark a run with [mocks](../stations/mocks.md).** Mocks take the place of the instruments and return preset values, so a pass made with them looks like a real one here. Runs with mocks are always in the `development` phase, but `development` can also have runs with real instruments. To find out, open the run: its [run page](run-page.md) names the **Mock instruments** the run used, also when a station sets `mock: true` with **Mock instruments** unchecked.
 
 ## Launches with several sites
 

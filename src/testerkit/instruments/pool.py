@@ -142,7 +142,7 @@ class InstrumentPool:
         self._records: dict[str, InstrumentRecord] = {}
         self._locks: dict[str, BaseFileLock] = {}
         self._remote_proxies: dict[str, Any] = {}
-        # Mocked roles that take turns through the server: they keep their own stand-in, and
+        # Mocked roles that take turns through the server: they keep their own mock, and
         # the server only grants the turns (so they are in ``_remote_proxies`` for reserving,
         # but never reached through it).
         self._turn_roles: set[str] = set()
@@ -207,7 +207,7 @@ class InstrumentPool:
         """The raw instrument-server proxy of a served *role*, or ``None``.
 
         Raw, so a call through it is not recorded as a driver command by the observer wrapper.
-        A mocked role that only takes turns has none: its calls go to its own stand-in.
+        A mocked role that only takes turns has none: its calls go to its own mock.
         """
         if role in self._turn_roles:
             return None
@@ -313,7 +313,7 @@ class InstrumentPool:
         self, role: str, stand_in: Any, inst_config: StationInstrumentConfig | None
     ) -> Any:
         """Reserve a mocked, shared role through the server like a real one, and keep using this
-        site's own stand-in.
+        site's own mock.
 
         The server holds the role's own reservation (`mock:<role>`, no lock file); a switch's
         ``open_all`` is first asked of the server, which refuses it while another site owns a

@@ -132,6 +132,12 @@ def test_a_changed_test_file_runs_itself() -> None:
     assert commit_tests.chosen_tests(["tests/test_other.py"], _TESTS) == ["tests/test_other.py"]
 
 
+def test_the_tests_of_an_example_project_are_not_ours() -> None:
+    path = "tests/fixtures/project_070/tests/test_rail.py"
+    assert not commit_tests._is_test_file(path)
+    assert commit_tests.chosen_tests([path], _TESTS) == []
+
+
 def test_a_changed_package_runs_only_the_tests_that_name_the_package_itself() -> None:
     chosen = commit_tests.chosen_tests(["src/testerkit/data/__init__.py"], _TESTS)
     assert chosen == ["tests/test_pkg.py"]

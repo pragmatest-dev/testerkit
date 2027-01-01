@@ -195,6 +195,7 @@ Python uses the names of the saved data: the name that you read in a result is t
 | the rows of the [metrics](../analysis/metrics.md), in Python, `--json`, the HTTP API and the AI tools | `part`, `station`, `phase`, `sequence` | `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id` |
 | [`context`](../reference/python-context.md) | `params`, `get_param("vin", 5.0)`, `observations`, `get_observation("t")` | `inputs`, `inputs.get("vin", 5.0)`, `outputs`, `outputs.get("t")` |
 | a `TestVector` | `params`, `observations` | `inputs`, `outputs` |
+| the units, pins and sources on a `TestVector` | `param_units`, `param_source_methods`, `observation_units`, `observation_pins`, `observation_source_methods` | `input_units`, `input_source_methods`, `output_units`, `output_pins`, `output_source_methods` |
 
 `context.inputs` and `context.outputs` are read-only. `dict(context.inputs)` gives a copy that you can change or save as JSON. `context.changed` is now `False`, with a warning, for a name the test never set; before, it was `True` once.
 
@@ -221,6 +222,7 @@ Change these too:
 | `PromptCancelledError` | `PromptStoppedError` |
 | `ask(stand_in=...)` | `ask(auto_answer=...)` |
 | the `sync` fixture, `station.sync()` | removed: take the `sync` argument out |
+| `json.loads(value)` on what `channels.live` or `channels.window` give | `value`: the values themselves, as `channels.query` gives them |
 | `next(context.connections)` | `next(iter(context.connections))` |
 | `len(connections)`, `connections.keys()`, `if connections:` in a test whose loop is an error | they are the same error: give the test a connection (`characteristics:`, `connections:` or a fixture), or remove the check |
 
@@ -472,7 +474,7 @@ Data saved by 0.7 opens under the new names. Change the filters, scripts and too
 | event types | `test.step_started`, `fixture.instrument_connected` and others | `step.started`, `instrument.connected`; see the [events](../reference/event-types.md) |
 | prompts | `dialog.opened`, `dialog.responded`, `dialog_id` | `prompt.opened`, `prompt.answered`, `prompt_id` |
 
-An event type that doesn't exist is an error that names the closest one. That includes four that nothing ever wrote: `fixture.uut_scanned`, `fixture.calibration_warning`, `diagnostic.warning` and `diagnostic.error`. The fields `row_counts` and `site_names` of two events are gone too.
+An event type that doesn't exist is an error that names the closest one in `testerkit events`, the HTTP API, the AI tools and the UI; `EventStore.events` in Python gives an empty answer with a warning. That includes four that nothing ever wrote: `fixture.uut_scanned`, `fixture.calibration_warning`, `diagnostic.warning` and `diagnostic.error`. The fields `row_counts` and `site_names` of two events are gone too.
 
 A tool of your own that reads run files of both versions, such as DuckDB or pandas with its default settings, shows the renamed fields of one version as empty, without a warning. Read one file at a time, and take the new name or else the old one:
 

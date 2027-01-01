@@ -75,6 +75,16 @@ def test_pareto_labels_keep_two_definitions_apart() -> None:
     ]
 
 
+def test_pareto_counts_an_empty_and_a_missing_definition_together() -> None:
+    part = f"PN-SF-{uuid4().hex[:8]}"
+    for bench in ("", None):
+        _ingest([("SN1", 0, "failed", None, "production")], station="pc-sf", part=part, bench=bench)
+    with MeasurementsQuery() as q:
+        rows = q.pareto(uut_part_number=part, test_phase="all")
+
+    assert [(r.station_definition, r.fail_count) for r in rows] == [(None, 2)]
+
+
 def test_every_surface_filters_by_station_definition(two_stations_one_computer: str) -> None:
     part = two_stations_one_computer
     app = FastAPI()

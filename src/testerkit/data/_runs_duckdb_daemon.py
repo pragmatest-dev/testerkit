@@ -557,7 +557,7 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     # _create_views) reconstructs it via JOIN. Same for the step's
     # inputs/outputs — no ``dynamic_attrs`` column; the view derives
     # ``inputs_map``/``outputs_map`` from the ``inputs``/``outputs`` tables.
-    # Full snowflake (0.3.1 phase 6): the swept condition points ('vector'
+    # Full snowflake (0.3.1 phase 6): the swept vectors ('vector'
     # rows) SPLIT OUT into ``vectors_materialized`` — this table now holds ONE
     # row per LOGICAL step (record_type='step', vector_index always NULL at
     # rest), never a vector. PK includes ``vector_outer_index`` because a
@@ -594,9 +594,9 @@ def _ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     for col, sql_type in _STEPS_PERSISTED_COLUMNS:
         conn.execute(f"ALTER TABLE steps_materialized ADD COLUMN IF NOT EXISTS {col} {sql_type}")
 
-    # ── vectors_materialized (swept condition points only) ─────────────
+    # ── vectors_materialized (swept vectors only) ─────────────
     # Full snowflake (0.3.1 phase 6): SPLIT OUT of the old dual-grain
-    # steps table. One row per condition point ('vector' at rest — a sweep
+    # steps table. One row per vector ('vector' at rest — a sweep
     # variant / in-body loop iteration). PK = the enclosing step's key +
     # (vector_index, vector_retry), both always concrete on a vector. NO
     # step-grain data (step_name / step_index) — the ``vectors`` VIEW
@@ -1854,7 +1854,7 @@ def _bulk_insert_steps(
         reasoning as `measurement_projection.steps_projection_select` — kept
         in lockstep with that shared-projection SQL so the two stay parity-
         tested rather than silently diverging).
-      * ``vectors_materialized`` — one row per condition point, drawn ONLY from
+      * ``vectors_materialized`` — one row per vector, drawn ONLY from
         ``record_type='vector'`` rows, each carrying its own timing / outcome.
 
     No run identity, no step-grain data on vectors, no ``dynamic_attrs`` (star
@@ -2769,7 +2769,7 @@ class AwaitingIngest:
         if outcome is IngestOutcome.ADDED:
             self._announce(acc, run_id, path)
         else:
-            logger.warning("Run %s was not added to the index: %s", run_id, outcome)
+            logger.warning("Run %s could not be listed: %s", run_id, outcome)
             self._mark_failed(acc, run_id)
 
     def has(self, run_id: str) -> bool:
@@ -3613,7 +3613,7 @@ def _create_views(conn: duckdb.DuckDBPyConnection) -> None:
     #                   ``steps_materialized``. Aggregators (yield, pareto,
     #                   dashboards) and the flat step list read this; a
     #                   swept step is ONE row.
-    #   * ``vectors`` — one row per condition point (vector_index 0..N). Over
+    #   * ``vectors`` — one row per vector (vector_index 0..N). Over
     #                   ``vectors_materialized`` (X_materialized naming rule,
     #                   see module docstring — suffix stripped for the public
     #                   view name); JOINs ``steps_materialized`` for the

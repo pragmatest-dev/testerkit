@@ -1081,7 +1081,7 @@ def observe(_testerkit_context: Context) -> Callable[..., None]:
         ``observe("temperature", 23.5, unit="degC")`` — scalar with unit
         ``observe("room", 23.5, level="run")`` — on the run record
 
-    ``unit=`` stamps the engineering unit on the vector's ``observation_units``
+    ``unit=`` stamps the engineering unit on the vector's ``output_units``
     (projected to the outputs IO entry); for a channel-routed value it also sets
     the channel descriptor's unit (immutable per session), and is omitted to
     inherit the channel's existing unit.
@@ -1287,7 +1287,7 @@ class _VectorIterator:
                 new_vector = TestVector(
                     index=i,
                     inputs={**dict(step.inputs), **dict(params)},
-                    param_source_methods=child_ctx._merged_param_source_methods,
+                    input_source_methods=child_ctx._merged_param_source_methods,
                 )
                 step.vectors.append(new_vector)
                 token = push_current_vector(new_vector)

@@ -13,3 +13,6 @@ could work with the project; to check anything else you "have to go out of your 
 **Y442 – `testerkit data index prune` is `testerkit data index clean`, and the old name is an error that says
 so (2026-12-31).** `prune` means only deleting data; `testerkit data prune` stays as it is, without a
 question, because it runs on schedules. *Why:* leaving out the word `index` deleted runs.
+
+**Y437 – `testerkit init --tier` keeps `bringup`, `bench` and `factory` (2026-12-31).** *Why:* they name the
+situation of the user, not a station.

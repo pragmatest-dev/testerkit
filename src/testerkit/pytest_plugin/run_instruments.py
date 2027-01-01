@@ -209,7 +209,7 @@ def run_roles(
     A test whose closure has ``instruments`` takes every station role; a step's connections add
     their instrument role and their route's switch role; a ``mocks:`` entry adds the role it
     patches (the ``<role>`` of ``<role>.<attr>``), which is the real driver or, under
-    ``--mock-instruments``, its stand-in (Y218 (71)).
+    ``--mock-instruments``, its mock (Y218 (71)).
 
     The connections of the fixture's sites count: every site's for the multi-site orchestrator,
     only *site*'s for a site process (it connects what its own site uses, nothing of another's).

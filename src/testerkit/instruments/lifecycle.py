@@ -88,7 +88,7 @@ def require_driver_class(
 
 
 def has_something_to_open(driver: str | None, resource_name: str | None) -> bool:
-    """Whether a role that is not simulated has a driver or an address to open."""
+    """Whether a role that is not a mock has a driver or an address to open."""
     return bool(driver or resource_name)
 
 

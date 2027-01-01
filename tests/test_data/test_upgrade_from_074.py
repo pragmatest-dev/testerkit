@@ -287,6 +287,7 @@ def test_values_saved_under_the_old_names_are_all_there(
     assert not {t for t in types if t.startswith(("test.", "fixture."))}
 
 
+@pytest.mark.usefixtures("stop_scratch_project_daemons")
 def test_a_prune_dry_run_keeps_what_the_runs_use(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -298,8 +299,11 @@ def test_a_prune_dry_run_keeps_what_the_runs_use(
     monkeypatch.setattr(retention, "datetime", _Later)
     (data_dir.parent / "testerkit.yaml").write_text("name: upgrade\ndata_dir: data\n")
     monkeypatch.chdir(data_dir.parent)
-    before = sorted(p for p in data_dir.rglob("*"))
 
+    def saved() -> list[Path]:  # not what the events service, which prune asks, keeps for itself
+        return sorted(p for p in data_dir.rglob("*") if not p.name.startswith("_"))
+
+    before = saved()
     result = CliRunner().invoke(
         main,
         ["data", "prune", "--store", "all", "--older-than", "30d", "--dry-run"]
@@ -317,4 +321,4 @@ def test_a_prune_dry_run_keeps_what_the_runs_use(
     assert removed == {"runs": 4, "files": 3}, result.output
     assert "Kept 1 event folder(s)" in result.output and "has not sent" in result.output
     assert "cannot be read" not in result.output
-    assert sorted(p for p in data_dir.rglob("*")) == before
+    assert saved() == before

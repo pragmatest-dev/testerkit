@@ -171,7 +171,7 @@ def _io_entry(
 
     ``observation_kind`` routes the value to exactly one ``value_*`` field;
     the others stay ``None``. ``unit`` carries the optional engineering unit;
-    ``uut_pin`` carries the pin this observation belongs to (or None = all pins);
+    ``uut_pin`` carries the pin this output belongs to (or None = all pins);
     ``source_method`` is how the value was captured (``code`` unless stated).
     """
     value_type, field, stored = typed_value(value)
@@ -451,7 +451,7 @@ class RunParquetRow(BaseModel):
     def _check_grain_invariant(self) -> RunParquetRow:
         """Enforce the grain law: ``vector_index IS NULL`` ⟺ the logical step.
 
-        A ``vector`` row is a real condition point and ALWAYS carries a concrete
+        A ``vector`` row is a real vector and ALWAYS carries a concrete
         ``vector_index`` (0..N); ``run`` and ``step`` rows are the ambient /
         logical grain and carry NULL. ``measurement`` rows mirror their carrier
         (NULL = ambient, 0..N = vector-scope) and are unconstrained. This makes
@@ -807,12 +807,12 @@ def build_output_columns(
     vector: TestVector,
     ref_saver: Callable[[str, str, Any], str] | None = None,
 ) -> dict[str, Any]:
-    """Build outputs dict from vector observations.
+    """Build outputs dict from vector outputs.
 
     Keys are unprefixed (e.g. ``"temperature"``); the result is encoded as
     the ``outputs`` IO struct list by ``to_flat_dict()``.
 
-    By the time this runs, observations already contain URIs (from
+    By the time this runs, outputs already contain URIs (from
     Context.observe() writing to ChannelStore) or inline scalars.
 
     Routing:
@@ -848,7 +848,7 @@ def build_output_columns(
 
 
 def save_ref_to_dir(ref_dir: Path, vector_id: str, key: str, value: Any) -> str:
-    """Save observation data to a _ref/ directory and return the reference path.
+    """Save output data to a _ref/ directory and return the reference path.
 
     Both materialization paths use this helper to save out-of-row
     artifacts alongside the parquet (the ``_ref/`` sibling directory

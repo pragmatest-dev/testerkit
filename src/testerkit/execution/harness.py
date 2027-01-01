@@ -375,11 +375,11 @@ class Context:
 
     The context provides semantic methods for data capture:
     - configure(): Record configuration/stimulus values (→ inputs IO entry)
-    - observe(): Record measured context/observations (→ outputs IO entry)
+    - observe(): Record measured context/outputs (→ outputs IO entry)
 
     Example usage:
         def test_output_voltage(psu, dmm, temp_probe, context):
-            # Log environmental observation
+            # Log environmental output
             context.observe("temp_probe.temperature", temp_probe.read())
             context.observe("temp_probe.humidity", temp_probe.read_humidity())
 
@@ -409,7 +409,7 @@ class Context:
             prev: Previous sibling context (for change detection across vectors).
             harness: TestHarness reference for accessing limits and other harness features.
             channel_store: Optional ChannelStore for direct writes of numeric data.
-            session_id: Session this context belongs to. Required for blob observations
+            session_id: Session this context belongs to. Required for blob outputs
                 (routed through FileStore.write which is session-scoped). Production
                 paths pull from the active session; some test paths leave None.
         """
@@ -442,7 +442,7 @@ class Context:
         if self._session_id is None and harness is None and parent is None:
             _log.debug(
                 "Context constructed with session_id=None and no harness/parent. "
-                "Blob observations (PIL.Image / bytes / Pydantic / ...) will raise "
+                "Blob outputs (PIL.Image / bytes / Pydantic / ...) will raise "
                 "at runtime. Pass session_id= explicitly to enable the blob path."
             )
         self._params: dict[str, Any] = {}
@@ -549,13 +549,13 @@ class Context:
 
         Inherits ``harness``, ``channel_store``, and ``session_id``
         from the parent. Does NOT capture the current vector —
-        observations called on the child use the active vector from
+        outputs called on the child use the active vector from
         ``get_current_vector()`` (the ContextVar) at observe-time.
 
         **Caveat for nested-context patterns**: if a child Context
         outlives a vector iteration (e.g., created inside a self-loop
         body and used after ``__next__`` rolls to the next vector),
-        observations on the child mirror to whichever vector is
+        outputs on the child mirror to whichever vector is
         currently on the ContextVar — which may be a different vector
         than the one the child was created in. For most patterns
         (child created and used within the same vector scope) this
@@ -651,11 +651,11 @@ class Context:
         unit: str | None = None,
         level: str | None = None,
     ) -> None:
-        """Record an observation/measurement context (an output — role ``output``).
+        """Record an output (role ``output``).
 
         The value lands on the record you are in (the step or vector record in a test, the run
         record before the first step); ``level="run"`` writes the run record from anywhere, and
-        its observation event keeps the emitting step's path and carries ``level="run"``.
+        its output event keeps the emitting step's path and carries ``level="run"``.
 
         Per §3 + §4 of the design doc, ``observe`` is a polymorphic
         intent verb — the author writes one call and the framework
@@ -688,7 +688,7 @@ class Context:
           data).
 
         Args:
-            key: Observation name (e.g., "temperature", "scope.waveform").
+            key: Output name (e.g., "temperature", "scope.waveform").
             value: The observed value (any of the four shapes above).
             namespace: Item 16 — optional prefix sugar. When set, the
                 effective name becomes ``"{namespace}.{key}"``
@@ -706,7 +706,7 @@ class Context:
         """
         source_method = get_capture_method()
         # Item 16: namespace= prefix sugar. Applies uniformly to the
-        # observations dict key, the channel_id (when written to
+        # outputs dict key, the channel_id (when written to
         # ChannelStore), the file artifact name (when written to
         # FileStore), and the OutputRecorded event's ``name``.
         run_only, _ = self._writes_run_record(level)
@@ -810,7 +810,7 @@ class Context:
             empty = isinstance(value, (list, tuple)) and not value
             if vtype == "blob" and not (empty and self._session_id is None):
                 # Item 3a — fixes half of the image-drop. Route blobs through
-                # FileStore.write; stash the resulting URI in observations.
+                # FileStore.write; stash the resulting URI in outputs.
                 # Pre-3a: blobs were silently stashed as raw values, never
                 # written to disk except via the at-RunEnded materializer
                 # _ref path (and the latter only when run materialization
@@ -895,7 +895,7 @@ class Context:
     def _stamp_observation(
         self, key: str, value: Any, *, run_only: bool = False, stored: str | None = None
     ) -> None:
-        """Persist an observation to ``_observations`` AND mirror to the active vector.
+        """Persist an output to ``_observations`` AND mirror to the active vector.
 
         The mirror is what makes output IO entries land on the parquet
         vector row at row-build time. ``build_output_columns`` (in
@@ -904,20 +904,20 @@ class Context:
         entry was empty when a measurement was emitted mid-test-body
         (before vector teardown could snapshot from the context).
 
-        **Mirror caveat — observations outside a vector scope are
+        **Mirror caveat — outputs outside a vector scope are
         parquet-invisible.** This method reads ``get_current_vector()``
         from the ContextVar. When that returns ``None`` (called before
         ``pytest_runtest_call`` opens a step, in a session-scoped
         helper that runs before any test body, or interactively
-        without a TestHarness vector pushed), the observation is
+        without a TestHarness vector pushed), the output is
         stashed on ``self._observations`` but NEVER lands on a
         ``TestVector.outputs`` dict — and so never reaches the
         parquet outputs IO entry. Production pytest tests and
         ``TestHarness.run_vector(...)`` are inside a vector scope by
-        construction; non-standard test patterns (observations in
+        construction; non-standard test patterns (outputs in
         autouse fixtures, helpers called before the step opens) lose
-        observations silently. Document this in any test helper that
-        wraps observations.
+        outputs silently. Document this in any test helper that
+        wraps outputs.
         """
         self._warn_if_observed_again(key, value, run_only=run_only, stored=stored)
         run_scope = get_current_run_scope()
@@ -952,15 +952,15 @@ class Context:
         if isinstance(vec_obs, dict):
             vec_obs[key] = value
         unit = self._observation_units.get(key)
-        vec_obs_units = getattr(vec, "observation_units", None)
+        vec_obs_units = getattr(vec, "output_units", None)
         if unit is not None and isinstance(vec_obs_units, dict):
             vec_obs_units[key] = unit
         pin = self._observation_pins.get(key)
-        vec_obs_pins = getattr(vec, "observation_pins", None)
+        vec_obs_pins = getattr(vec, "output_pins", None)
         if pin is not None and isinstance(vec_obs_pins, dict):
             vec_obs_pins[key] = pin
         source_method = self._observation_source_methods.get(key)
-        vec_obs_sources = getattr(vec, "observation_source_methods", None)
+        vec_obs_sources = getattr(vec, "output_source_methods", None)
         if source_method is not None and isinstance(vec_obs_sources, dict):
             vec_obs_sources[key] = source_method
         self._emit_observation(key, value, unit, pin, source_method)
@@ -1006,7 +1006,7 @@ class Context:
         """
         if self._session_id is None:
             _log.debug(
-                "Observation %r not emitted: Context.session_id is None "
+                "Output %r not emitted: Context.session_id is None "
                 "(value still stashed in Context._observations and mirrored to "
                 "active vector). Construct Context inside a session "
                 "(pytest fixture or connect()) for event-timeline visibility.",
@@ -1016,8 +1016,8 @@ class Context:
         run_scope = get_current_run_scope()
         if run_scope is None or run_scope.event_log is None:
             _log.debug(
-                "Observation %r not emitted: no active RunScope / event_log. "
-                "Run inside a run-scope context to land observations on the event timeline.",
+                "Output %r not emitted: no active RunScope / event_log. "
+                "Run inside a run-scope context to land outputs on the event timeline.",
                 key,
             )
             return
@@ -1040,7 +1040,7 @@ class Context:
                 step_index=run_scope._current_step_index,
                 step_path=getattr(step, "step_path", "") if step else "",
                 # Ambient (no active vector) → vector_index NULL, mirroring
-                # measure(): an observation with no owning condition point is
+                # measure(): an output with no owning vector is
                 # step-scope, NOT a fake vector 0 (which would collide with an
                 # in-body loop's real vector 0 — Bug 3, for observe()).
                 vector_index=vector.index if vector is not None else None,
@@ -1113,7 +1113,7 @@ class Context:
                 retry=occurrence,
                 step_retry=getattr(step, "retry", 0) if step else 0,
                 inputs=vs_inputs,
-                input_units=dict(vector.param_units) if vector is not None else {},
+                input_units=dict(vector.input_units) if vector is not None else {},
                 step_target=getattr(step, "step_target", None) if step else None,
             )
         )
@@ -1154,7 +1154,7 @@ class Context:
         """Emit a ``VectorEnded`` for the active in-body loop vector (Mode 2).
 
         Call before the iteration's ContextVars are reset. Pulls the vector's
-        outcome and observations from the active :class:`TestVector`.
+        outcome and outputs from the active :class:`TestVector`.
         """
         self._close_recordings()
         if self._session_id is None:
@@ -1180,15 +1180,15 @@ class Context:
             else (dict(vector.inputs) if vector is not None else {})
         )
         # Units mirror the values merge above: the vector's own units (almost
-        # always empty in production — nothing seeds ``vector.param_units`` /
+        # always empty in production — nothing seeds ``vector.input_units`` /
         # ``observation_units`` except the live-context sync below and
         # ``observe()``'s own real-time mirror into the vector) plus whatever
         # the live context picked up via ``configure(..., unit=)`` /
         # ``observe(..., unit=)`` during this iteration.
-        input_units = {**(dict(vector.param_units) if vector is not None else {})}
-        output_units = {**(dict(vector.observation_units) if vector is not None else {})}
-        input_sources = {**(dict(vector.param_source_methods) if vector is not None else {})}
-        output_sources = {**(dict(vector.observation_source_methods) if vector is not None else {})}
+        input_units = {**(dict(vector.input_units) if vector is not None else {})}
+        output_units = {**(dict(vector.output_units) if vector is not None else {})}
+        input_sources = {**(dict(vector.input_source_methods) if vector is not None else {})}
+        output_sources = {**(dict(vector.output_source_methods) if vector is not None else {})}
         if ctx is not None:
             input_units.update(ctx._configured_units)
             output_units.update(ctx._observed_units)
@@ -1211,7 +1211,7 @@ class Context:
                 outputs=dict(vector.outputs) if vector is not None else {},
                 input_units=input_units,
                 output_units=output_units,
-                output_pins=dict(vector.observation_pins) if vector is not None else {},
+                output_pins=dict(vector.output_pins) if vector is not None else {},
                 input_source_methods=input_sources,
                 output_source_methods=output_sources,
                 step_target=getattr(step, "step_target", None) if step else None,
@@ -1395,7 +1395,7 @@ class Context:
         Reads from the immediately-preceding ``Context`` (same
         ``(parent_node, method)`` in pytest-native; same parametrize case
         stream in the legacy harness). Looks up the key as a param first,
-        then as an observation — matches how callers want to read back
+        then as an output — matches how callers want to read back
         "what did I set / measure last time?" without caring about which
         store holds it.
 
@@ -1446,10 +1446,10 @@ class Context:
         self._param_source_methods.update({k: v for k, v in sources.items() if k in values})
 
     def _set_observations(self, values: dict[str, Any]) -> None:
-        """Set multiple observation values at once.
+        """Set multiple output values at once.
 
         Args:
-            values: Dict of observation values.
+            values: Dict of output values.
         """
         self._observations.update(values)
         if self._changes is not None:
@@ -2505,18 +2505,18 @@ class TestHarness:
         finally:
             # Snapshot context into TestVector before clearing. Units mirror
             # this same snapshot for inputs: unlike outputs (``observe()``
-            # already mirrors into ``vec.observation_units`` live — this
+            # already mirrors into ``vec.output_units`` live — this
             # ``test_vector`` IS the pushed active vector), nothing mirrors
             # ``configure(..., unit=)`` onto the vector in real time, so the
             # offline batch-write path (``save_test_run`` /
             # ``ParquetBackend._append_step_rows``, which reads
-            # ``vector.param_units`` directly off the object — no event log
+            # ``vector.input_units`` directly off the object — no event log
             # involved) would otherwise see the same null-unit bug as the
             # event path did before this fix.
             self._vector_context._close_recordings()
             test_vector.inputs = self._vector_context._inputs()
-            test_vector.param_units = self._vector_context._configured_units
-            test_vector.param_source_methods = self._vector_context._merged_param_source_methods
+            test_vector.input_units = self._vector_context._configured_units
+            test_vector.input_source_methods = self._vector_context._merged_param_source_methods
             test_vector.outputs = self._vector_context._vector_outputs()
             test_vector.ended_at = _utcnow()
             self._vector_context._emit_vector_ended()

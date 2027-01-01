@@ -35,7 +35,7 @@ from uuid import UUID
 import pyarrow as pa
 import pyarrow.flight as flight
 
-from testerkit.config_errors import warn
+from testerkit.config_errors import frames_to_caller, show_warning, warn
 from testerkit.data import duckdb_manager
 from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
 from testerkit.data._duckdb_flight_server import FlightPutStream
@@ -59,7 +59,7 @@ from testerkit.data.index_wait import (
     using,
 )
 from testerkit.data.models import as_time, ensure_utc
-from testerkit.data.old_names import check_event_type
+from testerkit.data.old_names import check_event_type, is_unknown_event_type
 from testerkit.execution.step_timeout import held_step_timeout
 
 logger = logging.getLogger(__name__)
@@ -199,6 +199,9 @@ class _Subscription:
         return True
 
 
+_said_unknown_types: set[str] = set()  # each name is said once in a process
+
+
 class EventStore:
     """Storage-agnostic event API. Callers never see paths, files, or SQL.
 
@@ -305,8 +308,16 @@ class EventStore:
 
         True when it has read every one of them.
         """
+        return bool(self._ingest(paths)["read"])
+
+    def files_not_taken(self, paths: list[Path]) -> list[Path]:
+        """:meth:`ingest_files`, giving the files whose events the index still does not hold:
+        those it could not read."""
+        return [Path(p) for p in self._ingest(paths)["unread"]]
+
+    def _ingest(self, paths: list[Path]) -> dict:
         body = json_mod.dumps([str(p) for p in paths]).encode()
-        return bool(json_mod.loads(self._flight.action(INGEST_FILES_ACTION, body))["read"])
+        return json_mod.loads(self._flight.action(INGEST_FILES_ACTION, body))
 
     def index_built(self) -> bool:
         """Whether the events index is built, without waiting for it. It stays true while a
@@ -478,11 +489,15 @@ class EventStore:
         ``since`` takes a ``datetime`` or text such as ``"2026-12-24"``; without an
         offset the time is UTC.
 
+        An empty answer for a name that no event type has gives a warning.
+
         Raises:
-            ConfigError: *event_type* is an old name, or no event type.
+            ConfigError: *event_type* is an old name of an event type, or a removed one.
             ValueError: ``since`` is text that is not a date or a time.
         """
-        check_event_type(event_type)
+        unknown = is_unknown_event_type(event_type)
+        if not unknown:
+            check_event_type(event_type)
         since = as_time(since, "since")
         if flush:
             self._flush_buffered()
@@ -513,6 +528,9 @@ class EventStore:
             """
             rows = self._flight_query(sql)
 
+        if unknown and not rows and event_type not in _said_unknown_types:
+            _said_unknown_types.add(str(event_type))
+            show_warning(f'No event type named "{event_type}".', stacklevel=frames_to_caller())
         return [_parse_event_row(row) for row in rows]
 
     def _page(
@@ -738,6 +756,21 @@ class EventStore:
         return self.events(
             event_type="session.started", session_id=session_id, since=since, limit=limit
         )
+
+    def _unsaved_runs(self) -> list[dict]:
+        """``run_id``, ``session_id`` and ``files`` (the ``file://`` links of its events) of
+        each run that started and has no saved run file, for ``data prune``. Only these are
+        read, not the events: a run can have very many."""
+        self._flush_buffered()
+        return self._flight_query("""
+            SELECT run_id, session_id,
+                   list_distinct(flatten(list(
+                       regexp_extract_all(json, 'file://[^"\\\\]+')
+                   ) FILTER (WHERE contains(json, 'file://')))) AS files
+            FROM events
+            WHERE run_id IN (SELECT run_id FROM unmaterialized_runs)
+            GROUP BY run_id, session_id
+        """)
 
     def events_for_unmaterialized_runs(
         self,

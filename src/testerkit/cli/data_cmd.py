@@ -198,8 +198,12 @@ def data_prune(
     and a signal file that cannot be read to its end, and prints how many and why.
     """
     from testerkit.data._flight_errors import FlightPermanentError
-    from testerkit.data._run_refusals import LIST_REFUSED_COMMAND, REASON_WORDS
-    from testerkit.data.retention import PruneNotes, prune_all
+    from testerkit.data._run_refusals import (
+        LIST_REFUSED_COMMAND,
+        REASON_WORDS,
+        TRY_AGAIN_COMMAND,
+    )
+    from testerkit.data.retention import KEPT_RUN_NOT_SAVED, PruneNotes, prune_all
 
     named = data_dir
     data_dir_path = Path(_get_data_dir(data_dir))
@@ -260,6 +264,11 @@ def data_prune(
     for what, by_reason in (("file", notes.kept_files), ("signal file", notes.kept_channels)):
         for reason, paths in by_reason.items():
             click.echo(f"Kept {len(paths)} {what}(s) older than {older_than}: {reason}.")
+    kept_for = {*notes.kept_event_folders, *notes.kept_files, *notes.kept_channels}
+    if KEPT_RUN_NOT_SAVED in kept_for:
+        folder = f" --data-dir {_quote_path(Path(named))}" if named else ""
+        click.echo(f"To see the runs that could not be saved: {LIST_REFUSED_COMMAND}{folder}")
+        click.echo(f"To try to save them: {TRY_AGAIN_COMMAND}{folder}")
     if notes.unreadable_runs:
         click.echo(
             f"Files and channels were not pruned: {len(notes.unreadable_runs)} run file(s) "

@@ -55,8 +55,8 @@ such as `avg_s` → `avg_seconds`. An old setting is an error that gives the new
 Saved results from 0.7.0 on still open. Stay: `dt` and `t0` of a `Waveform`, `station_utc_offset_minutes`.
 Another unit needs its own decision, and its name is written out as well (`_milliseconds`, not `_ms`). *Why:* a
 YAML key or a column has no other place for its unit, and tools on the same bench differ (PyVISA's `timeout`
-is in milliseconds). Kubernetes and Prometheus write it out too. *Not built yet: the saved names, once the
-timing is agreed with Cloud. The options of `testerkit forward` follow in Y370.*
+is in milliseconds). Kubernetes and Prometheus write it out too. The options of `testerkit forward` follow
+in Y370.
 
 **Y358 – A point in time ends in `_at` (2026-12-29):** the event in the past tense, then `_at`, as in
 `started_at`. So a reading's `timestamp`, also called `measurement_timestamp`, becomes `measured_at`
@@ -89,7 +89,13 @@ sequence and `test_phase` (Y35). The rows of the metrics carry the same names, i
 the AI tools and `--json`: `uut_part_number`, `station_hostname`, `test_phase`, `sequence_id`. A column
 heading that a person reads stays a word (Part, Station, Phase). An old name is an error that gives the
 new one. Options of `pytest` may stay shorter (Y36). *Why:* the name you see in a result is the name you
-filter by. Not built yet: the key `phase` of the run's configuration file (#230, #236).
+filter by.
+
+**Y424 – A serial number filter matches the whole number, and `*` stands for any characters (2026-12-31),**
+the same in commands, Python, HTTP, MCP and the search field on the Results page: `A-1` is only that unit,
+`A-1*` starts with it, `*17` ends with it. When nothing matches, the answer says how to search for a part.
+Instruments are filtered by `instrument_role` and `instrument_serial_number`, written with dashes in commands.
+*Why:* a script that asks for `A-1` must not get `A-17` as well.
 
 **Y282 – An agent that starts a run lists the values it only passes on:** `"relayed": ["uut_serial_number"]`,
 by the names in the request. Those are saved as `agent_relayed`, every other value it sends as `agent`
@@ -186,3 +192,20 @@ word for what the saved data calls an input and an output, and context is made u
 
 **Y433 – The warnings of `context` suggest no name (2026-12-31).** Whoever wants to know which inputs there are
 lists them, as with `list(context.inputs)`.
+
+**Y428 – `GET /api/files` is the list of files, and `GET /api/files/content?uri=…` the file itself
+(2026-12-31),** also part of it (`Range`). `/api/files/catalog` goes away, and TesterKit's own pages that link
+to a file change with it.
+
+**Y429 – A scan for instruments over HTTP is `POST /api/discover`, and a GET is answered with 405
+(2026-12-31).** The MCP tool and `testerkit discover` stay as they are, and so do the requests under
+`/metrics/` that read with POST, because their filters are nested. *Why:* a GET must be safe to repeat, and
+this request contacts the instruments.
+
+**Y427 – Asking for readings, steps and vectors by the values of their inputs comes after 0.8.0, as one
+feature (2026-12-31).** An input set is one unique combination of input values, with its names, units and
+pins; it exists only in the index and can be rebuilt from the runs. A request by values looks in the list of
+input sets first and then uses their codes, so the readings need no new index; that is measured with a long
+list before building. Steps and vectors get the same filter, which needs their code saved also for a vector
+that ended before its first reading. `input_set_code` stays, for links and charts. Open: what happens when
+the same input was saved in different units. *Not built yet: #440.*

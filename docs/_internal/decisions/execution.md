@@ -82,6 +82,12 @@ over itself can be marked `skip`, or `skipif` with a true condition: the loop le
 vector as skipped with the reason. Any other mark on such a value is an error before the body starts. *Why:* the same
 line means the same in both kinds of test, and the value may be one that must not be set at the bench.
 
+**Y418 – A test can choose to have its own loop over `vectors` handle retries, `on_fail` and `on_error` for
+each vector, like pytest's loop (2026-12-31).** It is a choice: a plain `for vector in vectors:` stays in the
+test's hands and works as today. How a test asks for it is open. It comes after 0.8.0. *Why:* a sweep behaves
+differently depending on who loops: in the test's own loop a retry repeats the whole loop and one error ends
+it. *Not built yet: #437.*
+
 See also: `on_fail`, `on_error` and `timeout_seconds` in [sequences](sequences.md); mocks and rehearsals
 in [phases](phases.md).
 
@@ -134,3 +140,8 @@ anything. *Changes Y417.*
 **Y441 – `verify` judges, `measure` only records, everywhere (2026-12-31),** in a test, the results client and
 `TestHarness`. A limit given to `measure` is an error that names `verify`. *Why:* the same line was `done` in a
 test and `failed` in the client, so a bad unit could be saved as `done`. *Decides #446.*
+
+**Y415 – `testerkit init` does not hide pytest's warning about a test that returns a value (2026-12-31).** It
+no longer writes the `filterwarnings` line for `PytestReturnNotNoneWarning`. Existing projects keep the line
+until they delete it, and the upgrade page says so. *Why:* a returned value is neither saved nor checked, and
+the warning says so.

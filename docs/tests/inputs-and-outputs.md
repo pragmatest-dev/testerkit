@@ -61,7 +61,7 @@ To keep both, use two names, or stream("temp", value) for many values.
 
 To keep both, use two names. For many values of one signal, use [`stream`](stream-a-signal.md). The same value twice gives no warning. For a list, a trace or a file, both are stored and the test links only to the second.
 
-Each condition of a [sweep](sweeps.md) keeps its own value, and so does the test around a loop over `vectors`. The same holds for a value saved on the run.
+Each vector of a [sweep](sweeps.md) keeps its own value, and so does the test around a loop over `vectors`. The same holds for a value saved on the run.
 
 When a line stops the test, such as a failed `verify`, only the inputs and outputs recorded before it are saved, so call `observe` before `verify`.
 
@@ -155,7 +155,7 @@ Measurements:
   overshoot: 0.0373269851 V [passed]  limit 0 to 0.5
 ```
 
-A waveform or [file](attach-a-file.md) saved with `observe` is linked to every measurement that the same test makes under the same condition, whatever their names or order. The [run's page](../operator-ui/run-page.md) shows the link.
+A waveform or [file](attach-a-file.md) saved with `observe` is linked to every measurement that the same test makes in the same vector, whatever their names or order. The [run's page](../operator-ui/run-page.md) shows the link.
 
 ## Related pages
 

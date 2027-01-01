@@ -102,7 +102,7 @@ class InstrumentEventBuilder:
           ``classify_value`` flags as ``"blob"``) route through
           :func:`FileStore.write` (build item 3b). The returned
           ``file://`` URI is written into ChannelStore as the channel's
-          sample value — a ``scalar:str`` channel (relies on C2's typed
+          sample value — a ``str`` channel (relies on C2's typed
           leaf-types, build item 14) so the live channel timeline
           carries the claim-check. URI returned to the caller for
           stamping as an output.

@@ -241,7 +241,7 @@ class StepNode(BaseModel):
 
     A node's identity is its step-summary row (``vector_index IS NULL``);
     its ``vectors`` are that step's own vector rows (``vector_index``
-    0..N — a swept step's condition points, or a single row for a plain
+    0..N — a swept step's vectors, or a single row for a plain
     step), never siblings/children in the tree.
     """
 
@@ -299,7 +299,7 @@ class StepsQuery:
     def _rows_from(self, sql: str) -> list[StepRow]:
         """Run ``sql`` and hydrate each dict row into a :class:`StepRow`.
 
-        Shared by the logical-step (``steps``) and condition-point
+        Shared by the logical-step (``steps``) and vector
         (``vectors``) reads — both surfaces share the row shape. ``sql``
         is expected to select from the table aliased ``s`` plus
         ``_step_io_joins`` (``inputs_map``/``outputs_map``).
@@ -321,7 +321,7 @@ class StepsQuery:
         """Return the LOGICAL step rows for a run, ordered by ``step_index``.
 
         Logical steps only (``vector_index IS NULL``) — a swept step is
-        ONE row here; its condition points live in ``vectors`` (see
+        ONE row here; its vectors live in ``vectors`` (see
         :meth:`list_vectors_for_run`) and are nested onto the step by
         :meth:`tree_for_run`. Each row carries the step's own
         ``inputs``/``outputs``.
@@ -344,7 +344,7 @@ class StepsQuery:
             {ended_clause}
             {_section_clause(step_section)}
             -- Logical-step grain: no vector dimension to order on (a step's own
-            -- vector_index is NULL). Its condition points are ordered in
+            -- vector_index is NULL). Its vectors are ordered in
             -- list_vectors_for_run, which adds vector_outer_index, vector_index.
             ORDER BY s.step_index, s.step_retry, s.vector_outer_index
         """)
@@ -356,7 +356,7 @@ class StepsQuery:
         include_incomplete: bool = False,
         step_section: str | list[str] | None = None,
     ) -> list[StepRow]:
-        """Return the condition-point (vector) rows for a run.
+        """Return the vector rows for a run.
 
         The sub-grain companion to :meth:`list_for_run`: one row per
         sweep variant / in-body iteration (``vector_index`` 0..N), each
@@ -581,7 +581,7 @@ class StepsQuery:
         matches ``step_index``.
 
         A logical step is one node (from the ``steps`` grain); its
-        condition points (from the ``vectors`` grain — ``vector_index``
+        vectors (from the ``vectors`` grain — ``vector_index``
         0..N, sharing the step's ``step_path``) are attached onto
         ``node.vectors`` rather than becoming siblings/children (which would
         show a swept step as N+1 same-named nodes). A step record is keyed by
@@ -622,7 +622,7 @@ class StepsQuery:
                 # A top-level step, or an orphan whose parent path never appeared: a root,
                 # so it isn't lost.
                 roots.append(node)
-        # Nest condition points under their step node, matched on the full
+        # Nest vectors under their step node, matched on the full
         # step-execution key (a vector's ``vector_outer_index`` routes it to
         # the right per-outer method record).
         for vec_row in self.list_vectors_for_run(run_id, include_incomplete=include_incomplete):

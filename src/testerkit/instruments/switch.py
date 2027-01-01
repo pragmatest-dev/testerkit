@@ -480,11 +480,11 @@ class SwitchGuard:
 
 
 class TurnSwitchGuard:
-    """Wraps a mocked switch's own stand-in that takes turns through the instrument server.
+    """Wraps a mocked switch's own mock that takes turns through the instrument server.
 
     The server holds the switch's reservation and its channel owners; ``open_all`` is asked of
     it first, so it is refused while another site owns a channel, as for a real switch. Every
-    other attribute is the stand-in's.
+    other attribute is the mock's.
     """
 
     def __init__(self, stand_in: Any, turns: Any) -> None:
@@ -504,6 +504,6 @@ class TurnSwitchGuard:
         return f"TurnSwitchGuard({self._stand_in!r})"
 
     def open_all(self) -> None:
-        """Open every channel of this site's stand-in, unless another site owns one."""
+        """Open every channel of this site's mock, unless another site owns one."""
         self._turns.open_all()
         self._stand_in.open_all()

@@ -926,7 +926,7 @@ _PARETO_SQL = """
 SELECT
     COALESCE(uut_part_number, 'unknown') AS uut_part_number,
     COALESCE(station_hostname, 'unknown') AS station_hostname,
-    station_definition,
+    NULLIF(station_definition, '') AS station_definition,
     COALESCE(NULLIF(step_path, ''), step_name) AS step_path,
     ANY_VALUE(step_name) AS step_name,
     {step_target} AS step_target,

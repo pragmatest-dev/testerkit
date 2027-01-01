@@ -601,6 +601,16 @@ _REMOVED_TYPES = {
 }
 
 
+def is_unknown_event_type(event_type: str | None) -> bool:
+    """Whether *event_type* is a name that no event type has or had."""
+    return bool(event_type) and event_type not in {
+        *_KNOWN_TYPES,
+        *EVENT_TYPES,
+        *_RENAMED_TYPES,
+        *_REMOVED_TYPES,
+    }
+
+
 def check_event_type(event_type: str | None) -> None:
     """Refuse to filter by a type that no event has, or by an old name.
 

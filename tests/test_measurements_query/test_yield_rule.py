@@ -40,7 +40,7 @@ def _ingest(
     *,
     station: str = "bench-yr",
     part: str | None = None,
-    bench: str | None = None,
+    bench: str | None = "STA-RM-1",
 ) -> str:
     """A new part (or ``part``) holding ``runs``, each on its day after 2026-03-02 (a later entry
     of the same day runs later)."""

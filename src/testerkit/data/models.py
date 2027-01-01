@@ -380,7 +380,7 @@ class Measurement(RefusesOldNames):
 
 
 class TestVector(RefusesOldNames):
-    """A test vector execution with its input parameters and observations.
+    """A test vector execution with its inputs and outputs.
 
     Represents a single execution of a test with specific input values.
     Parameters are stored once here, not duplicated on each measurement.
@@ -402,21 +402,29 @@ class TestVector(RefusesOldNames):
     """
 
     __test__ = False  # Prevent pytest collection
-    renamed_fields = {"params": "inputs", "observations": "outputs"}
+    renamed_fields = {
+        "params": "inputs",
+        "observations": "outputs",
+        "param_units": "input_units",
+        "param_source_methods": "input_source_methods",
+        "observation_units": "output_units",
+        "observation_pins": "output_pins",
+        "observation_source_methods": "output_source_methods",
+    }
 
     id: UUID = Field(default_factory=uuid4)
     test_step_id: UUID | None = None  # FK to parent TestStep
     index: int = 0  # 0-based index in the parameter expansion
     inputs: dict[str, Any] = Field(default_factory=dict)  # Input values
-    outputs: dict[str, Any] = Field(default_factory=dict)  # Observed values
-    # Optional engineering unit per param / observation name → the IO entry's unit field.
-    param_units: dict[str, str] = Field(default_factory=dict)
-    observation_units: dict[str, str] = Field(default_factory=dict)
-    observation_pins: dict[str, str] = Field(default_factory=dict)
-    # How each param / observation was captured (``operator`` / ``auto_answer``); a name not
+    outputs: dict[str, Any] = Field(default_factory=dict)  # Output values
+    # Optional engineering unit per input / output name → the IO entry's unit field.
+    input_units: dict[str, str] = Field(default_factory=dict)
+    output_units: dict[str, str] = Field(default_factory=dict)
+    output_pins: dict[str, str] = Field(default_factory=dict)
+    # How each input / output was captured (``operator`` / ``auto_answer``); a name not
     # listed was written by code.
-    param_source_methods: dict[str, str] = Field(default_factory=dict)
-    observation_source_methods: dict[str, str] = Field(default_factory=dict)
+    input_source_methods: dict[str, str] = Field(default_factory=dict)
+    output_source_methods: dict[str, str] = Field(default_factory=dict)
     retry: int = 0  # Retry counter — 0 for the first execution, N for the Nth retry
     max_retries: int = 0  # Maximum retries allowed (0 = no retries, single execution)
     outcome: Outcome | None = None
