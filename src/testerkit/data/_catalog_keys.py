@@ -78,6 +78,10 @@ CHANNEL_SAMPLE_KEY: tuple[str, ...] = (
 # `FileStore._resolve_key` already performs locally.
 FILE_URI_SCHEME = "file://"
 
+# The folder of the files store that holds each file once, named by its bytes
+# (``_content/<sha256>.<ext>``). It is no date folder, so ``data prune`` never touches it.
+CONTENT_FOLDER = "_content"
+
 
 def file_storage_key(uri: str) -> str:
     """The backend-relative key encoded in a ``file://`` URI — pure parsing,

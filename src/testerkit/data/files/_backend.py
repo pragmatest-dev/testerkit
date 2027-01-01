@@ -30,6 +30,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.fs as pafs
 
+from testerkit.data._catalog_keys import CONTENT_FOLDER
 from testerkit.data._index_epoch import is_date_folder
 from testerkit.data.data_dir import files_folder, resolve_data_dir
 
@@ -45,8 +46,18 @@ SIDECAR_SUFFIX = ".meta.json"
 class StoredFile:
     """One file that is saved with its sidecar, as :meth:`BlobBackend.stored_files` finds it."""
 
-    key: str  # {date}/{session_id}/{filename}
+    key: str  # {date}/{session_id}/{filename}, or _content/{filename}
     modified_at: datetime
+
+    @property
+    def session_id(self) -> str | None:
+        """The session that saved it; ``None`` for a file kept once, which has none."""
+        parts = self.key.split("/")
+        return parts[1] if len(parts) == 3 else None
+
+    @property
+    def name(self) -> str:
+        return self.key.rsplit("/", 1)[-1]
 
 
 def resolve_files_backend(
@@ -208,8 +219,11 @@ class BlobBackend:
         self._mkparent(full)
         if self._is_local:
             staged = self.stage_path(key + ".w")
-            staged.write_bytes(data)
-            self._fs.move(str(staged), full)
+            try:
+                staged.write_bytes(data)
+                self._fs.move(str(staged), full)
+            finally:
+                staged.unlink(missing_ok=True)
         else:
             with self._fs.open_output_stream(full) as o:
                 o.write(data)
@@ -287,7 +301,8 @@ class BlobBackend:
         return [day for day in dates if day in have]
 
     def stored_files(self, day: str) -> Iterator[StoredFile]:
-        """The files of one date folder that have their sidecar, in the order of their keys.
+        """The files of one date folder, or of the content folder, that have their sidecar,
+        in the order of their keys.
 
         The one search for stored files: the files list and the upload both use it.
         """
@@ -303,8 +318,10 @@ class BlobBackend:
             blob = infos.get(path[: -len(SIDECAR_SUFFIX)])
             if blob is None:
                 continue
-            parts = blob.path.split("/")[-3:]
-            if len(parts) == 3 and parts[0] == day:  # {date}/{session_id}/{filename}
+            # {date}/{session_id}/{filename}, or _content/{filename}
+            depth = 2 if day == CONTENT_FOLDER else 3
+            parts = blob.path.split("/")[-depth:]
+            if len(parts) == depth and parts[0] == day:
                 yield StoredFile("/".join(parts), blob.mtime or datetime.now(UTC))
 
     def exists(self, key: str) -> bool:

@@ -8,6 +8,9 @@ via ``classify_value``).
 
 URI format:    ``file://{date}/{session_id}/{filename}``
 On disk:       ``{data_dir}/files/{date}/{session_id}/{filename}``
+
+A file kept once per project (a prompt's picture) is named by its bytes instead:
+``file://_content/{sha256}.{ext}``. It belongs to no session.
 Sidecar:       ``{filename}.meta.json`` (item 1c — MIME + size +
                user attributes)
 
@@ -30,6 +33,7 @@ dirs lands in 1d.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 from datetime import UTC, datetime
@@ -37,7 +41,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from testerkit.data._catalog_keys import FILE_URI_SCHEME, file_name_part
+from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME, file_name_part
 from testerkit.data.data_dir import files_folder, resolve_data_dir
 from testerkit.data.files._backend import BlobBackend, resolve_files_backend
 from testerkit.data.files.catalog import catalog_row
@@ -47,6 +51,7 @@ from testerkit.data.files.catalog_manager import (
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.data.files.serializers import find_serializer
 from testerkit.data.files.streaming import StreamingSink, _BaseSink, get_format
+from testerkit.data.pictures import PICTURE_TYPES
 from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.utils.renamed_keywords import renamed_keywords
 
@@ -56,6 +61,14 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _SIDECAR_SUFFIX = ".meta.json"
+
+
+def _is_json_object(data: bytes | None) -> bool:
+    try:
+        return data is not None and isinstance(json.loads(data), dict)
+    except ValueError:
+        return False
+
 
 # Truncate vector_id to N chars for filename prefix (audit trail
 # without bloating). Matches existing ``VECTOR_ID_LENGTH`` convention
@@ -225,6 +238,53 @@ class FileStore:
                 return uri
         finally:
             self._release_key(key)
+
+    def _keep_content(self, data: bytes, ending: str) -> str:
+        """Keep the picture *data* once; return its ``file://_content/...`` URI.
+
+        The name is the SHA-256 of the bytes and *ending* says their type, so the same bytes
+        again only give the address of the file that is there. Processes that save the same
+        bytes at once each write a file of their own name and move it into place: the address
+        never holds a part of a file.
+        """
+        filename = f"{hashlib.sha256(data).hexdigest()}{ending}"
+        key = f"{CONTENT_FOLDER}/{filename}"
+        uri = f"{FILE_URI_SCHEME}{key}"
+        metadata = FileArtifactMetadata(
+            mime=PICTURE_TYPES[ending], extension=ending, size_bytes=len(data)
+        )
+        with held_step_timeout():
+            self._publish_once(key, data)
+            sidecar = f"{key}{_SIDECAR_SUFFIX}"
+            # A sidecar that reads is left as it is: a newer version may have written it.
+            if not _is_json_object(self._backend.read_bytes(sidecar)):
+                self._backend.write_bytes(sidecar, metadata.model_dump_json().encode())
+            _catalog_push(
+                self._files_dir,
+                catalog_row(
+                    uri=uri,
+                    session_id=None,
+                    name=filename,
+                    key=key,
+                    meta=metadata,
+                    # When it was first saved, however often it is saved again.
+                    created_at=self._backend.modified_at(key) or datetime.now(UTC),
+                ),
+                self._place,
+            )
+        return uri
+
+    def _publish_once(self, key: str, data: bytes) -> None:
+        """Put *data* at *key* unless it is there already; a damaged copy is written again."""
+        if self._backend.size(key) == len(data) and self._backend.read_bytes(key) == data:
+            return
+        try:
+            self._backend.write_bytes(key, data)
+        except OSError:
+            # Windows refuses to replace a file that another process is reading: the other
+            # process put the same bytes there.
+            if self._backend.read_bytes(key) != data:
+                raise
 
     def open_stream(
         self,

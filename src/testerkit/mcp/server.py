@@ -61,13 +61,15 @@ public contract. Renames after 0.1.0 require a deprecated-alias
 window. Pick names deliberately the first time.
 """
 
+import base64
 import inspect
+import json
 from pathlib import Path
 from typing import Annotated, Any, Literal, TypeVar, get_args
 
 from fastmcp import FastMCP
 from fastmcp.server.middleware import Middleware, MiddlewareContext
-from mcp.types import CallToolResult, ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
 try:
@@ -115,12 +117,14 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
 from testerkit.data.page_cursor import CursorError
+from testerkit.data.pictures import PICTURE_TYPES, picture_ending
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.reads import READ_TOOLS
 from testerkit.mcp.tools import (
     definition_problem,
     discover_tool,
     metrics_tool,
+    prompt_picture_bytes,
     prompts_tool,
     run_tool,
     runs_tool,
@@ -243,6 +247,40 @@ def _marked(result: _R) -> _R | ToolResult:
     if is_problem(result):
         return _ToolError(structured_content=result)
     return spell_non_finite(result)
+
+
+# A chat model reads an image of a few MB at most, base64 adds a third, and every one stays in
+# the assistant's context: 1 MB holds a screen-sized picture.
+_MAX_CHAT_PICTURE_BYTES = 1_000_000
+
+
+def _with_picture(
+    result: dict[str, Any], uri: str, project: str | None
+) -> dict[str, Any] | ToolResult:
+    """*result* with the prompt's picture as image content, so an assistant can show it; a
+    picture that can't be shown, or is too big for that, is named instead."""
+    data = prompt_picture_bytes(uri, project)
+    ending = picture_ending(data) if data else None
+    shown = spell_non_finite(result)
+    picture: TextContent | ImageContent
+    if data is None or ending is None:
+        picture = TextContent(type="text", text=f"The picture {uri} can't be shown.")
+    elif len(data) > _MAX_CHAT_PICTURE_BYTES:
+        picture = TextContent(
+            type="text",
+            text=(
+                f"The picture {uri} is too big to include here ({len(data)} bytes, the limit "
+                f"is {_MAX_CHAT_PICTURE_BYTES}). The operator screens show it."
+            ),
+        )
+    else:
+        picture = ImageContent(
+            type="image", data=base64.b64encode(data).decode(), mimeType=PICTURE_TYPES[ending]
+        )
+    return ToolResult(
+        content=[TextContent(type="text", text=json.dumps(shown)), picture],
+        structured_content=shown,
+    )
 
 
 # Tells an assistant that the tool changes nothing. Whether it asks before a call is its own choice.
@@ -900,8 +938,10 @@ def create_mcp_server() -> FastMCP:
                 Each has `id`, `type` (confirm, choice, text, number), `title`, `message`,
                 `step_name`, `choices` (choice), `input_type` (text and number: as `type`),
                 `suggestions` (text and number: the recent values for this prompt, newest
-                first, which you can offer the user), `agent_answers_allowed`.
-            get: One open prompt (`prompt_id`).
+                first, which you can offer the user), `agent_answers_allowed`, `image` (the
+                address of its picture, when it has one).
+            get: One open prompt (`prompt_id`). Its picture comes with it as image content:
+                show it to the user with the question.
             answer: Offer an answer (`prompt_id`): `confirmed=true` for a confirm; `choice`
                 (the index into `choices`) for a choice; `value` (a string) for a text or
                 number prompt; `stopped=true` to stop the run. The reply `{"status":
@@ -923,6 +963,8 @@ def create_mcp_server() -> FastMCP:
             answered_by=answered_by if answered_by in ("agent", "agent_relayed") else "operator",
         )
         result = prompts_tool(action, prompt_id, run_id, session_id, answer, project)
+        if action == "get" and not is_problem(result) and result.get("image"):
+            return _with_picture(result, result["image"], project)
         return _marked(result)
 
     # -------------------------------------------------------------------------

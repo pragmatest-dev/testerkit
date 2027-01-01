@@ -533,6 +533,7 @@ Emitted when an operator prompt is shown, pausing test execution.
 | <a id="agent_answers_allowed"></a>`agent_answers_allowed` | bool or None |  | True when an AI agent may give an answer of its own. |
 | <a id="blocking"></a>`blocking` | bool | `true` | True when the run waits for the answer. |
 | <a id="choices"></a>`choices` | list[str] or None |  | Answers to choose from, in order. |
+| <a id="image"></a>`image` | str or None |  | Address of the picture shown with the question, as `file://_content/<sha256>.<ext>`. |
 | <a id="input_type"></a>`input_type` | str or None |  | What is entered: `text` or `number`. |
 | <a id="promptopened-message"></a>`message` | str | required | Text that the operator reads. |
 | <a id="promptopened-prompt_id"></a>`prompt_id` | UUID | required | Id of the prompt. |

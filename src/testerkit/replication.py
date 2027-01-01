@@ -75,7 +75,7 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 
 from testerkit.data import duckdb_manager
-from testerkit.data._catalog_keys import FILE_URI_SCHEME
+from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME
 from testerkit.data._duckdb_flight_server import BatchDisposition, FlightPutStream
 from testerkit.data._index_epoch import (
     all_run_files,
@@ -628,7 +628,8 @@ class FileRecord:
     """
 
     uri: str
-    session_id: str
+    session_id: str | None
+    """``None`` for a file of the content folder, which belongs to no session."""
     name: str
     data: bytes
     metadata: FileArtifactMetadata
@@ -664,7 +665,8 @@ def read_new_file_records(
         else backend.existing_dates([folder.name for folder in folders])
     )
     out: list[FileRecord] = []
-    for stored in (f for day in dates for f in backend.stored_files(day)):
+    # The content folder is no date folder, so every pass reads it, whatever its window.
+    for stored in (f for day in [*dates, CONTENT_FOLDER] for f in backend.stored_files(day)):
         uri = f"{FILE_URI_SCHEME}{stored.key}"
         if uri in sent:
             continue
@@ -679,12 +681,11 @@ def read_new_file_records(
             if unread is not None:
                 unread.append(uri)
             continue
-        _date, session_id, name = stored.key.split("/")
         out.append(
             FileRecord(
                 uri=uri,
-                session_id=session_id,
-                name=name,
+                session_id=stored.session_id,
+                name=stored.name,
                 data=data,
                 metadata=metadata,
                 created_at=stored.modified_at,

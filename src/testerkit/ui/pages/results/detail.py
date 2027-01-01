@@ -57,6 +57,7 @@ from testerkit.ui.pages.results.live_parts import (
     step_of,
     step_rows,
 )
+from testerkit.ui.pages.results.prompt_pictures import render_prompt_pictures
 from testerkit.ui.shared.components import (
     attach_status_chip,
     data_table,
@@ -576,6 +577,7 @@ async def result_detail_page(
             with ui.tab_panel(files_tab).props('data-testid="result-files"'):
                 files_slot = ui.column().classes("testerkit-holder w-full")
                 streams_slot = ui.column().classes("testerkit-holder w-full pt-3")
+                pictures_slot = ui.column().classes("testerkit-holder w-full pt-3")
 
             with ui.tab_panel(channels_tab).props('data-testid="result-channels"'):
                 channels_slot = ui.column().classes("testerkit-holder w-full")
@@ -749,6 +751,12 @@ async def result_detail_page(
                 await _load_channels()
             elif active == "Events":
                 await _load_events()
+            elif active == "Files" and session_id:
+                opened["Files"] = None
+                run_ids = {str(r.run_id) for r in chosen}
+                shown = await render_prompt_pictures(pictures_slot, str(session_id), run_ids)
+                if shown and not state["saved"].files:
+                    files_slot.clear()  # "saved no files" would stand above the pictures
 
         async def _on_tab_change(_: Any) -> None:
             active = str(tabs.value or "")
@@ -765,7 +773,7 @@ async def result_detail_page(
 
         if not is_live:
             ui.timer(0.1, _load_history, once=True)
-        if tab in ("Configuration", "Channels", "Events"):
+        if tab in ("Configuration", "Channels", "Events", "Files"):
             ui.timer(0.1, lambda: _load_tab(tab), once=True)
         elif tab == "Execution Timeline":
             ui.timer(0.1, _load_timeline, once=True)
@@ -828,7 +836,7 @@ async def result_detail_page(
                     state["waiting"] = {}
                     render_questions.refresh()
 
-            def _watch_questions() -> None:
+            async def _watch_questions() -> None:
                 """A question opening or closing is no event of the run: read each second."""
                 waiting = pending_by_run(launch_id) if launch_id else {}
                 if {k: p.id for k, p in waiting.items()} == {
@@ -843,6 +851,9 @@ async def result_detail_page(
                 meas_table.columns = _meas_columns(meas_table.rows, several)
                 meas_table.update()
                 show_the_end()
+                if "Files" in opened:  # the new question's picture; no event of the run says it
+                    async with one_at_a_time:
+                        await _load_tab("Files")
 
             question_timer = ui.timer(0.5, _watch_questions)
 

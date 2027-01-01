@@ -89,6 +89,7 @@ from testerkit.data.channels.models import (
     parse_channel_kind,
 )
 from testerkit.data.data_dir import channels_folder, files_folder, project_data_dir
+from testerkit.data.files import run_file_store
 from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import Outcome, ensure_utc
 from testerkit.data.page_cursor import decode_cursor, encode_cursor
@@ -1529,6 +1530,11 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
     except NotADirectoryError as exc:
         return problem(404, str(exc))
     return launched.model_dump(mode="json", exclude_none=True)
+
+
+def prompt_picture_bytes(uri: str, project: str | None = None) -> bytes | None:
+    """The picture at *uri* (an open prompt's ``image``) from the project's files store."""
+    return run_file_store(_resolve_data_dir(project)).read(uri)
 
 
 def prompts_tool(

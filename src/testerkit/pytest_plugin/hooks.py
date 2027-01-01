@@ -142,6 +142,12 @@ from testerkit.execution.profiles import (
     required_input_stages,
     validate_phase_wiring,
 )
+from testerkit.execution.prompt_events import picture_store
+from testerkit.execution.prompt_images import (
+    check_prompt_pictures,
+    forget_pictures,
+    picture_problem,
+)
 from testerkit.execution.role_clashes import role_clash
 from testerkit.execution.run_config import RunConfigNotSaved
 from testerkit.execution.sequence import (
@@ -1325,6 +1331,13 @@ def _resolve_identity(config: pytest.Config) -> None:
     if config.getoption("--collect-only", default=False):
         return
     first, later = required_input_stages(config.stash[PROJECT_KEY])
+    with _config_errors_as_usage():
+        forget_pictures()
+        check_prompt_pictures(
+            config.stash[PROJECT_KEY].required_inputs,
+            "required_inputs",
+            store=picture_store(get_current_run_scope()),
+        )
     try:
         with _config_errors_as_usage(), _profile_errors_as_usage():
             ask_now = part_question_pending(config)
@@ -1825,6 +1838,8 @@ def _start_after_collection(session: pytest.Session) -> None:
     _check_limit_names(session)
     _check_limit_characteristics(session)
     _check_launch(session)
+    if not config.option.collectonly:
+        _check_prompt_pictures(session)
     _check_run_config(session)
     _ask_run_inputs(config)
     _resolve_serials(config)
@@ -1838,6 +1853,25 @@ def _start_after_collection(session: pytest.Session) -> None:
         from testerkit.pytest_plugin import open_skipped_run  # circular at module level
 
         open_skipped_run(session)
+
+
+def _check_prompt_pictures(session: pytest.Session) -> None:
+    """Read, check and keep the pictures of the prompts of every step that will run (``-k``
+    and skipped steps left out), so that none is met missing or unusable after step 1."""
+    store = picture_store(get_current_run_scope())
+    for item in session.items:
+        if item.get_closest_marker("skip"):
+            continue
+        step = item.stash.get(_STEP_PROMPT, None)
+        try:
+            if step is not None:
+                if problem := picture_problem(step.prompt, f"{step.where}.prompt", store=store):
+                    raise problem
+            elif marks := list(item.iter_markers("testerkit_prompts")):
+                prompts = code_layers(marks, item.nodeid).prompts
+                check_prompt_pictures(prompts, store=store)
+        except ConfigError as exc:
+            raise pytest.UsageError(f"{item.nodeid}: {exc}") from exc
 
 
 def _refuse_masked_instruments(session: pytest.Session) -> None:

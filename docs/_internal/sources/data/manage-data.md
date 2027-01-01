@@ -9,6 +9,8 @@ Decisions: Y218 (179), (183), (186)
 Claims:
 - "`prune` then deletes the old ones like any other run": src/testerkit/data/retention.py, _why_kept; tests/test_data/test_runs_prune.py; Y411
 - "`testerkit forward` sends every run": src/testerkit/replication.py, iter_new_run_artifacts; src/testerkit/data/_index_epoch.py, runs_scan_roots
+- "Part files ... a day old": src/testerkit/data/retention.py, _prune_part_files
+- "A prompt's picture is never deleted": src/testerkit/data/retention.py, _prune_files_ref_aware (only date folders and _inline); tests/test_execution/test_prompt_pictures.py
 - "Nothing is overwritten": src/testerkit/cli/data_cmd.py, _merge_data_dir, _copy_into
 - "left out unless you add `--include-starter`": src/testerkit/cli/data_cmd.py, data_promote, _is_starter_parquet
 - the prune table: src/testerkit/data/retention.py, prune_all, _prune_runs, _prune_files_ref_aware, _prune_channels_ref_aware, _why_events_kept

@@ -16,6 +16,14 @@ Code:
 - src/testerkit/ui/pages/results/live_parts.py
 Decisions: Y75, Y159, Y218 (83, 86, 107, 112, 120, 121), Y227
 Claims:
+- "The picture is a PNG, JPEG, GIF or WebP file", "told by their contents": src/testerkit/data/pictures.py, picture_ending
+- "before the first step, of every test that will run", "asked without it": src/testerkit/pytest_plugin/hooks.py, _check_prompt_pictures; src/testerkit/prompts/core.py, _with_kept_picture
+- "The run's page lists the pictures": src/testerkit/ui/pages/results/prompt_pictures.py
+- "up to 1 MB": src/testerkit/mcp/server.py, _MAX_CHAT_PICTURE_BYTES
+- "The Launch Test page shows the picture": src/testerkit/ui/pages/launch.py, _show_picture
+- "`image:` names a file in the project", "The marker ... takes the same setting", "is an error before the run starts", "`testerkit validate` reports it too": src/testerkit/models/test_config.py, PromptConfig.image, _check_image; src/testerkit/execution/prompt_images.py; src/testerkit/pytest_plugin/hooks.py, _check_prompt_pictures; src/testerkit/cli/validate.py; tests/test_execution/test_prompt_pictures.py
+- "The browser shows", "The terminal prints the path", "An AI agent gets the picture": src/testerkit/ui/shared/dialogs.py, prompt_picture; src/testerkit/prompts/core.py, _tty_handler; src/testerkit/mcp/server.py, _with_picture
+- "once for the whole project", "doesn't make a large picture smaller": src/testerkit/data/files/store.py, FileStore._keep_content; Y218 (110)
 - "waits for the answer and saves it": src/testerkit/prompts/core.py, ask, record_answer
 - "can be answered in the terminal, in the browser or by command": Y218 (107, 112), "terminal is not the only way to start a run"; src/testerkit/cli/prompts_cmd.py
 - "presses Enter in the terminal or Confirm in the browser", "There is no no": src/testerkit/prompts/core.py, _tty_handler; src/testerkit/ui/shared/dialogs.py; src/testerkit/prompts/relay.py, answer_problem
@@ -45,3 +53,6 @@ Runs (copy of examples/04-sequence):
 - CI=1: the led prompt stops the run at once; a prompt with timeout_seconds: 2 waits, then terminated
 - pytest tests/test_button.py: refused, no step of the default sequence; with --no-sequence: asks, 1 passed
 - the same led prompt as a marker on a test, answered amber: the test fails at the prompt call
+- "A PNG or JPEG file that is cut off is refused": src/testerkit/data/pictures.py, picture_ending
+- "when it can't save a picture in the files store": src/testerkit/execution/prompt_images.py, keep_picture
+- "gone or damaged": src/testerkit/ui/shared/dialogs.py, picture_shown; src/testerkit/mcp/server.py, _with_picture

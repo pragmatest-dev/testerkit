@@ -100,6 +100,7 @@ A prompt can also be written as one line of text, which is its `message`.
 | Key | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|
 | <a id="choices"></a>`choices` | list of text |  |  | Answers to choose from, for the type `choice`. |
+| <a id="image"></a>`image` | text |  |  | Picture shown with the question: a file in the project, as a path from the project's folder, such as `images/connect_j3.png`. |
 | <a id="limit"></a>`limit` | [limit](limit-fields.md) |  |  | What the answer must be to pass: `low` and `high` for a number, `nominal` for a text or a choice. |
 | <a id="message"></a>`message` | text | required |  | Text that the operator reads. |
 | <a id="prompt_type"></a>`prompt_type` | text | `confirm` | `confirm`, `choice`, `text`, `number` | How the operator answers: with a button, a choice from a list, a text or a number. |

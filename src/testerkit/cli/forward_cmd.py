@@ -75,6 +75,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from testerkit.cli.metrics import _renamed
 from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
+from testerkit.data._catalog_keys import CONTENT_FOLDER
 from testerkit.data._index_epoch import (
     UnreadableRunFolder,
     check_run_folders,
@@ -489,9 +490,10 @@ def _forget_gone_dates(
     checked = _load_json(cursor_path).get("dates_checked")
     if checked == today:
         return sent_uris, today
-    dates = sorted({u.split("/")[2] for u in sent_uris if u.count("/") >= 3})
+    dates = sorted({u.split("/")[2] for u in sent_uris if u.count("/") >= 3} - {CONTENT_FOLDER})
     try:
         alive = set(BlobBackend.from_uri(files_place(files_dir)).existing_dates(dates))
+        alive.add(CONTENT_FOLDER)  # never removed, and no date folder
     except OSError:
         return sent_uris, checked  # the place does not answer: forget nothing
     return {u for u in sent_uris if u.count("/") < 3 or u.split("/")[2] in alive}, today
@@ -2865,6 +2867,8 @@ class FilesLivePusher:
             stream.row = row  # a stream's own row: sent with its ended entry
         elif isinstance(uri, str) and self._closed.get(uri):
             self._emit(ended_doc, row)
+        elif row.get("session_id") is None and str(uri).startswith(f"file://{CONTENT_FOLDER}/"):
+            return  # no session's bench has it: the upload carries it
         else:
             if isinstance(uri, str):
                 self._close_uri(uri, stream=False)  # late frames of a complete file are ignored

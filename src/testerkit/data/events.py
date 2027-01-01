@@ -1496,6 +1496,12 @@ class PromptOpened(EventBase):
     suggestions: list[str] | None = Field(
         default=None, description="Values that were entered for this prompt before, newest first."
     )
+    image: str | None = Field(
+        default=None,
+        description=(
+            "Address of the picture shown with the question, as `file://_content/<sha256>.<ext>`."
+        ),
+    )
 
 
 class PromptAnswer(BaseModel):

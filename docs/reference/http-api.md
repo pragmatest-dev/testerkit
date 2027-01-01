@@ -434,7 +434,7 @@ Get one open prompt, with its choices and input type.
 |---|---|---|---|---|---|
 | <a id="prompt_id"></a>`prompt_id` | path | string | required |  | Id of the prompt. |
 
-Returns: an object with `id`, `type`, `title`, `message`, `session_id`, `run_id`, `step_name`, `choices`, `input_type`, `agent_answers_allowed`, `suggestions`, `opened_at`.
+Returns: an object with `id`, `type`, `title`, `message`, `session_id`, `run_id`, `step_name`, `choices`, `input_type`, `agent_answers_allowed`, `suggestions`, `opened_at`, `image`.
 
 ### `POST /api/prompts/{prompt_id}/answer`
 
@@ -524,7 +524,7 @@ Serve a FileStore artifact directly by `file://` URI.
 
 | Parameter | In | Type | Default | Allowed | Meaning |
 |---|---|---|---|---|---|
-| <a id="get-apifilescontent-uri"></a>`uri` | query | string | required |  | Address of the file, as `file://<date>/<session id>/<file name>`. |
+| <a id="get-apifilescontent-uri"></a>`uri` | query | string | required |  | Address of the file, as `file://<date>/<session id>/<file name>`, or `file://_content/<file name>` for a file kept once, such as a picture. |
 
 ### `GET /api/sessions`
 

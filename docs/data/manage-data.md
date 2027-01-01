@@ -84,6 +84,8 @@ Without `--dry-run`, the data is deleted. `--store` is required:
 | `events` | old events that were sent to a TesterKit server, which collects the data of several computers |
 | `all` | all of these |
 
+A [prompt's picture](files.md#files-kept-once) is never deleted, whatever its age. A part file that a stopped save of such a picture left is deleted once it is a day old, whatever `--older-than` says. Other part files age out like any other file.
+
 Files and signals go first and runs last. What only the deleted runs linked to is therefore deleted the next time you prune. If a run file can't be read, files and signals are kept. If a run folder can't be read, a link in the runs folder leads nowhere, or `runs` or a date folder is a link to an empty folder, as with a disk that isn't connected, the command stops and deletes nothing.
 
 Runs that this version can't show, the [refused runs](refused-runs.md), are kept. The command counts them for each reason and names the two commands:

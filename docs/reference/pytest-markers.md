@@ -135,6 +135,7 @@ One keyword for each question, with a dictionary:
 | `timeout_seconds` | how long to wait |
 | `unit` | the unit of a `number` |
 | `limit` | judges the answer; not for `confirm` |
+| `image` | a [picture](../tests/prompts.md#pictures) shown with the question: a file in the project |
 
 A string alone is the message of a `confirm` prompt. The [`prompt`](pytest-fixtures.md#prompt) fixture asks the question. A wrong key or a `choice` without `choices` stops pytest with an `INTERNALERROR`, whose last lines name the mistake. See [Prompts](../tests/prompts.md).
 

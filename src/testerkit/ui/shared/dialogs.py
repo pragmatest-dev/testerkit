@@ -5,6 +5,7 @@ import threading
 import time
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import quote
 
 from nicegui import ui
 
@@ -147,6 +148,26 @@ def get_open_prompts(
     return subscription[0].open(session_id=session_id, run_id=run_id) if subscription else []
 
 
+def prompt_picture(uri: str) -> ui.image:
+    """The picture a prompt shows, from the files store."""
+    return picture_shown(f"/files-static/{quote(uri.removeprefix('file://'))}")
+
+
+def picture_shown(source: str) -> ui.image:
+    """A prompt's picture at the address *source*, as every screen shows it; a line of text
+    takes its place when the browser cannot load it."""
+    image = ui.image(source).classes("w-full max-h-[50vh]").props("fit=contain")
+    missing = ui.label("The picture can't be shown.").classes("text-sm text-warn")
+    missing.set_visibility(False)
+
+    def failed() -> None:
+        image.set_visibility(False)
+        missing.set_visibility(True)
+
+    image.on("error", failed)
+    return image
+
+
 def create_prompt_container(session_id: str | None = None) -> Callable[[str], None]:
     """Create a container for operator prompts.
 
@@ -216,12 +237,16 @@ def create_prompt_container(session_id: str | None = None) -> Callable[[str], No
 
             with prompt_container:
                 with ui.dialog(value=True) as modal:
-                    with ui.card().classes("w-96"):
+                    # Wider with a picture, so that what it shows can be read.
+                    with ui.card().classes("w-[35rem] max-w-full" if prompt.image else "w-96"):
                         with ui.card_section():
                             ui.label(prompt.title).classes("text-lg font-semibold")
 
-                        with ui.card_section():
+                        with ui.card_section().classes("w-full"):
                             ui.label(prompt.message).classes("text-muted mb-4 whitespace-pre-wrap")
+
+                            if prompt.image:
+                                prompt_picture(prompt.image).classes("mb-4")
 
                             # The part that depends on the type
                             if prompt.type == "confirm":

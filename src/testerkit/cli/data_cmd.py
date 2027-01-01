@@ -18,6 +18,7 @@ import click
 
 from testerkit.cli._common import _get_data_dir, argument
 from testerkit.cli.root import main
+from testerkit.data._catalog_keys import CONTENT_FOLDER
 from testerkit.data._index_epoch import all_run_files
 from testerkit.data.data_dir import (
     channels_folder,
@@ -328,7 +329,7 @@ def _run_refs(parquet_path: Path) -> _RunRefs:
     sessions = {sid for _cid, sid in channels}
     for key in files:
         parts = key.split("/")  # file://{date}/{session}/{filename}
-        if len(parts) >= 2:
+        if len(parts) >= 3:  # a file kept once is _content/{filename}
             sessions.add(parts[1][:8])
     try:
         own = pq.read_table(parquet_path, columns=["session_id"])
@@ -412,6 +413,8 @@ def _plan_data_copy(
 
     skip_channels = {c for r in skipped for c in r.channels} - {c for r in kept for c in r.channels}
     skip_files = {f for r in skipped for f in r.files} - {f for r in kept for f in r.files}
+    # A file kept once per project may be used by any run, also by a prompt no run file names.
+    skip_files = {f for f in skip_files if not f.startswith(f"{CONTENT_FOLDER}/")}
     skip_sessions = {x for r in skipped for x in r.sessions} - {x for r in kept for x in r.sessions}
 
     def _dated(store: str, pattern: str) -> list[Path]:

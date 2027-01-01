@@ -21,7 +21,7 @@ from filelock import FileLock
 from pydantic import BaseModel
 
 from testerkit.config_errors import warn
-from testerkit.data._catalog_keys import FILE_URI_SCHEME
+from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME
 from testerkit.data._events_prune import prune_events_index
 from testerkit.data._index_epoch import all_run_files, run_files, runs_scan_roots
 from testerkit.data._run_refusals import RefusalReason, unreadable_run
@@ -603,6 +603,32 @@ def _prune_inline_leftovers(files_dir: Path, cutoff: date, *, dry_run: bool) -> 
     return removed
 
 
+# What a save into the content folder that was killed leaves beside its destination
+# (``BlobBackend.stage_path``).
+_PART_FILE = re.compile(r"\.part-[0-9a-f]{8}(\.[^.]+)?$")
+
+
+def _prune_part_files(files_dir: Path, *, dry_run: bool) -> list[Path]:
+    """Remove the part files of the content folder's saves that stopped: those not written
+    to for a day. A save there takes seconds. A part file in a date folder can be a recording
+    that is still going on, and ages out with its folder like any other file."""
+    old = (datetime.now(UTC) - timedelta(days=1)).timestamp()
+    removed: list[Path] = []
+    for part in sorted((files_dir / CONTENT_FOLDER).glob("*.part-*")):
+        # A file with a sidecar is a saved file that only looks like one.
+        if not _PART_FILE.search(part.name) or part.with_name(part.name + _SIDECAR_SUFFIX).exists():
+            continue
+        try:
+            if not part.is_file() or part.stat().st_mtime >= old:
+                continue
+            if not dry_run:
+                part.unlink()
+        except OSError:
+            continue  # gone meanwhile, or a process still has it open
+        removed.append(part)
+    return removed
+
+
 def _prune_files_ref_aware(
     data_dir: Path,
     cutoff: date,
@@ -642,6 +668,7 @@ def _prune_files_ref_aware(
         return removed
     if exts is None:
         removed += _prune_inline_leftovers(files_dir, cutoff, dry_run=dry_run)
+        removed += _prune_part_files(files_dir, dry_run=dry_run)
     referenced = refs.files
     sent: set[str] | None = None
     if _goes_to_server(data_dir, "files"):

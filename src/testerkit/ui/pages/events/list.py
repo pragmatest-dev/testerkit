@@ -28,6 +28,7 @@ from testerkit.ui.shared.components import (
     refresh_button,
     render_no_data_card,
 )
+from testerkit.ui.shared.dialogs import prompt_picture
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import get_session, query_events, query_sessions
 from testerkit.ui.shared.timestamps import (
@@ -349,6 +350,8 @@ def _show_detail_dialog(event: dict[str, Any]) -> None:
     """Pop a dialog with the full event JSON."""
     with ui.dialog() as dialog, ui.card().classes("p-4 w-[min(900px,90vw)]"):
         ui.label(event.get("event_type") or "Event").classes("text-lg font-semibold mb-2")
+        if event.get("event_type") == "prompt.opened" and event.get("image"):
+            prompt_picture(event["image"]).classes("mb-2")
         try:
             content = json.dumps(event, indent=2, default=str)
         except (TypeError, ValueError):

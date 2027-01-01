@@ -18,7 +18,7 @@ The Launch Test screen starts a run from the browser. Open it at `/launch`. The 
 | **Mock Hardware** | The instruments are [mocks](../stations/mocks.md), objects that take the place of drivers and return preset values. |
 | **Operator** | Your name. |
 
-The project's [required inputs](../runs/required-inputs.md) follow as extra fields, each marked **required** or **optional** for the run's [phase](../profiles/phases.md), with the unit of a number. A choice input is a list. A wrong value stays in its field and is named under it, such as `1,5` for a number, and so is a wrong `TESTERKIT_<NAME>` variable that the server has. **Start Test** stays off while a required input has no value or a value is wrong. An empty optional input is left out. An `operator_id` input is the **Operator** field.
+The project's [required inputs](../runs/required-inputs.md) follow as extra fields, each marked **required** or **optional** for the run's [phase](../profiles/phases.md), with the unit of a number. A choice input is a list. A wrong value stays in its field and is named under it, such as `1,5` for a number, and so is a wrong `TESTERKIT_<NAME>` variable that the server has. **Start Test** stays off while a required input has no value or a value is wrong. An empty optional input is left out. An `operator_id` input is the **Operator** field. An input with a [picture](../tests/prompts.md#pictures) shows it under the field.
 
 **Station** starts with the one the run would choose, and the reason, such as "Bench 01 (default_station)".
 

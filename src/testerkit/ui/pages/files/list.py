@@ -11,9 +11,11 @@ from fastapi.responses import Response, StreamingResponse
 from nicegui import app, run, ui
 
 from testerkit.config_errors import ConfigError
+from testerkit.data._catalog_keys import CONTENT_FOLDER
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.event_store import EventStore
 from testerkit.data.index_wait import IndexStatus, indexes_being_built
+from testerkit.data.pictures import content_response, is_content_key
 from testerkit.ui.shared.components import (
     data_table,
     filter_row,
@@ -458,6 +460,12 @@ def _show_empty_state(slot: ui.column, *, has_data: bool, dir_exists: bool) -> N
     )
 
 
+@app.get("/files-static/_content/{filename}")
+def serve_content_file(filename: str, download: int = 0) -> Response:
+    """Serve a file kept once per project, by its ``file://_content/{filename}`` URI."""
+    return _serve(f"file://{CONTENT_FOLDER}/{filename}", filename, download)
+
+
 @app.get("/files-static/{date}/{session_id}/{filename}")
 def serve_file_artifact(date: str, session_id: str, filename: str, download: int = 0) -> Response:
     """Serve an artifact by its ``file://{date}/{session_id}/{filename}`` URI.
@@ -471,18 +479,26 @@ def serve_file_artifact(date: str, session_id: str, filename: str, download: int
     browser uses its own rules — inline for images/JSON/text, download
     for octet-stream).
     """
+    return _serve(f"file://{date}/{session_id}/{filename}", filename, download)
+
+
+def _serve(uri: str, filename: str, download: int) -> Response:
     from fastapi import HTTPException
 
     from testerkit.api._mime import sniff_mime
     from testerkit.data.files import get_filestore
 
-    uri = f"file://{date}/{session_id}/{filename}"
     store = get_filestore()
     size = store.size(uri)
     handle = store.open_input(uri)
     if size is None or handle is None:
         raise HTTPException(status_code=404, detail=uri)
-    media_type = sniff_mime(store.read_range(uri, offset=0, length=64) or b"")
+    key = uri.removeprefix("file://")
+    extra: dict[str, str] = {}
+    if is_content_key(key):
+        media_type, extra = content_response(key)
+    else:
+        media_type = sniff_mime(store.read_range(uri, offset=0, length=64) or b"")
 
     def _body() -> Iterator[bytes]:
         try:
@@ -491,7 +507,7 @@ def serve_file_artifact(date: str, session_id: str, filename: str, download: int
         finally:
             handle.close()
 
-    headers = {"Accept-Ranges": "bytes", "Content-Length": str(size)}
+    headers = {"Accept-Ranges": "bytes", "Content-Length": str(size), **extra}
     if download:
         headers["Content-Disposition"] = f'attachment; filename="{filename}"'
     return StreamingResponse(_body(), media_type=media_type, headers=headers)
