@@ -15,12 +15,11 @@ Claims:
 - a connection serves pins with the same net: src/testerkit/models/test_config.py, FixtureDefinition.connection_for_pin
 - a wrong pin in a fixture: src/testerkit/store.py, check_fixture_fit
 - types: no reader in a run, and none in src/testerkit/ui/pages/designer
-- the designator is saved for a reading named after a characteristic: src/testerkit/parts/context.py, PartContext.get_pin_info (no issue yet)
+- no pin without a loop or `connection=`: src/testerkit/execution/run_scope.py, _auto_traceability
 Runs (a copy of examples/06-station-instruments, instruments simulated):
 - a misspelled pin: validate OK, errored with a loop, passed without one
 - a characteristic with only a net: errored in a loop
 - two pins on one net, one connected: one connection in the loop
 - two supply outputs on pins of one net: validate OK
 - the saved fields: from testerkit show -f json
-- verify("rail_3v3", ...) without a loop: uut_pin TP2
-- verify("rail_3v3", ...) in a project without a fixture: uut_pin TP2 in the report
+- verify("rail_3v3", ...) without a loop: no uut_pin (tests/test_execution/test_connections_resolution.py, test_a_characteristic_name_gives_no_pin)

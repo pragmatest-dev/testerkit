@@ -84,27 +84,6 @@ class TestPartContext:
         with pytest.raises(KeyError):
             spec.get_limit("nonexistent_characteristic_xyz")
 
-    def test_get_pin_info_returns_traceability(self):
-        """Pin info should include traceability fields."""
-        spec = PartContext.from_file(SPEC_PATH)
-
-        # Find a characteristic with pin reference
-        char_id = None
-        for cid, char in spec.part.characteristics.items():
-            pins = spec._get_char_pins(char)
-            if pins:
-                char_id = cid
-                break
-
-        assert char_id is not None, "Spec should have at least one characteristic with pins"
-
-        pin_info = spec.get_pin_info(char_id)
-
-        # Should have traceability fields
-        assert "pin" in pin_info or "pins" in pin_info
-        assert "uut_pin" in pin_info
-        assert "net" in pin_info
-
     def test_characteristics_reference_defined_pins(self):
         """All pin references in characteristics should exist in part.pins."""
         spec = PartContext.from_file(SPEC_PATH)
@@ -155,24 +134,14 @@ class TestHarnessSpecIntegration:
                     if expected_limit.high:
                         assert m.limit_high == expected_limit.high
 
-    def test_harness_populates_uut_pin(self):
-        """Harness populates uut_pin from spec for traceability."""
+    def test_harness_gives_no_pin_by_name(self):
+        """A reading with a characteristic's name is saved without a pin (Y295)."""
         spec = PartContext.from_file(SPEC_PATH)
 
-        # Find characteristic with pin info
-        char_id = None
-        for cid, char in spec.part.characteristics.items():
-            pin_info = spec.get_pin_info(cid)
-            if pin_info.get("uut_pin"):
-                char_id = cid
-                break
-
+        char_id, conditions = _find_testable_characteristic(spec)
         if char_id is None:
-            pytest.fail("No characteristic with uut_pin found")
+            pytest.fail("No testable characteristic found")
 
-        expected_pin_info = spec.get_pin_info(char_id)
-        # The characteristic's bands apply at its own conditions; a vector that supplies them.
-        conditions = dict(spec.part.characteristics[char_id].bands[0].when)
         harness = TestHarness(
             step_name="test_pin", part_context=spec, config={"vectors": [conditions]}
         )
@@ -181,7 +150,7 @@ class TestHarnessSpecIntegration:
             for vector in harness.vectors:
                 with harness.run_vector(vector):
                     m = harness.measure(char_id, 1.0)
-                    assert m.uut_pin == expected_pin_info["uut_pin"]
+                    assert (m.characteristic, m.uut_pin) == (char_id, None)
 
     def test_measurement_pass_when_in_spec(self):
         """Measurement inside limits results in PASS outcome."""

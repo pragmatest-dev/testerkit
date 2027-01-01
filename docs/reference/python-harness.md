@@ -147,7 +147,7 @@ Saves a reading for the current vector and judges it. Returns the measurement. A
 |---|---|
 | `unit` | the unit; left out, the limit's |
 | `limit` | a [`Limit`](python-types.md#limit); left out, the one in `limits` for this name, then the part's |
-| `uut_pin`, `instrument_channel`, `fixture_connection` | where it was measured; left out, from the part |
+| `uut_pin`, `instrument_channel`, `fixture_connection` | where it was measured; left out, empty |
 
 It differs from `measure` in a pytest test, which judges nothing.
 

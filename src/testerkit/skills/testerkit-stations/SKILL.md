@@ -184,7 +184,8 @@ part (`for connection in connections.for_characteristic("rail_3v3"):`, or a sequ
 step that lists `characteristics:` and a plain loop; a limit adds no pins, and
 such a loop gets only connections whose `function:` fits the characteristic, also
 from listed `connections:`; any connection is still taken by name). `connection=` in `verify` / `measure` saves the pin, instrument and
-channel with the reading; a loop does that by itself. Use `dmm` directly for setup,
+channel with the reading; a loop does that by itself. Without either a reading has no
+pin, also when its name is a characteristic of the part. Use `dmm` directly for setup,
 power and calls that read many channels at once.
 
 Wire a supply directly to its pin, not through a `route:`, when it must stay on over

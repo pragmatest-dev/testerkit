@@ -168,6 +168,12 @@ These are now refused, when the file loads or when the line runs. `validate` nam
 | a number as the answer of a text or choice prompt | the answer in quotes |
 | a tolerance without a `nominal` or a `characteristic`, also without a part | add one of the two |
 
+## Pins of readings
+
+In 0.7, a reading with the name of a characteristic got a pin from its name: the `designator` of the characteristic's pin, such as `TP2`, with the fixture connection, instrument and channel at that pin. From 0.8.0, a reading gets these only in a loop over connections or with [`connection=`](../fixtures/use-connections.md). Without either, they are empty. The characteristic and the limit are as before.
+
+The pin is part of what makes readings [one history](../analysis/comparable-results.md), so such a reading starts a new one once: the 0.7 readings have the designator, the 0.8.0 readings have no pin, and Ppk and the charts count them apart. This happens to a reading that 0.7 saved outside a loop, named as a characteristic with a pin, and to each such reading of the [test harness](../reference/python-harness.md). With `connection=` it is saved under the pin's name in the part file, such as `TP_VOUT`, so it joins the old history only where the name and the designator are the same. A loop saved the name already.
+
 ## Sequence steps with unittest
 
 From 0.8.0, a step that names a method of a `unittest.TestCase` runs it [as pytest does](../sequences/steps.md#test-target). Before, `setUp` and `setUpClass` didn't run, and the method got pytest fixtures as arguments. Now:
