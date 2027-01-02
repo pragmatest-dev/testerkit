@@ -316,6 +316,10 @@ An old option or parameter is an error that gives the new one.
 
 The **Live Run** page of `testerkit serve` is gone: a run's page, under **Results**, shows it while it goes on, and an old `/live/<id>` address leads there. A page of your own that used `create_channel_values_panel` or `create_event_timeline` from `testerkit.ui.components` has to draw its own.
 
+### Channel files and links
+
+A [channel file](../reference/channels-schema.md#file-name) is now named `{name}_{session}-{writer}_{n}.arrow`, with `n` from 0; 0.7 named it `{name}_{session}.arrow`, then `_001`. A program that picks files by name has to change. A `channel://` link ends with `writer_key`. Files and links saved by 0.7 are still read.
+
 ### Same file, different behaviour
 
 **`validate` doesn't report these.** Check each one that applies to you.

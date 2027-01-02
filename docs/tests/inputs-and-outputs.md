@@ -149,7 +149,7 @@ def test_overshoot(observe, verify, psu, scope) -> None:
 `waveform.Y` is the list of samples. `show` prints the reference, which starts with `channel://`:
 
 ```text
-      observed scope_step=channel://scope_step?session=766726db-e51b-479b-9fe8-ff304716b5e1&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=
+      observed scope_step=channel://scope_step?session=766726db-e51b-479b-9fe8-ff304716b5e1&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=&writer_key=9c1b7e22
 
 Measurements:
   overshoot: 0.0373269851 V [passed]  limit 0 to 0.5
