@@ -92,22 +92,22 @@ def _step_key(node: Node, event: Any) -> tuple[Node, int, int | None]:
     the ENCLOSING class-level iteration this step ran under — NULL at top
     level, 0..N for methods nested under a swept class.
     """
-    return (node, getattr(event, "retry", 0) or 0, getattr(event, "vector_outer_index", None))
+    return (node, event.step_retry or 0, event.vector_outer_index)
 
 
 def _vector_key(node: Node, event: Any) -> tuple[Node, int | None, int, int]:
     """Stable accumulator key for a VectorStarted / VectorEnded event.
 
-    Keyed on ``(node, vector_outer_index, vector_index, retry)`` — the
+    Keyed on ``(node, vector_outer_index, vector_index, vector_retry)`` — the
     outer index distinguishes class-level sweep iterations; the inner index
-    distinguishes in-body loop iterations; retry counts re-executions of
+    distinguishes in-body loop iterations; vector_retry counts re-executions of
     the same (outer, inner) point.
     """
     return (
         node,
         getattr(event, "vector_outer_index", None),
         event.vector_index,
-        getattr(event, "retry", 0) or 0,
+        event.vector_retry or 0,
     )
 
 
@@ -157,7 +157,7 @@ def _measurement_event_struct(event: Any) -> dict[str, Any]:
 _INSTRUMENT_EVENT_TEXT_FIELDS: tuple[str, ...] = tuple(
     f
     for f in INSTRUMENT_STRUCT_FIELDS
-    if f in InstrumentConnected.model_fields and f not in {"role", "mocked", "connected"}
+    if f in InstrumentConnected.model_fields and f not in {"instrument_role", "mocked", "connected"}
 )
 
 
@@ -180,14 +180,16 @@ def fold_instrument_events(events: Iterable[InstrumentConnected]) -> list[dict[s
     by_role: dict[str, dict[str, Any]] = {}
     used_as_mock: set[str] = set()
     for inst in events:
-        entry = by_role.setdefault(inst.role, _empty_instrument_entry(inst.role))
+        entry = by_role.setdefault(
+            inst.instrument_role, _empty_instrument_entry(inst.instrument_role)
+        )
         for field in _INSTRUMENT_EVENT_TEXT_FIELDS:
             value = getattr(inst, field)
             if value is not None and value != "":
                 entry[field] = value
         if inst.mocked and inst.connected:
-            used_as_mock.add(inst.role)
-        entry["mocked"] = inst.mocked or inst.role in used_as_mock
+            used_as_mock.add(inst.instrument_role)
+        entry["mocked"] = inst.mocked or inst.instrument_role in used_as_mock
         entry["connected"] = inst.connected
     return list(by_role.values())
 
@@ -372,9 +374,9 @@ class EventAccumulator:
                 slot = (event.step_index, event.step_retry or 0)
                 open_key = self._open_steps.get(slot)
                 if open_key is not None:
-                    self._reserved_by_step.setdefault(open_key, set()).add(event.role)
+                    self._reserved_by_step.setdefault(open_key, set()).add(event.instrument_role)
                 else:
-                    self._pending_reservations.setdefault(slot, set()).add(event.role)
+                    self._pending_reservations.setdefault(slot, set()).add(event.instrument_role)
         elif isinstance(event, StepsDiscovered):
             self._collected_items = event.items
             markers: dict[tuple[str, str], str | None] = {}
@@ -648,7 +650,7 @@ class EventAccumulator:
             ev_voi = getattr(event, "vector_outer_index", None)
             if (node, ev_voi, event.vector_index) in looped:
                 entry = vectors_by_key.get(
-                    (node, ev_voi, event.vector_index, event.retry or 0)
+                    (node, ev_voi, event.vector_index, event.vector_retry or 0)
                 ) or vectors_by_key.get((node, ev_voi, event.vector_index, 0))
                 in_io = (entry.get("inputs") if entry else None) or {}
                 out_io = (entry.get("outputs") if entry else None) or {}
@@ -782,8 +784,8 @@ class EventAccumulator:
         structs_by_role: dict[str, dict[str, Any]] = {}
         for ev in self._reservations:
             structs_by_role.setdefault(
-                ev.role,
-                {**_empty_instrument_entry(ev.role), "resource_name": ev.resource_name},
+                ev.instrument_role,
+                {**_empty_instrument_entry(ev.instrument_role), "resource_name": ev.resource_name},
             )
         for rec in self._build_instrument_records():
             structs_by_role[rec["role"]] = rec
@@ -919,7 +921,7 @@ class EventAccumulator:
             struct = _measurement_event_struct(e)
             if (node, getattr(e, "vector_outer_index", None), e.vector_index) in looped:
                 by_vector.setdefault(
-                    (node, getattr(e, "vector_outer_index", None), e.vector_index, e.retry or 0), []
+                    (node, e.vector_outer_index, e.vector_index, e.vector_retry or 0), []
                 ).append(struct)
         return by_vector
 
@@ -946,7 +948,7 @@ class EventAccumulator:
         # vector_outer_index, vector_index) across the whole run — a step rerun
         # AND an in-body retry both re-execute the point and both count (cause is
         # irrelevant). It is sourced at emit (RunScope.next_vector_occurrence
-        # stamps it onto VectorStarted.retry) and rides the event as ``key[3]``
+        # stamps it onto VectorStarted.vector_retry) and rides the event as ``key[3]``
         # here, so a step rerun's vectors are DISTINCT keys (not fused) and the
         # inflight overlay and materialized parquet — both reading this one
         # builder — agree.
@@ -1068,7 +1070,7 @@ class EventAccumulator:
             step_outcome=self._step_outcome_of(end),
             vector_index=vec,
             vector_outer_index=getattr(event, "vector_outer_index", None),
-            vector_retry=event.retry,
+            vector_retry=event.vector_retry,
             step_retry=getattr(event, "step_retry", 0) or 0,
             measurement_name=event.measurement_name,
             measured_at=event.measured_at,
@@ -1249,7 +1251,7 @@ class EventAccumulator:
             return (
                 self.node_of(ev) == node
                 and ev.vector_index == vector_index
-                and (retry is None or (ev.retry or 0) == retry)
+                and (retry is None or (ev.vector_retry or 0) == retry)
                 and ev.occurred_at >= start.occurred_at
             )
 

@@ -339,4 +339,4 @@ def test_prune_names_the_next_step(data: Path) -> None:
 
     assert shown.exit_code == 0, shown.output
     assert "testerkit runs --refused" in shown.output
-    assert "testerkit runs add-again" in shown.output
+    assert "testerkit runs recover" in shown.output

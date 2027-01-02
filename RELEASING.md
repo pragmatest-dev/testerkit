@@ -49,6 +49,8 @@ check each against the new shape:
 ## 4. Version & changelog
 
 - [ ] Bump `version` in `pyproject.toml`; refresh `uv.lock`
+- [ ] The same number in `editors/vscode/package.json`. When the extension uses something new
+      in this release, also `NEEDS` in `editors/vscode/setup.js`; the extension's tests name the texts to change with it
 - [ ] CHANGELOG: `[Unreleased] → [X.Y.Z] - <date>`, add the compare
       link refs at the bottom, leave a fresh empty `[Unreleased]`
 - [ ] Breaking changes called out. Pre-1.0 there are no back-compat
@@ -64,3 +66,30 @@ check each against the new shape:
 - [ ] GitHub release notes from the CHANGELOG section
 - [ ] Open issues labelled `unreleased` are now in a release: take the label off
       (`gh issue list --label unreleased --state open --json number -q '.[].number' | xargs -I{} gh issue edit {} --remove-label unreleased`)
+
+## 6. The VS Code extension
+
+The extension and TesterKit have the same version number, as with LVKit. A change to the extension
+alone is also a release of both. PyPI comes first: the extension installs TesterKit from there.
+
+- [ ] `testerkit X.Y.Z` is on PyPI (section 5)
+- [ ] The README's pictures load from `main` on GitHub
+- [ ] Run **Publish VS Code extension** by hand on `main`, install the `.vsix` from its artifacts, and try
+      **Create Project**, **Run** and **Debug**. A run started by hand publishes nothing
+- [ ] Tag `ext-vX.Y.Z` on the same commit as `vX.Y.Z`. The workflow publishes to the VS Code Marketplace and to
+      Open VSX, each on its own: when one fails, rerun its job
+- [ ] `pragmatest.testerkit` shows the version on both pages
+- [ ] After the first release: `docs/integrations/vs-code.md` says to install the extension from the editor's
+      Extensions view, not to build it
+
+A published version can't be replaced. Fix it with the next number. Never move an `ext-v` tag once a store has
+its version: the workflow skips a version that is there, so the two stores would hold different builds.
+
+Once, before the first release. Each needs the account's owner:
+
+- **VS Code Marketplace**: on [the publisher's page](https://marketplace.visualstudio.com/manage), open
+  `pragmatest`, then **Trusted Publishing**, **Create**: owner `pragmatest-dev`, repository `testerkit`, workflow
+  `publish-extension.yml`, environment empty. No token is stored
+- **Open VSX**: make a token for TesterKit alone under **Settings**, **Access Tokens** on
+  [open-vsx.org](https://open-vsx.org), and save it with
+  `gh secret set OVSX_TOKEN --repo pragmatest-dev/testerkit`, which asks for the value

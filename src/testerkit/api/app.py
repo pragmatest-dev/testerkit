@@ -45,6 +45,7 @@ from testerkit.api.models import (
     SaveRequest,
 )
 from testerkit.api.params import (
+    ROLE_IS_INSTRUMENT_ROLE,
     SITE_IS_SITE_INDEX,
     BaseUrl,
     ChannelId,
@@ -54,6 +55,7 @@ from testerkit.api.params import (
     ChannelRole,
     ChannelSession,
     ChannelSiteIndex,
+    ChannelWriter,
     DaySince,
     DayUntil,
     EventRole,
@@ -67,6 +69,7 @@ from testerkit.api.params import (
     FileSession,
     FileUri,
     FileUriFilter,
+    GitRemoteFilter,
     HistoryMeasurement,
     HostnameFilter,
     IdentityDefinition,
@@ -91,6 +94,7 @@ from testerkit.api.params import (
     PartFilter,
     PhaseFilter,
     ProfileFilter,
+    ProjectNameFilter,
     ReadingsOfUnit,
     RunId,
     RunsCursor,
@@ -198,10 +202,10 @@ from testerkit.data.read_models import (
 )
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import (
+    RecoverResult,
     RefusedRunsReport,
-    TryAddingAgainResult,
+    recover_refused_runs,
     refused_runs_report,
-    try_adding_refused_runs_again,
 )
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
@@ -540,6 +544,8 @@ def reject_unknown_query_parameters(request: Request) -> None:
     unknown = sorted(set(request.query_params) - known)
     if "site" in unknown and "site_index" in known:
         raise HTTPException(status_code=400, detail=SITE_IS_SITE_INDEX)
+    if "role" in unknown and route.path == f"{API_PREFIX}/events":
+        raise HTTPException(status_code=400, detail=ROLE_IS_INSTRUMENT_ROLE)
     if unknown:
         raise HTTPException(
             status_code=400,
@@ -639,13 +645,15 @@ def create_api_router() -> APIRouter:
         sequence_id: SequenceFilter = None,
         instrument_role: InstrumentRoleFilter = None,
         instrument_serial_number: InstrumentSerialFilter = None,
+        project_name: ProjectNameFilter = None,
+        git_remote: GitRemoteFilter = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
         cursor: RunsCursor = None,
     ):
-        """List test runs, newest first. Each filter but the two of the instruments, ``since``
-        and ``until`` is a run column, matched exactly; in ``uut_serial_number`` and the
-        instrument filters ``*`` stands for any characters.
+        """List test runs, newest first. Each filter but the two of the instruments, the two of
+        the project, ``since`` and ``until`` is a run column, matched exactly; in
+        ``uut_serial_number`` and the instrument filters ``*`` stands for any characters.
 
         A blank filter counts as not given."""
         from testerkit.mcp.tools import runs_query
@@ -665,6 +673,8 @@ def create_api_router() -> APIRouter:
             sequence_id=sequence_id,
             instrument_role=instrument_role,
             instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
+            git_remote=git_remote,
             since=since,
             until=until,
         )
@@ -675,16 +685,16 @@ def create_api_router() -> APIRouter:
         return refused_runs_report(data_dir=data_dir)
 
     @router.post(
-        "/runs/refused/try-adding-again",
-        response_model=TryAddingAgainResult,
+        "/runs/refused/recover",
+        response_model=RecoverResult,
     )
-    def try_adding_refused_runs_again_route():
+    def recover_refused_runs_route():
         """Try every refused run once and report what happened to each.
 
         Re-reads refused run files and never deletes one; a run that was not saved is
         written again from its events.
         """
-        return try_adding_refused_runs_again(data_dir=data_dir)
+        return recover_refused_runs(data_dir=data_dir)
 
     @router.get("/runs/{run_id}", response_model=RunView)
     def get_run(
@@ -995,7 +1005,7 @@ def create_api_router() -> APIRouter:
     def list_events(
         session_id: EventSession = None,
         event_type: EventType = None,
-        role: EventRole = None,
+        instrument_role: EventRole = None,
         since: EventSince = None,
         limit: Limit = 100,
         cursor: EventsCursor = None,
@@ -1007,7 +1017,7 @@ def create_api_router() -> APIRouter:
         return events_query(
             session_id,
             event_type,
-            role,
+            instrument_role,
             since,
             limit,
             cursor=cursor,
@@ -1100,6 +1110,7 @@ def create_api_router() -> APIRouter:
         uut_pin: ChannelPin = None,
         site_index: ChannelSiteIndex = None,
         kind: ChannelKind = None,
+        writer_key: ChannelWriter = None,
     ):
         """Query channel data.
 
@@ -1108,6 +1119,7 @@ def create_api_router() -> APIRouter:
         (the producing site of a multi-site launch) narrow it (``uut_pin=`` empty selects
         the stream with no pin, ``site_index=`` empty the streams outside a multi-site launch).
         ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``list`` or ``dict``.
+        ``writer_key`` reads one writer (one producing process).
         """
         from testerkit.mcp.tools import channels_query
 
@@ -1124,6 +1136,7 @@ def create_api_router() -> APIRouter:
                 uut_pin=uut_pin,
                 site_index=site_index,
                 kind=kind,
+                writer_key=writer_key,
                 data_dir=data_dir,
             )
         )
@@ -1166,7 +1179,7 @@ def create_api_router() -> APIRouter:
             raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
         reqs = get_required_capabilities(part)
         return {
-            "part_id": part_id,
+            "part_definition": part_id,
             "requirements": [
                 RequirementSummary(
                     function=r.function.value,
@@ -1283,7 +1296,7 @@ def create_api_router() -> APIRouter:
 
         capabilities = service_get_capabilities(config)
         return {
-            "station_id": station_id,
+            "station_definition": station_id,
             "capabilities": [
                 CapabilitySummary(
                     function=cap.function.value,

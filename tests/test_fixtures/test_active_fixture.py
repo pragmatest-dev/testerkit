@@ -220,7 +220,7 @@ def test_the_fixtures_reported_model_is_checked_and_recorded(monkeypatch) -> Non
     pool.connect("jig", record)
 
     assert record.info.model == "JIG-1"
-    assert record.info.serial == "C-1"
+    assert record.info.serial_number == "C-1"
 
 
 def test_a_wrong_fixture_model_stops_the_run(monkeypatch) -> None:

@@ -61,7 +61,15 @@ def test_json(tmp_path: Path) -> None:
     data = json.loads(_export(JsonSubscriber, tmp_path, "json").read_text())
     rail, only = (step["vectors"] for step in data["steps"])
     assert [v["observations"] for v in rail] == [{"temp": 21}]
-    assert only == [{"index": 0, "measurements": [], "observations": {"fw": "a"}, "retry": 0}]
+    assert only == [
+        {
+            "index": 0,
+            "measurements": [],
+            "observations": {"fw": "a"},
+            "step_retry": 0,
+            "vector_retry": 0,
+        }
+    ]
 
 
 def test_hdf5(tmp_path: Path) -> None:

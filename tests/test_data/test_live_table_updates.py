@@ -61,7 +61,11 @@ def _events() -> list[Any]:
     items = [out[at].items[0] | points, *out[at].items[1:], *planned]
     out[at] = out[at].model_copy(update={"items": items})
     reserved = InstrumentReserved(
-        session_id=SESSION_ID, run_id=RUN_ID, role="dmm", resource_name="r", waited_seconds=0.0
+        session_id=SESSION_ID,
+        run_id=RUN_ID,
+        instrument_role="dmm",
+        resource_name="r",
+        waited_seconds=0.0,
     )
     calls = [
         reserved,

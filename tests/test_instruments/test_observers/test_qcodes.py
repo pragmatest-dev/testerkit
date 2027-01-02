@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from testerkit.data.events import ChannelStarted, InstrumentConfigured
+from testerkit.data.events import ChannelStarted
 from testerkit.instruments.observers.qcodes import QCodesObserver
 
 from .conftest import make_observer
@@ -50,13 +50,6 @@ class TestQCodesGetattr:
 
 
 class TestQCodesCall:
-    def test_snapshot_emits_configure(self):
-        obs, log = make_observer(QCodesObserver, role="qc")
-        obs.on_call("snapshot", (), {"update": True}, {"params": {}})
-        assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentConfigured)
-        assert log.events[0].method == "snapshot"
-
     def test_prefix_fallback(self):
         obs, log = make_observer(QCodesObserver, role="qc")
         obs.on_call("measure_voltage", (), {}, 3.3)

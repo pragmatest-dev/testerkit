@@ -97,7 +97,9 @@ another part is refused (a part built on a listed one with `base:` passes), and 
 Depth: `testerkit docs show sequences/write-a-sequence`.
 
 **Flow in a sequence** (all YAML, no test code): a step is `test:`, `action:` (code that
-does something and is not meant to judge; same keys as `test:` except `limits:`),
+does something and is not meant to judge; same keys as `test:` except `limits:`; a check such
+as "all outputs are off" is a `test:` step of its own, because an `assert` or `verify` in an
+action gives a warning on every run),
 `prompt:` (asks the operator) or `sequence: <id>` (runs another sequence file as a group).
 `setup:` runs before `main:` and `cleanup:` after it (`steps:` means the same as `main:`; write
 `steps:` when it is the only list), and a step name is unique across the

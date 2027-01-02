@@ -221,11 +221,12 @@ def test_dedup_against_history_drops_covered_rows() -> None:
         {
             "session_id": ["s1", "s1", "s1", "s2"],
             "wiring": ["", "", "", ""],
+            "writer_key": ["w", "w", "w", "w"],
             "sample_offset": [3, 4, 5, 0],
         }
     )
     # s1 history reached sample_offset 4; s2 has no history.
-    survivors = _dedup_against_history(batch, {("s1", ""): 4})
+    survivors = _dedup_against_history(batch, {("s1", "", "w"): 4})
     assert survivors is not None
     pairs = list(
         zip(
@@ -247,12 +248,15 @@ def test_dedup_against_history_keys_the_seam_by_stream() -> None:
         {
             "session_id": ["s1", "s1", "s1", "s1"],
             "wiring": ["aaaa", "bbbb", "aaaa", "bbbb"],
+            "writer_key": ["w", "w", "w", "w"],
             "sample_offset": [0, 0, 1, 1],
         }
     )
-    survivors = _dedup_against_history(batch, {("s1", "aaaa"): 1})
+    survivors = _dedup_against_history(batch, {("s1", "aaaa", "w"): 1})
     assert survivors is not None
     assert survivors.column("wiring").to_pylist() == ["bbbb", "bbbb"]
+    # Nor does it drop anything of another writer of the same stream.
+    assert _dedup_against_history(batch, {("s1", "aaaa", "other"): 1}) is batch
 
 
 def test_window_old_keyword_names_the_new_one() -> None:

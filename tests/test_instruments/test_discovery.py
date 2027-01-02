@@ -2,10 +2,12 @@
 
 from testerkit.instruments.discovery import (
     InstrumentDiscovery,
+    discover_and_identify,
     get_protocol,
     list_protocols,
     parse_idn,
 )
+from testerkit.instruments.discovery._base import SearchProblem, _identify
 from testerkit.models.instrument import InstrumentInfo
 
 
@@ -17,7 +19,7 @@ class TestParseIdn:
         info = parse_idn("Keithley,2400,ABC123,A02")
         assert info.manufacturer == "Keithley"
         assert info.model == "2400"
-        assert info.serial == "ABC123"
+        assert info.serial_number == "ABC123"
         assert info.firmware == "A02"
 
     def test_idn_with_spaces(self):
@@ -25,7 +27,7 @@ class TestParseIdn:
         info = parse_idn("Keithley , Model 2400 , ABC123 , A02")
         assert info.manufacturer == "Keithley"
         assert info.model == "Model 2400"
-        assert info.serial == "ABC123"
+        assert info.serial_number == "ABC123"
         assert info.firmware == "A02"
 
     def test_partial_idn(self):
@@ -33,7 +35,7 @@ class TestParseIdn:
         info = parse_idn("Keithley,2400")
         assert info.manufacturer == "Keithley"
         assert info.model == "2400"
-        assert info.serial is None
+        assert info.serial_number is None
         assert info.firmware is None
 
     def test_empty_idn(self):
@@ -46,7 +48,7 @@ class TestParseIdn:
         info = parse_idn("Keithley,,ABC123,")
         assert info.manufacturer == "Keithley"
         assert info.model is None  # Empty string becomes None
-        assert info.serial == "ABC123"
+        assert info.serial_number == "ABC123"
         assert info.firmware is None
 
     def test_idn_extra_fields(self):
@@ -54,7 +56,7 @@ class TestParseIdn:
         info = parse_idn("Keithley,2400,ABC123,A02,Extra,Fields")
         assert info.manufacturer == "Keithley"
         assert info.model == "2400"
-        assert info.serial == "ABC123"
+        assert info.serial_number == "ABC123"
         assert info.firmware == "A02"
 
     def test_keysight_idn(self):
@@ -62,7 +64,7 @@ class TestParseIdn:
         info = parse_idn("Agilent Technologies,34401A,MY12345678,02.03-01.01-02.02")
         assert info.manufacturer == "Agilent Technologies"
         assert info.model == "34401A"
-        assert info.serial == "MY12345678"
+        assert info.serial_number == "MY12345678"
         assert info.firmware == "02.03-01.01-02.02"
 
     def test_rohde_schwarz_idn(self):
@@ -123,6 +125,52 @@ class TestProtocolRegistry:
         assert info.manufacturer == "Custom"
         assert info.model == "CUSTOM::1"
 
+    def test_a_plugin_with_the_old_serial_says_the_new_name(self):
+        """Its resource is listed without an identity, and the problem names the field (#466)."""
+
+        class OldDiscovery(InstrumentDiscovery):
+            name = "old_serial_test"
+
+            def discover(self) -> list[str]:
+                return ["OLD::1"]
+
+            def get_info(self, resource_name: str) -> InstrumentInfo | None:
+                return InstrumentInfo.model_validate({"serial": "1"})
+
+        problems: dict[str, SearchProblem] = {}
+        found = discover_and_identify(["old_serial_test"], problems=problems)
+        assert found == {"old_serial_test": [("OLD::1", None)]}
+        assert "'serial_number'" in problems["old_serial_test"].message
+
+    def test_a_plugin_that_uses_the_old_serial_loses_no_instrument(self):
+        """Reading or setting ``info.serial`` leaves it unidentified, and says why (#466)."""
+
+        class OldReader(InstrumentDiscovery):
+            name = "old_serial_reader"
+
+            def discover(self) -> list[str]:
+                return ["OLD::1", "OLD::2", "OLD::3"]
+
+            def get_info(self, resource_name: str) -> InstrumentInfo | None:
+                info = InstrumentInfo(manufacturer="Acme", model=resource_name)
+                if resource_name == "OLD::1" and info.serial:  # type: ignore[attr-defined]
+                    return None
+                if resource_name == "OLD::2":
+                    info.serial = "1"  # type: ignore[attr-defined]
+                return info
+
+        for resource in ("OLD::1", "OLD::2"):
+            problems: dict[str, SearchProblem] = {}
+            assert _identify(OldReader(), resource, problems) is None
+            assert "serial" in problems["old_serial_reader"].message
+        problems = {}
+        found = discover_and_identify(["old_serial_reader"], problems=problems)
+        assert [(r, bool(info)) for r, info in found["old_serial_reader"]] == [
+            ("OLD::1", False),
+            ("OLD::2", False),
+            ("OLD::3", True),
+        ]
+
 
 class TestVisaDiscovery:
     """Tests for VISA discovery functions.
@@ -168,8 +216,6 @@ class TestUnifiedDiscovery:
 
     def test_discover_and_identify(self):
         """discover_and_identify returns tuples of (resource, info)."""
-        from testerkit.instruments.discovery import discover_and_identify
-
         result = discover_and_identify(["visa"])
         assert isinstance(result, dict)
         assert "visa" in result

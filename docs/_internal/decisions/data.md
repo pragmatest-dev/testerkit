@@ -179,7 +179,8 @@ commands, Python, the HTTP API and the MCP tools wait until it is complete. Comm
 total and the seconds; a Python call gives one warning. The wait ends with an error that has both counts:
 in commands and Python after 60 seconds without progress or when the index service stops, in the HTTP API
 (status 503 with `Retry-After`) and the MCP tools after 10 seconds. What a call returns doesn't change. Screens don't wait:
-they show what has been read and say that it is incomplete. The limit is on the time without progress, not on
+they show what has been read and say that it is incomplete. A restart is no exception: until this start's scan has ended, an answer
+waits or is refused, never a part. The limit is on the time without progress, not on
 the whole time, so that a large store can finish. *Why:* a part looks like a complete answer, and a wait
 without a sign of life looks like a hang.
 
@@ -314,6 +315,10 @@ page is easy to change. "Waiting" stays the word for an operator's answer or an 
 
 **Y401 – The names `step_retry` and `vector_retry` stay, counted from 0 (2026-12-30).** 0 is the first try and 1
 the first retry. Decided earlier in conversation and confirmed by the owner on 2026-12-30 (#237, closed).
+*2027-01-02 (#466):* events and exports have them too, in place of a `retry` that meant one or the other. The same change
+gave saved and sent names that had missed a rule their decided form (Y80, Y208, Y325, Y353, Y358, Y424): `serial_number`,
+`fixture_connection`, `instrument_role`, `*_definition` in answers, `last_updated_at`, `testerkit_version`. Events are format
+0.5; 0.2 to 0.4 are read through the adapter.
 
 **Y407 – A run saves the address of its `run_config.yaml` as the run field `run_config_uri` (2026-12-31).** Like
 every run field it is on every row of the run file, e.g. `file://2026-12-30/3f2a1b0c-…/run_config.yaml`, so a
@@ -370,13 +375,36 @@ part of the input set, not of the plan. A condition is one input value. *Why:* a
 `newer_format`, `damaged_file` (was `unreadable`), `not_saved` and `other` (was `not_stored`). The cause
 stays in `error`, as text for people, and its wording can change. The list on the Results page is headed
 "N runs are missing from this list"; its Reason column shows the cause itself for `other` and "Could not be
-saved: <cause>" for `not_saved`; the button says "Try again"; a full disk is named in plain words. The word
+saved: <cause>" for `not_saved`; the button says "Recover" (below); a full disk is named in plain words. The word
 "added" goes away on the page, in the commands and in the docs. A run listed because its real end could not
 be written is not missing: its reason says "Its real end could not be saved". Entries saved in the index under
 the old codes are renamed, or the index is rebuilt once. More exact codes or texts on what to do can come
-later. *Not built yet: "added" is still in the command and the HTTP API (#239).*
+later.
+*2027-01-02:* the command is `testerkit runs recover` (was `add-again`), the button **Recover** (was "Try again"), the
+HTTP address `POST /runs/refused/recover` with `recovered` and `still_missing`. *Why:* the owner asked of "try again":
+"What is being tried again?" The name says what you get, and `retry` already means running a step again. The owner on
+`recover`: "Is better than we started".
 
 **Y434 – A run's `project_name` is the name written in `testerkit.yaml`, and empty without one
 (2026-12-31);** lists show a dash. `testerkit init` still writes a name. Runs saved earlier keep their name.
 *Why:* a guessed name could differ between two copies of one project, and its runs were split under two names
 without a message.
+
+**Y450 – A channel stream is one growing file for each writer and UTC day (2027-01-01).** It ends when the
+stream closes and before the first write after the date changes (no midnight timer); floats after integers, a
+new record field, a failed write or a taken name take the next `n`. A new file has the `testerkit.process`
+header entry of event files (Y361) and ends with the end marker; channels and events share that code. Stored
+and sent names: the index ledger has `byte_offset` and `finished`; the forward cursor stays version 2 and gains
+`positions`, the byte up to which the next file was sent; a POST's range name holds the first and last
+`sample_offset` sent. A file without the header (TesterKit 0.7) is read when all of it reads. The forwarder
+sends a slow stream by the age of its oldest unsent sample. `data prune` keeps a file its writer may still add
+to; one of a writer that is gone ages out. A file the system cannot read is retried, not taken
+as finished, for events too, until its writer has a later file.
+How Y361 applies to channels: only the end marker or a later file of the writer ends a channel file for good.
+When the writer's process looks gone, what is there is read, but the file is not marked finished: the index
+reads it again once it is larger than `byte_offset`, and the forwarder stays at its end. `data prune` still goes
+by the process, as for events, and takes a file sent to its end as sent. *Why:* the process test can be wrong (a
+clock set forward, a forwarder in a container), and what the writer added later would never be read. Each flush
+is one batch, a query holds the writer's lock only to note what there is to read, and `data promote` leaves a
+file that may still be written where it is, channels and events alike. The events' 10,000-row cap stays (F3).
+*Why:* a file at every write made a cold index build of one station day take hours. *Decides #199 (F1, F2).*

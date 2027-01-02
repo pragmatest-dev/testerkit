@@ -75,7 +75,7 @@ def _new_acc():
 def _step_start(acc, sid, rid, sr):
     acc.on_event(
         StepStarted(
-            session_id=sid, run_id=rid, step_name=_SP, step_index=0, step_path=_SP, retry=sr
+            session_id=sid, run_id=rid, step_name=_SP, step_index=0, step_path=_SP, step_retry=sr
         )
     )
 
@@ -88,7 +88,7 @@ def _step_end(acc, sid, rid, sr, outcome="passed"):
             step_name=_SP,
             step_index=0,
             step_path=_SP,
-            retry=sr,
+            step_retry=sr,
             outcome=outcome,
         )
     )
@@ -103,7 +103,7 @@ def _vector(acc, sid, rid, vi, r, tick, *, outcome="passed"):
             step_index=0,
             step_path=_SP,
             vector_index=vi,
-            retry=r,
+            vector_retry=r,
             occurred_at=_tick(tick),
         )
     )
@@ -115,7 +115,7 @@ def _vector(acc, sid, rid, vi, r, tick, *, outcome="passed"):
             step_index=0,
             step_path=_SP,
             vector_index=vi,
-            retry=r,
+            vector_retry=r,
             outcome=outcome,
         )
     )
@@ -277,7 +277,7 @@ def test_rerun_iteration_vector_reads_own_attempt_step_span(tmp_path):
                 step_name=_SP,
                 step_index=0,
                 step_path=_SP,
-                retry=sr,
+                step_retry=sr,
                 occurred_at=_tick(t),
             )
         )
@@ -290,7 +290,7 @@ def test_rerun_iteration_vector_reads_own_attempt_step_span(tmp_path):
                 step_name=_SP,
                 step_index=0,
                 step_path=_SP,
-                retry=sr,
+                step_retry=sr,
                 outcome="passed",
                 occurred_at=_tick(t),
             )
@@ -305,7 +305,7 @@ def test_rerun_iteration_vector_reads_own_attempt_step_span(tmp_path):
                 step_index=0,
                 step_path=_SP,
                 vector_index=0,
-                retry=vr,
+                vector_retry=vr,
                 step_retry=sr,
                 occurred_at=_tick(t),
             )
@@ -318,7 +318,7 @@ def test_rerun_iteration_vector_reads_own_attempt_step_span(tmp_path):
                 step_index=0,
                 step_path=_SP,
                 vector_index=0,
-                retry=vr,
+                vector_retry=vr,
                 step_retry=sr,
                 outcome="passed",
                 occurred_at=_tick(t),

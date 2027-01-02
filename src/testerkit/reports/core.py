@@ -159,7 +159,8 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
             flat["step_index"] = step.step_index
             flat["step_section"] = step.step_section
             flat["vector_index"] = meas._vector_index
-            flat["retry"] = meas._retry
+            flat["step_retry"] = meas._step_retry
+            flat["vector_retry"] = meas.vector_retry or 0
             measurements.append(flat)
 
     instruments = _load_instruments(run_view.run_id, data_dir)
@@ -441,9 +442,9 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
 def report_json(data: ReportData, *, utc: bool = False) -> str:
     """The text of the JSON report. Timestamps render in the report's timezone (stated once
     via the top-level ``timezone`` field) as ``YYYY-MM-DD HH:MM:SS``."""
-    # vector_index and retry are the CSV report's columns; vector_retry is in retry.
+    # vector_index, step_retry and vector_retry are the CSV report's columns.
     kept = [
-        {k: v for k, v in m.items() if k not in ("vector_index", "vector_retry", "retry")}
+        {k: v for k, v in m.items() if k not in ("vector_index", "step_retry", "vector_retry")}
         for m in data.measurements
     ]
     # Localize each measurement's timestamp to the report's zone (the only
@@ -463,7 +464,7 @@ def report_json(data: ReportData, *, utc: bool = False) -> str:
         "ended_at": _to_report_ts(data.ended_at, utc=utc),
         "outcome": data.outcome,
         "uut": {
-            "serial": data.uut_serial_number,
+            "serial_number": data.uut_serial_number,
             "part_number": data.uut_part_number,
             "revision": data.uut_revision,
             "lot_number": data.uut_lot_number,
@@ -514,7 +515,8 @@ def _write_csv(data: ReportData, output: Path) -> None:
         "step_name",
         "step_section",
         "vector_index",
-        "retry",
+        "step_retry",
+        "vector_retry",
         "measurement_name",
         "value",
         "unit",
@@ -633,7 +635,8 @@ def _conditions_filter(measurements: list[dict[str, Any]]) -> Callable[[dict[str
         # A vector without inputs is named by its number, as on the run page.
         if not at and len(vectors.get((m["step_path"], m.get("step_target")), ())) > 1:
             at = f"vector {m['vector_index']}"
-        if retry := m.get("retry"):
+        # A test that is not swept has no vector: its attempts are the step's.
+        if retry := m.get("vector_retry") or m.get("step_retry"):
             at = f"{at}, retry {retry}" if at else f"retry {retry}"
         return at
 

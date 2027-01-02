@@ -1,4 +1,4 @@
-"""``testerkit data prune`` of files and signal files on a bench that uploads (#453).
+"""``testerkit data prune`` of files and channel files on a bench that uploads (#453).
 
 The upload records are written by the real uploader passes; only the POSTs are replaced. Runs and
 events: ``test_runs_prune.py`` and ``test_events_prune.py``.
@@ -118,7 +118,7 @@ def _forward(
 
 
 def _earlier_records(data: Path) -> None:
-    """Uploading is set up, and nothing is recorded about files or signals."""
+    """Uploading is set up, and nothing is recorded about files or channels."""
     (data / "events").mkdir(parents=True)
     (data / "events" / "_forward_watermarks.json").write_text('{"events": "2026-01-01"}')
 
@@ -163,7 +163,7 @@ def test_a_signal_that_is_not_listed_is_kept_however_old_its_folder(
     assert _prune(data)[1].kept_channels == {KEPT_NOT_SENT: [copied]}
 
 
-def test_one_full_pass_after_an_upgrade_completes_the_list_of_signals(
+def test_one_full_pass_after_an_upgrade_completes_the_list_of_channels(
     data: Path, refusing: set[str], posted: list[str]
 ) -> None:
     """Earlier versions listed only the recent streams, and kept their mark as ``channels``."""
@@ -240,7 +240,7 @@ def _torn(data: Path) -> tuple[Path, bytes]:
     return torn, good
 
 
-def _why_signals_are_kept(data: Path) -> dict[str, list[Path]]:
+def _why_channels_are_kept(data: Path) -> dict[str, list[Path]]:
     return _prune(data, dry_run=True)[1].kept_channels
 
 
@@ -252,15 +252,15 @@ def test_a_file_the_uploader_passed_over_is_not_taken_as_sent(
     torn, good = _torn(data)
     _forward(data)
     assert server.received == [[1]]
-    assert torn in _why_signals_are_kept(data)[KEPT_HALF_WRITTEN]
+    assert torn in _why_channels_are_kept(data)[KEPT_HALF_WRITTEN]
 
     torn.write_bytes(good)  # it can be read after all
-    assert _why_signals_are_kept(data) == {KEPT_NOT_SENT: [torn]}
+    assert _why_channels_are_kept(data) == {KEPT_NOT_SENT: [torn]}
     _forward(data)
     _forward(data)
 
     assert server.received == [[1], [0]]  # tried again, once
-    assert _why_signals_are_kept(data) == ({} if takes_late else {KEPT_NOT_TAKEN: [torn]})
+    assert _why_channels_are_kept(data) == ({} if takes_late else {KEPT_NOT_TAKEN: [torn]})
 
 
 @pytest.mark.parametrize("ends", [OSError, _Killed])
@@ -276,7 +276,7 @@ def test_a_pass_that_ends_after_the_post_does_not_lose_what_it_passed_over(
     torn.write_bytes(good)
     _forward(data)  # 0 and 1 go together, and the server drops both
 
-    assert torn in _why_signals_are_kept(data)[KEPT_NOT_TAKEN]
+    assert torn in _why_channels_are_kept(data)[KEPT_NOT_TAKEN]
 
 
 def test_a_list_rewritten_by_an_earlier_version_keeps_what_did_not_arrive(
@@ -288,7 +288,7 @@ def test_a_list_rewritten_by_an_earlier_version_keeps_what_did_not_arrive(
     cursor = data / "channels" / "_forward_cursor.json"
     cursor.write_text(json.dumps({"version": 2, "streams": {f"{OLD}/v_0123abcd": 1}}))
 
-    assert _why_signals_are_kept(data) == {KEPT_NOT_SENT: [torn]}
+    assert _why_channels_are_kept(data) == {KEPT_NOT_SENT: [torn]}
 
 
 def test_full_check_sends_again_what_the_server_did_not_take(data: Path, server: _Server) -> None:
@@ -296,11 +296,11 @@ def test_full_check_sends_again_what_the_server_did_not_take(data: Path, server:
     _forward(data)
     torn.write_bytes(good)
     _forward(data)
-    assert _why_signals_are_kept(data) == {KEPT_NOT_TAKEN: [torn]}
+    assert _why_channels_are_kept(data) == {KEPT_NOT_TAKEN: [torn]}
     retention.request_full_forward_check(data)
     _forward(data)  # still not taken
     assert server.received == [[1], [0], [0]]
-    assert _why_signals_are_kept(data) == {KEPT_NOT_TAKEN: [torn]}
+    assert _why_channels_are_kept(data) == {KEPT_NOT_TAKEN: [torn]}
 
     server.takes_late = True
     argv = ["--once", "--no-live", "--url", "http://x", "--token", "t", "--data-dir", str(data)]
@@ -308,7 +308,7 @@ def test_full_check_sends_again_what_the_server_did_not_take(data: Path, server:
 
     assert result.exit_code == 0, result.output
     assert server.received[-1] == [0]
-    assert _why_signals_are_kept(data) == {}
+    assert _why_channels_are_kept(data) == {}
 
 
 def test_a_long_pass_saves_its_progress_on_the_way(
@@ -514,7 +514,7 @@ def test_the_command_says_how_many_and_why(data: Path, refusing: set[str]) -> No
     )
     assert result.exit_code == 0, result.output
     assert f"Kept 2 file(s) older than 30d: {KEPT_NOT_SENT}." in result.output
-    assert f"Kept 1 signal file(s) older than 30d: {KEPT_NOT_SENT}." in result.output
+    assert f"Kept 1 channel file(s) older than 30d: {KEPT_NOT_SENT}." in result.output
     assert "Nothing to prune." in result.output
 
 
@@ -588,5 +588,5 @@ def test_forward_does_not_write_over_notes_it_cannot_read(
     assert any(f"/{later.stem}_" in name for name in posted)  # it goes on sending
     assert (path.read_bytes() if path.exists() else None) == damage
     assert [r.getMessage() for r in caplog.records].count(
-        f"can't read {path}; `data prune` keeps all signals"
+        f"can't read {path}; `data prune` keeps all channels"
     ) == 1

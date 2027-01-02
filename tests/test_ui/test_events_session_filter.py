@@ -47,12 +47,18 @@ def test_events_of_the_chosen_sessions_are_merged_newest_first(
         page, "query_events", lambda session_id, **_: {"events": events[session_id]}
     )
 
-    merged = page._events_of(["a", "b"], event_type=None, role=None, since=None, limit=10)
+    merged = page._events_of(
+        ["a", "b"], event_type=None, instrument_role=None, since=None, limit=10
+    )
     assert merged == events["b"] + events["a"]
     assert (
-        page._events_of(["a", "b"], event_type=None, role=None, since=None, limit=1) == events["b"]
+        page._events_of(["a", "b"], event_type=None, instrument_role=None, since=None, limit=1)
+        == events["b"]
     )
-    assert page._events_of(["missing"], event_type=None, role=None, since=None, limit=5) == []
+    assert (
+        page._events_of(["missing"], event_type=None, instrument_role=None, since=None, limit=5)
+        == []
+    )
 
 
 async def test_since_is_read_in_the_browser_zone_and_the_sessions_on_load_and_refresh(

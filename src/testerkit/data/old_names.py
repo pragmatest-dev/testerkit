@@ -15,6 +15,7 @@ from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 from testerkit.config_errors import ConfigError, did_you_mean
 from testerkit.data._json_numbers import loads_numbers
@@ -135,8 +136,7 @@ def _upgrade_prompt_table(table: pa.Table) -> pa.Table:
 # :func:`upgrade_channel_table`, :func:`upgrade_channel_record`). Each function gives data that
 # already has the new names back unchanged.
 
-# Event type to the one of the next format. ``instrument.set`` is not here: whether it needs another
-# word is open.
+# Event type to the one of the next format.
 _RENAMED_TYPES = {
     "test.steps_discovered": "steps.discovered",
     "test.step_started": "step.started",
@@ -154,8 +154,39 @@ _RENAMED_TYPES = {
     "channel.checkpoint": "channel.checkpointed",
     "file.checkpoint": "file.checkpointed",
 }
-# Types that keep their name and have a renamed field.
-_RENAMED_FIELDS_ONLY = frozenset({"instrument.reserved", "channel.started", "channel.ended"})
+# ``retry`` is the attempt of the step in the events of a step, else that of the vector (#466).
+_STEP_RETRY = {"retry": "step_retry"}
+_VECTOR_RETRY = {"retry": "vector_retry"}
+_ROUTE_FIELDS = {"connection_name": "fixture_connection"}
+# A reference to a role has its owner in front (Y80); ``role`` was a column of the file too.
+_ROLE_FIELDS = {"role": "instrument_role"}
+# The time of a reading in events and live documents; a run file's entry calls it ``timestamp``.
+_READING_FIELDS = {"measurement_timestamp": "measured_at"}
+# Current event type to its renamed fields, where the value stays the same.
+_EVENT_FIELDS: dict[str, dict[str, str]] = {
+    "site.ended": {"error_message": "message"},
+    "step.started": _STEP_RETRY,
+    "step.ended": _STEP_RETRY,
+    "vector.started": _VECTOR_RETRY,
+    "vector.ended": _VECTOR_RETRY,
+    "measurement.recorded": _READING_FIELDS | _VECTOR_RETRY,
+    "output.recorded": _VECTOR_RETRY,
+    "route.closed": _ROUTE_FIELDS,
+    "route.opened": _ROUTE_FIELDS,
+    "instrument.connected": _ROLE_FIELDS,
+    "instrument.disconnected": _ROLE_FIELDS,
+    "instrument.identity_verified": _ROLE_FIELDS,
+    "instrument.reserved": _ROLE_FIELDS,
+    "instrument.released": _ROLE_FIELDS,
+}
+# Current types that an earlier file can have with an old field.
+_RENAMED_FIELDS_ONLY = frozenset(
+    {
+        *_EVENT_FIELDS,
+        "channel.started",
+        "channel.ended",
+    }
+)
 
 # What ``source_method`` of a channel said when the test's own code recorded the sample (Y367).
 _OWN_CODE = frozenset({"observe", "stream", "remote"})
@@ -166,8 +197,6 @@ _IO_FIELDS = {
     "value_timestamp": "value_datetime",
 }
 _MEASUREMENT_FIELDS = {"timestamp": "measured_at"}
-# The time of a reading in events and live documents; a run file's entry calls it ``timestamp``.
-_READING_FIELDS = {"measurement_timestamp": "measured_at"}
 _DURATION_FIELDS = {"duration_s": "duration_seconds"}
 # What a channel file, its metadata and a channel record call these. ``site`` is ``_rename_site``.
 _CHANNEL_NAMES = {
@@ -225,10 +254,11 @@ def _rename_event(data: dict[str, Any]) -> dict[str, Any]:
     event_type = data.get("event_type")
     if event_type in _RENAMED_TYPES:
         event_type = data["event_type"] = _RENAMED_TYPES[event_type]
-    if event_type == "site.ended":
-        _move(data, "error_message", "message")
-    elif event_type == "measurement.recorded":
-        _move_all(data, _READING_FIELDS)
+    _move_all(data, _EVENT_FIELDS.get(event_type or "", {}))
+    if event_type == "instrument.identity_verified":
+        for side in ("expected", "actual"):
+            if identity := data.get(side):
+                _move(identity, "serial", "serial_number")
     elif event_type == "instrument.reserved" and "waited_ms" in data:
         waited = data.pop("waited_ms")
         data["waited_seconds"] = None if waited is None else waited / 1000
@@ -248,8 +278,22 @@ def _rename_channel_event(data: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def _rename_role_column(table: pa.Table) -> pa.Table:
+    """The column ``role``, which only some events filled, as part of ``instrument_role``."""
+    if "role" not in table.column_names:
+        return table
+    roles = table.column("role")
+    table = table.drop_columns(["role"])
+    if "instrument_role" not in table.column_names:
+        return table.append_column("instrument_role", roles)
+    index = table.column_names.index("instrument_role")
+    both = pc.coalesce(table.column("instrument_role"), roles)  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
+    return table.set_column(index, "instrument_role", both)
+
+
 def _rename_event_table(table: pa.Table) -> pa.Table:
-    """The rows of one event file with the next names, in ``event_type`` and in the JSON."""
+    """The rows of one event file with the next names, in the columns and in the JSON."""
+    table = _rename_role_column(table)
     if not {"event_type", "json"} <= set(table.column_names):
         return table
     types = table.column("event_type").to_pylist()
@@ -259,7 +303,7 @@ def _rename_event_table(table: pa.Table) -> pa.Table:
         if event_type not in _RENAMED_TYPES and event_type not in _RENAMED_FIELDS_ONLY:
             continue
         saved = json.loads(payloads[row])
-        data = _rename_event(dict(saved))
+        data = _rename_event(json.loads(payloads[row]))
         if data == saved:
             continue
         types[row] = data["event_type"]
@@ -581,10 +625,10 @@ def _as_saved(table: pa.Table) -> pa.Table:
     return table
 
 
-# Event files of 0.7.x are of epoch 0.2, and 0.3 is what development builds wrote since. The
-# rename is one adapter, on the envelope; the payload catalog of the same files needs nothing
-# more. Run files of 0.7.x are of epoch 0.2.
-for _version in ("0.2", "0.3"):
+# Event files of 0.7.x are of epoch 0.2; development builds wrote 0.3 and 0.4 since. The rename
+# is one adapter, on the envelope; the payload catalog of the same files needs nothing more. Run
+# files of 0.7.x are of epoch 0.2.
+for _version in ("0.2", "0.3", "0.4"):
     register_adapter(SchemaStore.EVENTS_ENVELOPE, _version, upgrade_event_table)
     register_adapter(SchemaStore.EVENT_CATALOG, _version, _as_saved)
 register_adapter(SchemaStore.RUNS, "0.2", upgrade_run_table)

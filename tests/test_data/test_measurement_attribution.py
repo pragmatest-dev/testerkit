@@ -52,7 +52,7 @@ def _step_start(acc, sid, rid, sr, inputs=None):
             step_name=_SP,
             step_index=0,
             step_path=_SP,
-            retry=sr,
+            step_retry=sr,
             inputs=inputs or {},
         )
     )
@@ -66,7 +66,7 @@ def _step_end(acc, sid, rid, sr, outcome="passed", inputs=None):
             step_name=_SP,
             step_index=0,
             step_path=_SP,
-            retry=sr,
+            step_retry=sr,
             outcome=outcome,
             inputs=inputs or {},
         )
@@ -83,7 +83,7 @@ def _measure(acc, sid, rid, *, sr, value, outcome):
             step_path=_SP,
             vector_index=0,
             step_retry=sr,
-            retry=0,
+            vector_retry=0,
             measurement_name="m",
             value=value,
             outcome=outcome,

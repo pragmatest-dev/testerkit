@@ -214,7 +214,7 @@ class TestJsonSubscriber:
 
         data = json.loads(json_file.read_text())
         assert data["station_definition"] == "station_001"
-        assert data["uut"]["serial"] == "UUT001"
+        assert data["uut"]["serial_number"] == "UUT001"
         assert len(data["steps"]) == 1
         assert len(data["steps"][0]["vectors"][0]["measurements"]) == 2
 
@@ -495,7 +495,7 @@ class TestInstrumentStructKeys:
             InstrumentConnected(
                 session_id=session_id,
                 run_id=run_id,
-                role="dmm",
+                instrument_role="dmm",
                 definition="inst_001",
                 resource_name="GPIB::1::INSTR",
                 manufacturer="Acme",

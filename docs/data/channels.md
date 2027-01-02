@@ -35,6 +35,8 @@ The example's script says which instrument its samples come from, with `instrume
 | dmm.voltage | 3.34335 | number | |
 | dmm.voltage · dmm | 3.34335 | number | dmm |
 
+Several processes of one session can write the same stream, such as the workers of a launched run with `-n`. Each is a writer, and every sample of each is kept. Each writer counts its samples from 0.
+
 A signal read at two pins through a switch gives two streams in the same way, so samples of different pins are never mixed. When you ask for a name, you get all its streams. To get one, [give its wiring as well](read-channel-data.md#saved-samples).
 
 ## Sample kinds
@@ -72,10 +74,10 @@ Samples come from [`stream`](../tests/stream-a-signal.md) and from [`observe`](.
 In the [`08-waveform-evidence` example](https://github.com/pragmatest-dev/testerkit/tree/main/examples/08-waveform-evidence), a test records an oscilloscope waveform with `observe("scope_step", wf)` and checks the rise time calculated from it. The waveform is stored in the channel `scope_step`. The step gets an output `scope_step` with a link to it:
 
 ```text
-channel://scope_step?session=4c986301-709a-46d0-aa2e-dbf140265449&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=
+channel://scope_step?session=4c986301-709a-46d0-aa2e-dbf140265449&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=&writer_key=9c1b7e22
 ```
 
-The link names the channel, the session, the wiring and the sample, counted from 0. A link to an open stream also has `sample_count`: `sample_offset=50&sample_count=20` is the 20 samples from number 50 on, those that the test, or the vector of a loop, recorded. The waveform is on the **Channels** tab of the run's page, under the name of its test.
+The link names the channel, the session, the wiring, the sample, counted from 0, and in `writer_key` the writer that saved it. A link without `writer_key`, as saved by 0.7, reads every writer of the session. A link to an open stream also has `sample_count`: `sample_offset=50&sample_count=20` is the 20 samples from number 50 on, those that the test, or the vector of a loop, recorded. The waveform is on the **Channels** tab of the run's page, under the name of its test.
 
 A step that reads an instrument gets such a link for the instrument's channel too. Samples written with `stream` are not linked by themselves, and [pruning](manage-data.md#pruning) deletes old signals that no saved run links to. Pass the open stream to `observe` to link it: `observe("supply", sink)`. The link then covers what was recorded in that test or vector, not the whole channel of the session.
 

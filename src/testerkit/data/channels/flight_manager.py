@@ -16,8 +16,9 @@ from testerkit.data._flight_query import probe_sql
 from testerkit.data.channels.models import CHANNEL_SCHEMA_VERSION
 
 # Raised with a change to what a query may ask, so that two checkouts of one version don't share
-# a service that ignores part of it: 1 reads ``sample_count``.
-_QUERY_FORMAT = 1
+# a service that ignores part of it: 1 reads ``sample_count``; 2 reads ``writer_key``, and its
+# live rows carry it.
+_QUERY_FORMAT = 2
 
 
 class FlightDaemonManager(DaemonManager):

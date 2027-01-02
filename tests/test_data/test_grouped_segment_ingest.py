@@ -25,14 +25,25 @@ import pyarrow as pa
 import pyarrow.ipc as ipc
 import pytest
 
+from testerkit.data._append_file import PROCESS_KEY, read_append
 from testerkit.data.channels import index as index_module
 from testerkit.data.channels.index import ChannelIndex
 from testerkit.data.channels.models import ChannelDescriptor
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.index_wait import IndexNotReadyError
+from tests.test_data.file_per_flush import file_per_flush  # noqa: F401 - the fixture
 
 # Every folder here holds a garbage and a torn segment, which each ingest names.
-pytestmark = pytest.mark.filterwarnings("ignore:Channel segment")
+pytestmark = [
+    pytest.mark.filterwarnings("ignore:Channel segment"),
+    pytest.mark.usefixtures("file_per_flush"),
+]
+
+
+def _end_of(path: str) -> int:
+    found = read_append(Path(path))
+    assert found is not None
+    return found.offset
 
 
 def _old_ingest_segment(index: ChannelIndex, arrow_file: Path) -> bool:
@@ -88,7 +99,8 @@ def _old_index_segment(
         recv = [t for t in table.column("received_at").to_pylist() if t is not None]
         if recv:
             index.bump_last_updated(desc.stream_key, desc.session_id, max(recv))
-    rows = index._segment_rows_to_index(name, table, wiring)
+    named = (table.schema.metadata or {}).get(index_module.WRITER_KEY_METADATA, b"")
+    rows = index._segment_rows_to_index(name, table, wiring, named.decode())
     _old_insert_index_rows(index, rows, "channel_index", ledger_path=path_str)
     return True
 
@@ -119,8 +131,8 @@ def _old_insert_index_rows(
         if ledger_path is not None:
             with index._index_lock:
                 index._index_db.execute(
-                    "INSERT OR IGNORE INTO _ingested (path, row_count) VALUES (?, 0)",
-                    [ledger_path],
+                    "INSERT OR IGNORE INTO _ingested VALUES (?, 0, ?, true)",
+                    [ledger_path, _end_of(ledger_path)],
                 )
         return
     tbl = pa.Table.from_pylist(rows, schema=index._INDEX_ARROW_SCHEMA)
@@ -138,9 +150,22 @@ def _old_insert_index_rows(
         index._index_db.unregister("_incoming")
         if ledger_path is not None:
             index._index_db.execute(
-                "INSERT OR IGNORE INTO _ingested (path, row_count) VALUES (?, ?)",
-                [ledger_path, len(rows)],
+                "INSERT OR IGNORE INTO _ingested VALUES (?, ?, ?, true)",
+                [ledger_path, len(rows), _end_of(ledger_path)],
             )
+
+
+def _numbered(segment: Path, number: int) -> str:
+    """The stem of ``segment`` with ``number`` in place of its own."""
+    return f"{segment.stem.rsplit('_', 1)[0]}_{number}"
+
+
+def _without_process(source: Path, target: Path) -> None:
+    table = ipc.open_stream(pa.OSFile(str(source), "rb")).read_all()
+    meta = {k: v for k, v in table.schema.metadata.items() if k != PROCESS_KEY}
+    table = table.replace_schema_metadata(meta)
+    with pa.OSFile(str(target), "wb") as sink, ipc.new_stream(sink, table.schema) as writer:
+        writer.write_table(table)
 
 
 def _channel_files(data_dir: Path) -> list[Path]:
@@ -160,10 +185,12 @@ def _channel_files(data_dir: Path) -> list[Path]:
     files = sorted((data_dir / "channels").glob("*/*.arrow"))
     day = files[0].parent
     copied = next(f for f in files if f.stem.startswith("volts_"))
-    shutil.copy(copied, day / f"{copied.stem}_900.arrow")
+    shutil.copy(copied, day / f"{_numbered(copied, 900)}.arrow")
     (day / "bad_00000000.arrow").write_bytes(b"not an arrow file")
     (day / "torn_00000000.arrow").write_bytes(files[0].read_bytes()[:40])
-    (day / "torn_00000001.arrow").write_bytes(files[0].read_bytes()[:-100])
+    # cut in the body, and with no process entry: a file of TesterKit 0.7
+    _without_process(files[0], day / "torn_00000001.arrow")
+    (day / "torn_00000001.arrow").write_bytes((day / "torn_00000001.arrow").read_bytes()[:-100])
     return sorted(day.glob("*.arrow"))
 
 
@@ -311,7 +338,9 @@ def test_a_saved_time_without_an_offset_does_not_stop_the_scan(tmp_path: Path) -
     files = _channel_files(tmp_path)
     channels_dir = tmp_path / "channels"
     volts = _volts(files)
-    naive = _rewritten(volts, f"{volts.stem}_950.arrow", {"first_seen_at": "2999-01-01T00:00:00"})
+    naive = _rewritten(
+        volts, f"{_numbered(volts, 950)}.arrow", {"first_seen_at": "2999-01-01T00:00:00"}
+    )
     files = sorted([*files, naive])
     old = _one_at_a_time(channels_dir, files)
     assert _grouped(channels_dir, files) == old
@@ -326,7 +355,7 @@ def test_a_file_that_fails_inside_the_group_write_is_left_out_alone(
     channels_dir = tmp_path / "channels"
     good = _one_at_a_time(channels_dir, files)
     volts = _volts(files)
-    bad = _rewritten(volts, f"{volts.stem}_960.arrow", {"unit": "boom"})
+    bad = _rewritten(volts, f"{_numbered(volts, 960)}.arrow", {"unit": "boom"})
     real = ChannelIndex._list_descriptor
 
     def refuse(self: ChannelIndex, desc: ChannelDescriptor) -> None:
@@ -480,7 +509,7 @@ class _FailsAtTheLedger:
         self._error = error
 
     def execute(self, sql: str, *args: Any) -> Any:
-        if sql.startswith("INSERT OR IGNORE INTO _ingested"):
+        if sql.startswith("INSERT INTO _ingested"):
             raise self._error
         return self._real.execute(sql, *args)
 

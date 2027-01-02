@@ -21,8 +21,6 @@ _READ_METHODS = frozenset(
         "measure",
     }
 )
-_WRITE_METHODS = frozenset({"write_waveform", "send_software_trigger"})
-_CONFIG_METHODS = frozenset({"commit", "abort", "self_test", "self_cal"})
 
 
 class NiModularObserver(DriverObserver):
@@ -54,19 +52,6 @@ class NiModularObserver(DriverObserver):
 
         if name in _READ_METHODS:
             self.emit.read(f"{self.role}.{name}", result, method=name)
-            return
-
-        if name in _WRITE_METHODS:
-            value = args[0] if args else None
-            self.emit.set(f"{self.role}.{name}", value, attr=name)
-            return
-
-        if name.startswith("configure_"):
-            self.emit.configure(name, kwargs)
-            return
-
-        if name in _CONFIG_METHODS:
-            self.emit.configure(name, kwargs)
             return
 
         self._generic.on_call(name, args, kwargs, result)

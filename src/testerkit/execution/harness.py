@@ -42,7 +42,6 @@ from testerkit.data.ref import (
     classify_value,
     is_ref,
     parse_channel_uri,
-    stream_uri,
 )
 from testerkit.execution._state import (
     get_active_characteristic,
@@ -505,18 +504,17 @@ class Context:
         if isinstance(value, str) and store.next_offsets().get(key, 0) <= first:
             return uri
         self._recordings[name] = (store, key, first, get_current_vector())
-        return stream_uri(key, str(store.session_id), first)
+        return store.link(key, first)
 
     def _close_recordings(self) -> None:
         """Give each link of :meth:`_link_recording` its number of samples."""
         recordings, self._recordings = self._recordings, {}
         for name, (store, key, first, vector) in recordings.items():
-            session = str(store.session_id)
-            given = stream_uri(key, session, first)
+            given = store.link(key, first)
             if self._observations.get(name) != given:
                 continue  # another value took its place
             count = store.next_offsets().get(key, 0) - first
-            link = stream_uri(key, session, first, count)
+            link = store.link(key, first, count)
             self._observations[name] = link
             if vector is not None and vector.outputs.get(name) == given:
                 vector.outputs[name] = link
@@ -535,7 +533,7 @@ class Context:
         parent = self._parent
         while parent is not None:
             for name, (store, key, first, _) in parent._recordings.items():
-                if outputs.get(name) == stream_uri(key, str(store.session_id), first):
+                if outputs.get(name) == store.link(key, first):
                     del outputs[name]
             parent = parent._parent
         return outputs
@@ -1044,7 +1042,8 @@ class Context:
                 # step-scope, NOT a fake vector 0 (which would collide with an
                 # in-body loop's real vector 0 — Bug 3, for observe()).
                 vector_index=vector.index if vector is not None else None,
-                retry=getattr(vector, "retry", 0) if vector else 0,
+                step_retry=getattr(step, "retry", 0) if step else 0,
+                vector_retry=getattr(vector, "retry", 0) if vector else 0,
                 name=key,
                 value=value,
                 unit=unit,
@@ -1110,7 +1109,7 @@ class Context:
                 step_path=step_path,
                 vector_index=vector_index,
                 vector_outer_index=vector_outer_index,
-                retry=occurrence,
+                vector_retry=occurrence,
                 step_retry=getattr(step, "retry", 0) if step else 0,
                 inputs=vs_inputs,
                 input_units=dict(vector.input_units) if vector is not None else {},
@@ -1203,7 +1202,7 @@ class Context:
                 step_path=getattr(step, "step_path", "") if step else "",
                 vector_index=getattr(vector, "index", 0) if vector else 0,
                 vector_outer_index=vector_outer_index,
-                retry=getattr(vector, "retry", 0) if vector else 0,
+                vector_retry=getattr(vector, "retry", 0) if vector else 0,
                 step_retry=getattr(step, "retry", 0) if step else 0,
                 outcome=outcome.value if outcome is not None else None,
                 message=getattr(vector, "message", None) if vector is not None else None,

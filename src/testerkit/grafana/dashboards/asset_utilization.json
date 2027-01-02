@@ -82,7 +82,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT occurred_at AS time, json_extract_string(json, 'instrument_role') AS instrument, event_type, json_extract_string(json, 'resource_name') AS resource_name, json_extract_string(json, 'method') AS method, session_id FROM events WHERE event_type LIKE 'instrument.%' AND occurred_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${instrument:sqlstring}) OR json_extract_string(json, 'instrument_role') IN (${instrument:sqlstring})) ORDER BY time DESC LIMIT 200",
+          "rawSql": "SELECT occurred_at AS time, json_extract_string(json, 'instrument_role') AS instrument, event_type, json_extract_string(json, 'resource_name') AS resource_name, session_id FROM events WHERE event_type LIKE 'instrument.%' AND occurred_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${instrument:sqlstring}) OR json_extract_string(json, 'instrument_role') IN (${instrument:sqlstring})) ORDER BY time DESC LIMIT 200",
           "format": "table"
         }
       ]

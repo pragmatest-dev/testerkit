@@ -6,8 +6,8 @@ Canonical example of a TesterKit station UI. Demonstrates:
   scope waveforms all update live from any process (this UI, pytest, scripts)
   that saves them. A driver call saves nothing by itself: this UI saves what it
   reads with ``station.observe``.
-- **Session events** via ``ui_subscribe`` — instrument activity log and
-  session table stream cross-process events from the shared EventStore.
+- **Session events** via ``ui_subscribe`` — the session table streams
+  cross-process events from the shared EventStore.
 - **Instrument control** — connect/disconnect, apply settings, take readings.
 
 Run it in the folder of an example that names a ``default_station``::
@@ -40,7 +40,7 @@ from testerkit.connect import StationConnection
 from testerkit.data.channels.models import ChannelSample
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.ui import bind_channel_store, channel_data
-from testerkit.ui.components import create_instrument_activity, create_session_table
+from testerkit.ui.components import create_session_table
 from testerkit.ui.shared.components import InstrumentToggle
 
 # ---------------------------------------------------------------------------
@@ -181,12 +181,6 @@ def main_page() -> None:
 
         store = station.event_store
         assert store is not None
-        with ui.card().classes("w-full"):
-            ui.label("Instrument Activity").classes(
-                "text-lg font-semibold mb-2",
-            )
-            create_instrument_activity(store)
-
         with ui.card().classes("w-full"):
             ui.label("Station Sessions").classes(
                 "text-lg font-semibold mb-1",

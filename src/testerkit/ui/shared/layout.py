@@ -9,6 +9,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.index_wait import IndexStatus, indexes_being_built
+from testerkit.ui.shared.branch import BranchLabel
 from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_prompts, prompts_ready
 from testerkit.ui.shared.services import LaunchSite, get_running_runs, get_running_sites
 from testerkit.ui.shared.theme import load_theme, theme_switch
@@ -84,7 +85,7 @@ def _read_running_sites(run_ids: list[str]) -> list[LaunchSite]:
         return []
 
 
-class _Timer(ui.timer):
+class PageTimer(ui.timer):
     """A page timer that stays quiet when its page was dropped before it connected.
 
     NiceGUI releases the wait for the connection then, and looks for the parent
@@ -165,6 +166,11 @@ def sidebar_button(drawer: ui.left_drawer) -> None:
     ui.button(icon="menu", on_click=drawer.toggle, color=None).classes("testerkit-button").props(
         'flat dense round aria-label="Menu"'
     ).classes("testerkit-menu-button text-muted")
+
+
+def branch_label() -> None:
+    """The project's git branch in the header, kept up to date."""
+    PageTimer(2.0, BranchLabel().look)
 
 
 def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False):
@@ -286,6 +292,7 @@ def create_layout(title: str = "TesterKit") -> None:
                 'fit=contain no-spinner alt="TesterKit"'
             )
             ui.label("TesterKit").classes("testerkit-title")
+            branch_label()
             ui.element("div").classes("flex-1")  # spacer pushes what is live right
             _create_index_notice()
             _create_running_tests()
@@ -397,7 +404,7 @@ def _create_running_tests() -> None:
                 _render_running_test(goes_on, address, name, detail)
 
     menu.on_value_change(lambda event: update() if event.value else None)
-    _Timer(1.0, update)
+    PageTimer(1.0, update)
 
 
 def _render_running_test(goes_on: bool, address: str, name: str, detail: str) -> None:
@@ -496,7 +503,7 @@ def _create_prompts_bell() -> None:
             for d in prompts:
                 _render_bell_row(d, lookup_run_label)
 
-    _Timer(1.0, update_bell)
+    PageTimer(1.0, update_bell)
     update_bell()
 
 

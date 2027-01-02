@@ -607,7 +607,7 @@ class TestSessionOpensOrphansOnTheSwitchesItUses:
         opened = EventStore.get_shared().events(
             session_id=UUID(str(run.session_id)), event_type="route.opened"
         )
-        assert [(e["connection_name"], e["switch_role"], e["channels"]) for e in opened] == [
+        assert [(e["fixture_connection"], e["switch_role"], e["channels"]) for e in opened] == [
             ("rail_5v0", "mux", ["101"])
         ]
 

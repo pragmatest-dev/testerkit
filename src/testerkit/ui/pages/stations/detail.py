@@ -186,7 +186,7 @@ def _render_instruments_tab(station_id: str, instruments: dict):
             mfr = info.manufacturer or ""
             model = info.model or ""
             identity = f"{mfr} {model}".strip()
-            serial = str(info.serial or "")
+            serial = str(info.serial_number or "")
 
         cal_due = ""
         if cal and cal.due:

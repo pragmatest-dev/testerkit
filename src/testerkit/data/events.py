@@ -98,9 +98,6 @@ TYPED_PAYLOAD_COLUMNS: tuple[str, ...] = (
     "step_name",
     "measurement_name",
     "name",
-    # Instrument roles (two field names for legacy reasons — both
-    # promoted so the role= filter pushes down via SQL OR).
-    "role",
     "instrument_role",
     # Kind/state enums
     "outcome",
@@ -576,6 +573,9 @@ class RunEnded(EventBase):
 # version said ``failed``, which meant either that or a file it could not add.
 UNSAVED = "unsaved"
 KEEPS_RUN_OPEN = frozenset({UNSAVED, "failed"})
+# The key the replay adds to every event of a run whose save is being tried again. No event
+# field may have this name.
+SAVE_RETRIED = "_save_retried"
 
 
 class RunMaterialized(EventBase):
@@ -686,12 +686,16 @@ class SyncReleased(EventBase):
 # ---------------------------------------------------------------------------
 
 
-class InstrumentConnected(EventBase):
+class InstrumentConnected(EventBase, RefusesOldNames):
     """Emitted when an instrument is connected and identified."""
+
+    renamed_fields: ClassVar[Mapping[str, str]] = {"role": "instrument_role"}
 
     event_type: Literal["instrument.connected"] = "instrument.connected"
 
-    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    instrument_role: str = Field(
+        description="Role of the instrument on the station, such as `dmm`."
+    )
     definition: str | None = Field(default=None, description="Instrument definition of the role.")
     driver: str | None = Field(default=None, description="Import path of the driver.")
     resource_name: str = Field(description="Address of the instrument.")
@@ -733,9 +737,13 @@ class InstrumentConnected(EventBase):
     )
 
 
-class InstrumentIdentityVerified(EventBase):
+class InstrumentIdentityVerified(EventBase, RefusesOldNames):
+    renamed_fields: ClassVar[Mapping[str, str]] = {"role": "instrument_role"}
+
     event_type: Literal["instrument.identity_verified"] = "instrument.identity_verified"
-    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    instrument_role: str = Field(
+        description="Role of the instrument on the station, such as `dmm`."
+    )
     expected: dict[str, Any] = Field(
         default_factory=dict,
         description="Manufacturer, model and serial number that were expected.",
@@ -750,11 +758,15 @@ class InstrumentIdentityVerified(EventBase):
     )
 
 
-class InstrumentDisconnected(EventBase):
+class InstrumentDisconnected(EventBase, RefusesOldNames):
     """Emitted when an instrument is disconnected during teardown."""
 
+    renamed_fields: ClassVar[Mapping[str, str]] = {"role": "instrument_role"}
+
     event_type: Literal["instrument.disconnected"] = "instrument.disconnected"
-    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    instrument_role: str = Field(
+        description="Role of the instrument on the station, such as `dmm`."
+    )
     definition: str | None = Field(default=None, description="Instrument definition of the role.")
     serial_number: str | None = Field(default=None, description="Serial number of the instrument.")
 
@@ -764,7 +776,9 @@ class InstrumentDisconnected(EventBase):
 # ---------------------------------------------------------------------------
 
 
-class StepStarted(EventBase):
+class StepStarted(EventBase, RefusesOldNames):
+    renamed_fields: ClassVar[Mapping[str, str]] = {"retry": "step_retry"}
+
     event_type: Literal["step.started"] = "step.started"
     step_name: str = Field(description="Name of the step.")
     step_index: int = Field(description="Position of the step in the run, counted from 0.")
@@ -794,7 +808,7 @@ class StepStarted(EventBase):
     # 0-based retry of this execution. 0 for first run, N for the Nth retry.
     # Meaningful for the Mode-1 fused step-execution≡vector boundary (parametrize
     # item rerun, or class-container re-execution).
-    retry: int = Field(
+    step_retry: int = Field(
         default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
     )
     inputs: dict[str, Any] = Field(
@@ -832,7 +846,10 @@ class MeasurementRecorded(EventBase, RefusesOldNames):
     Subscribers denormalize at write time.
     """
 
-    renamed_fields: ClassVar[Mapping[str, str]] = {"measurement_timestamp": "measured_at"}
+    renamed_fields: ClassVar[Mapping[str, str]] = {
+        "measurement_timestamp": "measured_at",
+        "retry": "vector_retry",
+    }
 
     event_type: Literal["measurement.recorded"] = "measurement.recorded"
 
@@ -867,7 +884,7 @@ class MeasurementRecorded(EventBase, RefusesOldNames):
     step_retry: int = Field(
         default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
     )
-    retry: int = Field(
+    vector_retry: int = Field(
         default=0, description="Attempt of the vector: 0 for the first one, 1 for the first retry."
     )
 
@@ -922,7 +939,7 @@ class MeasurementRecorded(EventBase, RefusesOldNames):
         return self.outcome in (Outcome.FAILED, Outcome.ERRORED)
 
 
-class OutputRecorded(EventBase):
+class OutputRecorded(EventBase, RefusesOldNames):
     """Emitted by ``Context.observe(key, value)``.
 
     Carries the output that landed in the vector's outputs IO entry
@@ -933,6 +950,8 @@ class OutputRecorded(EventBase):
     Item 4 in the v0.2.0 data-architecture lift — closes the gap
     where ``observe()`` calls were silent on the event timeline.
     """
+
+    renamed_fields: ClassVar[Mapping[str, str]] = {"retry": "vector_retry"}
 
     event_type: Literal["output.recorded"] = "output.recorded"
 
@@ -957,8 +976,15 @@ class OutputRecorded(EventBase):
             "outside a vector."
         ),
     )
-    retry: int = Field(
-        default=0, description="Attempt: 0 for the first one, 1 for the first retry."
+    step_retry: int | None = Field(
+        default=None,
+        description=(
+            "Attempt of the step: 0 for the first one, 1 for the first retry; empty in runs "
+            "from before 0.8.0."
+        ),
+    )
+    vector_retry: int = Field(
+        default=0, description="Attempt of the vector: 0 for the first one, 1 for the first retry."
     )
 
     # Output
@@ -981,7 +1007,9 @@ class OutputRecorded(EventBase):
     )
 
 
-class StepEnded(EventBase):
+class StepEnded(EventBase, RefusesOldNames):
+    renamed_fields: ClassVar[Mapping[str, str]] = {"retry": "step_retry"}
+
     event_type: Literal["step.ended"] = "step.ended"
     step_name: str = Field(description="Name of the step.")
     step_index: int = Field(description="Position of the step in the run, counted from 0.")
@@ -1019,8 +1047,8 @@ class StepEnded(EventBase):
         ),
     )
     # 0-based retry of this execution (Mode-1 fused boundary). Companion to
-    # ``StepStarted.retry``.
-    retry: int = Field(
+    # ``StepStarted.step_retry``.
+    step_retry: int = Field(
         default=0, description="Attempt of the step: 0 for the first one, 1 for the first retry."
     )
     inputs: dict[str, Any] = Field(
@@ -1070,7 +1098,7 @@ class StepEnded(EventBase):
     )
 
 
-class VectorStarted(EventBase):
+class VectorStarted(EventBase, RefusesOldNames):
     """An in-body loop vector is entered (Mode 2: the ``vectors`` fixture or a
     ``run_vector`` loop). One per iteration, so every vector — including ones
     that record no measurement — announces itself, closing the data-less-vector
@@ -1082,6 +1110,8 @@ class VectorStarted(EventBase):
     the merge of this vector's ``inputs`` with the enclosing steps' inputs along
     the step hierarchy.
     """
+
+    renamed_fields: ClassVar[Mapping[str, str]] = {"retry": "vector_retry"}
 
     event_type: Literal["vector.started"] = "vector.started"
     step_name: str = Field(description="Name of the step.")
@@ -1101,7 +1131,7 @@ class VectorStarted(EventBase):
             "Number of the enclosing step's vector, when that step is repeated with several values."
         ),
     )
-    retry: int = Field(
+    vector_retry: int = Field(
         default=0, description="Attempt of the vector: 0 for the first one, 1 for the first retry."
     )
     step_retry: int = Field(
@@ -1119,10 +1149,12 @@ class VectorStarted(EventBase):
     )
 
 
-class VectorEnded(EventBase):
+class VectorEnded(EventBase, RefusesOldNames):
     """Completion of an in-body loop vector (Mode 2). Carries the vector's
     verdict and its outputs, mirroring ``StepEnded`` at vector grain.
     """
+
+    renamed_fields: ClassVar[Mapping[str, str]] = {"retry": "vector_retry"}
 
     event_type: Literal["vector.ended"] = "vector.ended"
     step_name: str = Field(description="Name of the step.")
@@ -1142,7 +1174,7 @@ class VectorEnded(EventBase):
             "Number of the enclosing step's vector, when that step is repeated with several values."
         ),
     )
-    retry: int = Field(
+    vector_retry: int = Field(
         default=0, description="Attempt of the vector: 0 for the first one, 1 for the first retry."
     )
     step_retry: int = Field(
@@ -1220,22 +1252,26 @@ class StepsDiscovered(EventBase):
 # ---------------------------------------------------------------------------
 
 
-class RouteClosed(EventBase):
+class RouteClosed(EventBase, RefusesOldNames):
     """Emitted when the switch channels of a route are closed."""
 
+    renamed_fields: ClassVar[Mapping[str, str]] = {"connection_name": "fixture_connection"}
+
     event_type: Literal["route.closed"] = "route.closed"
-    connection_name: str = Field(
+    fixture_connection: str = Field(
         description="Connection of the fixture that the channels belong to."
     )
     switch_role: str = Field(description="Role of the switch on the station.")
     channels: list[str] = Field(description="Channels of the switch that were closed.")
 
 
-class RouteOpened(EventBase):
+class RouteOpened(EventBase, RefusesOldNames):
     """Emitted when the switch channels of a route are opened."""
 
+    renamed_fields: ClassVar[Mapping[str, str]] = {"connection_name": "fixture_connection"}
+
     event_type: Literal["route.opened"] = "route.opened"
-    connection_name: str = Field(
+    fixture_connection: str = Field(
         description="Connection of the fixture that the channels belong to."
     )
     switch_role: str = Field(description="Role of the switch on the station.")
@@ -1337,7 +1373,7 @@ class ChannelCheckpointed(EventBase):
 
 
 class InstrumentSet(EventBase):
-    """Saved by TesterKit 0.7 and earlier when a driver's set method was called."""
+    """Only in runs from before 0.8.0: a driver's set method was called."""
 
     event_type: Literal["instrument.set"] = "instrument.set"
     instrument_role: str = Field(
@@ -1351,7 +1387,7 @@ class InstrumentSet(EventBase):
 
 
 class InstrumentConfigured(EventBase):
-    """Saved by TesterKit 0.7 and earlier when a driver's configure method was called."""
+    """Only in runs from before 0.8.0: a driver's configure method was called."""
 
     event_type: Literal["instrument.configured"] = "instrument.configured"
     instrument_role: str = Field(
@@ -1377,10 +1413,15 @@ class InstrumentReserved(EventBase, RefusesOldNames):
     derivable as ``InstrumentReleased.occurred_at − InstrumentReserved.occurred_at``.
     """
 
-    renamed_fields: ClassVar[Mapping[str, str]] = {"waited_ms": "waited_seconds"}
+    renamed_fields: ClassVar[Mapping[str, str]] = {
+        "role": "instrument_role",
+        "waited_ms": "waited_seconds",
+    }
 
     event_type: Literal["instrument.reserved"] = "instrument.reserved"
-    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    instrument_role: str = Field(
+        description="Role of the instrument on the station, such as `dmm`."
+    )
     resource_name: str = Field(description="Address of the instrument.")
     waited_seconds: float = Field(
         description="Seconds that the step waited until the instrument was free."
@@ -1393,11 +1434,15 @@ class InstrumentReserved(EventBase, RefusesOldNames):
     )
 
 
-class InstrumentReleased(EventBase):
+class InstrumentReleased(EventBase, RefusesOldNames):
     """Emitted by the pool when an instrument reservation is released."""
 
+    renamed_fields: ClassVar[Mapping[str, str]] = {"role": "instrument_role"}
+
     event_type: Literal["instrument.released"] = "instrument.released"
-    role: str = Field(description="Role of the instrument on the station, such as `dmm`.")
+    instrument_role: str = Field(
+        description="Role of the instrument on the station, such as `dmm`."
+    )
     resource_name: str = Field(description="Address of the instrument.")
     step_index: int | None = Field(
         default=None, description="Position of the step in the run, counted from 0."

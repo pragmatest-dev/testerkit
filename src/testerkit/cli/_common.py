@@ -120,7 +120,7 @@ def _format_instrument(resource: str, info: object | None) -> str:
     if info and getattr(info, "manufacturer", None) and getattr(info, "model", None):
         mfr = info.manufacturer  # type: ignore[union-attr]
         model = info.model  # type: ignore[union-attr]
-        serial = getattr(info, "serial", None) or ""
+        serial = getattr(info, "serial_number", None) or ""
         serial_str = f" (SN: {serial})" if serial else ""
         return f"{mfr} {model}{serial_str} ({resource})"
     return f"{resource} (could not identify)"

@@ -68,13 +68,13 @@ def _hdf5(path: Path, step: str) -> dict[str, dict[str, Any]]:
 
 
 def _json(session_id: str, out: Path, step: str) -> list[tuple[int, int, dict, dict]]:
-    """Each vector of *step*: its index, retry, conditions and readings."""
+    """Each vector of *step*: its index, the step's attempt, conditions and readings."""
     data = json.loads(_export(session_id, "json", out)[0].read_text())
     [found] = [s for s in data["steps"] if s.get("step_path") == step]
     return [
         (
             v["index"],
-            v["retry"],
+            v["step_retry"],
             v.get("params", {}),
             {m["name"]: m["value"] for m in v["measurements"]},
         )

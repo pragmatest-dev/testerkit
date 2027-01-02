@@ -27,20 +27,6 @@ _QUERY_METHODS = frozenset(
         "query",
     }
 )
-_WRITE_METHODS = frozenset(
-    {
-        "write_str",
-        "write_int",
-        "write_float",
-        "write_bool",
-        "write_str_with_opc",
-        "write_int_with_opc",
-        "write_float_with_opc",
-        "write_bool_with_opc",
-        "write_bin_block",
-        "write",
-    }
-)
 
 
 class ScpiObserver(DriverObserver):
@@ -72,16 +58,6 @@ class ScpiObserver(DriverObserver):
             if args:
                 stem, _ = parse_scpi(str(args[0]))
                 self.emit.read(f"{self.role}.{stem}", result, method=name)
-            return
-
-        if name in _WRITE_METHODS:
-            if args:
-                stem, _ = parse_scpi(str(args[0]))
-                # For typed write methods, value is typically args[1]
-                value = args[1] if len(args) > 1 else None
-                if name == "write_bin_block":
-                    value = "<binary>"
-                self.emit.set(f"{self.role}.{stem}", value, attr=stem)
             return
 
         self._generic.on_call(name, args, kwargs, result)

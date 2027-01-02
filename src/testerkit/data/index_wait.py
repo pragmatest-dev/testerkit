@@ -105,12 +105,6 @@ class IndexBuild:
     def status(self) -> IndexStatus:
         return self._status
 
-    def opened(self, *, with_index: bool) -> None:
-        """The service opened its index. One that was built before counts as built while the
-        service reads what is new. To make such a catch-up waited for too, do nothing here."""
-        if with_index:
-            self.done()
-
     def started(self) -> None:
         """An attempt to read the files begins."""
         with self._lock:

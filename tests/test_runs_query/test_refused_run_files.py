@@ -107,7 +107,7 @@ def test_not_added_notice_names_the_list_and_the_try_again_commands() -> None:
 
     assert refused.notice_lines("data") == [
         "3 runs in data could not be listed. They are still on disk. "
-        "`testerkit runs --refused` shows why; `testerkit runs add-again` tries them again."
+        "`testerkit runs --refused` shows why; `testerkit runs recover` tries them again."
     ]
 
 

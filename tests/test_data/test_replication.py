@@ -31,6 +31,13 @@ from testerkit.replication import (
     read_segments,
 )
 
+#: The events of a real run with TesterKit 0.7, prompts included.
+EVENTS_07 = (
+    Path(__file__).parent.parent
+    / "fixtures/data_074/data/events/2026-12-28"
+    / "cbb126bb-0a17-417f-9480-594ada274571-91063.arrow"
+)
+
 
 def _wal_table(rows: list[dict[str, object]]) -> pa.Table:
     """Build an events table matching EVENT_WAL_SCHEMA from row dicts carrying
@@ -177,6 +184,25 @@ def test_roundtrip_read_then_ingest_is_exactly_once(tmp_path: Path) -> None:
         assert disp2.inserted == 0
         assert disp2.deduped == 2
         assert disp2.rejected_ids == []
+    finally:
+        _kill_daemon(dst_events)
+
+
+def test_ingest_replicated_takes_events_saved_under_old_names(tmp_path: Path) -> None:
+    """A computer with TesterKit 0.7 sends its events with the columns and names of 0.7."""
+    old = ipc.open_stream(pa.OSFile(str(EVENTS_07), "rb")).read_all()
+    assert old.schema.names != EVENT_WAL_SCHEMA.names
+
+    dst_events = tmp_path / "events"
+    try:
+        disp = ingest_replicated(tmp_path, old)
+        assert (disp.inserted, disp.rejected_ids) == (old.num_rows, [])
+        assert _query_event_ids(duckdb_manager.acquire(dst_events)) == set(
+            old.column("id").to_pylist()
+        )
+        (saved,) = (dst_events / "_replicated").glob("*.arrow")
+        kept = ipc.open_stream(pa.OSFile(str(saved), "rb")).read_all()
+        assert "test.step_started" not in kept.column("event_type").to_pylist()
     finally:
         _kill_daemon(dst_events)
 

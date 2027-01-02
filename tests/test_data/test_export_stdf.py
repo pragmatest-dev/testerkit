@@ -348,7 +348,7 @@ class _Run:
             vector = vector or 0
             self.events.append(
                 VectorStarted(
-                    **self.ids, **at, vector_index=vector, retry=attempt, inputs=conditions
+                    **self.ids, **at, vector_index=vector, vector_retry=attempt, inputs=conditions
                 )
             )
         self.events.append(
@@ -356,7 +356,7 @@ class _Run:
                 **self.ids,
                 **at,
                 vector_index=vector,
-                retry=attempt,
+                vector_retry=attempt,
                 measurement_name=name,
                 value=value,
                 outcome=outcome,
@@ -367,7 +367,11 @@ class _Run:
         if conditions is not None:
             self.events.append(
                 VectorEnded(
-                    **self.ids, **at, vector_index=vector or 0, retry=attempt, inputs=conditions
+                    **self.ids,
+                    **at,
+                    vector_index=vector or 0,
+                    vector_retry=attempt,
+                    inputs=conditions,
                 )
             )
 
@@ -389,7 +393,7 @@ class _Run:
             MeasurementRecorded,
             path,
             vector_index=vector,
-            retry=attempt,
+            vector_retry=attempt,
             measurement_name=name,
             value=1.0,
             outcome="passed",
@@ -405,7 +409,7 @@ class _Run:
             self.emit(VectorStarted, "rail", vector_index=0, inputs=values)
             self.read("rail", "before", 0, **{**values, **held})
         for index, vin in enumerate(vins):
-            loop = {"vector_index": index, "retry": 1}
+            loop = {"vector_index": index, "vector_retry": 1}
             inputs = {**values, **held, "vin": vin}
             self.emit(VectorStarted, "rail", **loop, inputs=inputs)
             self.read("rail", "v", index, 1, **inputs)
@@ -816,9 +820,9 @@ def test_a_plan_row_that_disagrees_with_the_step_is_not_used(tmp_path: Path):
 
 @contextmanager
 def _vector(run: _Run, path: str, index: int, attempt: int, **held: Any) -> Iterator[None]:
-    run.emit(VectorStarted, path, vector_index=index, retry=attempt, inputs=held)
+    run.emit(VectorStarted, path, vector_index=index, vector_retry=attempt, inputs=held)
     yield
-    run.emit(VectorEnded, path, vector_index=index, retry=attempt, inputs=held)
+    run.emit(VectorEnded, path, vector_index=index, vector_retry=attempt, inputs=held)
 
 
 def test_a_loop_test_keeps_the_files_sweep_outside_its_loop(tmp_path: Path):

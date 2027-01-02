@@ -175,7 +175,7 @@ class MeasurementView(BaseModel):
     )
     # Which vector and attempt took the reading, for the CSV report; not part of the view.
     _vector_index: int = PrivateAttr(default=0)
-    _retry: int = PrivateAttr(default=0)
+    _step_retry: int = PrivateAttr(default=0)
 
 
 class StepView(BaseModel):
@@ -384,10 +384,8 @@ def _measurement_view(row: dict[str, Any]) -> MeasurementView:
         inputs=row.get("inputs") or {},
         outputs=row.get("outputs") or {},
     )
-    # A test that is not swept has no vector: its attempts are the step's.
-    vector_index = row.get("vector_index")
-    view._vector_index = vector_index or 0
-    view._retry = row.get("step_retry" if vector_index is None else "vector_retry") or 0
+    view._vector_index = row.get("vector_index") or 0
+    view._step_retry = row.get("step_retry") or 0
     return view
 
 

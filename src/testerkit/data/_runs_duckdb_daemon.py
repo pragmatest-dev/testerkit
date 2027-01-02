@@ -114,6 +114,7 @@ from testerkit.data.data_dir import events_folder
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
 from testerkit.data.events import (
     KEEPS_RUN_OPEN,
+    SAVE_RETRIED,
     UNSAVED,
     RunEnded,
     RunMaterialized,
@@ -2192,7 +2193,8 @@ def _drain_retries(
 
 
 _STILL_READING = (
-    "the events service is still reading its event files; run add-again again in a moment"
+    "the events service is still reading its event files; "
+    "run `testerkit runs recover` again in a moment"
 )
 
 
@@ -2324,7 +2326,7 @@ class RunSaver:
         self._retries = retries
         self._event_store = event_store
         self._changed = changed
-        # One save at a time: the worker and ``add-again`` must not write one file at once.
+        # One save at a time: the worker and ``recover`` must not write one file at once.
         self._lock = threading.RLock()
         self._waiting: set[str] = set()  # runs waiting for the events index
         self._causes: dict[str, str] = {}  # why each listed run was not saved
@@ -2393,8 +2395,8 @@ class RunSaver:
 
         A ``run.materialized`` that closes the run drops it. One that keeps the run open
         is replayed beside the run's events and only keeps it out of the live view, as does
-        the ``retry`` mark on those events (the saver drops the state itself when saving
-        fails)."""
+        the :data:`SAVE_RETRIED` mark on those events (the saver drops the state
+        itself when saving fails)."""
         rid = str(evt.get("run_id") or "")
         if evt.get("event_type") == "run.materialized":
             if rid and evt.get("materializer") in KEEPS_RUN_OPEN:
@@ -2404,7 +2406,7 @@ class RunSaver:
                 self._pool.unhide(rid)
                 self._changed()  # remove this run's inflight overlay rows
             return False
-        if rid and evt.get("retry"):
+        if rid and evt.get(SAVE_RETRIED):
             self._pool.hide(rid)
         if rid and evt.get("event_type") == "run.started":
             self._check_start(evt, rid)
@@ -2514,7 +2516,7 @@ class RunSaver:
         """Write the run's file from the events index, add it to the index, and announce it.
 
         The one way a run is saved: when its end arrives, when a real end follows an aborted
-        one, when an unsaved run is tried again, and on ``add-again``. What is written is read
+        one, when an unsaved run is tried again, and on ``recover``. What is written is read
         from the events index now, each event once, and only when the events service has
         read every event file. Until then, or with no answer, the run waits
         (:meth:`retry_waiting`): nothing is refused and no mark is made. A run that already
@@ -3858,8 +3860,9 @@ def daemon_run(runs_dir: Path) -> None:
     index_path = runs_dir / _index_file_name(fingerprint)
     conn, _ = _open_index(index_path)
     _stamp_epochs_ledger(runs_dir, fingerprint, _installed_version())
+    # Not built until the scan of this start has ended: run files written while no service ran are
+    # only known then.
     build = IndexBuild()
-    build.opened(with_index=_index_epoch.get_scan_watermark(conn) is not None)
 
     # Writer lock — serializes the index WRITERS (materialize ingest,
     # do_put, background recovery) against each other on the daemon's
@@ -4086,7 +4089,7 @@ def daemon_run(runs_dir: Path) -> None:
 
         * **Tests** that construct parquets via ``ParquetBackend`` and
           push them in for end-to-end query coverage.
-        * **Try adding again** (``testerkit runs add-again``, the Results page and the
+        * **Recover** (``testerkit runs recover``, the Results page and the
           HTTP route): rows with ``single_attempt`` set get one try, no
           waiting, so the answer comes back at once.
         * **External tooling** that may want to inject a parquet into

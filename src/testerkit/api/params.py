@@ -253,6 +253,7 @@ EventType = Annotated[
     Annotated[str, one_of(EVENT_TYPE_NAMES)] | None,
     Field(description="Only events of this type, such as `session.started`."),
 ]
+ROLE_IS_INSTRUMENT_ROLE = "`role` is now `instrument_role`"  # of the events (#466)
 EventRole = Annotated[
     str | None, Field(description="Only events of the instrument with this role.")
 ]
@@ -309,6 +310,16 @@ ChannelSiteIndex = Annotated[
         )
     ),
 ]
+ChannelWriter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only samples of one writer (one producing process): the first 8 characters of the "
+            "writer id stored in the file, as in each sample's `writer_key`; an empty text "
+            "selects samples TesterKit 0.7 wrote."
+        )
+    ),
+]
 ChannelKind = Annotated[
     Annotated[str, one_of(SampleKind)] | None,
     Field(description="Only samples of one kind of value."),
@@ -338,6 +349,26 @@ _STAR = (
 SerialFilter = Annotated[
     str | None,
     Field(description=f"Only runs of the unit with this serial number. {_STAR}"),
+]
+ProjectNameFilter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs of the project with this name, without regard to capitals: the `name` "
+            "in its `testerkit.yaml`."
+        )
+    ),
+]
+GitRemoteFilter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs of the repository at this address; without `project_name`, only those "
+            "that saved no project name, so runs of named projects are left out. The SSH and "
+            "HTTPS forms of one repository match. With `project_name`, a run that saved no "
+            "address counts by its name."
+        )
+    ),
 ]
 InstrumentRoleFilter = Annotated[
     str | None,

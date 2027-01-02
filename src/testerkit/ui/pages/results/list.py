@@ -22,7 +22,7 @@ from testerkit.data._run_refusals import (
     plain_cause,
 )
 from testerkit.data.data_dir import display_data_dir, resolve_data_dir
-from testerkit.data.refused_runs import TryAddingAgainResult
+from testerkit.data.refused_runs import RecoverResult
 from testerkit.execution.phase_policy import phase_label
 from testerkit.ui.pages.results.launch_lines import LaunchLines, site_fields
 from testerkit.ui.shared.components import (
@@ -54,8 +54,8 @@ from testerkit.ui.shared.services import (
     get_refused_run_files,
     get_refused_runs,
     get_runs_filter_options,
+    recover_runs,
     step_counts,
-    try_refused_runs_again,
 )
 
 logger = logging.getLogger(__name__)
@@ -90,6 +90,7 @@ async def results_page(
     """Results listing — every run-level column the detail page shows."""
     create_layout("Test Results")
     asked_roles = request.query_params.getlist("instrument_role")
+    asked_projects = request.query_params.getlist("project_name")
 
     with page_layout():
         page_header("Test Results", icon="history")
@@ -139,7 +140,7 @@ async def results_page(
                 refused=state["refused"],
                 expanded=state["show_runs"],
                 on_toggle=_toggle_refused,
-                on_try_again=_try_again,
+                on_recover=_try_again,
                 show_lines=lines,
             )
 
@@ -150,10 +151,10 @@ async def results_page(
             _draw_notice(lines=state["table"] is not None)
 
         async def _try_again() -> None:
-            result = await run.io_bound(try_refused_runs_again)
+            result = await run.io_bound(recover_runs)
             ui.notify(
-                _try_again_message(result),
-                type="positive" if not result.still_not_added else "warning",
+                _recover_message(result),
+                type="positive" if not result.still_missing else "warning",
             )
             state["notice"] = None
             state["refused"] = await run.io_bound(get_refused_runs)
@@ -181,6 +182,7 @@ async def results_page(
             """The filters as set, by the names the run query takes; empty ones left out."""
             given = {
                 "serial": (serial_input.value or "").strip(),
+                "project_name": list(project_filter.value or []),
                 "instrument_role": list(role_filter.value or []),
                 "instrument_serial_number": (instrument_input.value or "").strip(),
                 "since": since_filter.value,
@@ -310,6 +312,15 @@ async def results_page(
                 .classes("w-48")
                 .props("debounce=500 clearable")
             )
+            projects = sorted({*options.get("project_name", []), *asked_projects}, key=str.lower)
+            project_filter = multi_select_filter(
+                "Project",
+                projects,
+                asked_projects,
+                on_change=_filter_changed,
+                classes="w-48",
+                placeholder="All projects",
+            )
             roles = sorted({*options.get("instrument_role", []), *asked_roles})
             role_filter = multi_select_filter(
                 "Instrument role",
@@ -423,13 +434,13 @@ def _reason_words(run: RefusedRun) -> str:
     return run.reason_label
 
 
-def _try_again_message(result: TryAddingAgainResult) -> str:
-    """One sentence for the toast after "Try again"."""
+def _recover_message(result: RecoverResult) -> str:
+    """One sentence for the toast after "Recover"."""
     if not result.runs:
-        return "No missing runs to try again."
-    parts = [f"{result.added} now listed"]
-    if result.still_not_added:
-        parts.append(f"{result.still_not_added} still missing")
+        return "No missing runs to recover."
+    parts = [f"{result.recovered} now listed"]
+    if result.still_missing:
+        parts.append(f"{result.still_missing} still missing")
     if result.end_not_saved:
         parts.append(f"{result.end_not_saved} end not saved")
     if result.no_longer_on_disk:
@@ -445,13 +456,13 @@ def _render_notice(
     refused: list[RefusedRun],
     expanded: bool,
     on_toggle: Any,
-    on_try_again: Any,
+    on_recover: Any,
     show_lines: bool = True,
 ) -> None:
     """Banner above the table; nothing when there is no notice.
 
     One sentence per reason, a "Show runs" link that expands the refused runs in place, and
-    a "Try again" button beside the expanded table.
+    a "Recover" button beside the expanded table.
     """
     slot.clear()
     if not notice:
@@ -469,9 +480,9 @@ def _render_notice(
             'data-testid="results-show-refused"'
         )
         if expanded:
-            ui.button("Try again", icon="refresh", on_click=on_try_again).classes(
+            ui.button("Recover", icon="refresh", on_click=on_recover).classes(
                 "testerkit-button"
-            ).props("dense no-caps").props('data-testid="results-try-adding-again"')
+            ).props("dense no-caps").props('data-testid="results-recover"')
             data_table(
                 columns=[
                     {"name": "serial", "label": "Serial", "field": "serial", "align": "left"},

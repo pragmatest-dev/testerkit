@@ -10,6 +10,7 @@ import click
 from pydantic import TypeAdapter, ValidationError
 
 from testerkit.api.params import (
+    GitRemoteFilter,
     HostnameFilter,
     InstrumentRoleFilter,
     InstrumentSerialFilter,
@@ -19,6 +20,7 @@ from testerkit.api.params import (
     PartFilter,
     PhaseFilter,
     ProfileFilter,
+    ProjectNameFilter,
     RunsCursor,
     SequenceFilter,
     SerialFilter,
@@ -94,6 +96,8 @@ _RUN_FILTERS = (
     "sequence_id",
     "instrument_role",
     "instrument_serial_number",
+    "project_name",
+    "git_remote",
 )
 
 # ``ctx.meta`` key carrying ``testerkit runs --data-dir X`` to its subcommands.
@@ -150,6 +154,8 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
 )
 @click.option("--profile-id", default=None, help=help_of(ProfileFilter))
 @click.option("--sequence-id", default=None, help=help_of(SequenceFilter))
+@click.option("--project-name", default=None, help=help_of(ProjectNameFilter))
+@click.option("--git-remote", default=None, help=help_of(GitRemoteFilter))
 @click.option(
     "--refused",
     is_flag=True,
@@ -178,10 +184,12 @@ def runs(
     outcome: str | None,
     profile_id: str | None,
     sequence_id: str | None,
+    project_name: str | None,
+    git_remote: str | None,
     refused: bool,
     as_json: bool,
 ):
-    """List recent test runs; the add-again command tries refused runs again."""
+    """List recent test runs; the recover command tries to read or save refused runs again."""
     if ctx.invoked_subcommand is not None:
         # The group's --data-dir applies to the subcommand too.
         ctx.meta[_GROUP_DATA_DIR] = data_dir
@@ -242,6 +250,8 @@ def runs(
             outcome=outcome,
             profile_id=profile_id,
             sequence_id=sequence_id,
+            project_name=project_name,
+            git_remote=git_remote,
         )
         with RunsQuery(_data_dir=data_dir) as q:
             notice = q.refused_files().notice_lines(display_data_dir(data_dir))
@@ -265,32 +275,45 @@ def runs(
         click.echo(line, err=as_json)
 
 
-@runs.command("add-again")
+@runs.command(
+    "add-again",
+    hidden=True,
+    add_help_option=False,
+    context_settings={"ignore_unknown_options": True},
+)
+@click.argument("_args", nargs=-1, type=click.UNPROCESSED)
+def add_again_renamed(_args: tuple[str, ...]) -> None:
+    """The old name of ``runs recover``."""
+    raise click.UsageError("'testerkit runs add-again' is now 'testerkit runs recover'.")
+
+
+@runs.command("recover")
 @click.option("--data-dir", default=None, help="Results directory")
 @click.pass_context
-def add_again(ctx: click.Context, data_dir: str | None) -> None:
-    """Try the refused runs again: one attempt at each refused run, then a line per run."""
+def recover(ctx: click.Context, data_dir: str | None) -> None:
+    """Try once to read or save each refused run again, then print a line per run. No test is
+    repeated."""
     data_dir = _get_data_dir(data_dir or ctx.meta.get(_GROUP_DATA_DIR))
-    from testerkit.data.refused_runs import TryAddingAgainOutcome, try_adding_refused_runs_again
+    from testerkit.data.refused_runs import RecoverOutcome, recover_refused_runs
 
-    result = try_adding_refused_runs_again(data_dir=data_dir)
+    result = recover_refused_runs(data_dir=data_dir)
     if not result.runs:
-        click.echo("No refused runs to try again.")
+        click.echo("No refused runs to recover.")
         return
     for run in result.runs:
         who = f"{short_run_id(run.run_id)} {run.uut_serial_number or ''}".strip() or run.file
-        if run.outcome is TryAddingAgainOutcome.ADDED:
+        if run.outcome is RecoverOutcome.RECOVERED:
             click.echo(f"{who}: now listed")
-        elif run.outcome is TryAddingAgainOutcome.NO_LONGER_ON_DISK:
+        elif run.outcome is RecoverOutcome.NO_LONGER_ON_DISK:
             gone = "file" if run.file else "events"
             click.echo(f"{who}: {gone} no longer on disk, removed from the list")
-        elif run.outcome is TryAddingAgainOutcome.END_NOT_SAVED:
+        elif run.outcome is RecoverOutcome.END_NOT_SAVED:
             click.echo(f"{who}: end not saved: {run.error}")
         else:
             click.echo(f"{who}: still not shown: {run.error or 'no reason recorded'}")
     ends = f"{result.end_not_saved} end not saved, " if result.end_not_saved else ""
     click.echo(
-        f"{result.added} now listed, {result.still_not_added} still not shown, {ends}"
+        f"{result.recovered} now listed, {result.still_missing} still not shown, {ends}"
         f"{result.no_longer_on_disk} no longer on disk."
     )
 

@@ -27,6 +27,7 @@ from testerkit.models.test_config import FixtureConnection
 class _Log(EventLog):
     def __init__(self) -> None:
         self.emitted: list[Any] = []
+        self._writer_key = str(uuid4())
 
     def emit(self, event: Any) -> None:
         self.emitted.append(event)
@@ -115,10 +116,11 @@ def test_a_new_wiring_starts_a_second_stream(tmp_path: Path) -> None:
     }
     ended = [e for e in log.emitted if isinstance(e, ChannelEnded)]
     assert [e.channel_id for e in ended] == ["dmm.vout", "dmm.vout"]
+    writer = f"{str(sid)[:8]}-{store.writer_key[:8]}"
     assert sorted(p.name for p in (tmp_path / "channels").glob("*/*.arrow")) == sorted(
         [
-            f"dmm.vout~{wiring_tag('dmm', '1', 'TP_VOUT')}_{str(sid)[:8]}.arrow",
-            f"dmm.vout~{wiring_tag('dmm', '2', 'TP_VIN')}_{str(sid)[:8]}.arrow",
+            f"dmm.vout~{wiring_tag('dmm', '1', 'TP_VOUT')}_{writer}_0.arrow",
+            f"dmm.vout~{wiring_tag('dmm', '2', 'TP_VIN')}_{writer}_0.arrow",
         ]
     )
     assert {desc.stream_key for desc, _ in store.list_channel_info()} == {
@@ -200,7 +202,10 @@ def test_sample_link_names_the_full_wiring_and_loads_one_sample(tmp_path: Path) 
     assert "sample_offset=0" in uri_a
     assert "sample_offset=0" in uri_b and "uut_pin=TP_B" in uri_b
     # Y218 (103): an unwired sample link still lists all three fields, each empty.
-    assert uri_none.endswith("&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=")
+    assert uri_none.endswith(
+        "&sample_offset=0&instrument_role=&instrument_channel=&uut_pin="
+        f"&writer_key={producer.writer_key[:8]}"
+    )
 
     # Three streams each hold a sample at offset 0; the index keeps all of them and
     # each link resolves to exactly its own.

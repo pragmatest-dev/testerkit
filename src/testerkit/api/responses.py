@@ -261,7 +261,7 @@ class PartsListResponse(BaseModel):
 class PartRequirementsResponse(BaseModel):
     """``GET /parts/{part_id}/requirements`` — required capabilities."""
 
-    part_id: str
+    part_definition: str
     requirements: list[RequirementSummary]
 
 
@@ -376,7 +376,7 @@ class ProfileDetail(BaseModel):
 class StationCapabilitiesResponse(BaseModel):
     """``GET /stations/{station_id}/capabilities`` — what the station provides."""
 
-    station_id: str
+    station_definition: str
     capabilities: list[CapabilitySummary]
 
 
@@ -605,7 +605,7 @@ class DiscoveredResource(BaseModel):
     protocol: str
     manufacturer: _PluginText | None
     model: _PluginText | None
-    serial: _PluginText | None
+    serial_number: _PluginText | None
     type: str | None
     definition: str | None
 

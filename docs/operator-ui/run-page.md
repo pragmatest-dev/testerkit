@@ -25,7 +25,7 @@ The top has the outcome, part number, serial number, station, hostname, project 
 
 ## Inputs of a reading
 
-The **Measurements** tab has an **Inputs** column when a reading of the run has [inputs](../tests/sweeps.md). It shows a retry first, then the inputs that differ between the readings of a step, each with its unit when one was saved. Hover over the cell to read all of them, and on a phone tap the line.
+The **Measurements** tab has an **Inputs** column when a reading of the run has [inputs](../tests/sweeps.md). It shows a retry first, such as `step retry 1` or `vector retry 1`, then the inputs that differ between the readings of a step, each with its unit when one was saved. Hover over the cell to read all of them, and on a phone tap the line.
 
 On the **Steps** tab, **Vectors** counts the vectors of a step that has them. The row of one vector names it after the step, such as **test_rail, vector 3**.
 

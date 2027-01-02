@@ -436,7 +436,7 @@ See [Run lifecycle](../runs/run-lifecycle.md).
 
 ### `testerkit runs` (group)
 
-List recent test runs; the add-again command tries refused runs again.
+List recent test runs; the recover command tries to read or save refused runs again.
 
 See [Runs](../runs/runs.md).
 
@@ -459,12 +459,14 @@ See [Runs](../runs/runs.md).
 | `--outcome` | `{passed, failed, skipped, errored, terminated, aborted, done}` | Only runs with this result: passed, failed, errored, skipped, done, terminated or aborted. |
 | `--profile-id` | `text` | Only runs with this test profile. |
 | `--sequence-id` | `text` | Only runs of this sequence. |
+| `--project-name` | `text` | Only runs of the project with this name, without regard to capitals: the name in its testerkit.yaml. |
+| `--git-remote` | `text` | Only runs of the repository at this address; without project_name, only those that saved no project name, so runs of named projects are left out. |
 | `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not listed, not saved) with the reason for each. |
 | `--json` | `flag` | Output as JSON |
 
-#### `testerkit runs add-again`
+#### `testerkit runs recover`
 
-Try the refused runs again: one attempt at each refused run, then a line per run.
+Try once to read or save each refused run again, then print a line per run.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -520,6 +522,7 @@ Query channel data from the streaming channel store.
 | `--uut-pin` | `text` | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
 | `--site-index` | `text` | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
 | `--kind` | `text` | Only samples of one kind of value; one of number, bool, text, list, dict. |
+| `--writer-key` | `text` | Only samples of one writer (one producing process): the first 8 characters of the writer id stored in the file, as in each sample's writer_key; an empty text selects samples TesterKit 0.7 wrote. |
 | `--json` | `flag` | Output as JSON |
 
 See [Read channel data](../data/read-channel-data.md).
@@ -624,7 +627,7 @@ Query events from the event store.
 |---|---|---|
 | `--session-id` | `text` | Only events of this session, by its full id. |
 | `--event-type` | `text` | Only events of this type, such as session.started; one of channel.checkpointed, channel.ended, channel.started, file.checkpointed, file.ended, file.started, instrument.configured, instrument.connected, instrument.disconnected, instrument.identity_verified, instrument.released, instrument.reserved, instrument.set, measurement.recorded, output.recorded, prompt.answer_offered, prompt.answered, prompt.opened, route.closed, route.opened, run.ended, run.materialized, run.started, session.ended, session.started, site.ended, site.started, step.ended, step.started, steps.discovered, sync.arrived, sync.released, vector.ended, vector.started, warning.raised. |
-| `--role` | `text` | Only events of the instrument with this role. |
+| `--instrument-role` | `text` | Only events of the instrument with this role. |
 | `--since` | `text` | Only events after this time. |
 | `--limit` | `integer` | How many entries the answer has at most; the newest ones are given.  *(default: `100`)* |
 | `--data-dir` | `text` | Results directory |

@@ -10,16 +10,6 @@ from typing import Any
 from testerkit.instruments.observer import InstrumentEventBuilder
 from testerkit.instruments.observers.descriptor import DescriptorObserver
 
-_MOVE_METHODS = frozenset(
-    {
-        "move_to",
-        "move_absolute",
-        "move_by",
-        "move_relative",
-        "move_home",
-        "home",
-    }
-)
 _SILENT_METHODS = frozenset({"wait_move", "is_in_motion", "stop"})
 
 
@@ -49,19 +39,8 @@ class MotionObserver(DescriptorObserver):
         if self._should_skip(name):
             return
 
-        if name in _MOVE_METHODS:
-            value = args[0] if args else None
-            self.emit.set(f"{self.role}.position", value, attr="position")
-            return
-
         if name == "get_position":
             self.emit.read(f"{self.role}.position", result, method=name)
-            return
-
-        if name in ("set_velocity", "set_acceleration"):
-            stem = name[4:]  # strip "set_"
-            value = args[0] if args else None
-            self.emit.set(f"{self.role}.{stem}", value, attr=stem)
             return
 
         self._fallback_call(name, args, kwargs, result)

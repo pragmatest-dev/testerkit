@@ -220,7 +220,7 @@ def test_two_events_for_one_role_write_one_group(tmp_path: Path) -> None:
             InstrumentConnected(
                 session_id=session_id,
                 run_id=run_id,
-                role="dmm",
+                instrument_role="dmm",
                 definition="acme_dmm",
                 resource_name="GPIB0::22::INSTR",
                 connected=connected,

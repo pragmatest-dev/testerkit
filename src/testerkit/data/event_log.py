@@ -17,7 +17,6 @@ from __future__ import annotations
 import contextlib
 import itertools
 import logging
-import os
 import re
 import threading
 from collections.abc import Callable
@@ -26,14 +25,29 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-import psutil
 import pyarrow as pa
 import pyarrow.ipc as ipc
-from pydantic import AwareDatetime, BaseModel, StrictInt, field_serializer
 
 from testerkit.config_errors import warn
-from testerkit.data._append_file import AppendWriter, open_exclusive, read_append, utc_today
-from testerkit.data._daemon_lifecycle import TesterKitUpdatedError, _pid_alive
+from testerkit.data._append_file import (
+    PROCESS_KEY as PROCESS_KEY,
+)
+from testerkit.data._append_file import (
+    AppendWriter,
+    _file_number,
+    _header_process,
+    _may_be_writer,
+    _process_header,
+    has_later_file,
+    header_says_may_be_written,
+    open_exclusive,
+    read_append,
+    utc_today,
+)
+from testerkit.data._append_file import (
+    WritingProcess as WritingProcess,
+)
+from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
 from testerkit.data._event_filters import event_matches_role
 from testerkit.data._event_json import read_event_json, write_event_json
 from testerkit.data._ipc_writer import (
@@ -51,6 +65,7 @@ from testerkit.data.events import (
 from testerkit.data.old_names import check_event_type, upgrade_event_table
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.execution.step_timeout import held_step_timeout
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 logger = logging.getLogger(__name__)
 
@@ -116,52 +131,6 @@ _RETIRED_COLUMNS = frozenset(
 # The columns that place an event in its writer's order; files from 0.1 have neither.
 _ORDER_COLUMNS = frozenset({"writer_key", "event_offset"})
 
-# The header entry of an event file that names the process writing it, as JSON. A file
-# without it was written by 0.7, which put the process id in the file's name.
-PROCESS_KEY = b"testerkit.process"
-
-
-class WritingProcess(BaseModel):
-    """The value of the :data:`PROCESS_KEY` header entry."""
-
-    pid: StrictInt
-    started_at: AwareDatetime
-
-    @field_serializer("started_at")
-    def _utc_text(self, value: datetime) -> str:
-        return value.astimezone(UTC).isoformat(timespec="microseconds")
-
-
-def _process_header() -> dict[bytes, bytes]:
-    """The header entry for a file this process creates."""
-    started = datetime.fromtimestamp(psutil.Process().create_time(), UTC)
-    process = WritingProcess(pid=os.getpid(), started_at=started)
-    return {PROCESS_KEY: process.model_dump_json().encode()}
-
-
-# Files whose process entry could not be read and was reported, so each is reported once.
-_reported_processes: set[Path] = set()
-
-
-def _header_process(schema: pa.Schema, path: Path) -> WritingProcess | None:
-    """The writing process in the header of the event file ``path``; ``None`` for a file
-    without the entry.
-
-    Raises:
-        ValueError: the entry is there and cannot be read; logged once for each file.
-    """
-    raw = (schema.metadata or {}).get(PROCESS_KEY)
-    if raw is None:
-        return None
-    try:
-        return WritingProcess.model_validate_json(raw)
-    except ValueError as exc:
-        if path not in _reported_processes:
-            _reported_processes.add(path)
-            logger.warning("Unreadable writing process in the header of %s: %s", path, exc)
-        raise
-
-
 # A 0.7 name: ``{session_id}-{pid}.arrow``, and ``..._0001.arrow`` for each later segment.
 _EVENT_FILE_STEM = re.compile(r"(?P<stem>.+-(?P<pid>\d+?))(?:_(?P<segment>\d{4,}))?")
 
@@ -206,49 +175,29 @@ def _is_event_column(column: pa.Field) -> bool:
 def event_file_may_be_written(path: Path) -> bool:
     """Whether the writer of the event file ``path`` may still add to it.
 
-    Not when the file ended with its end marker, or when its writer has a later file.
-    Otherwise while the process its header names is running and is not a later one given
-    the same id. For a 0.7 file the name carries the process id, and a writer that has
-    started a later segment has moved on.
+    :func:`append_file_may_be_written` for a file that names its process. For a 0.7 file the
+    name carries the process id, and a writer that has started a later segment has moved on.
     With a process entry that cannot be read, a file without its end marker may be written:
     that costs another look, where the other answer could lose events. No id is guessed from
     the name.
+
+    A ``{stem}_{n}`` file the system cannot read may be written until its writer has a later
+    one: it is looked at again, and not taken as finished.
     """
-    found = read_append(path)
-    if found is not None:
-        try:
-            process = _header_process(found.schema, path)
-        except ValueError:
-            return not found.closed and not _has_later_file(path)
-        if process is not None:
-            return (
-                not found.closed and not _has_later_file(path) and _may_be_writer(process.pid, path)
-            )
+    try:
+        found = read_append(path)
+        if found is not None:
+            answer = header_says_may_be_written(path, found.schema)
+            if answer is not None:
+                return not found.closed and answer
+    except OSError:
+        if not _EVENT_FILE_STEM.fullmatch(path.stem) and _file_number(path) is not None:
+            return not has_later_file(path)
     match = _EVENT_FILE_STEM.fullmatch(path.stem)
     if match is None or not _may_be_writer(int(match["pid"]), path):
         return False
     later = int(match["segment"] or 0) + 1
     return not path.with_name(f"{match['stem']}_{later:04d}.arrow").exists()
-
-
-def _has_later_file(path: Path) -> bool:
-    """Whether the writer of ``path``, a ``{stem}_{n}.arrow`` file, has started the next one,
-    in this date folder or a later one."""
-    stem, _, number = path.stem.rpartition("_")
-    if not stem or not number.isdigit():
-        return False
-    return any(path.parent.parent.glob(f"*/{stem}_{int(number) + 1}.arrow"))
-
-
-def _may_be_writer(pid: int, path: Path) -> bool:
-    """Whether the process ``pid`` is running and can be the one that wrote ``path``."""
-    if not _pid_alive(pid):
-        return False
-    try:
-        # A writer starts before it writes: a process younger than the file is another one.
-        return psutil.Process(pid).create_time() <= path.stat().st_mtime
-    except (psutil.Error, OSError):
-        return True  # not known: take the process for the writer
 
 
 _DEFAULT_MAX_ROWS_PER_SEGMENT = 10_000
@@ -474,6 +423,11 @@ class EventLog:
         return self._session_id
 
     @property
+    def writer_key(self) -> str:
+        """The id of this writer (one producing process), set at construction."""
+        return self._writer_key
+
+    @property
     def path(self) -> Path:
         return self._ipc.path
 
@@ -555,18 +509,19 @@ class EventLog:
         sub.open()
         self._subscribers.append(sub)
 
+    @renamed_keywords({"role": "instrument_role"})
     def events(
         self,
         *,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
     ) -> list[dict]:
         """Read events from this session's Arrow IPC file + buffer.
 
         Args:
             event_type: Filter by event_type (e.g. "channel.started").
-            role: Filter by instrument role (checks role,
-                  instrument_role, and channel_id prefix).
+            instrument_role: Only the events of the instrument with this role
+                (checks instrument_role and the channel_id prefix).
 
         Returns:
             List of event dicts, oldest first.
@@ -600,7 +555,7 @@ class EventLog:
                     evt = read_event_json(json_col[j].as_py())
                 except (ValueError, TypeError):
                     continue
-                if role and not event_matches_role(evt, role):
+                if instrument_role and not event_matches_role(evt, instrument_role):
                     continue
                 events.append(evt)
 
@@ -615,7 +570,7 @@ class EventLog:
                 evt = read_event_json(json_str)
             except (ValueError, TypeError):
                 continue
-            if role and not event_matches_role(evt, role):
+            if instrument_role and not event_matches_role(evt, instrument_role):
                 continue
             events.append(evt)
 

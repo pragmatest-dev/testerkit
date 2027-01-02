@@ -5,7 +5,7 @@ TesterKit saves the samples of a [channel](../data/channels.md), a named signal 
 ## File name
 
 ```text
-data/channels/2026-12-26/dmm.dc_voltage~0ad485d8_38ac5060.arrow
+data/channels/2026-12-26/dmm.dc_voltage~0ad485d8_38ac5060-9c1b7e22_0.arrow
 ```
 
 | Part | What it is |
@@ -15,8 +15,18 @@ data/channels/2026-12-26/dmm.dc_voltage~0ad485d8_38ac5060.arrow
 | `dmm.dc_voltage` | the name of the channel |
 | `~0ad485d8` | a code for the instrument, its channel and the pin, which [tells streams of one name apart](../data/channels.md#stream-identity); missing when no wiring is known |
 | `38ac5060` | the start of the [session](../data/sessions.md) ID |
+| `9c1b7e22` | the start of the writer's ID. A writer is one process that records, so several of one session never share a file |
+| `0` | the number of the file, counted from 0 |
 
-A long signal is split into several files. The later ones have a number at the end, such as `_001`. By default, a file is closed after 100 samples or 1 second; [`channels.writer_flush_threshold` and `channels.writer_flush_interval_seconds`](../data/storage-settings.md#channel-settings) change that.
+Each writer has one file for a signal and a day, and adds the samples to it while it records. By default they are written after 100 samples or 1 second; [`channels.writer_flush_threshold` and `channels.writer_flush_interval_seconds`](../data/storage-settings.md#channel-settings) change that.
+
+The file ends when the recording is closed. The next number, `_1`, `_2` and so on, starts a new file:
+
+- before the first sample after the date in UTC changes, in the folder of the new date
+- when floats follow integers
+- when a record gets a new field
+- after a write that failed, for example on a full disk
+- when the same writer records the signal again after closing it
 
 ## Columns
 
@@ -30,11 +40,11 @@ One row is one sample.
 | `sample_interval_seconds` | double | seconds between the values of an array. A record can use this name for its own data |
 | `driver_method` | text | what made the sample, `observe` or `stream`; samples of earlier versions also name a driver's method, such as `measure_dc_voltage`, or a setting |
 | `session_id` | text | the session |
-| `sample_offset` | int64 | the position in the signal, from 0 |
+| `sample_offset` | int64 | the position in the signal, counted from 0 by each writer |
 
-The file's metadata has the version of this layout, `schema_version`, and `testerkit.channel_descriptor`, a JSON text with the name, the unit, the instrument, its channel, the pin and the number of the site.
+The file's metadata has the version of this layout, `schema_version`, the writer's whole ID, `testerkit.writer_key`, the process that writes the file, `testerkit.process`, and `testerkit.channel_descriptor`, a JSON text with the name, the unit, the instrument, its channel, the pin and the number of the site.
 
-This script reads one file with [PyArrow](https://arrow.apache.org/docs/python/ipc.html), which is installed with TesterKit. Run it in the project folder:
+This script reads one file with [PyArrow](https://arrow.apache.org/docs/python/ipc.html), which is installed with TesterKit. It is for the file of a recording that has ended: in one that is still being written, or that a program left when it was killed, the last part can be incomplete, and `read_all` then fails. [`channels.query`](python-channels-files.md) reads those too. Run it in the project folder:
 
 ```python
 # scripts/read_channel_file.py
@@ -42,7 +52,9 @@ from pathlib import Path
 
 import pyarrow as pa
 
-path = sorted(Path("data/channels").glob("*/dmm.dc_voltage*.arrow"))[0]
+# The first file of the earliest day: by date, then by file number (`_10` comes after `_2`).
+files = Path("data/channels").glob("*/dmm.dc_voltage*-*_*.arrow")
+path = min(files, key=lambda p: (p.parent.name, int(p.stem.rsplit("_", 1)[1])))
 
 with pa.ipc.open_stream(path) as reader:
     table = reader.read_all()

@@ -109,7 +109,7 @@ def _build_accumulator() -> EventAccumulator:
         InstrumentConnected(
             session_id=_SESSION_ID,
             run_id=_RUN_ID,
-            role="dmm",
+            instrument_role="dmm",
             definition="keithley_001",
             resource_name="GPIB::16",
             manufacturer="Keithley",
@@ -173,7 +173,7 @@ def _build_accumulator() -> EventAccumulator:
                 step_index=0,
                 step_path="test_sweep",
                 vector_index=vec,
-                retry=vretry,
+                vector_retry=vretry,
                 inputs={"vin": vin},
                 occurred_at=_ts(1, vec),
             )
@@ -186,7 +186,7 @@ def _build_accumulator() -> EventAccumulator:
                 step_index=0,
                 step_path="test_sweep",
                 vector_index=vec,
-                retry=vretry,
+                vector_retry=vretry,
                 measurement_name="vout",
                 value=2.01 if vec == 0 else 3.02,
                 unit="V",
@@ -203,7 +203,7 @@ def _build_accumulator() -> EventAccumulator:
                 step_index=0,
                 step_path="test_sweep",
                 vector_index=vec,
-                retry=vretry,
+                vector_retry=vretry,
                 outcome="passed",
                 inputs={"vin": vin},
             )

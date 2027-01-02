@@ -196,7 +196,6 @@ A single measurement.
 | <a id="measurement_name"></a>`measurement_name` | str | required | Name of the measurement. |
 | <a id="measurementrecorded-outcome"></a>`outcome` | str or None |  | Result of the measurement; `done` means that no limit was checked. |
 | <a id="measurementrecorded-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test had recorded without judging them, by name. |
-| <a id="retry"></a>`retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
 | <a id="spec_ref"></a>`spec_ref` | str or None |  | Where the limit stands in the specification. |
 | <a id="measurementrecorded-step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
 | <a id="step_name"></a>`step_name` | str | required | Name of the step. |
@@ -207,6 +206,7 @@ A single measurement.
 | <a id="value"></a>`value` | float or None |  | Value that was read. |
 | <a id="vector_index"></a>`vector_index` | int or None |  | Number of the vector within the step, counted from 0; empty for a measurement outside a vector. |
 | <a id="vector_outer_index"></a>`vector_outer_index` | int or None |  | Number of the enclosing step's vector, when that step is repeated with several values. |
+| <a id="vector_retry"></a>`vector_retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
 
 ### `output.recorded`
 
@@ -216,15 +216,16 @@ Emitted by `Context.observe(key, value)`.
 |---|---|---|---|
 | <a id="level"></a>`level` | `run` or None |  | `run` for an output of the run as a whole; empty for one of the step. |
 | <a id="outputrecorded-name"></a>`name` | str | required | Name of the output. |
-| <a id="outputrecorded-retry"></a>`retry` | int | `0` | Attempt: 0 for the first one, 1 for the first retry. |
 | <a id="source_method"></a>`source_method` | str or None |  | Who or what gave the value: `operator`, `agent_relayed`, `agent` or `auto_answer` for the answer of a prompt; empty when code wrote it. |
 | <a id="outputrecorded-step_index"></a>`step_index` | int | `0` | Position of the step in the run, counted from 0. |
 | <a id="outputrecorded-step_name"></a>`step_name` | str |  | Name of the step. |
 | <a id="outputrecorded-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
+| <a id="outputrecorded-step_retry"></a>`step_retry` | int or None |  | Attempt of the step: 0 for the first one, 1 for the first retry; empty in runs from before 0.8.0. |
 | <a id="outputrecorded-unit"></a>`unit` | str or None |  | Unit of the value. |
 | <a id="outputrecorded-uut_pin"></a>`uut_pin` | str or None |  | Pin of the unit where the value was read. |
 | <a id="outputrecorded-value"></a>`value` | Any |  | Value of the output. |
 | <a id="outputrecorded-vector_index"></a>`vector_index` | int or None |  | Number of the vector within the step, counted from 0; empty for an output outside a vector. |
+| <a id="outputrecorded-vector_retry"></a>`vector_retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
 
 ### `step.ended`
 
@@ -239,10 +240,10 @@ Emitted by `Context.observe(key, value)`.
 | <a id="stepended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | Who or what gave each output, by name: `operator`, `agent_relayed`, `agent` or `auto_answer`; code wrote those that are not listed. |
 | <a id="stepended-output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="stepended-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test recorded without judging them, by name. |
-| <a id="stepended-retry"></a>`retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="stepended-step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
 | <a id="stepended-step_name"></a>`step_name` | str | required | Name of the step. |
 | <a id="stepended-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
+| <a id="stepended-step_retry"></a>`step_retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
 | <a id="step_target"></a>`step_target` | str or None |  | What the step runs: a test function, a sequence or the text of a prompt. |
 | <a id="step_type"></a>`step_type` | str or None |  | Kind of step: `test`, `action`, `prompt` or `sequence`. |
@@ -256,10 +257,10 @@ Emitted by `Context.observe(key, value)`.
 | <a id="description"></a>`description` | str or None |  | Description of the step. |
 | <a id="stepstarted-input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="stepstarted-inputs"></a>`inputs` | dict[str, Any] | `{}` | Conditions under which the step runs, by name. |
-| <a id="stepstarted-retry"></a>`retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="stepstarted-step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
 | <a id="stepstarted-step_name"></a>`step_name` | str | required | Name of the step. |
 | <a id="stepstarted-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
+| <a id="stepstarted-step_retry"></a>`step_retry` | int | `0` | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="stepstarted-step_section"></a>`step_section` | str or None |  | Part of the sequence that the step belongs to: `setup`, `main` (the `steps` list) or `cleanup`; empty without a sequence. |
 | <a id="stepstarted-step_target"></a>`step_target` | str or None |  | What the step runs: a test function, a sequence or the text of a prompt. |
 | <a id="stepstarted-step_type"></a>`step_type` | str or None |  | Kind of step: `test`, `action`, `prompt` or `sequence`. |
@@ -289,7 +290,6 @@ Completion of an in-body loop vector (Mode 2).
 | <a id="vectorended-output_source_methods"></a>`output_source_methods` | dict[str, str] | `{}` | Who or what gave each output, by name: `operator`, `agent_relayed`, `agent` or `auto_answer`; code wrote those that are not listed. |
 | <a id="vectorended-output_units"></a>`output_units` | dict[str, str] | `{}` | Units of the outputs, by name. |
 | <a id="vectorended-outputs"></a>`outputs` | dict[str, Any] | `{}` | Values that the test recorded without judging them, by name. |
-| <a id="vectorended-retry"></a>`retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
 | <a id="vectorended-step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
 | <a id="vectorended-step_name"></a>`step_name` | str | required | Name of the step. |
 | <a id="vectorended-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
@@ -297,6 +297,7 @@ Completion of an in-body loop vector (Mode 2).
 | <a id="vectorended-step_target"></a>`step_target` | str or None |  | What the step runs: a test function, a sequence or the text of a prompt. |
 | <a id="vectorended-vector_index"></a>`vector_index` | int | `0` | Number of the vector within the step, counted from 0. |
 | <a id="vectorended-vector_outer_index"></a>`vector_outer_index` | int or None |  | Number of the enclosing step's vector, when that step is repeated with several values. |
+| <a id="vectorended-vector_retry"></a>`vector_retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
 
 ### `vector.started`
 
@@ -306,7 +307,6 @@ An in-body loop vector is entered (Mode 2: the `vectors` fixture or a `run_vecto
 |---|---|---|---|
 | <a id="vectorstarted-input_units"></a>`input_units` | dict[str, str] | `{}` | Units of the inputs, by name. |
 | <a id="vectorstarted-inputs"></a>`inputs` | dict[str, Any] | `{}` | Values of the vector, by name. |
-| <a id="vectorstarted-retry"></a>`retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
 | <a id="vectorstarted-step_index"></a>`step_index` | int | required | Position of the step in the run, counted from 0. |
 | <a id="vectorstarted-step_name"></a>`step_name` | str | required | Name of the step. |
 | <a id="vectorstarted-step_path"></a>`step_path` | str |  | Path of the step: the names of the steps around it and its own, joined with `/`. |
@@ -314,6 +314,7 @@ An in-body loop vector is entered (Mode 2: the `vectors` fixture or a `run_vecto
 | <a id="vectorstarted-step_target"></a>`step_target` | str or None |  | What the step runs: a test function, a sequence or the text of a prompt. |
 | <a id="vectorstarted-vector_index"></a>`vector_index` | int | `0` | Number of the vector within the step, counted from 0. |
 | <a id="vectorstarted-vector_outer_index"></a>`vector_outer_index` | int or None |  | Number of the enclosing step's vector, when that step is repeated with several values. |
+| <a id="vectorstarted-vector_retry"></a>`vector_retry` | int | `0` | Attempt of the vector: 0 for the first one, 1 for the first retry. |
 
 ## Instruments
 
@@ -321,7 +322,7 @@ See [Instruments](../stations/instruments.md).
 
 ### `instrument.configured`
 
-Saved by TesterKit 0.7 and earlier when a driver's configure method was called.
+Only in runs from before 0.8.0: a driver's configure method was called.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -346,12 +347,12 @@ Emitted when an instrument is connected and identified.
 | <a id="driver"></a>`driver` | str or None |  | Import path of the driver. |
 | <a id="firmware"></a>`firmware` | str or None |  | Firmware version of the instrument. |
 | <a id="identity_source"></a>`identity_source` | `reported` or `config` or `none` or None |  | Where the serial number came from: `reported` by the instrument, `config` or `none`. |
+| <a id="instrumentconnected-instrument_role"></a>`instrument_role` | str | required | Role of the instrument on the station, such as `dmm`. |
 | <a id="manufacturer"></a>`manufacturer` | str or None |  | Manufacturer of the instrument. |
 | <a id="mocked"></a>`mocked` | bool | `false` | True when a mock was used in place of the instrument. |
 | <a id="model"></a>`model` | str or None |  | Model of the instrument. |
 | <a id="protocol"></a>`protocol` | str | `visa` | How the instrument is connected, such as `visa` or `serial`. |
 | <a id="instrumentconnected-resource_name"></a>`resource_name` | str | required | Address of the instrument. |
-| <a id="role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
 | <a id="serial_number"></a>`serial_number` | str or None |  | Serial number of the instrument. |
 
 ### `instrument.disconnected`
@@ -361,7 +362,7 @@ Emitted when an instrument is disconnected during teardown.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="instrumentdisconnected-definition"></a>`definition` | str or None |  | Instrument definition of the role. |
-| <a id="instrumentdisconnected-role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
+| <a id="instrumentdisconnected-instrument_role"></a>`instrument_role` | str | required | Role of the instrument on the station, such as `dmm`. |
 | <a id="instrumentdisconnected-serial_number"></a>`serial_number` | str or None |  | Serial number of the instrument. |
 
 ### `instrument.identity_verified`
@@ -370,9 +371,9 @@ Emitted when an instrument is disconnected during teardown.
 |---|---|---|---|
 | <a id="actual"></a>`actual` | dict[str, Any] | `{}` | Manufacturer, model and serial number that the instrument reported. |
 | <a id="expected"></a>`expected` | dict[str, Any] | `{}` | Manufacturer, model and serial number that were expected. |
+| <a id="instrumentidentity_verified-instrument_role"></a>`instrument_role` | str | required | Role of the instrument on the station, such as `dmm`. |
 | <a id="matches"></a>`matches` | bool | `true` | True when the instrument is the expected one. |
 | <a id="mismatches"></a>`mismatches` | list[str] | `[]` | What differs, one text for each difference. |
-| <a id="instrumentidentity_verified-role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
 
 ### `instrument.released`
 
@@ -380,8 +381,8 @@ Emitted by the pool when an instrument reservation is released.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
+| <a id="instrumentreleased-instrument_role"></a>`instrument_role` | str | required | Role of the instrument on the station, such as `dmm`. |
 | <a id="instrumentreleased-resource_name"></a>`resource_name` | str | required | Address of the instrument. |
-| <a id="instrumentreleased-role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
 | <a id="instrumentreleased-step_index"></a>`step_index` | int or None |  | Position of the step in the run, counted from 0. |
 | <a id="instrumentreleased-step_retry"></a>`step_retry` | int or None |  | Attempt of the step: 0 for the first one, 1 for the first retry. |
 
@@ -391,15 +392,15 @@ Emitted by the pool when an exclusive instrument reservation is acquired.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
+| <a id="instrumentreserved-instrument_role"></a>`instrument_role` | str | required | Role of the instrument on the station, such as `dmm`. |
 | <a id="instrumentreserved-resource_name"></a>`resource_name` | str | required | Address of the instrument. |
-| <a id="instrumentreserved-role"></a>`role` | str | required | Role of the instrument on the station, such as `dmm`. |
 | <a id="instrumentreserved-step_index"></a>`step_index` | int or None |  | Position of the step in the run, counted from 0. |
 | <a id="instrumentreserved-step_retry"></a>`step_retry` | int or None |  | Attempt of the step: 0 for the first one, 1 for the first retry. |
 | <a id="waited_seconds"></a>`waited_seconds` | float | required | Seconds that the step waited until the instrument was free. |
 
 ### `instrument.set`
 
-Saved by TesterKit 0.7 and earlier when a driver's set method was called.
+Only in runs from before 0.8.0: a driver's set method was called.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -417,7 +418,7 @@ Emitted when the switch channels of a route are closed.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="channels"></a>`channels` | list[str] | required | Channels of the switch that were closed. |
-| <a id="connection_name"></a>`connection_name` | str | required | Connection of the fixture that the channels belong to. |
+| <a id="routeclosed-fixture_connection"></a>`fixture_connection` | str | required | Connection of the fixture that the channels belong to. |
 | <a id="switch_role"></a>`switch_role` | str | required | Role of the switch on the station. |
 
 ### `route.opened`
@@ -427,7 +428,7 @@ Emitted when the switch channels of a route are opened.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="routeopened-channels"></a>`channels` | list[str] | required | Channels of the switch that were opened. |
-| <a id="routeopened-connection_name"></a>`connection_name` | str | required | Connection of the fixture that the channels belong to. |
+| <a id="routeopened-fixture_connection"></a>`fixture_connection` | str | required | Connection of the fixture that the channels belong to. |
 | <a id="routeopened-switch_role"></a>`switch_role` | str | required | Role of the switch on the station. |
 
 ## Channels and files
@@ -571,7 +572,6 @@ An event file is an Arrow IPC stream named `{session_id}-{writer8}_{n}.arrow`: `
 | <a id="event-file-received_at"></a>`received_at` | timestamp[us, tz=UTC] |
 | <a id="event-file-resource_name"></a>`resource_name` | string |
 | <a id="event-file-response_type"></a>`response_type` | string |
-| <a id="event-file-role"></a>`role` | string |
 | <a id="event-file-run_id"></a>`run_id` | string |
 | <a id="event-file-session_id"></a>`session_id` | string |
 | <a id="event-file-station_definition"></a>`station_definition` | string |

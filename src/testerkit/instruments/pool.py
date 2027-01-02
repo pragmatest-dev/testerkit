@@ -483,7 +483,10 @@ class InstrumentPool:
                     taken.taken.clear()
                     waited_seconds = time.monotonic() - waited_since if blocker else 0.0
                     for event in events:
-                        if isinstance(event, InstrumentReserved) and event.role == blocker:
+                        if (
+                            isinstance(event, InstrumentReserved)
+                            and event.instrument_role == blocker
+                        ):
                             event = event.model_copy(update={"waited_seconds": waited_seconds})
                         self._emit_reservation(event)
                     return
@@ -806,7 +809,7 @@ class InstrumentPool:
                         InstrumentReserved(
                             session_id=self._session_id,
                             run_id=self._run_id,
-                            role=role,
+                            instrument_role=role,
                             resource_name=record.resource_name,
                             waited_seconds=waited_seconds,
                             step_index=step_index,
@@ -825,7 +828,7 @@ class InstrumentPool:
                     InstrumentReserved(
                         session_id=self._session_id,
                         run_id=self._run_id,
-                        role=role,
+                        instrument_role=role,
                         resource_name=record.resource_name,
                         waited_seconds=0.0,
                         step_index=step_index,
@@ -845,7 +848,7 @@ class InstrumentPool:
                 InstrumentReserved(
                     session_id=self._session_id,
                     run_id=self._run_id,
-                    role=role,
+                    instrument_role=role,
                     resource_name=record.resource_name,
                     waited_seconds=waited_seconds,
                     step_index=step_index,
@@ -889,7 +892,7 @@ class InstrumentPool:
                         InstrumentReleased(
                             session_id=self._session_id,
                             run_id=self._run_id,
-                            role=role,
+                            instrument_role=role,
                             resource_name=record.resource_name,
                             step_index=step_index,
                             step_retry=step_retry,
@@ -907,7 +910,7 @@ class InstrumentPool:
                     InstrumentReleased(
                         session_id=self._session_id,
                         run_id=self._run_id,
-                        role=role,
+                        instrument_role=role,
                         resource_name=record.resource_name,
                         step_index=step_index,
                         step_retry=step_retry,
@@ -925,7 +928,7 @@ class InstrumentPool:
                 InstrumentReleased(
                     session_id=self._session_id,
                     run_id=self._run_id,
-                    role=role,
+                    instrument_role=role,
                     resource_name=record.resource_name,
                     step_index=step_index,
                     step_retry=step_retry,
@@ -1083,7 +1086,7 @@ class InstrumentPool:
                     InstrumentDisconnected(
                         session_id=self._session_id,
                         run_id=self._run_id,
-                        role=role,
+                        instrument_role=role,
                         definition=record.definition,
                         serial_number=record.recorded_serial(),
                     )
@@ -1128,7 +1131,7 @@ class InstrumentPool:
             InstrumentIdentityVerified(
                 session_id=self._session_id,
                 run_id=self._run_id,
-                role=role,
+                instrument_role=role,
                 expected=expected.model_dump(exclude_none=True),
                 actual=record.info.model_dump(exclude_none=True) if record.info else {},
                 matches=not mismatches,
@@ -1143,7 +1146,7 @@ class InstrumentPool:
             InstrumentConnected(
                 session_id=self._session_id,
                 run_id=self._run_id,
-                role=role,
+                instrument_role=role,
                 definition=record.definition,
                 driver=record.driver,
                 resource_name=record.resource_name,
@@ -1216,7 +1219,7 @@ def _expected_identity(
     Nothing declared gives an empty identity (the role is not checked).
     """
     model = (definition.model or None) if definition else record.declared_model
-    return InstrumentInfo(model=model, serial=record.serial_number)
+    return InstrumentInfo(model=model, serial_number=record.serial_number)
 
 
 def role_driver_class(record: InstrumentRecord) -> type | None:

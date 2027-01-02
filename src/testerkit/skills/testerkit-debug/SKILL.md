@@ -21,7 +21,7 @@ testerkit history <run_id>                # 3. a limit failed: the same reading 
 ```
 
 For the ordered timeline (connect, mock, retry, failure) read the events: `testerkit events`
-(`--session-id`, `--event-type`, `--role`, `--since`), MCP `testerkit_events`, or the
+(`--session-id`, `--event-type`, `--instrument-role`, `--since`), MCP `testerkit_events`, or the
 operator UI `/events` page. `testerkit show <run_id> -v` adds each step's `step_path` and
 parquet file as a location locator; `--env` swaps in the captured
 environment snapshot; `-f html|pdf|json|csv` writes a report instead of

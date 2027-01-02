@@ -24,6 +24,7 @@ def test_the_mcp_run_tool_returns_before_the_run_ends_and_the_run_is_stored(
         "name: demo\nrequired_inputs:\n"
         "  cable: {message: Cable, prompt_type: text}\n"
         "  room: {message: Room, prompt_type: text}\n"
+        "  ambient: {message: Ambient, prompt_type: number}\n"
     )
     (tmp_path / "tests").mkdir()
     (tmp_path / "tests" / "test_ok.py").write_text("def test_ok():\n    assert True\n")
@@ -36,7 +37,7 @@ def test_the_mcp_run_tool_returns_before_the_run_ends_and_the_run_is_stored(
             str(tmp_path),
             {
                 "uut_serial_number": serial,
-                "inputs": {"cable": "14", "room": "B2"},
+                "inputs": {"cable": "14", "room": "B2", "ambient": 23.4},
                 "relayed": ["uut_serial_number", "cable"],
                 "test_path": "tests/test_ok.py",
                 "mock_instruments": True,
@@ -71,4 +72,5 @@ def test_the_mcp_run_tool_returns_before_the_run_ends_and_the_run_is_stored(
     assert {i["name"]: i["source_method"] for i in saved["inputs"]} == {
         "cable": "agent_relayed",
         "room": "agent",
+        "ambient": "agent",
     }

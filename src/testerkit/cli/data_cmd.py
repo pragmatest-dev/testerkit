@@ -27,7 +27,12 @@ from testerkit.data.data_dir import (
     global_data_dir,
     runs_folder,
 )
-from testerkit.data.retention import is_forward_record, request_full_forward_check
+from testerkit.data.retention import (
+    KEPT_EVENTS_BEING_WRITTEN,
+    KEPT_HALF_WRITTEN,
+    is_forward_record,
+    request_full_forward_check,
+)
 
 if TYPE_CHECKING:
     from testerkit.data._flight_query import FlightQueryClient
@@ -194,8 +199,8 @@ def data_prune(
     run file cannot be read, files and channels pruning delete nothing and name that run,
     because the data it uses is unknown.
 
-    A bench that uploads also keeps files and signals that ``testerkit forward`` has not sent,
-    and a signal file that cannot be read to its end, and prints how many and why.
+    A bench that uploads also keeps files and channels that ``testerkit forward`` has not sent,
+    and a channel file that cannot be read to its end, and prints how many and why.
     """
     from testerkit.data._flight_errors import FlightPermanentError
     from testerkit.data._run_refusals import (
@@ -261,7 +266,7 @@ def data_prune(
         for path in folders:
             name = f"{path.parent.name}/{path.name}" if path.suffix else f"{path.name}/"
             click.echo(f"  {name}")
-    for what, by_reason in (("file", notes.kept_files), ("signal file", notes.kept_channels)):
+    for what, by_reason in (("file", notes.kept_files), ("channel file", notes.kept_channels)):
         for reason, paths in by_reason.items():
             click.echo(f"Kept {len(paths)} {what}(s) older than {older_than}: {reason}.")
     kept_for = {*notes.kept_event_folders, *notes.kept_files, *notes.kept_channels}
@@ -408,6 +413,7 @@ def _plan_data_copy(
     *,
     already: list[Path] | None = None,
     differing: list[Path] | None = None,
+    writing: list[str] | None = None,
 ) -> list[_DataCopy]:
     """The channel segments, files (with their ``.meta.json`` sidecars) and event files
     promote carries: everything except data referenced ONLY by *skipped* runs.
@@ -415,10 +421,13 @@ def _plan_data_copy(
     Data no run references is carried. Data referenced by a skipped run AND by a kept run
     is carried. A destination that already holds the same bytes is left out (re-running is
     idempotent) and added to *already*; one that holds other bytes is left out and added to
-    *differing*.
+    *differing*. A channel or event file that may still be written is left out, its reason
+    added to *writing*.
     """
+    from testerkit.data._append_file import append_file_may_be_written
     from testerkit.data._events_prune import session_id_of
     from testerkit.data.channels.models import SEGMENT_STEM_RE
+    from testerkit.data.event_log import event_file_may_be_written
 
     skip_channels = {c for r in skipped for c in r.channels} - {c for r in kept for c in r.channels}
     skip_files = {f for r in skipped for f in r.files} - {f for r in kept for f in r.files}
@@ -445,10 +454,18 @@ def _plan_data_copy(
         m = SEGMENT_STEM_RE.match(seg.stem)
         if m and (m["name"], m["session"]) in skip_channels:
             continue
+        if append_file_may_be_written(seg):
+            if writing is not None:
+                writing.append(KEPT_HALF_WRITTEN)
+            continue
         _add("channels", seg)
     for ev in _dated("events", "*/*.arrow"):
         sid = session_id_of(ev)
         if sid is not None and sid[:8] in skip_sessions:
+            continue
+        if event_file_may_be_written(ev):
+            if writing is not None:
+                writing.append(KEPT_EVENTS_BEING_WRITTEN)
             continue
         _add("events", ev)
     files_root = files_folder(src_data)
@@ -571,8 +588,15 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         to_copy.append((src, dst))
 
     data_already: list[Path] = []
+    writing: list[str] = []
     data_copies = _plan_data_copy(
-        src_data, dst_data, skipped_refs, kept_refs, already=data_already, differing=differing
+        src_data,
+        dst_data,
+        skipped_refs,
+        kept_refs,
+        already=data_already,
+        differing=differing,
+        writing=writing,
     )
     data_counts = {
         store: sum(
@@ -610,6 +634,8 @@ def data_promote(include_starter: bool, dry_run: bool) -> None:
         f"  {data_counts['events']} event file(s), {data_counts['channels']} channel "
         f"segment(s), {data_counts['files']} stored file(s) to carry"
     )
+    for why, count in Counter(writing).items():
+        click.echo(f"  {count} file(s) stay in {src_data}: {why}")
 
     if dry_run:
         click.echo("\n[dry-run] No files copied. testerkit.yaml unchanged.")

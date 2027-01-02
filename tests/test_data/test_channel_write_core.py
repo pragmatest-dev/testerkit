@@ -143,6 +143,7 @@ class TestRuntimeReadableLog:
             value=7.0,
             session_id=sid,
             sample_offset=0,
+            writer_key=producer.writer_key,
         )
         index.ingest_batch(StreamKey("ch"), sample_to_batch(s))
         assert index._index is not None
@@ -284,7 +285,7 @@ class TestChannelRegistry:
         engine = idx._index
         assert engine is not None and engine._index_db is not None
         row = engine._index_db.execute(
-            "SELECT last_updated FROM channel_registry WHERE session_id = ?", [str(sid)]
+            "SELECT last_updated_at FROM channel_registry WHERE session_id = ?", [str(sid)]
         ).fetchone()
         idx.close()
         assert row is not None and row[0] is not None
@@ -296,12 +297,12 @@ class TestChannelRegistry:
         engine = idx._index
         assert engine is not None and engine._index_db is not None
         before = engine._index_db.execute(
-            "SELECT last_updated FROM channel_registry WHERE session_id = ?", [str(sid)]
+            "SELECT last_updated_at FROM channel_registry WHERE session_id = ?", [str(sid)]
         ).fetchone()
         engine._scan_disk()  # ledger gates the segment → no re-read, no dup
         count = engine._index_db.execute("SELECT COUNT(*) FROM channel_registry").fetchone()
         after = engine._index_db.execute(
-            "SELECT last_updated FROM channel_registry WHERE session_id = ?", [str(sid)]
+            "SELECT last_updated_at FROM channel_registry WHERE session_id = ?", [str(sid)]
         ).fetchone()
         idx.close()
         assert before is not None and after is not None and count is not None
@@ -331,7 +332,7 @@ class TestChannelRegistry:
             ),
         )
         row = engine._index_db.execute(
-            "SELECT last_updated FROM channel_registry WHERE session_id = ?", [sid]
+            "SELECT last_updated_at FROM channel_registry WHERE session_id = ?", [sid]
         ).fetchone()
         idx.close()
         assert row is not None and row[0] is not None

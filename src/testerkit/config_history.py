@@ -62,7 +62,7 @@ from testerkit.execution._git import (
     get_git_remote,
     get_project_name,
     git_output,
-    repository_address,
+    in_repository,
 )
 from testerkit.execution.inline import INLINE_FOLDER
 from testerkit.execution.redaction import redact_section
@@ -596,12 +596,7 @@ def of_repository(
     taken too. A project without a name has only the address to find its runs by: a run
     counts when it saved that address, and none does without a *remote*.
     """
-    if not remote:
-        return list(groups) if named else []
-    here = repository_address(remote)
-    return [
-        g for g in groups if (repository_address(g.git_remote) == here if g.git_remote else named)
-    ]
+    return [g for g in groups if in_repository(g.git_remote, remote, named=named)]
 
 
 def _mtime(path: Path) -> datetime | None:

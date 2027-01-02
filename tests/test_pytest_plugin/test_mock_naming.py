@@ -166,7 +166,7 @@ async def test_a_run_that_is_not_saved_names_its_mocks(tmp_path: Path) -> None:
                     InstrumentConnected(
                         session_id=session,
                         run_id=run_id,
-                        role="dmm" if run_id == right else "psu",
+                        instrument_role="dmm" if run_id == right else "psu",
                         resource_name="SIM::1",
                         mocked=run_id == right,
                         connected=connected,

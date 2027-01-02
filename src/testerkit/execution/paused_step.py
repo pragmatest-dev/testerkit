@@ -44,7 +44,9 @@ class PausedStep(BaseModel):
     step: str
     section: str | None = None
     vector_index: int | None = None
-    retry: int = 0
+    step_retry: int = 0
+    # Empty outside a vector.
+    vector_retry: int | None = None
     inputs: list[PausedValue] = Field(default_factory=list)
     limits: list[PausedLimit] = Field(default_factory=list)
     outputs: list[PausedValue] = Field(default_factory=list)
@@ -89,7 +91,8 @@ def paused_step() -> PausedStep | None:
         step=step.name,
         section=step.step_section,
         vector_index=vector.index if vector is not None else None,
-        retry=vector.retry if vector is not None and vector.retry else step.retry,
+        step_retry=step.retry,
+        vector_retry=vector.retry if vector is not None else None,
         inputs=_values(context._inputs(), context._configured_units),
         limits=[_limit(context, name, cfg) for name, cfg in get_active_limits().items()],
         outputs=_values(context._outputs(), context._observed_units),

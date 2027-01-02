@@ -13,7 +13,7 @@ Usage::
 
     store = EventStore()          # resolves storage location automatically
     store.emit(some_event)        # write + notify in-process subscribers
-    store.events(role="dmm")     # query
+    store.events(instrument_role="dmm")  # query
     unsub = store.on_event(cb)   # catch-up subscription
     unsub()                       # stop receiving
     store.close()
@@ -50,7 +50,7 @@ from testerkit.data._flight_query import (
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.data_dir import events_folder, resolve_data_dir
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import KEEPS_RUN_OPEN, EventBase
+from testerkit.data.events import KEEPS_RUN_OPEN, SAVE_RETRIED, EventBase
 from testerkit.data.index_wait import (
     SCREEN,
     IndexNotReadyError,
@@ -61,6 +61,7 @@ from testerkit.data.index_wait import (
 from testerkit.data.models import as_time, ensure_utc
 from testerkit.data.old_names import check_event_type, is_unknown_event_type
 from testerkit.execution.step_timeout import held_step_timeout
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 logger = logging.getLogger(__name__)
 
@@ -166,21 +167,21 @@ class _Watcher:
 class _Subscription:
     """Internal subscription record."""
 
-    __slots__ = ("callback", "event_type", "role", "run_id", "session_id", "since")
+    __slots__ = ("callback", "event_type", "instrument_role", "run_id", "session_id", "since")
 
     def __init__(
         self,
         callback: Callable[[dict], None],
         *,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
         session_id: UUID | None = None,
         run_id: UUID | None = None,
         since: datetime | None = None,
     ) -> None:
         self.callback = callback
         self.event_type = event_type
-        self.role = role
+        self.instrument_role = instrument_role
         self.session_id = session_id
         self.run_id = run_id
         self.since = since
@@ -188,7 +189,7 @@ class _Subscription:
     def matches(self, evt: dict) -> bool:
         if self.event_type and evt.get("event_type") != self.event_type:
             return False
-        if self.role and not event_matches_role(evt, self.role):
+        if self.instrument_role and not event_matches_role(evt, self.instrument_role):
             return False
         if self.session_id and evt.get("session_id") != str(self.session_id):
             return False
@@ -321,7 +322,8 @@ class EventStore:
 
     def index_built(self) -> bool:
         """Whether the events index is built, without waiting for it. It stays true while a
-        running service only reads new files.
+        running service only reads new files. A service that starts again is not built until it
+        has read the files written while none ran.
 
         Until then a query waits for it.
         """
@@ -453,13 +455,14 @@ class EventStore:
 
     # -- Read path -----------------------------------------------------------
 
+    @renamed_keywords({"role": "instrument_role"})
     def events(
         self,
         *,
         session_id: UUID | None = None,
         run_id: UUID | None = None,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
         since: datetime | str | None = None,
         until: str | None = None,
         until_event_number: int | None = None,
@@ -505,7 +508,7 @@ class EventStore:
             session_id=session_id,
             run_id=run_id,
             event_type=event_type,
-            role=role,
+            instrument_role=instrument_role,
             since=since,
             until=until,
             until_event_number=until_event_number,
@@ -540,7 +543,7 @@ class EventStore:
         before: int | None = None,
         session_id: UUID | None = None,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
         since: datetime | None = None,
         until: str | None = None,
     ) -> tuple[list[dict], int | None]:
@@ -557,7 +560,11 @@ class EventStore:
         if limit < 1:
             return [], None
         conditions = self._conditions(
-            session_id=session_id, event_type=event_type, role=role, since=since, until=until
+            session_id=session_id,
+            event_type=event_type,
+            instrument_role=instrument_role,
+            since=since,
+            until=until,
         )
         if before is not None:
             conditions.append(f"event_number < {int(before)}")
@@ -573,7 +580,7 @@ class EventStore:
         *,
         session_id: UUID | None = None,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
         since: datetime | None = None,
         until: str | None = None,
     ) -> int:
@@ -581,7 +588,11 @@ class EventStore:
         check_event_type(event_type)
         self._flush_buffered()
         conditions = self._conditions(
-            session_id=session_id, event_type=event_type, role=role, since=since, until=until
+            session_id=session_id,
+            event_type=event_type,
+            instrument_role=instrument_role,
+            since=since,
+            until=until,
         )
         where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
         rows = self._flight_query(f"SELECT COUNT(*) AS n FROM events{where}")
@@ -602,7 +613,7 @@ class EventStore:
         session_id: UUID | None = None,
         run_id: UUID | None = None,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
         since: datetime | None = None,
         until: str | None = None,
         until_event_number: int | None = None,
@@ -631,16 +642,13 @@ class EventStore:
             conditions.append(f"received_at <= '{_sql_escape(until)}'")
         if until_event_number is not None:
             conditions.append(f"event_number <= {int(until_event_number)}")
-        if role:
-            # Mirrors :func:`event_matches_role` in SQL: ``role``,
-            # ``instrument_role``, and the ``channel_id`` prefix all
-            # qualify. All three columns are promoted typed columns
-            # so the daemon plans an index/columnar scan on each
-            # branch — no per-row Python parse.
-            r = _sql_escape(role)
-            conditions.append(
-                f"(role = '{r}' OR instrument_role = '{r}' OR channel_id LIKE '{r}.%')"
-            )
+        if instrument_role:
+            # Mirrors :func:`event_matches_role` in SQL: ``instrument_role``
+            # and the ``channel_id`` prefix both qualify. Both are promoted
+            # typed columns, so the daemon plans an index/columnar scan on
+            # each branch — no per-row Python parse.
+            r = _sql_escape(instrument_role)
+            conditions.append(f"(instrument_role = '{r}' OR channel_id LIKE '{r}.%')")
         return conditions
 
     def open_prompt_events(
@@ -836,7 +844,7 @@ class EventStore:
             if e.get("event_type") == "run.materialized" and e.get("materializer") in KEEPS_RUN_OPEN
         }
         return [
-            {**e, "retry": True} if e.get("run_id") in retried else e
+            {**e, SAVE_RETRIED: True} if e.get("run_id") in retried else e
             for e in events
             if e.get("event_type") != "run.materialized" or e.get("materializer") in KEEPS_RUN_OPEN
         ]
@@ -850,12 +858,13 @@ class EventStore:
             logger.debug("events service did not say whether its index is built: %s", exc)
             return False
 
+    @renamed_keywords({"role": "instrument_role"})
     def on_event(
         self,
         callback: Callable[[dict], None],
         *,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
         session_id: UUID | None = None,
         run_id: UUID | None = None,
         since: datetime | str | None = None,
@@ -868,7 +877,7 @@ class EventStore:
         ``replay`` controls the catch-up strategy:
 
         * ``"matching"`` (default) — replay every event matching the
-          ``event_type`` / ``role`` / ``session_id`` / ``since`` filters.
+          ``event_type`` / ``instrument_role`` / ``session_id`` / ``since`` filters.
         * ``"unmaterialized_runs"`` — replay events for runs with
           ``RunStarted`` but no ``RunMaterialized``. The materializer's
           replay set: every run still tracked in-memory because its
@@ -949,7 +958,7 @@ class EventStore:
         sub = _Subscription(
             callback if whole else live,
             event_type=event_type,
-            role=role,
+            instrument_role=instrument_role,
             session_id=session_id,
             run_id=run_id,
             since=since,
@@ -986,7 +995,7 @@ class EventStore:
                             session_id=session_id,
                             run_id=run_id,
                             event_type=event_type,
-                            role=role,
+                            instrument_role=instrument_role,
                             since=since,
                             until_event_number=replay_until_event_number,
                         )

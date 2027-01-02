@@ -73,14 +73,14 @@ Give `x` and `y` the same length. TesterKit doesn't check it: an uneven curve is
 ```text
 Step Results:
    0. test_psu_step_response: passed (2 measurements)
-      observed scope_step=channel://scope_step?session=1a7ff7b5-92de-49ee-b00e-a4a113e38b21&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=
+      observed scope_step=channel://scope_step?session=1a7ff7b5-92de-49ee-b00e-a4a113e38b21&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=&writer_key=9c1b7e22
 
 Measurements:
   rise_time_us: 10 us [passed]  limit 0 to 20
   overshoot_v: 0.0368791023 V [passed]  limit 0 to 0.5
 ```
 
-`channel://` means that a waveform is stored in a [channel](../data/channels.md), a named series of samples or traces. `sample_offset` says which trace of the session it is in the channel, counted from 0. `session` identifies the [session](../data/sessions.md), here one start of pytest. The remaining parts name the instrument, its channel and the pin. `observe` leaves them empty.
+`channel://` means that a waveform is stored in a [channel](../data/channels.md), a named series of samples or traces. `sample_offset` says which trace of the session it is in the channel, counted from 0. `session` identifies the [session](../data/sessions.md), here one start of pytest. `writer_key` is the process that saved it. The remaining parts name the instrument, its channel and the pin. `observe` leaves them empty.
 
 `XYData` is stored as a [file](../data/files.md) in NumPy's `.npz` format, and its reference starts with `file://`:
 

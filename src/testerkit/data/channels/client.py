@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
+from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.flight as flight
@@ -125,6 +126,8 @@ class ChannelClient:
         # the same sample_offset the in-process ChannelStore does, so the daemon
         # carries it unchanged into both the relayed live batch and the index.
         self._channel_seq: dict[str, itertools.count] = {}
+        # This client is a writer of its own: its offsets count from 0.
+        self._writer_key = str(uuid4())
 
     def _wait_for_index(self) -> None:
         """Wait, as the caller's policy says, until the service's index is built."""
@@ -170,6 +173,7 @@ class ChannelClient:
                 "sample_offset": [seq],
                 "wiring": [""],  # a remote producer writes the unwired stream
                 "site_index": [None],
+                "writer_key": [self._writer_key],
             },
             schema=schema,
         )
@@ -272,6 +276,7 @@ class ChannelClient:
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
         kind: str | None = None,
+        writer_key: str | None = None,
     ) -> pa.Table:
         """Historical query via do_get with query params in ticket.
 
@@ -288,8 +293,11 @@ class ChannelClient:
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`.
             keep_wiring: Keep each row's ``wiring`` tag column (the stream it
-                belongs to) — what a reader that stitches history to a live tail
-                keys its seam by. Off, the column is dropped.
+                belongs to) and ``writer_key`` — what a reader that stitches history
+                to a live tail keys its seam by. Off, the columns are dropped.
+            writer_key: Read only what one writer (one producing process) stored,
+                named by the first 8 characters of its id (``""`` is the data TesterKit 0.7
+                wrote); ``None`` reads every writer.
             kind: Read only the samples of the sessions that wrote this kind
                 (see :class:`ChannelKind`); ``None`` reads every kind.
         """
@@ -317,6 +325,8 @@ class ChannelClient:
             )
         if keep_wiring:
             params.append("keep_wiring=1")
+        if writer_key is not None:
+            params.append(f"writer_key={quote(writer_key)}")
         # ``channels\0<channel_id>?params`` routes to the query-hook verb.
         payload = channel_id + "?" + "&".join(params)
         ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())
@@ -329,9 +339,25 @@ class ChannelClient:
                 raise ChannelTypeError(info[len(CHANNEL_TYPE_ERROR) :].decode()) from exc
             raise
 
+    def stream_writers(
+        self, channel_id: str, session_id: str | None = None
+    ) -> list[tuple[str, str, str]]:
+        """Every ``(session_id, wiring tag, writer_key)`` that stored a sample of the
+        name, from all stored and live rows; ``session_id`` keeps one session's."""
+        self._wait_for_index()
+        payload = f"__writers__:{channel_id}"
+        if session_id:
+            payload += f"?session_id={quote(session_id)}"
+        ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())
+        table = self._client.do_get(ticket, options=call_options()).read_all()
+        return [
+            (row["session_id"] or "", row["wiring"] or "", row["writer_key"] or "")
+            for row in table.to_pylist()
+        ]
+
     def channel_registry(self) -> pa.Table:
         """Fetch the service's registry rows: one version row per stream (a channel
-        name plus its wiring) per session, with ``last_updated``.
+        name plus its wiring) per session, with ``last_updated_at``.
 
         Unlike :meth:`channels` (one current descriptor per stream), this returns
         every session's row — for liveness/discovery.
@@ -355,7 +381,7 @@ class ChannelClient:
                     row["site"],
                 ),
                 channel_kind(row["value_type"]),
-                row["last_updated"] or row["first_seen_at"],
+                row["last_updated_at"] or row["first_seen_at"],
             )
             for row in self.channel_registry().to_pylist()
         ]

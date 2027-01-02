@@ -32,16 +32,18 @@ on ``(org_id, *KEY)`` (org is the added tenancy dimension; see docs/42 §1.4).
   this grain — it is a bandwidth/change-detection optimization, never
   identity (docs/42 §0: this is precisely the bug the cloud had).
 - ``CHANNEL_SAMPLE_KEY`` — the full logical identity of one channel sample:
-  ``(channel_id, wiring, session_id, sample_offset)`` (Y218 (79)). ``wiring`` is the
+  ``(channel_id, wiring, session_id, writer_key, sample_offset)`` (Y218 (79)).
+  ``writer_key`` is the id of the writer, one producing process (``""`` for data written by
+  TesterKit 0.7). ``wiring`` is the
   stream's wiring tag (``wiring_tag``: a function of ``instrument_role``,
   ``instrument_channel`` and ``uut_pin``; ``""`` for an unwired stream), so the key
-  names the stream and each stream counts its ``sample_offset`` from 0, contiguous.
+  names the stream, and each writer counts its ``sample_offset`` on it from 0, contiguous.
   Both consumers that dedup on it (`data/channels/index.py`'s `ChannelIndex.query`,
   the cloud's `channels_backend.windowed_series`) apply it INSIDE a call already
   scoped to one `channel_id` (a `WHERE channel_id = ?` / a `list_window(channel_id=
   ...)`-pruned segment set respectively), so `channel_id` is constant there, not
-  absent from the grain. A table without a `wiring` column (the cloud's segments)
-  compares `(session_id, sample_offset)` only. A sample with an unstamped
+  absent from the grain. A table without a `wiring` or `writer_key` column compares the
+  columns it has. A sample with an unstamped
   `sample_offset` (`NULL` or negative — legacy, pre-cursor data) is never
   collapsed by either consumer; see `data.channels.window.dedup_on_sample_offset`,
   the single shared implementation both `ChannelIndex.query` and
@@ -62,12 +64,14 @@ FILES_KEY: tuple[str, ...] = ("uri",)
 SAMPLE_CHANNEL_COL = "channel_id"
 SAMPLE_WIRING_COL = "wiring"
 SAMPLE_SESSION_COL = "session_id"
+SAMPLE_WRITER_COL = "writer_key"
 SAMPLE_OFFSET_COL = "sample_offset"
 
 CHANNEL_SAMPLE_KEY: tuple[str, ...] = (
     SAMPLE_CHANNEL_COL,
     SAMPLE_WIRING_COL,
     SAMPLE_SESSION_COL,
+    SAMPLE_WRITER_COL,
     SAMPLE_OFFSET_COL,
 )
 

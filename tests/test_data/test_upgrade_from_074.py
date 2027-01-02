@@ -246,8 +246,10 @@ def test_the_forwarders_readers_read_everything(data_dir: Path) -> None:
     for files in streams.values():
         assert [f.seq for f in files] == list(range(len(files)))
         for file in files:
-            table = read_channel_file(file)
-            assert table is not None and table.num_rows
+            found = read_channel_file(file)
+            assert found is not None
+            table = found.table()
+            assert table.num_rows
             samples += table.num_rows
     assert samples == 3 * (15 + 1 + 1)  # ramp, scope and dmm reading, for each board
 

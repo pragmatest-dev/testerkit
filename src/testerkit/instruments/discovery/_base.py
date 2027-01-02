@@ -29,6 +29,8 @@ import abc
 import logging
 from typing import Any
 
+from pydantic import ValidationError
+
 from testerkit.models.instrument import InstrumentInfo, SearchProblem
 
 logger = logging.getLogger(__name__)
@@ -132,7 +134,7 @@ def parse_idn(idn_response: str) -> InstrumentInfo:
     return InstrumentInfo(
         manufacturer=parts[0] if len(parts) > 0 and parts[0] else None,
         model=parts[1] if len(parts) > 1 and parts[1] else None,
-        serial=parts[2] if len(parts) > 2 and parts[2] not in ("", "0") else None,
+        serial_number=parts[2] if len(parts) > 2 and parts[2] not in ("", "0") else None,
         firmware=parts[3] if len(parts) > 3 and parts[3] else None,
     )
 
@@ -238,11 +240,20 @@ def discover_and_identify(
 def _identify(
     proto: _Discovery, resource_name: str, problems: dict[str, SearchProblem] | None
 ) -> InstrumentInfo | None:
-    """The identity of a resource that was found. A missing package leaves it unidentified."""
+    """The identity of a resource that was found. A missing package, or an identity that a
+    plugin states wrongly, leaves it unidentified."""
     try:
         return proto.get_info(resource_name)
     except ImportError as exc:
         if problems is not None:
             problems[proto.name] = SearchProblem(searched=True, message=f"Not identified. {exc}")
+        logger.debug("Discovery protocol %s could not identify: %s", proto.name, exc)
+        return None
+    except (AttributeError, ValueError) as exc:  # also an old field, such as ``info.serial``
+        said = str(exc)
+        if isinstance(exc, ValidationError):
+            said = exc.errors()[0]["msg"].removeprefix("Value error, ")
+        if problems is not None:
+            problems[proto.name] = SearchProblem(searched=True, message=f"Not identified. {said}")
         logger.debug("Discovery protocol %s could not identify: %s", proto.name, exc)
         return None

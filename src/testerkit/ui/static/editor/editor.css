@@ -354,6 +354,7 @@ body.tk-editor .tk-bl i{font-style:normal;color:var(--tk-text-muted);font-size:1
 
 /* what the spec and pin panels hold */
 body.tk-editor .tk-why{font-size:12px;color:var(--tk-text-muted);line-height:1.45}
+body.tk-editor .tk-branch-moved{margin:10px 0 2px;padding:9px 12px;border:1px solid var(--tk-warn);border-radius:8px;background:var(--tk-warn-soft);overflow-wrap:anywhere}
 body.tk-editor .tk-nd{color:var(--tk-warn);font-size:12px;font-weight:500}
 body.tk-editor .tk-h3{font:700 13px var(--tk-font-title)}
 

@@ -25,7 +25,7 @@ class _Controller(FixtureDiscovery):
         return ["JIG::1"]
 
     def get_info(self, resource_name: str) -> InstrumentInfo | None:
-        return InstrumentInfo(manufacturer="Jig Co", model="J1", serial="J-1")
+        return InstrumentInfo(manufacturer="Jig Co", model="J1", serial_number="J-1")
 
 
 class _Instruments(InstrumentDiscovery):
@@ -35,7 +35,7 @@ class _Instruments(InstrumentDiscovery):
         return ["FAKE::9"]
 
     def get_info(self, resource_name: str) -> InstrumentInfo | None:
-        return InstrumentInfo(manufacturer="Acme", model="PSU-1", serial="S1")
+        return InstrumentInfo(manufacturer="Acme", model="PSU-1", serial_number="S1")
 
 
 class _Driver:

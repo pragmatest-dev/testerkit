@@ -16,12 +16,18 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pyarrow as pa
-import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 from filelock import FileLock
 from pydantic import BaseModel
 
 from testerkit.config_errors import warn
+from testerkit.data._append_file import (
+    append_file_may_be_written,
+    append_finished,
+    header_says_may_be_written,
+    read_append,
+    read_to_its_end,
+)
 from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME
 from testerkit.data._events_prune import prune_events_index
 from testerkit.data._index_epoch import all_run_files, run_files, runs_scan_roots
@@ -57,7 +63,7 @@ FORWARD_UNREAD_PREFIX = "unread:"
 # aside in a log beside the sent list.
 _FORWARD_WATERMARKS_NAME = "_forward_watermarks.json"
 _FORWARD_CONFLICTS_NAME = "_forward_conflicts.jsonl"
-# Beside the signals list: the numbers below a stream's sent number that did not arrive, files
+# Beside the channels list: the numbers below a stream's sent number that did not arrive, files
 # that could not be read when their turn came (``skipped``) and files the server did not take
 # when they were sent later (``dropped``). A file of its own, because an earlier version
 # rewrites the list with its own fields only.
@@ -73,7 +79,7 @@ FORWARD_RUNS_MARK = "run_files"
 # TesterKit 0.7 searched only the local folder for files and recorded that under "files", so a
 # configured files backend is searched in full once under a name of its own.
 FORWARD_FILES_MARK = "stored_files"
-# Earlier versions dropped signal streams from the sent list and recorded the watermark under
+# Earlier versions dropped channel streams from the sent list and recorded the watermark under
 # "channels", so one pass reads every date folder once and completes the list.
 FORWARD_CHANNELS_MARK = "listed_channels"
 FORWARD_STORES = (
@@ -159,10 +165,10 @@ KEPT_EVENTS_UNCONFIRMED = (
 KEPT_EVENTS_BEING_WRITTEN = "they hold a file that is still being written"
 KEPT_EVENTS_WAITING = "they hold events that `testerkit forward` has not sent"
 
-# Why `data prune` keeps a file or a signal file older than the cutoff, where uploading is set up.
+# Why `data prune` keeps a file or a channel file older than the cutoff, where uploading is set up.
 KEPT_NOT_SENT = "`testerkit forward` has not sent them"
 KEPT_HALF_WRITTEN = "they cannot be read to their end (still being written, or damaged)"
-# For event folders, files and signal files alike.
+# For event folders, files and channel files alike.
 KEPT_RUN_NOT_SAVED = "they are from a run that has no saved run file"
 KEPT_NOT_KNOWN = (
     "the events service could not say whether they are from a run that is not saved; "
@@ -530,7 +536,7 @@ class PruneNotes:
     # Event date folders older than the cutoff that were kept, by reason: one path for each, the
     # file that keeps it or the folder itself.
     kept_event_folders: dict[str, list[Path]] = field(default_factory=dict)
-    # Files and signal files older than the cutoff that were kept, by reason.
+    # Files and channel files older than the cutoff that were kept, by reason.
     kept_files: dict[str, list[Path]] = field(default_factory=dict)
     kept_channels: dict[str, list[Path]] = field(default_factory=dict)
 
@@ -620,7 +626,7 @@ def read_passed_over(data_dir: Path) -> ChannelsPassedOver | None:
 
 
 class _SentChannels:
-    """The signal files on the uploader's sent list. Nothing else counts as sent.
+    """The channel files on the uploader's sent list. Nothing else counts as sent.
 
     The list holds, for each stream, the number up to which it was sent; the numbers below it
     that did not arrive are in ``FORWARD_PASSED_OVER_NAME``.
@@ -630,6 +636,7 @@ class _SentChannels:
         folder = channels_folder(data_dir)
         cursor = _read_json(folder / _FORWARD_CURSOR_NAME)
         self._streams: dict = cursor.get("streams") or {}
+        self._positions: dict = cursor.get("positions") or {}
         self._paths = set(cursor.get("sent") or [])  # the list in its older form
         passed = read_passed_over(data_dir)
         self._notes_unreadable = passed is None
@@ -650,16 +657,27 @@ class _SentChannels:
         if (stream, seq) in self._dropped:
             return KEPT_NOT_TAKEN
         listed = seq <= self._streams.get(stream, -1) and (stream, seq) not in self._skipped
+        # The uploader stays at the end of a file its writer left without ending it.
+        listed = listed or (
+            seq == self._streams.get(stream, -1) + 1
+            and (stream, seq) not in self._skipped
+            and self._positions.get(stream, 0) >= segment.stat().st_size
+        )
         return None if listed or f"{day}/{segment.name}" in self._paths else KEPT_NOT_SENT
 
 
 def _read_to_its_end(segment: Path) -> bool:
+    """Whether the channel file is finished and all of it reads."""
     try:
-        with pa.OSFile(str(segment), "rb") as source:
-            ipc.open_stream(source).read_all()
-    except (OSError, pa.ArrowException):
+        over = header_says_may_be_written(segment) is False  # before the read
+        found = read_append(segment)
+        if found is None:
+            return False
+        if found.closed:
+            return True
+        return append_finished(segment, found, over) and read_to_its_end(segment, found)
+    except OSError:
         return False
-    return True
 
 
 def _prune_channels_ref_aware(
@@ -672,13 +690,16 @@ def _prune_channels_ref_aware(
 ) -> list[Path]:
     """Prune *unreferenced* channel segments older than *cutoff*; pin referenced ones.
 
+    A file its writer may still add to is kept; one whose writer ended without ending it is
+    finished, and ages out like any other.
+
     Reference-aware retention (the lakehouse VACUUM model): a channel slice a run
     references is evidence and is kept — its ``channel://`` ref stays valid, no
     copy. Unreferenced slices age out. Replaces the old copy-on-prune
     (``materialize_channel_refs``), which duplicated referenced data into FileStore.
     Returns the segment files removed (a now-empty date dir is removed too).
 
-    Where signals go to a server (:func:`_goes_to_server`), a segment is also kept unless it can be
+    Where channels go to a server (:func:`_goes_to_server`), a segment is also kept unless it can be
     read to its end and the uploader has sent it; ``notes`` lists those by reason.
 
     The links are read from the run files in both run folders. A run file that cannot be
@@ -731,6 +752,10 @@ def _prune_channels_ref_aware(
             if why := _why_of_an_unsaved_run(unsaved, sess):
                 if notes is not None:
                     notes.kept_channels.setdefault(why, []).append(seg)
+                continue
+            if append_file_may_be_written(seg):  # its writer may go on into it
+                if notes is not None:
+                    notes.kept_channels.setdefault(KEPT_HALF_WRITTEN, []).append(seg)
                 continue
             if sent is not None:
                 reason = sent.why_kept(seg) if _read_to_its_end(seg) else KEPT_HALF_WRITTEN

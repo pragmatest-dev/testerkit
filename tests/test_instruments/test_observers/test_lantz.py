@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from testerkit.data.events import ChannelStarted, InstrumentSet
+from testerkit.data.events import ChannelStarted
 from testerkit.instruments.observers.lantz import LantzObserver
 
 from .conftest import make_observer
@@ -41,20 +41,6 @@ class TestLantzGetattr:
     def test_unmapped_no_emit(self):
         obs, log = make_observer(LantzObserver, driver_class=FeatDriver, role="laser")
         obs.on_getattr("unknown", 42)
-        assert len(log.events) == 0
-
-
-class TestLantzSetattr:
-    def test_control_emits_set(self):
-        obs, log = make_observer(LantzObserver, driver_class=FeatDriver, role="laser")
-        obs.on_setattr("wavelength", 633.0)
-        assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentSet)
-        assert log.events[0].value == 633.0
-
-    def test_read_only_no_set(self):
-        obs, log = make_observer(LantzObserver, driver_class=FeatDriver, role="laser")
-        obs.on_setattr("power", 2.0)
         assert len(log.events) == 0
 
 

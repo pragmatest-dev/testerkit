@@ -54,7 +54,8 @@ def test_read_closed_channel_segments_reads_a_real_closed_segment(tmp_path: Path
     seg = segments[0]
     assert seg.channel_id == "psu.voltage"
     assert seg.table.num_rows == 2
-    assert seg.rel_path == f"{_today()}/psu.voltage_{str(sid)[:8]}.arrow"
+    name = f"psu.voltage_{str(sid)[:8]}-{store.writer_key[:8]}_0"
+    assert seg.rel_path == f"{_today()}/{name}.arrow"
 
 
 def test_read_closed_channel_segments_handles_underscored_channel_id(tmp_path: Path) -> None:

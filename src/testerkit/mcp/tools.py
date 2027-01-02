@@ -1362,14 +1362,14 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
                     "protocol": proto,
                     "manufacturer": None,
                     "model": None,
-                    "serial": None,
+                    "serial_number": None,
                     "type": None,
                     "definition": None,
                 }
                 if info:
                     entry["manufacturer"] = info.manufacturer
                     entry["model"] = info.model
-                    entry["serial"] = info.serial
+                    entry["serial_number"] = info.serial_number
                     # Look up type from catalog by model match
                     for cat_id, cat_entry in catalog.items():
                         if (
@@ -1438,7 +1438,7 @@ def match_report(part_id: str, station_id: str | None, project: str | None) -> d
             return problem(404, f"Station '{station_id}' not found")
         return station_match_report(part, station).model_dump(mode="json")
     return MatchAllResponse(
-        part_id=part_id, stations=find_all_station_matches(part, project_root=root)
+        part_definition=part_id, stations=find_all_station_matches(part, project_root=root)
     ).model_dump(mode="json")
 
 
@@ -1487,14 +1487,14 @@ def _match(
 
                 compatible.append(
                     {
-                        "station_id": sid,
+                        "station_definition": sid,
                         "compatible": len(missing) == 0,
                         "missing_instruments": list(missing) if missing else None,
                     }
                 )
 
         return {
-            "fixture_id": fixture_id,
+            "fixture_definition": fixture_id,
             "required_instruments": list(required_instruments),
             "stations": compatible,
         }
@@ -1657,7 +1657,7 @@ def _resolve_data_dir(project: str | None) -> Path:
 def events_query(
     session_id: str | None = None,
     event_type: str | None = None,
-    role: str | None = None,
+    instrument_role: str | None = None,
     since: str | None = None,
     limit: int = 100,
     *,
@@ -1674,7 +1674,7 @@ def events_query(
     Args:
         session_id: Filter by session UUID.
         event_type: Filter by event type (e.g. "channel.started").
-        role: Filter by instrument role.
+        instrument_role: Filter by instrument role.
         since: ISO timestamp (UTC; bare values without an offset are treated as UTC).
             Only events after this time are returned.
         limit: Max events to return (default 100).
@@ -1692,7 +1692,7 @@ def events_query(
         filters: dict[str, Any] = {
             "session_id": UUID(session_id) if session_id else None,
             "event_type": event_type,
-            "role": role,
+            "instrument_role": instrument_role,
             "since": _parse_utc_timestamp(since) if since else None,
             "until": _events_until(until) if until else None,
         }
@@ -1786,6 +1786,7 @@ def query_channel_streams(
     max_points: int | None = None,
     wiring: WiringFilter | None = None,
     kind: str | None = None,
+    writer_key: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> ChannelQueryResult:
@@ -1818,10 +1819,12 @@ def query_channel_streams(
             "last_n": last_n,
             "max_points": max_points,
             "kind": chosen,
+            "writer_key": writer_key,
+            "keep_wiring": True,
         }
         if len(streams) <= 1:
             table = client.query(channel_id, **common, wiring=wiring)
-            return ChannelQueryResult(channel_id=channel_id, data=table.to_pylist())
+            return ChannelQueryResult(channel_id=channel_id, data=_sample_rows(table))
         out: list[ChannelStreamData] = []
         for key in streams:
             table = client.query(channel_id, **common, wiring=WiringFilter.from_key(key))
@@ -1832,10 +1835,21 @@ def query_channel_streams(
                     uut_pin=key.uut_pin,
                     site_index=key.site_index,
                     site=key.site,
-                    data=table.to_pylist(),
+                    data=_sample_rows(table),
                 )
             )
     return ChannelQueryResult(channel_id=channel_id, streams=out)
+
+
+def _sample_rows(table: Any) -> list[dict[str, Any]]:
+    """The rows of a ``keep_wiring`` query as served: without the stream's ``wiring`` tag,
+    and ``writer_key`` as its first 8 characters."""
+    rows = table.to_pylist()
+    for row in rows:
+        row.pop("wiring", None)
+        if "writer_key" in row:
+            row["writer_key"] = row["writer_key"][:8]
+    return rows
 
 
 def list_stream_keys(
@@ -1877,6 +1891,19 @@ def _matching_streams(
     )
 
 
+def list_stream_writers(
+    channel_id: str, session_id: str | None = None, *, data_dir: Path | None = None
+) -> list[tuple[str, str, str]]:
+    """Every ``(session_id, wiring tag, writer_key)`` that stored a sample of the name."""
+    from testerkit.data.channels.client import channel_query_client
+
+    base = data_dir if data_dir else _resolve_data_dir(None)
+    if not (channels_folder(base)).exists():
+        return []
+    with channel_query_client(channels_folder(base)) as client:
+        return client.stream_writers(channel_id, session_id)
+
+
 def list_stream_kinds(channel_id: str, *, data_dir: Path | None = None) -> list[SessionStream]:
     """What each session wrote on each stream of the name."""
     from testerkit.data.channels.client import channel_query_client
@@ -1900,6 +1927,7 @@ def channels_query(
     uut_pin: str | None = None,
     site_index: int | Literal[""] | None = None,
     kind: str | None = None,
+    writer_key: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -1908,6 +1936,9 @@ def channels_query(
     Shared implementation for HTTP API and MCP tool. Each row carries its
     ``sample_offset`` — the sample's per-session position. That's part of the
     channel ticket (``channel://…&sample_offset=N``), so it travels with the data.
+    Each writer (one producing process) counts its own positions, so a row also carries
+    ``writer_key``: the first 8 characters of the writer id stored in the file (``""``
+    for data written by TesterKit 0.7), as the ticket's ``writer_key``.
 
     A name read through several wirings is several streams. When one stream
     matches, the result is ``{"channel_id": name, "data": [...]}``; when more
@@ -1931,6 +1962,8 @@ def channels_query(
             launch; ``""`` for streams outside one.
         kind: Only the samples of one kind: ``number``, ``bool``, ``text``, ``list`` or
             ``dict``.
+        writer_key: Only the samples of one writer, named as in each row's ``writer_key``;
+            ``""`` for the samples TesterKit 0.7 wrote.
         data_dir: Explicit results directory (takes precedence).
     """
     try:
@@ -1952,6 +1985,7 @@ def channels_query(
                 site_index=site_index,
             ),
             kind,
+            writer_key,
             data_dir=data_dir,
         )
     except ChannelTypeError as exc:
@@ -2076,13 +2110,15 @@ def recent_channel_streams(
                 rows = []
 
             samples, latest = _build_recent_series(rows)
-            last_updated = (
+            last_updated_at = (
                 str(rows[-1]["received_at"]) if rows and rows[-1].get("received_at") else None
             )
             out.append(
                 ChannelWithRecent(
                     **d.model_dump(),
-                    recent=ChannelRecent(latest=latest, samples=samples, last_updated=last_updated),
+                    recent=ChannelRecent(
+                        latest=latest, samples=samples, last_updated_at=last_updated_at
+                    ),
                 )
             )
     return out
@@ -2116,7 +2152,7 @@ def channels_recent_query(
 def _derive_liveness(
     session_id: str,
     channel_id: str,
-    last_updated: datetime | None,
+    last_updated_at: datetime | None,
     closed: set[tuple[str, str]],
     ended: set[str],
     now: datetime,
@@ -2134,7 +2170,7 @@ def _derive_liveness(
         return "closed"
     if session_id in ended:
         return "dead"
-    if last_updated is not None and (now - last_updated).total_seconds() <= stale_after:
+    if last_updated_at is not None and (now - last_updated_at).total_seconds() <= stale_after:
         return "live"
     return "open_stale"
 
@@ -2148,7 +2184,7 @@ def channels_liveness_query(
 
     One row per ``(hostname, channel, session)`` version, each tagged
     ``liveness ∈ {live, open_stale, closed, dead}``. The descriptor and
-    ``last_updated`` come from the channel store's own registry (the source of
+    ``last_updated_at`` come from the channel store's own registry (the source of
     truth); the terminal lifecycle signals come from the event store (the
     authority on session/channel close) as augmentation. ``stale_after`` is the
     freshness window — there is no universal "live" without a rate expectation,
@@ -2190,12 +2226,12 @@ def channels_liveness_query(
     rows: list[dict[str, Any]] = []
     for r in registry:
         sid, cid = str(r.get("session_id")), r.get("channel_id", "")
-        live = _derive_liveness(sid, cid, r.get("last_updated"), closed, ended, now, stale_after)
+        live = _derive_liveness(sid, cid, r.get("last_updated_at"), closed, ended, now, stale_after)
         rows.append(
             {
                 **r,
                 "first_seen_at": str(r["first_seen_at"]) if r.get("first_seen_at") else None,
-                "last_updated": str(r["last_updated"]) if r.get("last_updated") else None,
+                "last_updated_at": str(r["last_updated_at"]) if r.get("last_updated_at") else None,
                 "liveness": live,
             }
         )
@@ -2267,7 +2303,7 @@ def _channel_row_scalar(row: dict[str, Any]) -> Any:
 def events_tool(
     session_id: str | None = None,
     event_type: str | None = None,
-    role: str | None = None,
+    instrument_role: str | None = None,
     since: str | None = None,
     limit: int = 100,
     project: str | None = None,
@@ -2282,7 +2318,7 @@ def events_tool(
     return events_query(
         session_id,
         event_type,
-        role,
+        instrument_role,
         since,
         limit,
         cursor=cursor,
@@ -2321,6 +2357,7 @@ def channels_tool(
     uut_pin: str | None = None,
     site_index: int | Literal[""] | None = None,
     kind: str | None = None,
+    writer_key: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -2335,6 +2372,7 @@ def channels_tool(
         uut_pin=uut_pin,
         site_index=site_index,
         kind=kind,
+        writer_key=writer_key,
         data_dir=data_dir or _resolve_data_dir(project),
     )
 
@@ -2417,6 +2455,8 @@ def runs_tool(
     sequence_id: str | None = None,
     instrument_role: str | None = None,
     instrument_serial_number: str | None = None,
+    project_name: str | None = None,
+    git_remote: str | None = None,
     since: str | None = None,
     until: str | None = None,
     cursor: str | None = None,
@@ -2438,6 +2478,8 @@ def runs_tool(
             exactly, as on ``GET /runs``.
         uut_serial_number, instrument_role, instrument_serial_number: Filters of ``list``: the
             whole number or role, ``*`` for any characters (``A-1*``).
+        project_name, git_remote: Filters of ``list``: the project, as on
+            :meth:`RunsQuery.list_recent`. ``project`` is the project's folder instead.
         since, until: Filters of ``list``: the first and last day or time of the period.
         cursor: The ``next_cursor`` of an earlier ``list``, for the runs that follow it.
         include_incomplete: For ``get``: also the steps that are running or have not started.
@@ -2454,6 +2496,8 @@ def runs_tool(
         "sequence_id": sequence_id,
         "instrument_role": instrument_role,
         "instrument_serial_number": instrument_serial_number,
+        "project_name": project_name,
+        "git_remote": git_remote,
         "since": since,
         "until": until,
     }

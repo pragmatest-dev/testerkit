@@ -20,13 +20,22 @@ import pyarrow as pa
 import pyarrow.ipc as ipc
 import pytest
 
-from testerkit.data.channels.models import ChannelSample, StreamKey, sample_to_batch
+from testerkit.data.channels.models import (
+    WRITER_KEY_METADATA,
+    ChannelSample,
+    StreamKey,
+    sample_to_batch,
+)
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.channels.window import dedup_on_sample_offset
 
 
 def _live(
-    store: ChannelStore, sid: str, offsets: range, stamps: dict[int, datetime] | None = None
+    store: ChannelStore,
+    sid: str,
+    offsets: range,
+    stamps: dict[int, datetime] | None = None,
+    writer_key: str = "",
 ) -> None:
     """Feed live samples; ``stamps`` gives the ones a segment also holds the same
     ``received_at`` the producer stamped on both copies."""
@@ -37,6 +46,7 @@ def _live(
             value=float(off),
             session_id=sid,
             sample_offset=off,
+            writer_key=writer_key,
         )
         store.ingest_batch(StreamKey("ch"), sample_to_batch(sample))
 
@@ -68,10 +78,12 @@ def test_handover_returns_every_sample_exactly_once(tmp_path: Path) -> None:
 
     index = ChannelStore(tmp_path, uuid4(), index=True)
     index.open()
-    stamps = dict(
-        enumerate(ipc.open_stream(str(segment_copy)).read_all().column("received_at").to_pylist())
-    )
-    _live(index, sid, range(5), stamps)  # five live samples; only 0..2 are in a segment
+    held = ipc.open_stream(str(segment_copy)).read_all()
+    stamps = dict(enumerate(held.column("received_at").to_pylist()))
+    writer = held.schema.metadata[WRITER_KEY_METADATA].decode()
+    _live(
+        index, sid, range(5), stamps, writer
+    )  # the live copies name the same writer  # five live samples; only 0..2 are in a segment
     assert _values(index) == [0.0, 1.0, 2.0, 3.0, 4.0]  # before: all from the overlay
 
     shutil.move(segment_copy, segment)
@@ -81,6 +93,27 @@ def test_handover_returns_every_sample_exactly_once(tmp_path: Path) -> None:
     assert _values(index) == [0.0, 1.0, 2.0, 3.0, 4.0]  # after: each exactly once
     assert _overlay_rows(index) == 2  # 0..2 trimmed, 3..4 still live
     assert _values(index, last_n=4) == [1.0, 2.0, 3.0, 4.0]  # last_n bounded in SQL
+    index.close()
+
+
+def test_trimming_one_writers_rows_keeps_the_other_writers(tmp_path: Path) -> None:
+    sid, segment = _segment(tmp_path, [0.0, 1.0, 2.0])
+    held = ipc.open_stream(str(segment)).read_all()
+    stamps = dict(enumerate(held.column("received_at").to_pylist()))
+    stored = held.schema.metadata[WRITER_KEY_METADATA].decode()
+    shutil.move(segment, segment.with_name("held.arrow"))
+
+    index = ChannelStore(tmp_path, uuid4(), index=True)
+    index.open()
+    # two writers of one session, both at positions 0..2
+    _live(index, sid, range(3), stamps, stored)
+    _live(index, sid, range(3), stamps, str(uuid4()))
+    shutil.move(segment.with_name("held.arrow"), segment)
+    assert index._index is not None
+    index._index.ingest_segment(segment)  # only the first writer's file
+    index._index.trim_live()
+    assert _overlay_rows(index) == 3
+    assert len(_values(index)) == 6
     index.close()
 
 

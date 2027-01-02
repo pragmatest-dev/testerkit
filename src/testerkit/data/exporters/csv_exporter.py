@@ -21,7 +21,7 @@ from testerkit.data.events import (
     StepStarted,
     VectorStarted,
 )
-from testerkit.data.exporters._helpers import PlainStepOutputs, attempt_number
+from testerkit.data.exporters._helpers import PlainStepOutputs
 from testerkit.data.measurement_text import bound_value
 from testerkit.data.subscribers._output_file import OutputFile
 
@@ -33,7 +33,8 @@ _FIXED_COLUMNS = [
     "step_section",
     "step_index",
     "vector_index",
-    "retry",
+    "step_retry",
+    "vector_retry",
     "measurement_name",
     "value",
     "unit",
@@ -136,7 +137,8 @@ class CsvSubscriber(EventSubscriber):
                 "step_section": self._sections.get(m.step_path or m.step_name, ""),
                 "step_index": m.step_index,
                 "vector_index": m.vector_index or 0,
-                "retry": attempt_number(m),
+                "step_retry": m.step_retry,
+                "vector_retry": m.vector_retry,
                 "measurement_name": m.measurement_name,
                 "value": m.value,
                 "unit": m.unit or "",

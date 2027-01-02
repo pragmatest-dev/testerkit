@@ -108,7 +108,7 @@ Match part requirements to station capabilities.
 | <a id="part_definition"></a>`part_definition` | query | string | required |  | Part to check: its file name in `parts/` without `.yaml`. |
 | <a id="station_definition"></a>`station_definition` | query | string |  |  | Check only this station, in detail: its file name in `stations/` without `.yaml`. |
 
-Returns: an object with `id`, `name`, `location`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`, `notes`, `compatible`, `matches` or an object with `part_id`, `stations`.
+Returns: an object with `id`, `name`, `location`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`, `notes`, `compatible`, `matches` or an object with `part_definition`, `stations`.
 
 ### `POST /api/new/{entity_type}`
 
@@ -158,7 +158,7 @@ Get required capabilities for a part.
 |---|---|---|---|---|---|
 | <a id="get-apipartspart_idrequirements-part_id"></a>`part_id` | path | string | required |  | Name of the file in `parts/` without `.yaml`. |
 
-Returns: an object with `part_id`, `requirements`.
+Returns: an object with `part_definition`, `requirements`.
 
 ### `GET /api/profiles`
 
@@ -255,7 +255,7 @@ Get capabilities provided by a station.
 |---|---|---|---|---|---|
 | <a id="get-apistationsstation_idcapabilities-station_id"></a>`station_id` | path | string | required |  | Name of the file in `stations/` without `.yaml`. |
 
-Returns: an object with `station_id`, `capabilities`.
+Returns: an object with `station_definition`, `capabilities`.
 
 ### `GET /api/validate`
 
@@ -312,6 +312,8 @@ List test runs, newest first.
 | <a id="sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="instrument_role"></a>`instrument_role` | query | string |  |  | Only runs that recorded an instrument under this role, such as `dmm`. |
 | <a id="instrument_serial_number"></a>`instrument_serial_number` | query | string |  |  | Only runs that recorded an instrument with this serial number; mocks are left out. |
+| <a id="project_name"></a>`project_name` | query | string |  |  | Only runs of the project with this name, without regard to capitals: the `name` in its `testerkit.yaml`. |
+| <a id="git_remote"></a>`git_remote` | query | string |  |  | Only runs of the repository at this address; without `project_name`, only those that saved no project name, so runs of named projects are left out. |
 | <a id="since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
@@ -332,11 +334,11 @@ List the runs the index could not show, with the reason each was refused.
 
 Returns: an object with `summary`, `runs`.
 
-### `POST /api/runs/refused/try-adding-again`
+### `POST /api/runs/refused/recover`
 
 Try every refused run once and report what happened to each.
 
-Returns: an object with `added`, `still_not_added`, `no_longer_on_disk`, `end_not_saved`, `runs`.
+Returns: an object with `recovered`, `still_missing`, `no_longer_on_disk`, `end_not_saved`, `runs`.
 
 ### `GET /api/runs/{run_id}`
 
@@ -485,6 +487,7 @@ Query channel data.
 | <a id="uut_pin"></a>`uut_pin` | query | string |  |  | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
 | <a id="site_index"></a>`site_index` | query | integer or string |  |  | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
 | <a id="kind"></a>`kind` | query | string |  | `number`, `bool`, `text`, `list`, `dict` | Only samples of one kind of value. |
+| <a id="writer_key"></a>`writer_key` | query | string |  |  | Only samples of one writer (one producing process): the first 8 characters of the writer id stored in the file, as in each sample's `writer_key`; an empty text selects samples TesterKit 0.7 wrote. |
 
 Returns: an object with `channel_id`, `data` or an object with `channel_id`, `streams`.
 
@@ -496,7 +499,7 @@ Query events from the event store.
 |---|---|---|---|---|---|
 | <a id="get-apievents-session_id"></a>`session_id` | query | string |  |  | Only events of this session, by its full id. |
 | <a id="event_type"></a>`event_type` | query | string |  | `channel.checkpointed`, `channel.ended`, `channel.started`, `file.checkpointed`, `file.ended`, `file.started`, `instrument.configured`, `instrument.connected`, `instrument.disconnected`, `instrument.identity_verified`, `instrument.released`, `instrument.reserved`, `instrument.set`, `measurement.recorded`, `output.recorded`, `prompt.answer_offered`, `prompt.answered`, `prompt.opened`, `route.closed`, `route.opened`, `run.ended`, `run.materialized`, `run.started`, `session.ended`, `session.started`, `site.ended`, `site.started`, `step.ended`, `step.started`, `steps.discovered`, `sync.arrived`, `sync.released`, `vector.ended`, `vector.started`, `warning.raised` | Only events of this type, such as `session.started`. |
-| <a id="role"></a>`role` | query | string |  |  | Only events of the instrument with this role. |
+| <a id="get-apievents-instrument_role"></a>`instrument_role` | query | string |  |  | Only events of the instrument with this role. |
 | <a id="get-apievents-since"></a>`since` | query | string |  |  | Only events after this time, as an ISO 8601 time. |
 | <a id="get-apievents-limit"></a>`limit` | query | integer | `100` |  | How many entries the answer has at most; the newest ones are given. |
 | <a id="get-apievents-cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
@@ -741,7 +744,7 @@ See [Launch requests](../runs/launch-requests.md).
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="fieldref-name"></a>`name` | str | required | Name of the value. |
-| <a id="fieldref-role"></a>`role` | `input` or `output` or `measurement` | required | What the value is: an `input`, an `output` or a `measurement`. |
+| <a id="role"></a>`role` | `input` or `output` or `measurement` | required | What the value is: an `input`, an `output` or a `measurement`. |
 | <a id="value_type"></a>`value_type` | str or None |  | Type of the value, needed only when one name has values of several types. |
 
 ### `InputSetCell`
@@ -843,7 +846,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="fixture_serial_number"></a>`fixture_serial_number` | str or None |  | Serial number of the fixture. |
 | <a id="inline_profile"></a>`inline_profile` | [profile keys](profile-file.md#profile-keys) or None |  | Whole profile that is given here in place of a file; it can't be combined with `test_profile` or `no_test_profile`. |
 | <a id="inline_sequence"></a>`inline_sequence` | [sequence keys](sequence-file.md#sequence-keys) or None |  | Whole sequence that is given here in place of a file; it can't be combined with `sequence` or `no_sequence`. |
-| <a id="inputs"></a>`inputs` | dict[str, str] or None |  | Answers to the project's `required_inputs`, by name; these are not asked. |
+| <a id="inputs"></a>`inputs` | dict[str, str or int or float] or None |  | Answers to the project's `required_inputs`, by name, as text or a number; these are not asked. |
 | <a id="keyword"></a>`keyword` | str or None |  | Only tests whose name fits this `pytest` expression, as with the option `-k`. |
 | <a id="mock_instruments"></a>`mock_instruments` | bool or None |  | `true` runs with mocks in place of the instruments, `false` with real ones; left out, the profile or the project decides. |
 | <a id="no_sequence"></a>`no_sequence` | bool | `false` | `true` runs without a sequence, also when the project has a `default_sequence`. |

@@ -61,6 +61,7 @@ from testerkit.data.models import (
     escalate_outcome,
 )
 from testerkit.data.run_store import announce_run_file
+from testerkit.execution._git import get_git_info, get_project_name
 from testerkit.execution.limits import check_limit_can_judge, refused_by_model
 from testerkit.execution.phase_policy import DEVELOPMENT, unlisted_phase_line
 from testerkit.execution.verify import exception_outcome, stated_reason
@@ -471,6 +472,7 @@ class RunBuilder:
         self._client = client
         test_phase = test_phase or DEVELOPMENT
         _warn_on_unknown_phase(test_phase)
+        git = get_git_info()
         self._test_run = TestRun(
             uut=UUT(
                 uut_serial_number=uut_serial_number.strip(),  # only spaces is no serial
@@ -481,6 +483,12 @@ class RunBuilder:
             station_definition=station_definition,
             operator_id=operator_id,
             test_phase=test_phase,
+            # As a pytest run records them (``RunScope``): of the project and repository
+            # this script runs in.
+            project_name=get_project_name(),
+            git_commit=git.commit,
+            git_branch=git.branch,
+            git_remote=git.remote,
         )
         self._open_steps: list[StepBuilder] = []
 

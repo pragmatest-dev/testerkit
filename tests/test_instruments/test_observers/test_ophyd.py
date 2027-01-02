@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
+from testerkit.data.events import ChannelStarted
 from testerkit.instruments.observers.ophyd import OphydObserver
 
 from .conftest import make_observer
@@ -32,38 +32,6 @@ class TestOphydRead:
         obs.on_call("get", (), {}, 5.0)
         assert len(log.events) == 1
         assert log.events[0].channel_id == "det.value"
-
-
-class TestOphydSet:
-    def test_set(self):
-        obs, log = make_observer(OphydObserver, role="motor")
-        obs.on_call("set", (10.0,), {}, "status")
-        assert len(log.events) == 1
-        e = log.events[0]
-        assert isinstance(e, InstrumentSet)
-        assert e.channel_id == "motor.setpoint"
-        assert e.value == 10.0
-
-    def test_put(self):
-        obs, log = make_observer(OphydObserver, role="motor")
-        obs.on_call("put", (5.0,), {}, None)
-        assert len(log.events) == 1
-        assert log.events[0].channel_id == "motor.setpoint"
-
-
-class TestOphydConfigure:
-    def test_trigger(self):
-        obs, log = make_observer(OphydObserver, role="det")
-        obs.on_call("trigger", (), {}, None)
-        assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentConfigured)
-        assert log.events[0].method == "trigger"
-
-    def test_stage(self):
-        obs, log = make_observer(OphydObserver, role="det")
-        obs.on_call("stage", (), {}, None)
-        assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentConfigured)
 
 
 class TestOphydSilent:

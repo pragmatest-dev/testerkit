@@ -33,3 +33,12 @@ def with_files(steps: Sequence[tuple[str, str | None]]) -> list[str]:
         f"{name} ({target_file(target)})" if len(files[name]) > 1 and target_file(target) else name
         for name, target in steps
     ]
+
+
+def retry_words(step_retry: int | None, vector_retry: int | None) -> str:
+    """``vector retry 1`` or ``step retry 1``; empty for a first attempt. A rerun of the step
+    counts as an attempt of its vectors too, so the two are never added: the vector's number
+    is the one that applies."""
+    if vector_retry:
+        return f"vector retry {vector_retry}"
+    return f"step retry {step_retry}" if step_retry else ""

@@ -24,7 +24,7 @@ def test_parse_lxi_identification_xml():
     assert info is not None
     assert info.manufacturer == "Keysight Technologies"
     assert info.model == "34461A"
-    assert info.serial == "MY12345678"
+    assert info.serial_number == "MY12345678"
     assert info.firmware == "A.02.14"
 
 

@@ -29,7 +29,7 @@ The ended runs of one project, grouped by what they used and by unit.
 
 #### `RunsQuery.count`
 
-`RunsQuery.count(*, include_incomplete: bool = False, test_phase: str | list[str] | None = None, uut_part_number: str | list[str] | None = None, station_hostname: str | list[str] | None = None, uut_lot_number: str | list[str] | None = None, profile_id: str | list[str] | None = None, sequence_id: str | list[str] | None = None, outcome: str | list[str] | None = None, since: str | None = None, until: str | None = None, uut_serial_number: str | list[str] | None = None, station_definition: str | list[str] | None = None, instrument_role: str | list[str] | None = None, instrument_serial_number: str | list[str] | None = None) → int`
+`RunsQuery.count(*, include_incomplete: bool = False, test_phase: str | list[str] | None = None, uut_part_number: str | list[str] | None = None, station_hostname: str | list[str] | None = None, uut_lot_number: str | list[str] | None = None, profile_id: str | list[str] | None = None, sequence_id: str | list[str] | None = None, outcome: str | list[str] | None = None, since: str | None = None, until: str | None = None, uut_serial_number: str | list[str] | None = None, station_definition: str | list[str] | None = None, instrument_role: str | list[str] | None = None, instrument_serial_number: str | list[str] | None = None, project_name: str | list[str] | None = None, git_remote: str | list[str] | None = None) → int`
 
 Total number of runs matching the same filters as `list_recent`.
 
@@ -77,7 +77,7 @@ Return all runs sharing a `session_id` (multi-UUT siblings).
 
 #### `RunsQuery.list_recent`
 
-`RunsQuery.list_recent(limit: int = 50, *, offset: int = 0, include_incomplete: bool = False, test_phase: str | list[str] | None = None, uut_part_number: str | list[str] | None = None, station_hostname: str | list[str] | None = None, uut_lot_number: str | list[str] | None = None, profile_id: str | list[str] | None = None, sequence_id: str | list[str] | None = None, outcome: str | list[str] | None = None, uut_serial_number: str | list[str] | None = None, station_definition: str | list[str] | None = None, instrument_role: str | list[str] | None = None, instrument_serial_number: str | list[str] | None = None, since: str | None = None, until: str | None = None, without_part: bool = False) → list[RunRow]`
+`RunsQuery.list_recent(limit: int = 50, *, offset: int = 0, include_incomplete: bool = False, test_phase: str | list[str] | None = None, uut_part_number: str | list[str] | None = None, station_hostname: str | list[str] | None = None, uut_lot_number: str | list[str] | None = None, profile_id: str | list[str] | None = None, sequence_id: str | list[str] | None = None, outcome: str | list[str] | None = None, uut_serial_number: str | list[str] | None = None, station_definition: str | list[str] | None = None, instrument_role: str | list[str] | None = None, instrument_serial_number: str | list[str] | None = None, since: str | None = None, until: str | None = None, without_part: bool = False, project_name: str | list[str] | None = None, git_remote: str | list[str] | None = None) → list[RunRow]`
 
 Return one page of recent runs, most recent first.
 
@@ -333,7 +333,7 @@ Write an event to its session's log and push it to DuckDB.
 
 #### `EventStore.events`
 
-`EventStore.events(*, session_id: UUID | None = None, run_id: UUID | None = None, event_type: str | None = None, role: str | None = None, since: datetime | str | None = None, until: str | None = None, until_event_number: int | None = None, limit: int | None = None, run_id_prefix: str | None = None, session_id_prefix: str | None = None, flush: bool = True) → list[dict]`
+`EventStore.events(*, session_id: UUID | None = None, run_id: UUID | None = None, event_type: str | None = None, instrument_role: str | None = None, since: datetime | str | None = None, until: str | None = None, until_event_number: int | None = None, limit: int | None = None, run_id_prefix: str | None = None, session_id_prefix: str | None = None, flush: bool = True) → list[dict]`
 
 Query events from the DuckDB index via Flight.
 
@@ -387,7 +387,7 @@ Have the events service read the event files at *paths* into its index now.
 
 #### `EventStore.on_event`
 
-`EventStore.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, role: str | None = None, session_id: UUID | None = None, run_id: UUID | None = None, since: datetime | str | None = None, replay: str = 'matching') → Callable[[], None]`
+`EventStore.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, instrument_role: str | None = None, session_id: UUID | None = None, run_id: UUID | None = None, since: datetime | str | None = None, replay: str = 'matching') → Callable[[], None]`
 
 Catch-up subscription.
 

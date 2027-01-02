@@ -42,7 +42,7 @@ def _declared(session_id, run_id, role: str) -> InstrumentConnected:
     return InstrumentConnected(
         session_id=session_id,
         run_id=run_id,
-        role=role,
+        instrument_role=role,
         definition=f"{role}_def",
         driver="drivers.Fake",
         resource_name=f"FAKE::{role}",
@@ -54,7 +54,7 @@ def _connected(session_id, run_id, role: str, **extra) -> InstrumentConnected:
     return InstrumentConnected(
         session_id=session_id,
         run_id=run_id,
-        role=role,
+        instrument_role=role,
         resource_name=f"FAKE::{role}",
         connected=True,
         **extra,
@@ -109,7 +109,7 @@ def test_only_connected_instruments_are_reported():
     emit_instrument_events(scope, log, {"dmm": record, "psu": unused}, {"dmm"})  # type: ignore[arg-type]
 
     (event,) = log.events
-    assert (event.role, event.connected, event.definition) == ("dmm", True, "acme_dmm")
+    assert (event.instrument_role, event.connected, event.definition) == ("dmm", True, "acme_dmm")
 
 
 def test_materialized_columns_match_struct_fields():

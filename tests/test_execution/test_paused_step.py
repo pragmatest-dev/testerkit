@@ -42,6 +42,7 @@ def test_a_test_that_does_not_take_context_still_has_its_step_shown(
                 observe("ambient", 23.5, unit="degC")
                 now = paused_step()
                 assert now.step == "test_rail"
+                assert now.step_retry == 0 and not now.vector_retry
                 assert [(i.name, i.value) for i in now.inputs] == [("vin", 5.0)]
                 seen = {o.name: (o.value, o.unit) for o in now.outputs}
                 assert seen["ambient"] == (23.5, "degC")

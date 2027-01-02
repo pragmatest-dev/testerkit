@@ -19,12 +19,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 from urllib.parse import quote, urlencode
 
-from nicegui import run, ui
+from nicegui import events, run, ui
 
 from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data._json_numbers import nested_text
+from testerkit.data._session_members import session_running
 from testerkit.data.channels.models import WiringFilter
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.index_wait import IndexStatus, indexes_being_built
@@ -1394,6 +1395,15 @@ def multi_select_filter(
     else:
         initial = list(value)
 
+    def hint(chosen: list[str]) -> str:
+        # A space keeps the line, so that the table below does not move.
+        return "\u00a0" if chosen else placeholder
+
+    def changed(e: events.ValueChangeEventArguments) -> Any:
+        chosen = list(e.value or [])
+        sel.props(f'hint="{hint(chosen)}"')
+        return on_change(chosen)  # NiceGUI awaits what an async callback gives
+
     sel = (
         ui.select(
             options,  # type: ignore[arg-type]
@@ -1401,10 +1411,10 @@ def multi_select_filter(
             value=initial,
             label=label,
             with_input=True,
-            on_change=lambda e: on_change(list(e.value or [])),
+            on_change=changed,
         )
-        .classes(classes)
-        .props(f'use-chips clearable hint="{placeholder}"')
+        .classes(f"testerkit-multi {classes}")
+        .props(f'use-chips clearable hint="{hint(initial)}"')
     )
     return sel
 
@@ -2175,6 +2185,26 @@ def config_error_card(problems: list[ConfigProblem]) -> None:
 _CONNECT_ERRORS = (ResourceInUse, ReservationError, OSError, RuntimeError, ValueError, KeyError)
 
 
+_GONE_CHECK_SECONDS = 2.0
+
+
+def _gone_sessions(event_store: Any, session_ids: set[str]) -> set[str]:
+    """Those of *session_ids* that hold nothing any more: every process that ran it is dead,
+    or, with no process on record here, its end is in the events."""
+    gone: set[str] = set()
+    for session_id in session_ids:
+        try:
+            running = session_running(event_store.events_dir, session_id)
+            if running is False or (
+                running is None
+                and event_store.events(session_id=uuid.UUID(session_id), event_type="session.ended")
+            ):
+                gone.add(session_id)
+        except (FlightQueryError, OSError, ValueError) as exc:
+            logger.debug("Cannot tell whether session %s is over: %s", session_id, exc)
+    return gone
+
+
 class InstrumentToggle:
     """Connect/disconnect button for an instrument role.
 
@@ -2208,7 +2238,9 @@ class InstrumentToggle:
             # This role's events (filtered), plus session ends (future only —
             # a replay of every past session.ended is unbounded).
             try:
-                unsub_role = ui_subscribe(station.event_store, self._on_instrument_event, role=role)
+                unsub_role = ui_subscribe(
+                    station.event_store, self._on_instrument_event, instrument_role=role
+                )
                 try:
                     unsub_ended = ui_subscribe(
                         station.event_store,
@@ -2230,6 +2262,19 @@ class InstrumentToggle:
                     unsub_ended()
 
                 self._unsub = _unsub_both
+                # A process that was killed sends no end for its session.
+                ui.timer(_GONE_CHECK_SECONDS, self._forget_gone_sessions)
+
+    async def _forget_gone_sessions(self) -> None:
+        """Free the button of the sessions that are over without having said so."""
+        if not self._other_sessions:
+            return
+        gone = await run.io_bound(
+            _gone_sessions, self._station.event_store, set(self._other_sessions)
+        )
+        if gone and self._other_sessions & gone:
+            self._other_sessions -= gone
+            self._sync()
 
     def _on_instrument_event(self, evt: dict) -> None:
         et = evt.get("event_type", "")
@@ -2244,7 +2289,7 @@ class InstrumentToggle:
                 self._sync()
             return
 
-        if evt.get("role") != self.role:
+        if evt.get("instrument_role") != self.role:
             return
 
         # Runs of 0.7 saved an entry with `connected: false` for every instrument of the station.

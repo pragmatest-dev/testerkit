@@ -202,7 +202,7 @@ def connect_fixture_driver(fixture: FixtureDefinition, *, mocked: bool) -> Any |
 def read_fixture_reported_serial(driver: Any) -> str | None:
     """The serial a connected fixture driver reports, or ``None`` when it reports none."""
     info, clear = get_instrument_info(driver)  # a serial from an unclear identity can be a port
-    return info.serial if info is not None and clear else None
+    return info.serial_number if info is not None and clear else None
 
 
 def _fixture_record(fixture: FixtureDefinition) -> InstrumentRecord:

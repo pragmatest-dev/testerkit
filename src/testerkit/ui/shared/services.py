@@ -39,7 +39,7 @@ from testerkit.data.files.models import FileStream, ListingQuery
 from testerkit.data.measurement_text import last_attempts, step_status
 from testerkit.data.models import RunSummary, station_label
 from testerkit.data.ref import LinkNotice
-from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
+from testerkit.data.refused_runs import RecoverResult, recover_refused_runs
 from testerkit.execution.phase_policy import policy_in_force
 from testerkit.execution.profiles import (
     RUN_COLUMN_OPTIONS,
@@ -269,7 +269,7 @@ def get_compatible_stations_for_part(
     matches = matching_service.find_compatible_stations(part, stations)
     return [
         {
-            "id": m.station_id,
+            "id": m.station_definition,
             "name": m.station_name,
             "location": m.station_name,
             "notes": m.match_result.notes,
@@ -290,7 +290,7 @@ def get_partial_stations_for_part(part_id: str) -> list[dict]:
     partial_matches = matching_service.find_partial_stations(part)
     return [
         {
-            "id": m.station_id,
+            "id": m.station_definition,
             "name": m.station_name,
             "location": m.location,
             "coverage": m.coverage_pct,
@@ -1441,6 +1441,7 @@ def get_recent_runs(
     serial: str | list[str] | None = None,
     instrument_role: str | list[str] | None = None,
     instrument_serial_number: str | list[str] | None = None,
+    project_name: str | list[str] | None = None,
 ) -> list[RunSummary]:
     """Return one page of recent runs as RunSummary rows.
 
@@ -1470,6 +1471,7 @@ def get_recent_runs(
         serial=serial,
         instrument_role=instrument_role,
         instrument_serial_number=instrument_serial_number,
+        project_name=project_name,
     )
 
 
@@ -1487,6 +1489,7 @@ def count_recent_runs(
     serial: str | list[str] | None = None,
     instrument_role: str | list[str] | None = None,
     instrument_serial_number: str | list[str] | None = None,
+    project_name: str | list[str] | None = None,
 ) -> int:
     """Total run count under the same filters as ``get_recent_runs``.
 
@@ -1508,6 +1511,7 @@ def count_recent_runs(
             uut_serial_number=serial,
             instrument_role=instrument_role,
             instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
             since=since,
             until=until,
         )
@@ -1527,13 +1531,13 @@ def get_refused_runs() -> list[RefusedRun]:
         return q.refused_runs()
 
 
-def try_refused_runs_again() -> TryAddingAgainResult:
-    """Re-read every refused run file once (the /results "Try again" button).
+def recover_runs() -> RecoverResult:
+    """Re-read every refused run file once (the /results "Recover" button).
 
     The same service the HTTP route and the MCP action call.
     """
 
-    return try_adding_refused_runs_again()
+    return recover_refused_runs()
 
 
 def phase_options(
@@ -1556,7 +1560,7 @@ def get_runs_filter_options() -> dict[str, list[str]]:
     """Return distinct filter values for the /results filter strip.
 
     Keys: ``test_phase``, ``uut_part_number``, ``station_hostname``,
-    ``uut_lot_number``, ``instrument_role``. Each maps to the sorted distinct values
+    ``uut_lot_number``, ``instrument_role``, ``project_name``. Each maps to its distinct values
     present in the runs table — so the dropdowns only show options
     that have at least one matching run.
 
@@ -1922,6 +1926,7 @@ def list_all_runs(
     sort: tuple[str, bool] | None = None,
     instrument_role: str | list[str] | None = None,
     instrument_serial_number: str | list[str] | None = None,
+    project_name: str | list[str] | None = None,
 ) -> list[RunSummary]:
     """List a page of runs for cross-run views (UUT history etc.).
 
@@ -1951,6 +1956,7 @@ def list_all_runs(
             uut_serial_number=serial,
             instrument_role=instrument_role,
             instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
             without_part=without_part,
             _sort=sort,
         )
@@ -2038,7 +2044,7 @@ def query_events(
     *,
     session_id: str | None = None,
     event_type: str | None = None,
-    role: str | None = None,
+    instrument_role: str | None = None,
     since: str | None = None,
     limit: int = 100,
 ) -> dict[str, Any]:
@@ -2052,7 +2058,7 @@ def query_events(
     return events_query(
         session_id,
         event_type,
-        role,
+        instrument_role,
         since,
         limit,
         with_total=False,
@@ -2111,6 +2117,15 @@ def list_stream_kinds(channel_id: str) -> list[SessionStream]:
     from testerkit.mcp.tools import list_stream_kinds as tool
 
     return tool(channel_id, data_dir=resolve_data_dir())
+
+
+def list_stream_writers(
+    channel_id: str, session_id: str | None = None
+) -> list[tuple[str, str, str]]:
+    """Every ``(session_id, wiring tag, writer_key)`` that stored a sample of the name."""
+    from testerkit.mcp.tools import list_stream_writers as tool
+
+    return tool(channel_id, session_id, data_dir=resolve_data_dir())
 
 
 def query_channel(

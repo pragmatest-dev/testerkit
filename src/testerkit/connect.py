@@ -402,7 +402,7 @@ class StationConnection:
                 # The run's session: the run is not taken for one of this connection's.
                 session_id=run_scope.session_id,
                 run_id=run_id,
-                role=role,
+                instrument_role=role,
                 # Empty: what the run recorded of the role stays.
                 resource_name="",
                 protocol="",
@@ -486,17 +486,18 @@ class StationConnection:
         if self._pool:
             self._pool.disconnect(role)
 
+    @renamed_keywords({"role": "instrument_role"})
     def events(
         self,
         *,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
     ) -> list[dict]:
         """Read events from this session's log.
 
         Args:
             event_type: Filter by event_type (e.g. "channel.started").
-            role: Filter by instrument role.
+            instrument_role: Only the events of the instrument with this role.
 
         Returns:
             List of event dicts, oldest first.
@@ -506,15 +507,16 @@ class StationConnection:
         return self._event_store.events(
             session_id=self._session_id,
             event_type=event_type,
-            role=role,
+            instrument_role=instrument_role,
         )
 
+    @renamed_keywords({"role": "instrument_role"})
     def on_event(
         self,
         callback: Callable[[dict], None],
         *,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
         since: datetime | None = None,
     ) -> Callable[[], None]:
         """Subscribe to events from this session.
@@ -527,7 +529,7 @@ class StationConnection:
         return self._event_store.on_event(
             callback,
             event_type=event_type,
-            role=role,
+            instrument_role=instrument_role,
             session_id=self._session_id,
             since=since,
         )

@@ -42,7 +42,7 @@ No test runs found.
 
 The first three lines are normal after an upgrade: TesterKit restarts the background service that lists the runs, and waits while it [builds the new index](../data/manage-data.md#index-rebuild). "The upgrade notes" are this page.
 
-These are refused runs: runs that this version can't show. `testerkit runs --refused` lists them with their serial numbers. They are missing from the metrics too, and [trying them again](../data/refused-runs.md#trying-again) doesn't help. **No command converts them.** `testerkit data prune` [keeps them](../data/manage-data.md#pruning) unless you add `--refused`. To look at them, install the old version in a virtual environment of its own, and use it in the project folder:
+These are refused runs: runs that this version can't show. `testerkit runs --refused` lists them with their serial numbers. They are missing from the metrics too, and [trying them again](../data/refused-runs.md#recover-refused-runs) doesn't help. **No command converts them.** `testerkit data prune` [keeps them](../data/manage-data.md#pruning) unless you add `--refused`. To look at them, install the old version in a virtual environment of its own, and use it in the project folder:
 
 ```bash
 python3 -m venv old-testerkit
@@ -167,6 +167,7 @@ An old name is an error, mostly one that gives the new name. Change your scripts
 | `testerkit dialogs list`, `answer` | `testerkit prompts list`, `answer` |
 | `testerkit prompts answer <id> --cancel` | `--stop` |
 | `TESTERKIT_USE_AUTO_ANSWERS=cancel` | `stop` |
+| `testerkit runs add-again` | `testerkit runs recover` |
 | `testerkit data prune --type` | `testerkit data prune --store`, now required |
 | `testerkit data index build --rebuild` | add `--store` |
 | `testerkit data index prune` | `testerkit data index clean`. `prune` now means only deleting data |
@@ -221,6 +222,7 @@ Change these too:
 | `record.calibration.due_date`, `last_cal` | `.due`, `.last` |
 | `PromptCancelledError` | `PromptStoppedError` |
 | `ask(stand_in=...)` | `ask(auto_answer=...)` |
+| `InstrumentInfo(serial=...)` of a [discovery plugin](../integrations/extension-points.md), `info.serial` | `InstrumentInfo(serial_number=...)`, `info.serial_number`; your driver's own `serial` is read as before |
 | the `sync` fixture, `station.sync()` | removed: take the `sync` argument out |
 | `json.loads(value)` on what `channels.live` or `channels.window` give | `value`: the values themselves, as `channels.query` gives them |
 | `next(context.connections)` | `next(iter(context.connections))` |
@@ -304,6 +306,11 @@ In a run, `connect()` refuses a mock in a phase with `require_real_hardware`, as
 | times in `testerkit runs --json` | `2026-12-25 20:41:19-07:00` | `2026-12-25T20:41:19-07:00` |
 | `testerkit_runs` action `get` | `{"run": {...}}` | the run with its steps and readings, as `GET /api/runs/{run_id}` returns it; an unknown run is an error |
 | `testerkit metrics pareto` | `--top` | `--top-n` |
+| filter of events over HTTP, MCP and in Python | `role` | `instrument_role` |
+| `testerkit events` | `--role` | `--instrument-role` |
+| answers about matching, requirements and capabilities | `part_id`, `station_id`, `fixture_id` | `part_definition`, `station_definition`, `fixture_definition` |
+| a channel in `testerkit channels --json`, the HTTP API and MCP | `last_updated` | `last_updated_at` |
+| an instrument that `testerkit discover --json`, the HTTP API or MCP found | `serial` | `serial_number` |
 | the raw readings of a cell (`input-set-values`) | `outcome`, `--outcome` | `measurement_outcome`, `--measurement-outcome` |
 | the list of files over HTTP | `GET /api/files/catalog` | `GET /api/files` |
 | a file over HTTP, also a `Range` of it | `GET /api/files?uri=...` | `GET /api/files/content?uri=...` |
@@ -314,7 +321,11 @@ In the serial number of a run filter, `*` now stands for any characters, as in `
 
 An old option or parameter is an error that gives the new one.
 
-The **Live Run** page of `testerkit serve` is gone: a run's page, under **Results**, shows it while it goes on, and an old `/live/<id>` address leads there. A page of your own that used `create_channel_values_panel` or `create_event_timeline` from `testerkit.ui.components` has to draw its own.
+The **Live Run** page of `testerkit serve` is gone: a run's page, under **Results**, shows it while it goes on, and an old `/live/<id>` address leads there. A page of your own that used `create_channel_values_panel`, `create_event_timeline` or `create_instrument_activity` from `testerkit.ui.components` has to draw its own.
+
+### Channel files and links
+
+A [channel file](../reference/channels-schema.md#file-name) is now named `{name}_{session}-{writer}_{n}.arrow`, with `n` from 0; 0.7 named it `{name}_{session}.arrow`, then `_001`. A program that picks files by name has to change. A `channel://` link ends with `writer_key`. Files and links saved by 0.7 are still read. If you go back to 0.7.x, it doesn't see the channel files that 0.8.0 wrote.
 
 ### Same file, different behaviour
 
@@ -451,9 +462,9 @@ A sequence param declared without a value, such as `supply:`, has to be given on
 
 Every run file is now saved in `data/runs/<date>/`. The runs of `pytest` that 0.7 saved stay in `data/runs/runs/`. They are still listed, pruned, promoted and uploaded, but scripts that look there have to change.
 
-On a computer that sends its data to a server, restart `testerkit forward`. It now also uploads the runs saved through `TesterKitClient`, including those that 0.7 never sent. Once they are on the server, `testerkit data prune` deletes the old ones like any other run, where 0.7 always kept them. A deletion can't be undone, so run it with `--dry-run` first. The prune also keeps the files and signals that were not sent, which 0.7 deleted by age. Files that every `forward` leaves out with `--no-files`, and signals with `--no-channels`, are still deleted by age. `forward` records that on its next pass, so run it once before you prune.
+On a computer that sends its data to a server, restart `testerkit forward`. It now also uploads the runs saved through `TesterKitClient`, including those that 0.7 never sent. Once they are on the server, `testerkit data prune` deletes the old ones like any other run, where 0.7 always kept them. A deletion can't be undone, so run it with `--dry-run` first. The prune also keeps the files and channels that were not sent, which 0.7 deleted by age. Files that every `forward` leaves out with `--no-files`, and channels with `--no-channels`, are still deleted by age. `forward` records that on its next pass, so run it once before you prune.
 
-The first `forward` after the upgrade reads every date folder of signals once, and sends those that it has no note of. The server takes each sample once. A signal file that 0.7 passed over because it could not be read counts as sent, since 0.7's list says so. To send recordings that ran for days and that 0.7 missed, run `testerkit forward --once --full-check`.
+The first `forward` after the upgrade reads every date folder of channels once, and sends those that it has no note of. The server takes each sample once. A channel file that 0.7 passed over because it could not be read counts as sent, since 0.7's list says so. To send recordings that ran for days and that 0.7 missed, run `testerkit forward --once --full-check`.
 
 If `files.backend` is set, `testerkit forward` now uploads the files saved there. 0.7 sent none of them: the first pass reads every date folder of that place.
 
@@ -473,6 +484,11 @@ Data saved by 0.7 opens under the new names. Change the filters, scripts and too
 | durations | names ending in `_s`, such as `duration_s` | the same names ending in `_seconds` |
 | event types | `test.step_started`, `fixture.instrument_connected` and others | `step.started`, `instrument.connected`; see the [events](../reference/event-types.md) |
 | prompts | `dialog.opened`, `dialog.responded`, `dialog_id` | `prompt.opened`, `prompt.answered`, `prompt_id` |
+| attempt in the events of a step | `retry` | `step_retry` |
+| attempt in the events of a vector, a measurement and an output | `retry` | `vector_retry` |
+| events `route.closed` and `route.opened` | `connection_name` | `fixture_connection` |
+| role in the events `instrument.*`, and the column of it in the table `events` | `role` | `instrument_role` |
+| event `instrument.identity_verified`, in `expected` and `actual` | `serial` | `serial_number` |
 
 An event type that doesn't exist is an error that names the closest one in `testerkit events`, the HTTP API, the AI tools and the UI; `EventStore.events` in Python gives an empty answer with a warning. That includes four that nothing ever wrote: `fixture.uut_scanned`, `fixture.calibration_warning`, `diagnostic.warning` and `diagnostic.error`. The fields `row_counts` and `site_names` of two events are gone too.
 
@@ -509,7 +525,7 @@ The Grafana dashboards change when you run [`testerkit grafana setup`](../integr
 Programs that read exports and reports:
 
 - A program that reads runs itself leaves out those with `run_rehearsal` true.
-- `testerkit export <session id>` writes one file per run. The JSON export has a vector for each pass and attempt. The export CSV has a new column `step_target`. The report's CSV renames `nominal` to `limit_nominal` and adds `limit_comparator`.
+- `testerkit export <session id>` writes one file per run. The JSON export has a vector for each pass and attempt. The export CSV has a new column `step_target`. In the exports and the report's CSV, `step_retry` and `vector_retry` replace `retry`. In JSON, the unit's `serial` is now `serial_number`. The report's CSV renames `nominal` to `limit_nominal` and adds `limit_comparator`.
 - A skipped test is `skipped` with its reason, not never run. A run with an event that can't be read is `Not saved`.
 - Each step of an export has its own outcome. MDF4 and HDF5 keep every vector. Exports hold the values that `observe` saved in a test without conditions, so there can be more `output_` columns.
 - A value from a sequence's or profile's `params` or `sweeps` is saved with the source `config`, not `code`. An answer that an agent sent is `agent` or `agent_relayed`.
@@ -541,7 +557,7 @@ A sweep over numpy integers or `float32` values starts a new history once: older
 | `GET /api/metrics/summary`, `action="summary"` | `/api/metrics/yield`, `action="yield"` |
 | `/api/dialogs`, `.../respond`, `testerkit_dialogs` | `/api/prompts`, `.../answer`, `testerkit_prompts` |
 | `auto_confirm` in a launch request | `use_auto_answers` |
-| `testerkit_runs` action `try_adding_again` | `testerkit runs add-again` |
+| `testerkit_runs` action `try_adding_again` | `testerkit runs recover` |
 | `GET /api/discover` | `POST /api/discover` |
 | an empty answer for a channel that doesn't exist | `404`, and an error in MCP |
 

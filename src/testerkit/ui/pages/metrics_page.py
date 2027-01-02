@@ -1182,7 +1182,7 @@ def _compute_instrument_utilization(
     disconnect_idx: dict[tuple[str, str], list[_dt]] = {}
     for ev in disconnects:
         sid = str(ev.get("session_id") or "")
-        role = str(ev.get("role") or ev.get("instrument_role") or "")
+        role = str(ev.get("instrument_role") or "")
         key = (sid, role)
         ts = ev.get("occurred_at")
         if isinstance(ts, str):
@@ -1196,7 +1196,7 @@ def _compute_instrument_utilization(
     for ev in connects:
         if not ev.get("connected"):
             continue  # named for the run but not connected
-        role = str(ev.get("role") or ev.get("instrument_role") or "")
+        role = str(ev.get("instrument_role") or "")
         resource = str(ev.get("resource_name") or "")
         sid = str(ev.get("session_id") or "")
         ts = ev.get("occurred_at")

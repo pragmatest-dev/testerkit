@@ -117,7 +117,7 @@ async def events_page(
             events = _events_of(
                 sessions,
                 event_type=filters.event_type() or None,
-                role=filters.role() or None,
+                instrument_role=filters.role() or None,
                 since=since_at.astimezone(UTC).isoformat() if since_at else None,
                 limit=current_limit,
             )
@@ -224,7 +224,7 @@ def _events_of(
     sessions: list[str],
     *,
     event_type: str | None,
-    role: str | None,
+    instrument_role: str | None,
     since: str | None,
     limit: int,
 ) -> list[dict[str, Any]]:
@@ -234,7 +234,11 @@ def _events_of(
         if sid is not None and get_session(sid) is None and index_being_built("events") is None:
             continue  # an address naming no session matches nothing
         payload = query_events(
-            session_id=sid, event_type=event_type, role=role, since=since, limit=limit
+            session_id=sid,
+            event_type=event_type,
+            instrument_role=instrument_role,
+            since=since,
+            limit=limit,
         )
         events += payload.get("events") or []
     return _newest_first(events)[:limit]
@@ -338,7 +342,7 @@ def event_rows(
             "id": str(idx),
             "occurred_at": format_datetime(evt.get("occurred_at"), milliseconds=True),
             "event_type": evt.get("event_type") or "",
-            "role": evt.get("instrument_role") or evt.get("role") or "",
+            "role": evt.get("instrument_role") or "",
             "summary": _summarize(evt),
             "site": (sites or {}).get(evt.get("run_id") or "", ""),
         }

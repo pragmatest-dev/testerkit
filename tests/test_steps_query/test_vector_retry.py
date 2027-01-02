@@ -55,12 +55,12 @@ def _record_retried_vector_run() -> str:
     }
     acc.on_event(StepStarted(**step))
     for retry, vin, outcome, value in ((0, 3.3, "failed", 0.9), (1, 5.0, "passed", 0.1)):
-        acc.on_event(VectorStarted(**step, vector_index=0, retry=retry, inputs={"vin": vin}))
+        acc.on_event(VectorStarted(**step, vector_index=0, vector_retry=retry, inputs={"vin": vin}))
         acc.on_event(
             MeasurementRecorded(
                 **step,
                 vector_index=0,
-                retry=retry,
+                vector_retry=retry,
                 measurement_name="ripple",
                 value=value,
                 unit="V",
@@ -68,7 +68,9 @@ def _record_retried_vector_run() -> str:
             )
         )
         acc.on_event(
-            VectorEnded(**step, vector_index=0, retry=retry, outcome=outcome, inputs={"vin": vin})
+            VectorEnded(
+                **step, vector_index=0, vector_retry=retry, outcome=outcome, inputs={"vin": vin}
+            )
         )
     acc.on_event(StepEnded(**step, outcome="passed"))
     path = materialize_run_to_parquet(

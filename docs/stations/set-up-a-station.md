@@ -40,7 +40,7 @@ Write these changes? [y/N]: y
 Written. Check them with: testerkit validate
 ```
 
-An instrument that can't be identified is left out. Add its role by hand, with its [address](addresses.md#resource-name) and driver.
+When a backend could not search, such as `LXI: Not searched.` for a missing package, a line under the first one says so. An instrument that can't be identified is left out. Add its role by hand, with its [address](addresses.md#resource-name) and driver.
 
 ## Station file
 

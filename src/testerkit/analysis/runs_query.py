@@ -12,7 +12,7 @@ same Flight client, different storage shape.
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -50,6 +50,7 @@ from testerkit.data.models import ensure_utc, station_label
 from testerkit.data.page_cursor import CursorKey
 from testerkit.data.read_models import station_day_expr
 from testerkit.data.run_ids import in_run
+from testerkit.execution._git import in_repository
 from testerkit.utils.renamed_keywords import renamed_keywords
 
 if TYPE_CHECKING:
@@ -503,6 +504,39 @@ def _run_window(since: str | None, until: str | None) -> list[str]:
     return window_clauses(since, until, day_expr=station_day, started_expr="started_at")
 
 
+def _project_clauses(
+    project_name: str | list[str] | None,
+    git_remote: str | list[str] | None,
+    *,
+    saved_remotes: Callable[[], list[str | None]],
+) -> list[str]:
+    """The filters by project. A name matches without regard to capitals. With a repository
+    address, the runs are those of the rule of the versions page (:func:`in_repository`):
+    ``saved_remotes`` gives the addresses the runs saved, as they saved them."""
+    names = [project_name] if isinstance(project_name, str) else list(project_name or [])
+    names = [n for n in names if n]
+    remotes = [git_remote] if isinstance(git_remote, str) else list(git_remote or [])
+    remotes = [r for r in remotes if r]
+    clauses: list[str] = []
+    if names:
+        given = ", ".join(f"lower('{sql_escape(n)}')" for n in names)
+        clauses.append(f"lower(NULLIF(project_name, '')) IN ({given})")
+    if remotes:
+        if not names:  # only a project without a name is found by its address alone
+            clauses.append("COALESCE(project_name, '') = ''")
+        matching = [
+            saved or ""
+            for saved in saved_remotes()
+            if any(in_repository(saved, remote, named=bool(names)) for remote in remotes)
+        ]
+        if matching:
+            quoted = ", ".join(f"'{sql_escape(saved)}'" for saved in matching)
+            clauses.append(f"COALESCE(git_remote, '') IN ({quoted})")
+        else:
+            clauses.append("FALSE")
+    return clauses
+
+
 def _run_clauses(
     *,
     include_incomplete: bool,
@@ -513,6 +547,9 @@ def _run_clauses(
     uut_serial_number: str | list[str] | None,
     instrument_role: str | list[str] | None,
     instrument_serial_number: str | list[str] | None,
+    project_name: str | list[str] | None,
+    git_remote: str | list[str] | None,
+    saved_remotes: Callable[[], list[str | None]],
 ) -> list[str]:
     """The filters of a list of runs, the same for its pages and its count."""
     clauses: list[str] = []
@@ -533,6 +570,7 @@ def _run_clauses(
             f"AND {' AND '.join(instrument)})"
         )
     clauses.extend(_run_window(since, until))
+    clauses.extend(_project_clauses(project_name, git_remote, saved_remotes=saved_remotes))
     return clauses
 
 
@@ -592,6 +630,10 @@ class RunsQuery:
     def _query_dicts(self, sql: str) -> list[dict[str, Any]]:
         return self._flight.query(sql)
 
+    def _saved_remotes(self) -> list[str | None]:
+        """The repository addresses the runs saved, as they saved them."""
+        return [r["v"] for r in self._query_dicts("SELECT DISTINCT git_remote AS v FROM runs")]
+
     def close(self) -> None:
         """Release service ref and close Flight client."""
         self._flight.close()
@@ -605,7 +647,8 @@ class RunsQuery:
 
     def index_built(self) -> bool:
         """Whether the runs index is built, without waiting for it. It stays true while a running
-        service only reads new files.
+        service only reads new files. A service that starts again is not built until it has read
+        the files written while none ran.
 
         Until then a query waits for it.
         """
@@ -632,6 +675,8 @@ class RunsQuery:
         since: str | None = None,
         until: str | None = None,
         without_part: bool = False,
+        project_name: str | list[str] | None = None,
+        git_remote: str | list[str] | None = None,
         _after: CursorKey | None = None,
         _sort: tuple[str, bool] | None = None,
     ) -> list[RunRow]:
@@ -659,6 +704,11 @@ class RunsQuery:
                 station's day; a date with a time is that moment (UTC without an
                 offset). ``None`` / empty contributes nothing.
             without_part: Only runs that have no part number.
+            project_name: The project's name, without regard to capitals.
+            git_remote: The repository's address, in any form: the SSH and HTTPS forms of one
+                repository match. Without ``project_name``, only runs that saved no project
+                name are given: runs of named projects are left out. With it, a run that saved
+                no address counts by its name.
         """
         clauses = _run_clauses(
             include_incomplete=include_incomplete,
@@ -678,6 +728,9 @@ class RunsQuery:
             uut_serial_number=uut_serial_number,
             instrument_role=instrument_role,
             instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
+            git_remote=git_remote,
+            saved_remotes=self._saved_remotes,
         )
         if _after is not None and _sort is not None:
             raise ValueError("a cursor follows the newest-first order; it takes no sort")
@@ -991,6 +1044,8 @@ class RunsQuery:
         station_definition: str | list[str] | None = None,
         instrument_role: str | list[str] | None = None,
         instrument_serial_number: str | list[str] | None = None,
+        project_name: str | list[str] | None = None,
+        git_remote: str | list[str] | None = None,
     ) -> int:
         """Total number of runs matching the same filters as :meth:`list_recent`.
 
@@ -1017,6 +1072,9 @@ class RunsQuery:
             uut_serial_number=uut_serial_number,
             instrument_role=instrument_role,
             instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
+            git_remote=git_remote,
+            saved_remotes=self._saved_remotes,
         )
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         rows = self._query_dicts(f"SELECT COUNT(*) AS n FROM runs{where}")
@@ -1060,6 +1118,15 @@ class RunsQuery:
                 out[column] = [r["v"] for r in rows]
             except FlightPermanentError:
                 out[column] = []
+        # One name for those that differ only in capitals, which the filter matches alike.
+        try:
+            rows = self._query_dicts(
+                "SELECT min(project_name) AS v FROM runs WHERE project_name != '' "
+                "GROUP BY lower(project_name) ORDER BY lower(project_name)"
+            )
+            out["project_name"] = [r["v"] for r in rows]
+        except FlightPermanentError:
+            out["project_name"] = []
         # The roles of the instruments the runs recorded.
         try:
             rows = self._query_dicts(

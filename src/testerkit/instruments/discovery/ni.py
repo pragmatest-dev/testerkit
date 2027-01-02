@@ -80,7 +80,7 @@ def get_info_ni(device: str) -> InstrumentInfo | None:
                     return InstrumentInfo(
                         manufacturer="National Instruments",
                         model=getattr(resource, "product_name", None),
-                        serial=str(getattr(resource, "serial_number", "")),
+                        serial_number=str(getattr(resource, "serial_number", "")),
                         firmware=getattr(resource, "firmware_revision", None),
                     )
     except (OSError, RuntimeError) as exc:

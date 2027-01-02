@@ -86,3 +86,12 @@ back. *Not built yet: #190.*
 (2026-12-31).** A click on the call opens it: its steps appear below and are edited like the others, and the
 change is saved in the profile. On the sequence's own tab the call stays closed. *Why:* those steps belong to
 a shared file. *Not built yet: #443.*
+
+**Y449 – The browser UI shows the project's git branch and says when it changed under unsaved edits (2027-01-01).**
+The branch name stands in the top bar of every page, also on a phone; a project without git shows nothing. It is only
+shown: switching stays in the terminal or VS Code. When the branch changes while a tab has unsaved edits, the edits
+are kept, the name turns amber and the editor names both branches. There is no extra question: the save window that
+comes anyway says on which branch the edits were started, and its button names the one that is written to. Open lists
+of config files follow the files. *Why:* `testerkit serve` works on the files of a clone whose branch can be switched
+under it, and edits started on one branch were saved on another without a word. Rejected: only the branch name, which
+leaves it to the user to notice the switch.

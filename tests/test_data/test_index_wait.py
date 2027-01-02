@@ -41,6 +41,7 @@ from testerkit.data import _index_epoch, _services, index_wait, runs_duckdb_mana
 from testerkit.data import _runs_duckdb_daemon as runs_daemon
 from testerkit.data._duckdb_flight_server import DuckDBFlightServer
 from testerkit.data._flight_query import FlightQueryClient
+from testerkit.data.channels import index as channel_index
 from testerkit.data.channels.client import ChannelClient
 from testerkit.data.channels.index import ChannelIndex
 from testerkit.data.channels.store import ChannelStore
@@ -183,6 +184,86 @@ def test_channel_query_waits_for_the_whole_index(tmp_path: Path) -> None:
             rows = _asks_during_the_build(build, lambda: client.query("first").num_rows)
         client.close()
     assert rows == 2
+    index.close()
+
+
+def test_a_restarted_channel_index_is_not_built_until_it_has_read_what_is_new(
+    tmp_path: Path,
+) -> None:
+    def write(name: str) -> None:
+        store = ChannelStore(tmp_path, uuid4())
+        store.open()
+        store.write(name, 1.0)
+        store.close()
+
+    write("first")
+    before = ChannelIndex(tmp_path / "channels")
+    before.open()
+    before.close()
+    write("second")  # while no service runs
+    index = ChannelIndex(tmp_path / "channels")
+    index.build = build = _HeldBuild()
+    index.open(scan=False)
+    assert not build.status.built
+
+    def register(server: DuckDBFlightServer) -> None:
+        server.register_query_hook(
+            "channels", lambda _: index.sql_arrow("SELECT * FROM channel_index")
+        )
+
+    with _service(build, register) as location:
+        client = ChannelClient(location)
+        with _building(build, index._scan_disk):
+            rows = _asks_during_the_build(build, lambda: client.query("second").num_rows)
+        client.close()
+    assert rows == 2
+    index.close()
+
+
+def test_a_catch_up_of_a_grown_file_is_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ChannelStore(tmp_path, uuid4(), flush_threshold=1)
+    store.open()
+    store.write("v", 0.0)
+    index = ChannelIndex(tmp_path / "channels")
+    index.open()
+    for value in (1.0, 2.0, 3.0):
+        store.write("v", value)
+    store.close()
+    monkeypatch.setattr(channel_index, "_GROUP_BYTES", 1)  # each batch is a part
+    index.build = build = _Counted()
+    starts, _ = index._open_files_to_read(set())
+
+    index._ingest_segments(list(starts), starts)
+
+    assert len(starts) == 1 and build.looks == 3
+    index.close()
+
+
+def test_a_file_still_to_be_read_on_is_not_counted_as_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ChannelStore(tmp_path, uuid4(), flush_threshold=1)
+    store.open()
+    store.write("v", 0.0)
+    index = ChannelIndex(tmp_path / "channels")
+    index.open()
+    store.write("v", 1.0)  # the file the index holds a part of grows
+    store.close()
+    index.build = build = IndexBuild()
+    read, seen = index._read_segment, []
+
+    def reading(*args: Any) -> Any:
+        seen.append(build.status)
+        return read(*args)
+
+    monkeypatch.setattr(index, "_read_segment", reading)
+
+    index._scan_disk()
+
+    assert [(s.files_read, s.files_total) for s in seen] == [(0, 1)]
+    assert (build.status.files_read, build.status.files_total) == (1, 1)
     index.close()
 
 
@@ -551,6 +632,37 @@ def test_the_files_index_is_not_built_until_the_scan_of_this_start_ends(
     files_daemon.daemon_run(tmp_path)
 
     assert at_start[0]["built"] is False
+
+
+@pytest.mark.parametrize("service", [runs_daemon, events_daemon], ids=["runs", "events"])
+def test_a_restarted_index_is_not_built_until_the_scan_of_this_start_ends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, service: Any
+) -> None:
+    name = _index_epoch.index_file_name(service._projection_fingerprint())
+    conn, _ = service._open_index(tmp_path / name)
+    _index_epoch.bump_after_scan(conn, [tmp_path / "2026-05-31"])  # built by an earlier start
+    assert _index_epoch.get_scan_watermark(conn) is not None
+    conn.close()
+    builds: list[IndexBuild] = []
+
+    class _Made(IndexBuild):
+        def __init__(self, *, built: bool = False) -> None:
+            super().__init__(built=built)
+            builds.append(self)
+
+    class _Served(Exception):
+        pass
+
+    def serve(**_kwargs: Any) -> None:
+        raise _Served  # the service would answer from here on; its scan has not run
+
+    monkeypatch.setattr(service, "IndexBuild", _Made)
+    monkeypatch.setattr(service, "start_flight_server_in_daemon", serve)
+
+    with pytest.raises(_Served):
+        service.daemon_run(tmp_path)
+
+    assert [build.status.built for build in builds] == [False]
 
 
 class _Counted(IndexBuild):

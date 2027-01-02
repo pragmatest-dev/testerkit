@@ -78,7 +78,7 @@ class TestAcquireRelease:
         # InstrumentConnected event emitted
         connected = [e for e in log.events if isinstance(e, InstrumentConnected)]
         assert len(connected) == 1
-        assert connected[0].role == "dmm"
+        assert connected[0].instrument_role == "dmm"
 
     def test_release_disconnects(self):
         log = CollectingLog()
@@ -94,7 +94,7 @@ class TestAcquireRelease:
         assert "dmm" not in pool.active
         disconnected = [e for e in log.events if isinstance(e, InstrumentDisconnected)]
         assert len(disconnected) == 1
-        assert disconnected[0].role == "dmm"
+        assert disconnected[0].instrument_role == "dmm"
 
     def test_release_all_reverse_order(self):
         log = CollectingLog()
@@ -112,8 +112,8 @@ class TestAcquireRelease:
         disconnected = [e for e in log.events if isinstance(e, InstrumentDisconnected)]
         assert len(disconnected) == 2
         # Disconnected in reverse: psu first, then dmm
-        assert disconnected[0].role == "psu"
-        assert disconnected[1].role == "dmm"
+        assert disconnected[0].instrument_role == "psu"
+        assert disconnected[1].instrument_role == "dmm"
 
     def test_release_nonexistent_noop(self):
         pool = InstrumentPool(
@@ -340,7 +340,7 @@ class TestReservationEvents:
         reserved = [e for e in log.events if isinstance(e, InstrumentReserved)]
         assert len(reserved) == 1
         ev = reserved[0]
-        assert ev.role == "dmm"
+        assert ev.instrument_role == "dmm"
         assert ev.resource_name == "GPIB::16::INSTR"
         assert ev.waited_seconds >= 0.0
 
@@ -361,7 +361,7 @@ class TestReservationEvents:
         released = [e for e in log.events if isinstance(e, InstrumentReleased)]
         assert len(released) == 1
         ev = released[0]
-        assert ev.role == "dmm"
+        assert ev.instrument_role == "dmm"
         assert ev.resource_name == "GPIB::16::INSTR"
 
     def test_reserve_run_id_none_on_no_run_path(self):

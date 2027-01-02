@@ -211,7 +211,7 @@ def _build_scenario() -> tuple[EventAccumulator, str, str]:
                 step_name="offset",
                 step_index=2,
                 step_path=RETRY_STEP_PATH,
-                retry=retry,
+                step_retry=retry,
             )
         )
         acc.on_event(
@@ -237,7 +237,7 @@ def _build_scenario() -> tuple[EventAccumulator, str, str]:
                 step_name="offset",
                 step_index=2,
                 step_path=RETRY_STEP_PATH,
-                retry=retry,
+                step_retry=retry,
                 outcome=outcome,
             )
         )
@@ -1168,12 +1168,12 @@ def vector_retry_scenario() -> _Scenario:
     }
     acc.on_event(StepStarted(**step))
     for retry, vin, outcome, value in ((0, 3.3, "failed", 0.9), (1, 5.0, "passed", 0.1)):
-        acc.on_event(VectorStarted(**step, vector_index=0, retry=retry, inputs={"vin": vin}))
+        acc.on_event(VectorStarted(**step, vector_index=0, vector_retry=retry, inputs={"vin": vin}))
         acc.on_event(
             MeasurementRecorded(
                 **step,
                 vector_index=0,
-                retry=retry,
+                vector_retry=retry,
                 measurement_name="ripple",
                 value=value,
                 unit="V",
@@ -1181,7 +1181,9 @@ def vector_retry_scenario() -> _Scenario:
             )
         )
         acc.on_event(
-            VectorEnded(**step, vector_index=0, retry=retry, outcome=outcome, inputs={"vin": vin})
+            VectorEnded(
+                **step, vector_index=0, vector_retry=retry, outcome=outcome, inputs={"vin": vin}
+            )
         )
     acc.on_event(StepEnded(**step, outcome="passed"))
     path = materialize_run_to_parquet(
@@ -1329,6 +1331,8 @@ def _synthetic_run(
     observed: dict[str, Any] | None = None,
     profile: str | None = None,
     run_rehearsal: bool | None = None,
+    project_name: str | None = None,
+    git_remote: str | None = None,
 ) -> tuple[Path, pa.Table]:
     """One real run Parquet (event pipeline, ``ParquetBackend`` on ``tmp_path`` — no daemon)
     holding exactly `measurements`: its path and the Arrow table read back from it. `outcome`
@@ -1346,6 +1350,8 @@ def _synthetic_run(
             **({"uut_lot_number": lot} if lot else {}),
             **({"profile_id": profile} if profile else {}),
             **({"uut_serial_number": serial} if serial is not None else {}),
+            **({"project_name": project_name} if project_name is not None else {}),
+            **({"git_remote": git_remote} if git_remote is not None else {}),
             "station_definition": bench,
             "sequence_id": sequence_id,
             "station_utc_offset_minutes": offset,
@@ -1374,7 +1380,7 @@ def _synthetic_run(
             "step_index": step_index,
             "step_path": step_path,
         }
-        acc.on_event(StepStarted(**step, retry=step_retry))
+        acc.on_event(StepStarted(**step, step_retry=step_retry))
         vectors: dict[tuple[int, int], list[_Meas]] = {}
         for m in group:
             if m.vector_index is not None:
@@ -1386,7 +1392,7 @@ def _synthetic_run(
             inputs = vgroup[0].inputs
             vec: dict[str, Any] = {
                 "vector_index": vector_index,
-                "retry": retry,
+                "vector_retry": retry,
                 "step_retry": step_retry,
             }
             acc.on_event(VectorStarted(**step, **vec, inputs=inputs))
@@ -1407,7 +1413,7 @@ def _synthetic_run(
                     outputs=vgroup[0].outputs,
                 )
             )
-        acc.on_event(StepEnded(**step, retry=step_retry, outcome=outcome or "passed"))
+        acc.on_event(StepEnded(**step, step_retry=step_retry, outcome=outcome or "passed"))
     path = materialize_run_to_parquet(
         acc, output_dir or tmp_path / "runs", outcome=outcome or "passed"
     )
@@ -1421,7 +1427,7 @@ def _recorded(
     return MeasurementRecorded(
         **step,
         vector_index=vector_index,
-        retry=retry,
+        vector_retry=retry,
         step_retry=step_retry,
         measurement_name=m.name,
         value=m.value,

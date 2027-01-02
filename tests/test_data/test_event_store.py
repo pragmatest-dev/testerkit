@@ -82,16 +82,16 @@ class TestEmitAndQuery:
         )
 
         sid = uuid4()
-        # Branch 1: role= matches on the ``role`` column (InstrumentConnected)
+        # Branch 1: instrument_role= matches on ``instrument_role`` (InstrumentConnected)
         store.emit(
             InstrumentConnected(
                 session_id=sid,
-                role="dmm",
+                instrument_role="dmm",
                 definition="dmm_a",
                 resource_name="GPIB::1",
             )
         )
-        # Branch 2: role= matches on ``instrument_role`` (InstrumentSet)
+        # Branch 2: instrument_role= matches on ``instrument_role`` (InstrumentSet)
         store.emit(
             InstrumentSet(
                 session_id=sid,
@@ -101,14 +101,14 @@ class TestEmitAndQuery:
                 value=10.0,
             )
         )
-        # Branch 3: role= matches via channel_id LIKE 'dmm.%' (ChannelStarted
+        # Branch 3: instrument_role= matches via channel_id LIKE 'dmm.%' (ChannelStarted
         # uses ``instrument_role`` too, so use a no-instrument-role variant
         # to prove the prefix branch independently).
         store.emit(ChannelStarted(session_id=sid, channel_id="dmm.ch1", unit="V"))
-        # Negative: a role= filter must not match unrelated events
+        # Negative: an instrument_role= filter must not match unrelated events
         store.emit(_make_session_started(sid))
 
-        results = store.events(session_id=sid, role="dmm")
+        results = store.events(session_id=sid, instrument_role="dmm")
         assert len(results) == 3
         kinds = {r["event_type"] for r in results}
         assert kinds == {

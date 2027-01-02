@@ -328,7 +328,7 @@ Instrument identity queried from device.
 | <a id="instrumentinfo-firmware"></a>`firmware` | str or None |  | Firmware version that the instrument reported. |
 | <a id="instrumentinfo-manufacturer"></a>`manufacturer` | str or None |  | Manufacturer that the instrument reported. |
 | <a id="instrumentinfo-model"></a>`model` | str or None |  | Model that the instrument reported. |
-| <a id="serial"></a>`serial` | str or None |  | Serial number that the instrument reported. |
+| <a id="instrumentinfo-serial_number"></a>`serial_number` | str or None |  | Serial number that the instrument reported. |
 
 ### `CalibrationInfo`
 

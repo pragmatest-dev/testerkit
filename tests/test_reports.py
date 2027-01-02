@@ -159,7 +159,7 @@ class TestGenerateReport:
         assert obj["run_id"] == run_id
         assert obj["summary"]["total"] == 3
         assert obj["summary"]["passed"] == 2
-        assert obj["uut"]["serial"] == "SN-001"
+        assert obj["uut"]["serial_number"] == "SN-001"
         assert len(obj["measurements"]) == 3
 
     def test_csv(self, data_dir, run_id, tmp_path):
@@ -456,7 +456,7 @@ class TestShowOfARetriedSweptRun:
 
     def test_each_reading_shows_once_in_the_order_taken(self, shown):
         assert shown.total_measurements == 4
-        assert [(m["measurement_name"], m["retry"]) for m in shown.measurements] == [
+        assert [(m["measurement_name"], m["step_retry"]) for m in shown.measurements] == [
             ("z_first", 0),
             ("a_second", 0),
             ("z_first", 1),
@@ -469,10 +469,10 @@ class TestShowOfARetriedSweptRun:
 
     def test_csv_report_tells_attempts_apart_and_json_is_unchanged(self, shown, tmp_path):
         rows = generate_report(shown, tmp_path / "r.csv", fmt="csv").read_text().splitlines()
-        assert "vector_index,retry" in rows[0]
+        assert "vector_index,step_retry,vector_retry" in rows[0]
         assert ",3.4485," in rows[1]
         report = json.loads(generate_report(shown, tmp_path / "r.json", fmt="json").read_text())
-        assert "retry" not in report["measurements"][0]
+        assert not {"retry", "step_retry", "vector_retry"} & set(report["measurements"][0])
 
 
 class _Tables(HTMLParser):

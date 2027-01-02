@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
 from testerkit.data.ref import (
     classify_value,
     is_ref,
@@ -99,6 +100,61 @@ class TestChannelUri:
         assert ticket.channel_id == "foo.bar"
         assert ticket.session_id == ""
         assert ticket.sample_offset is None
+
+
+class TestChannelUriWriter:
+    WRITER = "9c1b7e22-55aa-4f10-8a31-0d6f2b9e7c44"
+
+    def test_a_link_ends_with_the_first_8_characters_of_the_writer_id(self):
+        uri = make_channel_uri("vout", "3f2a1b0c-1111", 50, sample_count=20, writer_key=self.WRITER)
+        assert uri == (
+            "channel://vout?session=3f2a1b0c-1111&sample_offset=50&sample_count=20"
+            "&instrument_role=&instrument_channel=&uut_pin=&writer_key=9c1b7e22"
+        )
+        ticket = parse_channel_uri(uri)
+        assert ticket.writer_key == "9c1b7e22"
+        assert self.WRITER.startswith(ticket.writer_key)
+        assert (ticket.session_id, ticket.sample_offset, ticket.sample_count) == (
+            "3f2a1b0c-1111",
+            50,
+            20,
+        )
+
+    def test_a_link_without_a_writer_names_none(self):
+        uri = "channel://vout?session=abc&sample_offset=3"
+        ticket = parse_channel_uri(uri)
+        assert ticket.writer_key is None
+        assert ticket.predates_wiring
+        assert parse_channel_uri("channel://vout?session=abc").writer_key is None
+
+    def test_a_writer_does_not_change_what_predates_wiring(self):
+        ticket = parse_channel_uri("channel://v?session=abc&sample_offset=3&writer_key=9c1b7e22")
+        assert ticket.predates_wiring
+
+
+class TestSegmentNames:
+    @pytest.mark.parametrize(
+        ("stem", "stream", "writer", "seq"),
+        [
+            # TesterKit 0.7 names, as in tests/fixtures/data_074
+            ("rail.current_00224ea4", "rail.current_00224ea4", None, None),
+            ("rail.current_00224ea4_001", "rail.current_00224ea4", None, "001"),
+            ("rail.current~b8fa661d_cbb126bb_002", "rail.current~b8fa661d_cbb126bb", None, "002"),
+            # names that carry the writer
+            ("v_out-1_3f2a1b0c-9c1b7e22_0", "v_out-1_3f2a1b0c-9c1b7e22", "9c1b7e22", "0"),
+            (
+                "vout~a1b2c3d4_3f2a1b0c-12345678_10",
+                "vout~a1b2c3d4_3f2a1b0c-12345678",
+                "12345678",
+                "10",
+            ),
+        ],
+    )
+    def test_old_and_new_names_parse(self, stem, stream, writer, seq):
+        m = SEGMENT_STEM_RE.match(stem)
+        assert m is not None
+        assert segment_stream_stem(m) == stream
+        assert (m["writer"], m["seq"]) == (writer, seq)
 
 
 class TestIsRef:

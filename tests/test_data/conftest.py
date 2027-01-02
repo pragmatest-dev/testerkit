@@ -367,7 +367,7 @@ def _replay_events(
                         step_index=step_idx,
                         step_path=step.step_path,
                         vector_index=vector.index,
-                        retry=vector.retry,
+                        vector_retry=vector.retry,
                         measurement_name=meas.name,
                         value=meas.value,
                         unit=meas.unit,
