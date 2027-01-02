@@ -192,6 +192,9 @@ def channel_detail_page(
         }
         series_by_tag: dict[str, int] = {}
         multi_chart = [False]
+        # (wiring tag, session) -> the writers seen there, in the order first seen. The first
+        # shares the session's line; each further one has its own.
+        writers: _Writers = {}
         rejected_tags: set[str] = set()
         drawn_through: list[datetime | None] = [None]
         # (session, wiring tag) -> the kind that session wrote on that stream
@@ -298,6 +301,15 @@ def channel_detail_page(
                 # series per stream (the history read includes the new stream).
                 await refresh()
                 return
+            if not multi_chart[0]:
+                joined = [
+                    _note_writer(writers, s.wiring, s.session_id, s.writer_key)
+                    for s in fresh
+                    if s.wiring in series_by_tag
+                ]
+                if any(joined):
+                    await refresh()  # a second writer: one line per (session, writer)
+                    return
             table.add(_live_rows(fresh, labels, session_id=session_id, until=filters.until()))
             chart = chart_ref[0]
             if chart is not None:
@@ -308,6 +320,7 @@ def channel_detail_page(
                     labels,
                     multi=multi_chart[0],
                     x_mode=x_mode_state[0],
+                    writers=writers,
                 )
 
         ui.timer(0.25, _redraw_live)
@@ -394,6 +407,7 @@ def channel_detail_page(
                 )
                 multi_chart[0] = True
                 series_by_tag.clear()
+                writers.clear()
                 for i, st in enumerate(result.streams):
                     key = stream_key(
                         channel_id,
@@ -404,6 +418,8 @@ def channel_detail_page(
                         st.site,
                     )
                     series_by_tag[key.tag] = i
+                    for r in st.data:
+                        _note_writer(writers, key.tag, r.get("session_id"), r.get("writer_key"))
                 drawn_through[0] = datetime.now(UTC)
                 table.render(
                     data_card,
@@ -421,8 +437,12 @@ def channel_detail_page(
             data = result.data or []
             multi_chart[0] = False
             series_by_tag.clear()
+            writers.clear()
             if len(streams) == 1:
-                series_by_tag[streams[0].stream_key.tag] = 0
+                tag = streams[0].stream_key.tag
+                series_by_tag[tag] = 0
+                for r in data:
+                    _note_writer(writers, tag, r.get("session_id"), r.get("writer_key"))
             chart_ref[0] = (
                 _render_chart(chart_card, channel_id, data, unit, x_mode=x_mode_state[0])
                 if _wants_chart(data)
@@ -649,6 +669,52 @@ def _render_descriptor_cards(holder: ui.column, streams: list[ChannelDescriptor]
             _render_descriptor_card(stream)
 
 
+# (wiring tag, session) -> the writers (first 8 characters of ``writer_key``) seen there.
+_Writers = dict[tuple[str, str], list[str]]
+
+
+def _note_writer(writers: _Writers, tag: str, session_id: Any, writer_key: Any) -> bool:
+    """Record a sample's writer. True when it is one more writer of a session already seen."""
+    known = writers.setdefault((tag, str(session_id or "")), [])
+    writer = str(writer_key or "")[:8]
+    if writer in known:
+        return False
+    known.append(writer)
+    return len(known) > 1
+
+
+def _lines(rows: list[dict[str, Any]]) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """The rows of each line, one per (session, writer), in the order first seen.
+
+    The key is the session and the writer part of the line's name: ``""`` for the
+    session's first writer, its first 8 characters for each further one."""
+    first: dict[str, str] = {}
+    lines: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for r in rows:
+        sid = str(r.get("session_id") or "")
+        writer = str(r.get("writer_key") or "")[:8]
+        suffix = "" if first.setdefault(sid, writer) == writer else writer
+        lines.setdefault((sid, suffix), []).append(r)
+    return lines
+
+
+def _line_name(session_id: str, writer: str) -> str:
+    """The legend name of one (session, writer) line."""
+    label = lookup_session_label(session_id)[0] if session_id else "(no session)"
+    return f"{label} {writer}" if writer else label
+
+
+def _stream_line(name: str, data: list[Any], index: int) -> dict[str, Any]:
+    return {
+        "type": "line",
+        "name": name,
+        "data": data,
+        "showSymbol": False,
+        "smooth": False,
+        "lineStyle": {"type": line_type(index)},
+    }
+
+
 def _chart_options(
     channel_id: str,
     *,
@@ -738,8 +804,18 @@ def _render_streams_chart(
                 icon="show_chart",
             )
             return None
-        series = []
+        # A stream's line holds the first writer of each session; each further writer
+        # of a session has its own line, after the streams' lines.
+        main: list[tuple[str, list[dict[str, Any]]]] = []
+        further: list[tuple[str, list[dict[str, Any]]]] = []
         for label, rows in per_stream:
+            lines = _lines(rows)
+            others = {(sid, suffix): found for (sid, suffix), found in lines.items() if suffix}
+            own = {id(r) for found in others.values() for r in found}
+            main.append((label, [r for r in rows if id(r) not in own]))
+            further += [(f"{label} {suffix}", found) for (_, suffix), found in others.items()]
+        series = []
+        for name, rows in main + further:
             points = []
             for r in rows:
                 value = _extract_scalar(r)
@@ -751,16 +827,7 @@ def _render_streams_chart(
                     else _axis_tick(r.get("received_at"))
                 )
                 points.append([x, value])
-            series.append(
-                {
-                    "type": "line",
-                    "name": label,
-                    "data": points,
-                    "showSymbol": False,
-                    "smooth": False,
-                    "lineStyle": {"type": line_type(len(series))},
-                }
-            )
+            series.append(_stream_line(name, points, len(series)))
         return ui.echart(
             _chart_options(
                 channel_id,
@@ -878,7 +945,7 @@ def _render_chart(
         # colored trace is identifiable. Time mode keeps the scalar-only
         # multi-session legend; array time mode (eye-diagram) stays legend-off.
         if x_mode == "offset":
-            show_legend = len({str(r.get("session_id") or "") for r in rows}) > 1
+            show_legend = len(_lines(rows)) > 1
             x_axis: dict[str, Any] = {
                 "type": "value",
                 "name": "offset",
@@ -887,11 +954,9 @@ def _render_chart(
                 "minInterval": 1,  # offsets are integers — no fractional ticks
             }
         else:
-            scalar_session_ids = {
-                str(r.get("session_id") or "") for r in rows if not isinstance(r.get("value"), list)
-            }
+            scalar_rows = [r for r in rows if not isinstance(r.get("value"), list)]
             show_legend = (not isinstance(last_values, list) or not last_values) and len(
-                scalar_session_ids
+                _lines(scalar_rows)
             ) > 1
             x_axis = {
                 "type": "category",
@@ -933,6 +998,7 @@ def _append_live_samples(
     *,
     multi: bool,
     x_mode: str = "time",
+    writers: _Writers | None = None,
 ) -> None:
     """Route live ``samples`` to the series of their own stream on ``chart``.
 
@@ -943,6 +1009,9 @@ def _append_live_samples(
     A sample of a stream the page shows (``labels``) but the chart has no series
     for gets a new series on a multi-stream chart; a sample of any other stream is
     dropped, so a page narrowed to one wiring tails only that wiring.
+
+    On a multi-stream chart, a further writer of a session (``writers``) has its own
+    series, named the stream's label and the writer.
 
     A single-stream chart appends each scalar sample to its trailing series; array
     channels (Waveform-shaped writes) replace the trace with the most recent
@@ -958,23 +1027,26 @@ def _append_live_samples(
         if multi:
             if isinstance(value, list) or not isinstance(value, (int, float)):
                 continue  # the one-series-per-stream chart is scalar only
-            idx = series_by_tag.get(sample.wiring)
-            if idx is None:
-                label = labels.get(sample.wiring)
+            label = labels.get(sample.wiring)
+            seen: _Writers = {} if writers is None else writers
+            session = sample.session_id or ""
+            _note_writer(seen, sample.wiring, session, sample.writer_key)
+            writer = (sample.writer_key or "")[:8]
+            if seen[sample.wiring, session][0] != writer:
                 if label is None:
                     continue
-                series.append(
-                    {
-                        "type": "line",
-                        "name": label,
-                        "data": [],
-                        "showSymbol": False,
-                        "smooth": False,
-                        "lineStyle": {"type": line_type(len(series))},
-                    }
-                )
+                name = f"{label} {writer}"
+                idx = next((i for i, s in enumerate(series) if s.get("name") == name), None)
+            else:
+                name, idx = label, series_by_tag.get(sample.wiring)
+            if idx is None:
+                if name is None:
+                    continue
+                series.append(_stream_line(name, [], len(series)))
                 opts["series"] = series
-                idx = series_by_tag[sample.wiring] = len(series) - 1
+                idx = len(series) - 1
+                if name == label:
+                    series_by_tag[sample.wiring] = idx
             x = (
                 sample.sample_offset
                 if x_mode == "offset"
@@ -1250,11 +1322,11 @@ def _build_chart_series(
     capture stays opaque so it's identifiable. Capped at 50 captures
     to keep the render cheap.
 
-    For scalar channels with more than one session represented in
-    the rows, build one series per session so each session's points
-    get a distinct color and a legend entry (operator-readable
-    label via :func:`lookup_session_label`). A scalar channel with
-    only one session keeps the existing single-line shape.
+    For scalar channels with more than one (session, writer) in the
+    rows, build one series for each so its points get a distinct
+    color and a legend entry (the session's operator-readable label,
+    plus the writer for a session's further writers). A scalar channel
+    with only one keeps the single-line shape.
     """
     # Offset overlay treats array channels like scalars: append each
     # session's captures into one trace (see _build_offset_array_series).
@@ -1288,13 +1360,11 @@ def _build_scalar_series(
 ) -> list[dict[str, Any]]:
     """Build the scalar-channel series array.
 
-    Groups by ``session_id`` so multiple runs' points get distinct
-    colors. When only one session is present (the common case with a
+    Groups by (session, writer) so each run's and each process's points
+    get their own line. When only one is present (the common case with a
     session-scoped deep-link, or a channel that has only ever been
-    written from one session), returns a single unnamed series matching
-    the prior behaviour. When two or more sessions are present, returns
-    one named series per session (operator-readable label) so the
-    legend identifies which color is which run.
+    written from one session), returns a single unnamed series. Otherwise
+    one named series each, so the legend identifies which is which.
 
     ``x_mode`` controls the X placement. ``"time"`` plots each point at
     its ``received_at`` against a shared time axis (sessions sit
@@ -1302,8 +1372,8 @@ def _build_scalar_series(
     values against their per-session ``offset`` as ``[offset, value]``
     pairs on a value axis, so sessions overlay aligned at offset 0.
     """
-    session_ids = {str(r.get("session_id") or "") for r in rows}
-    if len(session_ids) <= 1:
+    lines = _lines(rows)
+    if len(lines) <= 1:
         data = (
             [[r.get("sample_offset"), _extract_scalar(r)] for r in rows]
             if x_mode == "offset"
@@ -1318,55 +1388,35 @@ def _build_scalar_series(
             }
         ]
 
-    # Multi-session: bucket rows by session_id, one series per bucket.
-    # Order preserved by the row sequence (server-side sorted by
-    # received_at).
-    by_session: dict[str, list[Any]] = {}
-    for r in rows:
-        sid = str(r.get("session_id") or "")
-        value = _extract_scalar(r)
-        if value is None:
-            continue
-        # time: [tick, value] pairs on the shared category axis (a tick
-        # missing from a session renders as a gap, not a zero). offset:
-        # [offset, value] pairs on the value axis, sessions aligned at 0.
-        if x_mode == "offset":
-            point = [r.get("sample_offset"), value]
-        else:
-            point = [_axis_tick(r.get("received_at")), value]
-        by_session.setdefault(sid, []).append(point)
-
+    # Several lines: one series per (session, writer), rows in received order.
     series: list[dict[str, Any]] = []
-    for sid, points in by_session.items():
-        label, _found = lookup_session_label(sid) if sid else ("(no session)", True)
-        series.append(
-            {
-                "type": "line",
-                "name": label,
-                "data": points,
-                "showSymbol": False,
-                "smooth": False,
-                "lineStyle": {"type": line_type(len(series))},
-            }
-        )
+    for (sid, writer), found in lines.items():
+        points = []
+        for r in found:
+            value = _extract_scalar(r)
+            if value is None:
+                continue
+            # time: [tick, value] pairs on the shared category axis (a tick
+            # missing from a line renders as a gap, not a zero). offset:
+            # [offset, value] pairs on the value axis, lines aligned at 0.
+            x = r.get("sample_offset") if x_mode == "offset" else _axis_tick(r.get("received_at"))
+            points.append([x, value])
+        if points:
+            series.append(_stream_line(_line_name(sid, writer), points, len(series)))
     return series
 
 
 def _build_offset_array_series(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Offset overlay for array channels: append each session's captures.
+    """Offset overlay for array channels: append each (session, writer)'s captures.
 
-    A session's captures (each an array value at a successive offset) are
+    A writer's captures (each an array value at a successive offset) are
     concatenated in offset order into one trace, plotted as ``[position,
-    value]`` pairs against a running sample position. One series per session,
+    value]`` pairs against a running sample position. One series per (session, writer),
     overlaid and aligned at 0 — the array analog of the scalar offset overlay.
     """
-    by_session: dict[str, list[dict[str, Any]]] = {}
-    for r in rows:
-        if isinstance(r.get("value"), list) and r.get("value"):
-            by_session.setdefault(str(r.get("session_id") or ""), []).append(r)
-
+    captures = [r for r in rows if isinstance(r.get("value"), list) and r.get("value")]
     series: list[dict[str, Any]] = []
-    for sid, srows in by_session.items():
+    for (sid, writer), srows in _lines(captures).items():
         srows.sort(key=lambda r: r.get("sample_offset") or 0)
         points: list[list[Any]] = []
         pos = 0
@@ -1374,17 +1424,7 @@ def _build_offset_array_series(rows: list[dict[str, Any]]) -> list[dict[str, Any
             for v in r["value"]:
                 points.append([pos, v])
                 pos += 1
-        label, _found = lookup_session_label(sid) if sid else ("(no session)", True)
-        series.append(
-            {
-                "type": "line",
-                "name": label,
-                "data": points,
-                "showSymbol": False,
-                "smooth": False,
-                "lineStyle": {"type": line_type(len(series))},
-            }
-        )
+        series.append(_stream_line(_line_name(sid, writer), points, len(series)))
     return series
 
 
