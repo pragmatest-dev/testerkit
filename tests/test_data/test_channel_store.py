@@ -373,7 +373,7 @@ class TestWrite:
 
         result = store.query("scope.acquisition")
         assert len(result) == 1
-        assert result.column("dt")[0].as_py() == 1e-6
+        assert result.column("value")[0].as_py()["dt"] == 1e-6
         store.close()
 
 

@@ -963,20 +963,6 @@ def _forward_once(
 # Channel segments (opt-in via --channels)                                    #
 # --------------------------------------------------------------------------- #
 
-# Envelope columns a closed segment carries alongside its payload (mirrors
-# ``ChannelIndex._INDEX_ENVELOPE`` — kept as its own copy here since that one
-# is a private implementation detail of the index, not a shared constant).
-_SEGMENT_ENVELOPE = frozenset(
-    {
-        "received_at",
-        "sampled_at",
-        "driver_method",
-        "session_id",
-        "sample_interval_seconds",
-        "sample_offset",
-    }
-)
-
 
 def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
     """Build the wire table for ``/ingest/channels/{channel_id}`` — testerkit's
@@ -989,12 +975,18 @@ def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
     column — it rides in the ingest URL.
 
     ``value`` typing: a scalar/array channel already has a native ``value``
-    column — passed through unchanged. A record channel (its
-    fields spread across top-level columns) folds its non-envelope fields into
-    one JSON-encoded ``value`` string, exactly as ``ChannelIndex`` encodes them
-    at rest, so the server's ``decode_value_column`` round-trips it.
+    column — passed through unchanged. A record (a struct in ``value``, or in a
+    file saved before that a column for each field) becomes one JSON-encoded
+    ``value`` string, exactly as ``ChannelIndex`` encodes it at rest, so the
+    server's ``decode_value_column`` round-trips it.
     """
-    from testerkit.data.channels.models import encode_value, is_record_segment
+    from testerkit.data.channels.models import (
+        OWN_COLUMNS,
+        encode_value,
+        is_record_segment,
+        is_struct_segment,
+        struct_rows,
+    )
 
     table = segment.table
     n = table.num_rows
@@ -1006,8 +998,11 @@ def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
     method, interval = "driver_method", "sample_interval_seconds"
     if not is_record_segment(table.schema):
         value_col = table.column("value")
+    elif is_struct_segment(table.schema):
+        records = struct_rows(table.column("value"))
+        value_col = pa.array([encode_value(p) for p in records], type=pa.utf8())
     else:
-        columns = record_columns(table.schema, _SEGMENT_ENVELOPE)
+        columns = record_columns(table.schema, OWN_COLUMNS)
         method, interval = columns.method, columns.interval
         rows = table.to_pylist()
         payloads = [{name: r[name] for name in columns.fields} for r in rows]
@@ -1106,8 +1101,12 @@ def _has_sample_offsets(table: pa.Table) -> bool:
 
 
 def _value_column_type(table: pa.Table) -> pa.DataType | None:
-    """The type of the ``value`` column; None for records, which have no such column."""
-    return table.schema.field("value").type if "value" in table.column_names else None
+    """The type of the ``value`` column; None for records, which are all sent as JSON text,
+    so that files of records with other fields go in one batch."""
+    if "value" not in table.column_names:
+        return None
+    column_type = table.schema.field("value").type
+    return None if pa.types.is_struct(column_type) else column_type
 
 
 def _pending_files(files: list[ChannelFile], hwm: int) -> list[ChannelFile]:

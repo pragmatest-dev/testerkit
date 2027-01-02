@@ -408,3 +408,10 @@ clock set forward, a forwarder in a container), and what the writer added later 
 is one batch, a query holds the writer's lock only to note what there is to read, and `data promote` leaves a
 file that may still be written where it is, channels and events alike. The events' 10,000-row cap stays (F3).
 *Why:* a file at every write made a cold index build of one station day take hours. *Decides #199 (F1, F2).*
+
+**Y444 – A record sent to a channel is saved whole in the existing `value` column (tentative 2026-12-31, adopted
+2027-01-02).** One typed Arrow struct with a field for each name, for single records and streams alike. Only records
+change: numbers, text, lists and waveforms keep their files. So a field can have any name, also one of TesterKit's own
+columns. Files saved before, with a column for each field, are read as they are. A zero-dimensional NumPy array is one
+number and is saved as one. PyArrow 21 or later reads files together whose fields differ. *Why:* what was sent is the
+value, as for every other kind, and a column that TesterKit adds later takes no name from the user. *Decides #450.*

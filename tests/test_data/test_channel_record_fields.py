@@ -90,7 +90,7 @@ def test_the_writing_session_reads_every_field(tmp_path: Path) -> None:
     rows = store.query("status").to_pylist()
     store.close()
 
-    assert [(r["a"], r["b"]) for r in rows] == [(1.0, None), (2.0, 3.0)]
+    assert [r["value"] for r in rows] == [{"a": 1.0, "b": None}, {"a": 2.0, "b": 3.0}]
 
 
 def test_a_live_reader_sees_a_new_field(tmp_path: Path) -> None:

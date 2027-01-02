@@ -214,7 +214,8 @@ def test_a_new_record_field_starts_the_next_file(tmp_path: Path) -> None:
     store.write("state", {"a": 2.0, "b": 3.0})
     first, second = (read_append(p) for p in _files(tmp_path))
     assert first is not None and second is not None and first.closed
-    assert "b" not in first.schema.names and "b" in second.schema.names
+    assert first.schema.field("value").type.names == ["a"]
+    assert second.schema.field("value").type.names == ["a", "b"]
     store.close()
 
 

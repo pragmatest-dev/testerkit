@@ -3948,7 +3948,7 @@ requires-dist = [
     { name = "orjson", specifier = ">=3.9" },
     { name = "platformdirs", specifier = ">=4.0" },
     { name = "psutil", specifier = ">=7.1" },
-    { name = "pyarrow", specifier = ">=14.0" },
+    { name = "pyarrow", specifier = ">=21" },
     { name = "pydantic", specifier = ">=2.5" },
     { name = "pymeasure", marker = "extra == 'pymeasure'", specifier = ">=0.14" },
     { name = "pytest", specifier = ">=8.0" },

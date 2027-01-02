@@ -48,6 +48,7 @@ from testerkit.data.channels.index import ChannelIndex, _to_utc
 from testerkit.data.channels.models import (
     CHANNEL_SCHEMA_VERSION,
     CHANNELS_PUT_COMMAND,
+    OWN_COLUMNS,
     SCALAR_SCHEMA,
     SEGMENT_NOTIFY_KEY,
     SEGMENT_PATH_COLUMN,
@@ -93,8 +94,9 @@ _OLD_WRITE_KEYWORDS = {
     "sample_interval": "sample_interval_seconds",
     "source": "driver_method",
 }
-# Columns every segment row has; the others carry the written value.
-_ENVELOPE = {"received_at", "sampled_at", "driver_method", "session_id", "sample_offset"}
+# Columns every segment row has; the others carry the written value. The spacing of a list is
+# written with its value.
+_ENVELOPE = OWN_COLUMNS - {"sample_interval_seconds"}
 
 
 def _instead_of_a_channel(value: Any) -> str:
@@ -1228,25 +1230,31 @@ class ChannelStore:
                     )
                 value_type = self._widened(writer, value_type)
 
-                # Records can differ in their fields: the columns are every field of the block.
-                names = list(dict.fromkeys(n for r in rows for n in r if n not in _ENVELOPE))
-                columns = {name: [r.get(name) for r in rows] for name in names}
+                # A record goes whole into ``value``, a struct. Records can differ in their
+                # fields: the struct has every field of the block.
+                records = value_type == "dict"
+                source = [r["value"] for r in rows] if records else rows
+                names = list(
+                    dict.fromkeys(n for r in source for n in r if records or n not in _ENVELOPE)
+                )
+                columns = {name: [r.get(name) for r in source] for name in names}
                 if writer and not (value_type == "dict" == writer.value_type):
                     schema = self._schema_for(writer, value_type)
                 else:
                     prototype = {name: _prototype(c) for name, c in columns.items()}
-                    if value_type != "dict" and "sample_interval_seconds" in prototype:
+                    if not records and "sample_interval_seconds" in prototype:
                         prototype["sample_interval_seconds"] = 0.0
                     schema = (
-                        _with_record_fields(writer.schema, prototype)
-                        if writer
+                        _with_record_fields(writer.schema if writer else None, prototype)
+                        if records
                         else _infer_schema(prototype)
                     )
                 if writer is None or writer.can_take(value_type):
-                    for name in [n for n in names if n in schema.names]:
+                    typed = schema.field("value").type if records else schema
+                    for name in [n for n in names if typed.get_field_index(n) >= 0]:
                         try:
                             columns[name] = _as_type(
-                                columns[name], pa.list_(schema.field(name).type)
+                                columns[name], pa.list_(typed.field(name).type)
                             )
                         except ValueError as exc:
                             if value_type != "dict":
@@ -1254,7 +1262,10 @@ class ChannelStore:
                             raise ValueError(f"field '{name}': {exc}") from exc
                     for i, (row, sample) in enumerate(zip(rows, samples, strict=True)):
                         stored = {name: columns[name][i] for name in names}
-                        row.update(stored)
+                        if records:
+                            row["value"] = stored
+                        else:
+                            row.update(stored)
                         if isinstance(sample.value, dict):
                             sample.value = {k: stored.get(k, v) for k, v in sample.value.items()}
                         else:
@@ -1506,11 +1517,16 @@ class ChannelStore:
         }
 
         if isinstance(normalized, dict):
-            row: dict = {**common, **normalized}
-            # Only arrays that we normalized into a dict carry waveform metadata.
-            # In a record supplied by the caller, even these two names are fields.
+            # A normalized dict with a ``value`` list is an array
+            # write (the result of ``_normalize_value`` folding an
+            # array / tuple / numpy ndarray into ``{value,
+            # sample_interval_seconds}``). Tag it with the typed array form
+            # (build item 14: ``"list[<leaf>]"``); ``"dict"`` is kept
+            # for arbitrary structured records (the dict shape).
             payload = normalized.get("value")
+            # A dict the user wrote is a record, whatever its fields are called.
             if not isinstance(value, dict) and isinstance(payload, list):
+                row: dict = {**common, **normalized}
                 value_type = _value_type_for(payload)
                 # The live sample carries the list and its spacing apart, as a query
                 # reads them back.
@@ -1519,6 +1535,9 @@ class ChannelStore:
             else:
                 value_type = "dict"
                 sample_value = normalized
+                # What has ``tolist`` but gives no list is kept as ``{"value": x}``.
+                record = value if isinstance(value, dict) else {"value": payload}
+                row = {**common, "value": record}
         elif isinstance(normalized, (bool, int, float, str)):
             # Per build item 14, leaf type is preserved on the row's
             # ``value`` column (no more int → float cast). The order

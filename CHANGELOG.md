@@ -65,6 +65,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** a channel file holds a record (a dict sample) whole, as one [struct](https://arrow.apache.org/docs/python/data.html#struct-arrays) column `value`, instead of a column for each field. A script that opens channel files itself reads `value.volts` where it read `volts`. A field can have any name: one called `received_at`, `sampled_at`, `session_id`, `driver_method`, `sample_offset` or `sample_interval_seconds` took the place of TesterKit's own column, or was refused, and is now saved as written. Files saved before are read as they are, and `testerkit forward` sends what it sent. A zero-dimensional NumPy array, such as `np.array(3.0)`, is one number and is saved as `np.float64(3.0)` is, in a number channel; before, it was saved as a record with a field `value`.
+- **Breaking:** PyArrow 21 or later is needed, to read together record files whose fields differ.
 - **Breaking:** the last saved names and answers that said one thing in two ways have one name ([#466](https://github.com/pragmatest-dev/testerkit/issues/466)):
 
   | Where | Old | New |

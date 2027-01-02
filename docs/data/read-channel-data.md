@@ -56,6 +56,8 @@ for row in table.to_pylist():
 
 `instrument_role="dmm"` selects the [stream](channels.md#stream-identity) that the example's script writes with that role. Without the filter you get every stream of the name. The times are in the computer's local time.
 
+In a channel of [records](channels.md#record-fields), `value` is the whole dict, so one field is `row["value"]["volts"]`.
+
 | Argument | What you get |
 |---|---|
 | `last_n` | the latest samples |
