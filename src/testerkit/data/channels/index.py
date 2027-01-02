@@ -933,20 +933,24 @@ class ChannelIndex:
                 ],
             )
 
-    def stream_writers(self, channel_id: str) -> pa.Table:
+    def stream_writers(self, channel_id: str, session_id: str | None = None) -> pa.Table:
         """Every ``(session_id, wiring, writer_key)`` that stored a sample of the name.
 
         Read from all stored and live rows, never a reduced window, so a writer with few
-        samples is in it too.
+        samples is in it too. ``session_id`` keeps one session's.
         """
         columns = f"session_id, {SAMPLE_WIRING_COL}, {SAMPLE_WRITER_COL}"
         if self._index_db is None:
             return pa.table({c: [] for c in columns.split(", ")})
         self._flush_pending()
+        where, params = "WHERE channel_id = ?", [channel_id]
+        if session_id:
+            where += " AND left(session_id, 8) = left(?, 8)"
+            params.append(session_id)
         result = self._cursor().sql(
-            f"SELECT {columns} FROM channel_index WHERE channel_id = ? "
-            f"UNION SELECT {columns} FROM live.channel_live WHERE channel_id = ?",
-            params=[channel_id, channel_id],
+            f"SELECT {columns} FROM channel_index {where} "
+            f"UNION SELECT {columns} FROM live.channel_live {where}",
+            params=params * 2,
         )
         return result.to_arrow_reader().read_all()
 

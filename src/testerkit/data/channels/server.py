@@ -56,7 +56,7 @@ _PING_VERB = "__ping__"
 # ``__sql__:<statement>`` — a read-only SQL statement over the index, for the Grafana
 # pgwire server (the same way the events and runs daemons answer SQL tickets).
 SQL_VERB_PREFIX = "__sql__:"
-# ``__writers__:{channel_id}`` — who wrote the name, per session and wiring.
+# ``__writers__:{channel_id}[?session_id=...]`` — who wrote the name, per session and wiring.
 WRITERS_VERB_PREFIX = "__writers__:"
 
 
@@ -81,7 +81,8 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
         if payload == _CHANNELS_VERB:
             return _channel_descriptors_table(store)
         if payload.startswith(WRITERS_VERB_PREFIX):
-            return store.stream_writers(payload[len(WRITERS_VERB_PREFIX) :])
+            name, _, query_str = payload[len(WRITERS_VERB_PREFIX) :].partition("?")
+            return store.stream_writers(name, parse_qs(query_str).get("session_id", [None])[0])
         if payload.startswith(SQL_VERB_PREFIX):
             return store.sql(payload[len(SQL_VERB_PREFIX) :])
         channel_id, _, query_str = payload.partition("?")

@@ -116,7 +116,7 @@ class TestHelpers:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(services, "list_stream_writers", lambda channel_id: [])
+    monkeypatch.setattr(services, "list_stream_writers", lambda channel_id, session_id: [])
     return tmp_path
 
 
@@ -653,7 +653,9 @@ async def test_live_samples_go_to_their_writers_line_without_a_reload(
 
     monkeypatch.setattr(services, "list_channels", lambda: [stream])
     monkeypatch.setattr(services, "query_channel", _query)
-    monkeypatch.setattr(services, "list_stream_writers", lambda channel_id: _wrote(_W1, _W2))
+    monkeypatch.setattr(
+        services, "list_stream_writers", lambda channel_id, session_id: _wrote(_W1, _W2)
+    )
     monkeypatch.setattr(
         services,
         "list_stream_kinds",
@@ -708,3 +710,80 @@ def test_live_arrays_go_to_their_writers_line_on_the_offset_axis(
     assert [s["name"] for s in series] == [f"unit 1 {_W1}", f"unit 1 {_W2}"]
     assert series[0]["data"] == [[0, 1.0]]
     assert series[1]["data"] == [[0, 5.0], [1, 6.0], [2, 5.0], [3, 6.0]]
+
+
+async def test_writers_of_another_session_do_not_reload_a_session_page(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = _stream("TP1")
+    reads: list[str] = []
+    asked: list[str | None] = []
+
+    def _query(channel_id: str, **kw: object) -> ChannelQueryResult:
+        reads.append(channel_id)
+        return ChannelQueryResult(channel_id=channel_id, data=_writer_rows(_W1, [1.0]))
+
+    def _writers_of(channel_id: str, session_id: str | None) -> list[tuple[str, str, str]]:
+        asked.append(session_id)
+        return _wrote(_W1)
+
+    monkeypatch.setattr(services, "list_channels", lambda: [stream])
+    monkeypatch.setattr(services, "query_channel", _query)
+    monkeypatch.setattr(services, "list_stream_writers", _writers_of)
+    monkeypatch.setattr(
+        services,
+        "list_stream_kinds",
+        lambda channel_id: [
+            SessionStream(sid, stream.stream_key, stream.kind, datetime.now(UTC))
+            for sid in ("s1", "s2")
+        ],
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        monkeypatch.setattr(detail_page(), "lookup_session_label", lambda sid: ("unit 1", True))
+        await user.open("/channels/v_sense?session_id=s1")
+        await _chart_series(user)
+        with user:
+            for writer in (_W1, _W2):
+                ui_channel_data("v_sense").emit(
+                    _live(stream.stream_key.tag, 5.0).model_copy(
+                        update={
+                            "session_id": "s2",
+                            "writer_key": writer,
+                            "received_at": datetime.now(UTC),
+                        }
+                    )
+                )
+        await asyncio.sleep(0.8)
+        (series,) = await _chart_series(user)
+    assert series["data"] == [1.0]
+    assert reads == ["v_sense"]
+    assert asked == ["s1"]
+
+
+def test_named_lines_on_the_time_axis_stay_in_time_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(detail, "lookup_session_label", lambda sid: ("unit 1", True))
+    monkeypatch.setattr(detail, "_axis_tick", str)
+    first = datetime(2026, 1, 1, 0, 0, 5, tzinfo=UTC)
+    chart = _FakeChart(
+        {
+            "series": [{"name": f"unit 1 {_W1}", "data": [[first.isoformat(), 1.0]]}],
+            "xAxis": {"data": [first.isoformat()]},
+        }
+    )
+    for writer, second, value in ((_W2, 3, 2.0), (_W1, 4, 9.0), (_W1, 6, 3.0)):
+        sample = _live("aaaa", value, second).model_copy(
+            update={"session_id": "s1", "writer_key": writer}
+        )
+        detail._append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [sample],
+            {"aaaa": 0},
+            {"aaaa": "a"},
+            multi=False,
+            writers={("aaaa", "s1"): [_W1, _W2]},
+        )
+    one, two = chart.options["series"]
+    assert [p[1] for p in one["data"]] == [1.0, 3.0]  # the older sample waits for a reload
+    assert [p[1] for p in two["data"]] == [2.0]
+    ticks = chart.options["xAxis"]["data"]
+    assert ticks == sorted(ticks) and len(ticks) == 3

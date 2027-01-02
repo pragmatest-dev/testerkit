@@ -2113,11 +2113,13 @@ def list_stream_kinds(channel_id: str) -> list[SessionStream]:
     return tool(channel_id, data_dir=resolve_data_dir())
 
 
-def list_stream_writers(channel_id: str) -> list[tuple[str, str, str]]:
+def list_stream_writers(
+    channel_id: str, session_id: str | None = None
+) -> list[tuple[str, str, str]]:
     """Every ``(session_id, wiring tag, writer_key)`` that stored a sample of the name."""
     from testerkit.mcp.tools import list_stream_writers as tool
 
-    return tool(channel_id, data_dir=resolve_data_dir())
+    return tool(channel_id, session_id, data_dir=resolve_data_dir())
 
 
 def query_channel(

@@ -135,7 +135,8 @@ def test_http_and_mcp_rows_name_their_writer() -> None:
         assert one == [rows[0]]
         assert "wiring" not in rows[0]
         assert not channels_query(name, writer_key="", data_dir=data_dir).get("data")
-        wrote = list_stream_writers(name, data_dir=data_dir)
+        assert list_stream_writers(name, str(uuid4()), data_dir=data_dir) == []
+        wrote = list_stream_writers(name, session, data_dir=data_dir)
         assert {(sid, w[:8]) for sid, _tag, w in wrote} == {(session, w) for w in writers}
     finally:
         for client in clients:

@@ -1892,7 +1892,7 @@ def _matching_streams(
 
 
 def list_stream_writers(
-    channel_id: str, *, data_dir: Path | None = None
+    channel_id: str, session_id: str | None = None, *, data_dir: Path | None = None
 ) -> list[tuple[str, str, str]]:
     """Every ``(session_id, wiring tag, writer_key)`` that stored a sample of the name."""
     from testerkit.data.channels.client import channel_query_client
@@ -1901,7 +1901,7 @@ def list_stream_writers(
     if not (channels_folder(base)).exists():
         return []
     with channel_query_client(channels_folder(base)) as client:
-        return client.stream_writers(channel_id)
+        return client.stream_writers(channel_id, session_id)
 
 
 def list_stream_kinds(channel_id: str, *, data_dir: Path | None = None) -> list[SessionStream]:

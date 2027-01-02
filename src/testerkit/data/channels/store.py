@@ -1716,11 +1716,11 @@ class ChannelStore:
         cols = ChannelIndex._REGISTRY_COLUMNS.split(",")
         return pa.table({c.strip(): [] for c in cols})
 
-    def stream_writers(self, channel_id: str) -> pa.Table:
+    def stream_writers(self, channel_id: str, session_id: str | None = None) -> pa.Table:
         """The writers of a name, per session and wiring (empty off the indexed
         service; see :meth:`ChannelIndex.stream_writers`)."""
         if self._index is not None:
-            return self._index.stream_writers(channel_id)
+            return self._index.stream_writers(channel_id, session_id)
         return pa.table({"session_id": [], "wiring": [], "writer_key": []})
 
     def sql(self, statement: str) -> pa.Table:

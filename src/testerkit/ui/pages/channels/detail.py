@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 from collections import deque
@@ -307,15 +308,15 @@ def channel_detail_page(
                 # series per stream (the history read includes the new stream).
                 await refresh()
                 return
+            shown = _in_filters(fresh, session_id=session_id, until=filters.until())
             joined = [
                 _note_writer(writers, s.wiring, s.session_id, s.writer_key)
-                for s in fresh
+                for s in shown
                 if s.wiring in labels
             ]
             if any(joined):
                 await refresh()  # a second writer: one line per (session, writer)
                 return
-            shown = _in_filters(fresh, session_id=session_id, until=filters.until())
             table.add(_live_rows(shown, labels))
             chart = chart_ref[0]
             if chart is not None:
@@ -348,7 +349,7 @@ def channel_detail_page(
                 kind=page_kind,
             )
             current = [d for d in _streams_shown() if wiring.matches(d)]
-            return result, current, list_stream_writers(channel_id)
+            return result, current, list_stream_writers(channel_id, session_id or None)
 
         def _wants_chart(rows: list[dict[str, Any]]) -> bool:
             """Whether to draw the chart; without one its card and axis switch go too,
@@ -1135,6 +1136,9 @@ def _append_live_samples(
         if named:
             line = _line_of(opts, _line_name(session, writer))
             series = opts["series"]
+            points = line.get("data") or []
+            if x_mode != "offset" and points and x < points[-1][0]:
+                continue  # older than the line's last point: drawn by the next read
             point = [x, value]
         else:
             line = series[0]
@@ -1142,9 +1146,12 @@ def _append_live_samples(
         line["data"] = [*(line.get("data") or []), point]
         if x_mode != "offset":
             x_list = list((opts.get("xAxis") or {}).get("data") or [])
-            # Named lines place a point by its tick, so one tick is listed once.
-            if not named or x not in x_list[-1:]:
+            if not named:
                 opts["xAxis"]["data"] = [*x_list, x]
+            elif x not in x_list:
+                # Named lines place a point by its tick: listed once, in time order.
+                bisect.insort(x_list, x)
+                opts["xAxis"]["data"] = x_list
         touched = True
     if touched:
         chart.update()

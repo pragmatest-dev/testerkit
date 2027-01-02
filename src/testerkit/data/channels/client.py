@@ -339,11 +339,16 @@ class ChannelClient:
                 raise ChannelTypeError(info[len(CHANNEL_TYPE_ERROR) :].decode()) from exc
             raise
 
-    def stream_writers(self, channel_id: str) -> list[tuple[str, str, str]]:
+    def stream_writers(
+        self, channel_id: str, session_id: str | None = None
+    ) -> list[tuple[str, str, str]]:
         """Every ``(session_id, wiring tag, writer_key)`` that stored a sample of the
-        name, from all stored and live rows."""
+        name, from all stored and live rows; ``session_id`` keeps one session's."""
         self._wait_for_index()
-        ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__writers__:{channel_id}".encode())
+        payload = f"__writers__:{channel_id}"
+        if session_id:
+            payload += f"?session_id={quote(session_id)}"
+        ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0{payload}".encode())
         table = self._client.do_get(ticket, options=call_options()).read_all()
         return [
             (row["session_id"] or "", row["wiring"] or "", row["writer_key"] or "")
