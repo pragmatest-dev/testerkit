@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 import click
@@ -51,19 +52,32 @@ def _mcp_server_entry() -> dict[str, str | list[str]]:
     }
 
 
+def _add_server(file: Path, key: str, entry: Mapping[str, object]) -> None:
+    """Add TesterKit to the servers under *key* of an assistant's settings file, which may be
+    missing or empty. A file that cannot be read as JSON stays as it is, and the error says what
+    to add by hand."""
+    try:
+        # utf-8-sig: an editor on Windows may have put a byte order mark at the start.
+        text = file.read_text(encoding="utf-8-sig") if file.exists() else ""
+        config = json.loads(text) if text.strip() else {}
+        servers = config.setdefault(key, {})
+        servers["testerkit"] = entry
+    except (ValueError, AttributeError, TypeError) as error:
+        why = f": {error}" if isinstance(error, ValueError) else ""
+        by_hand = json.dumps({key: {"testerkit": entry}}, indent=2)
+        raise click.ClickException(
+            f"{file} was not changed, because TesterKit cannot read it as JSON{why}\n"
+            "Fix: correct the file and run the command again, or, if it has comments you want "
+            f"to keep, add this to it yourself:\n\n{by_hand}"
+        ) from error
+
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+
+
 def _write_mcp_config(mcp_file: Path) -> None:
     """Merge testerkit MCP server entry into an MCP config file and write it."""
-    config = {"mcpServers": {"testerkit": _mcp_server_entry()}}
-
-    if mcp_file.exists():
-        existing = json.loads(mcp_file.read_text())
-        if "mcpServers" not in existing:
-            existing["mcpServers"] = {}
-        existing["mcpServers"]["testerkit"] = config["mcpServers"]["testerkit"]
-        config = existing
-
-    mcp_file.parent.mkdir(parents=True, exist_ok=True)
-    mcp_file.write_text(json.dumps(config, indent=2) + "\n")
+    _add_server(mcp_file, "mcpServers", _mcp_server_entry())
     click.echo(f"Wrote {mcp_file}")
 
 
@@ -302,19 +316,8 @@ def setup_claude_desktop(legacy: bool, print_only: bool):
             click.echo(f"\nConfig location: {config_dir / 'claude_desktop_config.json'}")
             return
 
-        config_dir.mkdir(parents=True, exist_ok=True)
         config_file = config_dir / "claude_desktop_config.json"
-
-        if config_file.exists():
-            config = json.loads(config_file.read_text())
-        else:
-            config = {}
-
-        if "mcpServers" not in config:
-            config["mcpServers"] = {}
-
-        config["mcpServers"]["testerkit"] = server_config
-        config_file.write_text(json.dumps(config, indent=2) + "\n")
+        _add_server(config_file, "mcpServers", server_config)
         click.echo(f"✓ Wrote MCP config: {config_file}")
         click.echo("  Restart Claude Desktop to use TesterKit tools.")
         return
@@ -414,20 +417,8 @@ def setup_copilot(print_only: bool, no_mcp: bool):
 
     # 1. Create/merge .vscode/mcp.json
     if not no_mcp:
-        vscode_dir = Path.cwd() / ".vscode"
-        vscode_dir.mkdir(exist_ok=True)
-        mcp_file = vscode_dir / "mcp.json"
-
-        if mcp_file.exists():
-            existing = json.loads(mcp_file.read_text())
-            if "servers" not in existing:
-                existing["servers"] = {}
-            existing["servers"]["testerkit"] = mcp_config["servers"]["testerkit"]
-            final_config = existing
-        else:
-            final_config = mcp_config
-
-        mcp_file.write_text(json.dumps(final_config, indent=2) + "\n")
+        mcp_file = Path.cwd() / ".vscode" / "mcp.json"
+        _add_server(mcp_file, "servers", mcp_config["servers"]["testerkit"])
         click.echo("✓ Wrote .vscode/mcp.json (testerkit MCP server)")
 
     # 2. Project Agent Skills into .github/skills/

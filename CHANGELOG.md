@@ -43,6 +43,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `observe(name, recording)` links what the test or vector recorded, not the whole channel of the session and not only one sample ([#126](https://github.com/pragmatest-dev/testerkit/issues/126), Y423). The link has `sample_offset` and `sample_count`; links saved before stay valid. A link to something recorded before the test stays as given.
 - A list of lists, such as `[[1, 2], [3, 4]]`, is saved as it is by `observe` and `channels.write`; before, the second list was read as the time between samples and the call failed. `([samples], seconds)` still gives the time.
 - `testerkit data prune` keeps the events of a run that has no saved run file, also when they were sent, and deletes the other event files of that day ([#58](https://github.com/pragmatest-dev/testerkit/issues/58)). They are the only record of the run. The files and channels of its session are kept with them.
+- `testerkit setup` for Copilot, Cursor, Cline and Claude Desktop accepts an empty settings file, and names one it cannot read and leaves it as it is; before, both ended with a Python traceback.
 - `testerkit init` names the setup command of every AI assistant it finds; before, it named only the first, so a GitHub Copilot user with Claude Code installed was sent to the wrong one.
 - `testerkit data prune` keeps a run's `packages.json` as long as the run ([#195](https://github.com/pragmatest-dev/testerkit/issues/195)).
 

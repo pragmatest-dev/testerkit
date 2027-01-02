@@ -64,3 +64,31 @@ def test_setup_show_prints_the_tools_the_server_registers() -> None:
         if line.startswith("  - ")
     }
     assert printed == set(asyncio.run(create_mcp_server().get_tools()))
+
+
+@pytest.mark.parametrize(
+    ("tool", "file", "key"),
+    [("cursor", ".cursor/mcp.json", "mcpServers"), ("copilot", ".vscode/mcp.json", "servers")],
+)
+def test_setup_and_a_settings_file_that_is_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, file: str, key: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    settings = tmp_path / file
+    settings.parent.mkdir()
+
+    for text in ("", "\n", "\ufeff{}", json.dumps({key: {"other": {"command": "x"}}, "more": "µ"})):
+        settings.write_text(text, encoding="utf-8")
+        result = CliRunner().invoke(setup, [tool])
+        assert result.exit_code == 0, result.output
+        assert "testerkit" in json.loads(settings.read_text(encoding="utf-8"))[key]
+    saved = json.loads(settings.read_text(encoding="utf-8"))
+    assert saved[key]["other"] == {"command": "x"} and saved["more"] == "µ"
+
+    for text in ('{\n  // mine\n  "a": 1\n}', "[]", json.dumps({key: []})):
+        settings.write_text(text, encoding="utf-8")
+        result = CliRunner().invoke(setup, [tool])
+        assert result.exit_code == 1 and isinstance(result.exception, SystemExit)
+        assert file in result.output and "was not changed" in result.output
+        assert f'"{key}"' in result.output
+        assert settings.read_text(encoding="utf-8") == text
