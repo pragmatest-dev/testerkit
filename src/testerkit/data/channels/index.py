@@ -395,8 +395,8 @@ class ChannelIndex:
             "CREATE TABLE live.channel_live AS SELECT * FROM channel_index LIMIT 0"
         )
         self._load_listing()
-        watermark = _index_epoch.get_scan_watermark(self._index_db)
-        self.build.opened(with_index=watermark is not None)
+        # Not built until the scan of this start has ended: samples written while no service
+        # ran are only known then.
         if scan:
             self._scan_disk()
 
@@ -513,7 +513,8 @@ class ChannelIndex:
         the files the system did not let it read, each with the system's reason.
 
         ``starts`` is given for files the index already holds a part of, with the byte
-        position to read each from: they are not counted in the build's progress."""
+        position to read each from: they are not counted among the build's files, only as
+        progress, part by part."""
         unreadable: dict[Path, str] = {}
         group: list[_Segment] = []
         held = 0
@@ -524,6 +525,7 @@ class ChannelIndex:
                 while segment is not None and segment.more:
                     self._write_segments([*group, segment])
                     group, held = [], 0
+                    self.build.look()
                     segment = self._read_segment(arrow_file, segment.end)
             except OSError as exc:
                 unreadable[arrow_file] = os.strerror(exc.errno) if exc.errno else str(exc)
@@ -534,6 +536,8 @@ class ChannelIndex:
                 raise
             if starts is None:
                 self.build.advance(1)
+            else:
+                self.build.look()
             if segment is None:
                 continue
             size = segment.rows.nbytes

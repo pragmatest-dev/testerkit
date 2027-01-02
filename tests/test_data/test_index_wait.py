@@ -41,6 +41,7 @@ from testerkit.data import _index_epoch, _services, index_wait, runs_duckdb_mana
 from testerkit.data import _runs_duckdb_daemon as runs_daemon
 from testerkit.data._duckdb_flight_server import DuckDBFlightServer
 from testerkit.data._flight_query import FlightQueryClient
+from testerkit.data.channels import index as channel_index
 from testerkit.data.channels.client import ChannelClient
 from testerkit.data.channels.index import ChannelIndex
 from testerkit.data.channels.store import ChannelStore
@@ -183,6 +184,60 @@ def test_channel_query_waits_for_the_whole_index(tmp_path: Path) -> None:
             rows = _asks_during_the_build(build, lambda: client.query("first").num_rows)
         client.close()
     assert rows == 2
+    index.close()
+
+
+def test_a_restarted_channel_index_is_not_built_until_it_has_read_what_is_new(
+    tmp_path: Path,
+) -> None:
+    def write(name: str) -> None:
+        store = ChannelStore(tmp_path, uuid4())
+        store.open()
+        store.write(name, 1.0)
+        store.close()
+
+    write("first")
+    before = ChannelIndex(tmp_path / "channels")
+    before.open()
+    before.close()
+    write("second")  # while no service runs
+    index = ChannelIndex(tmp_path / "channels")
+    index.build = build = _HeldBuild()
+    index.open(scan=False)
+    assert not build.status.built
+
+    def register(server: DuckDBFlightServer) -> None:
+        server.register_query_hook(
+            "channels", lambda _: index.sql_arrow("SELECT * FROM channel_index")
+        )
+
+    with _service(build, register) as location:
+        client = ChannelClient(location)
+        with _building(build, index._scan_disk):
+            rows = _asks_during_the_build(build, lambda: client.query("second").num_rows)
+        client.close()
+    assert rows == 2
+    index.close()
+
+
+def test_a_catch_up_of_a_grown_file_is_progress(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ChannelStore(tmp_path, uuid4(), flush_threshold=1)
+    store.open()
+    store.write("v", 0.0)
+    index = ChannelIndex(tmp_path / "channels")
+    index.open()
+    for value in (1.0, 2.0, 3.0):
+        store.write("v", value)
+    store.close()
+    monkeypatch.setattr(channel_index, "_GROUP_BYTES", 1)  # each batch is a part
+    index.build = build = _Counted()
+    starts, _ = index._open_files_to_read(set())
+
+    index._ingest_segments(list(starts), starts)
+
+    assert len(starts) == 1 and build.looks == 3
     index.close()
 
 
