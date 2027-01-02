@@ -150,6 +150,7 @@ class _ChannelWriter(BufferedIPCWriter):
         # UTC date dir — disk is canonical UTC; only UIs localize.
         self._date = utc_today()
         self._closed_paths: list[Path] = []
+        self._file_has_batch = False
         # Channels buffer whole RecordBatches (the columnar write core builds
         # them) and write them once buffered rows reach the threshold — so
         # per-sample writes accumulate into one write instead of one each,
@@ -183,6 +184,7 @@ class _ChannelWriter(BufferedIPCWriter):
             while self._writer is None:
                 try:
                     self._writer = open_exclusive(self.path, schema)
+                    self._file_has_batch = False
                 except FileExistsError:
                     if not self.path.exists():
                         raise  # not the file's name: a file where the folder should be
@@ -225,19 +227,27 @@ class _ChannelWriter(BufferedIPCWriter):
             except BaseException:
                 self._leave_file()
                 raise
+            self._file_has_batch = True
             del self._pending_batches[0]
             self._pending_rows -= batch.num_rows
             self._row_count += batch.num_rows
         self._on_flush(flushed)
 
     def _leave_file(self) -> None:
-        """Release the file without ending it (lock held)."""
+        """Release the file without ending it (lock held). A file no batch reached is removed
+        and keeps its number: on a full disk each try would leave another empty one."""
         writer, self._writer = self._writer, None
-        self._closed_paths.append(self.path)
-        self._segment += 1
         if isinstance(writer, AppendWriter):
             with contextlib.suppress(*_WRITE_ERRORS):
                 writer.abandon()
+        if not self._file_has_batch:
+            # A reader that holds the file (Windows) stops the delete: the next open then
+            # finds the name taken and takes the next number.
+            with contextlib.suppress(OSError):
+                self.path.unlink(missing_ok=True)
+            return
+        self._closed_paths.append(self.path)
+        self._segment += 1
 
     def can_take(self, value_type: str) -> bool:
         """Whether values of ``value_type`` can follow: the same type, or floats after

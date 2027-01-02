@@ -729,6 +729,7 @@ class ChannelIndex:
             ).fetchall()
         starts: dict[Path, int] = {}
         unreadable: dict[Path, str] = {}
+        gone: list[str] = []
         for name, offset in rows:
             path = Path(name)
             if path in read_now:
@@ -737,9 +738,14 @@ class ChannelIndex:
                 if path.stat().st_size > offset or header_says_may_be_written(path) is False:
                     starts[path] = offset
             except FileNotFoundError:
-                continue
+                gone.append(name)  # deleted: not looked at again
             except OSError as exc:
                 unreadable[path] = os.strerror(exc.errno) if exc.errno else str(exc)
+        if gone:
+            with self._index_lock:
+                self._index_db.executemany(
+                    "UPDATE _ingested SET finished = true WHERE path = ?", [[n] for n in gone]
+                )
         return starts, unreadable
 
     def _report_unreadable(self, path: Path, why: str) -> None:

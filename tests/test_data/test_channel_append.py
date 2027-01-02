@@ -457,3 +457,50 @@ def test_an_unreadable_0_7_event_segment_with_a_later_one_is_not_being_written(
 
     monkeypatch.setattr(pa, "OSFile", refuse)
     assert not event_file_may_be_written(first)
+
+
+def test_a_failed_first_write_leaves_no_file_and_keeps_the_number(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path, flush_threshold=1)
+    real = AppendWriter.write_batch
+
+    def full(self: AppendWriter, batch: pa.RecordBatch) -> None:
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(AppendWriter, "write_batch", full)
+    for i in range(3):
+        with pytest.raises(OSError):
+            store.write("vout", float(i))
+        assert _files(tmp_path) == []
+    monkeypatch.setattr(AppendWriter, "write_batch", real)
+    store.write("vout", 3.0)
+    assert store.query("vout").column("sample_offset").to_pylist() == [0, 1, 2, 3]
+    store.close()
+    assert [p.name.rsplit("_", 1)[1] for p in _files(tmp_path)] == ["0.arrow"]
+
+
+def test_a_deleted_open_file_is_not_looked_at_again(tmp_path: Path, index: ChannelIndex) -> None:
+    store = _store(tmp_path, flush_threshold=1)
+    store.write("vout", 1.0)
+    index._scan_disk()
+    assert _ledger(index) == [("0.arrow", 1, False)]
+    (path,) = _files(tmp_path)
+    path.rename(tmp_path / "moved")
+    index._scan_disk()
+    assert _ledger(index) == [("0.arrow", 1, True)]
+    store.close()
+
+
+def test_a_later_file_is_looked_for_from_the_files_own_day_on(tmp_path: Path) -> None:
+    def touch(day: str, number: int) -> Path:
+        (tmp_path / day).mkdir(exist_ok=True)
+        path = tmp_path / day / f"vout_0123abcd_{number}.arrow"
+        path.touch()
+        return path
+
+    first = touch("2027-03-02", 0)
+    earlier = touch("2027-03-01", 1)
+    assert not _append_file._has_later_file(first)
+    earlier.rename(touch("2027-03-03", 1))
+    assert _append_file._has_later_file(first)

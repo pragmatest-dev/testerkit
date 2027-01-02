@@ -1152,17 +1152,18 @@ def _read_pending(
     file: ChannelFile, start: int, max_bytes: int | None = None
 ) -> tuple[AppendRead, bool, bool] | None:
     """What *file* holds past ``start``, whether it is finished, and whether that is all of
-    it. ``None`` when nothing of it can be taken: no complete header, a TesterKit 0.7 file
-    that is not all there, or the system cannot read it."""
-    try:
-        may_be_written = header_says_may_be_written(file.path)  # before the read
-        found = read_channel_file(file, start, max_bytes=max_bytes)
-        if found is None:
-            return None
-        finished = append_finished(file.path, found, may_be_written)
-        whole = read_to_its_end(file.path, found)
-    except OSError:
+    it. ``None`` when nothing of it can be taken: no complete header, or a TesterKit 0.7 file
+    that is not all there.
+
+    Raises:
+        OSError: the system cannot read the file.
+    """
+    may_be_written = header_says_may_be_written(file.path)  # before the read
+    found = read_channel_file(file, start, max_bytes=max_bytes)
+    if found is None:
         return None
+    finished = append_finished(file.path, found, may_be_written)
+    whole = read_to_its_end(file.path, found)
     if not finished and PROCESS_KEY not in (found.schema.metadata or {}):
         return None
     return found, finished, whole
@@ -1186,7 +1187,10 @@ def _assemble_channel_batch(
     size = 0
     for i, f in enumerate(pending):
         start = position if i == 0 else 0
-        read = _read_pending(f, start, max_bytes - size)
+        try:
+            read = _read_pending(f, start, max_bytes - size)
+        except OSError:
+            read = None
         if read is None:
             if now - f.mtime > _UNREADABLE_SKIP_S and i + 1 < len(pending):
                 log.warning(
@@ -1258,6 +1262,33 @@ def _post_channel_batch(
     return disp, wire.num_rows
 
 
+# Noted files found not readable to their end, each with the size and time it had then: such a
+# file is read again only when one of them changed.
+_NOT_WHOLE: dict[Path, tuple[int, int]] = {}
+
+
+def _can_be_sent_whole(file: ChannelFile, max_bytes: int) -> bool:
+    """Whether a noted file is finished and all of it reads, read ``max_bytes`` at a time."""
+    try:
+        stat = file.path.stat()
+        seen = (stat.st_size, stat.st_mtime_ns)
+        if _NOT_WHOLE.get(file.path) == seen:
+            return False
+        start = 0
+        while True:
+            read = _read_pending(file, start, max_bytes)
+            if read is None or not read[0].cut:
+                break
+            start = read[0].offset
+    except OSError:
+        return False  # the system cannot read it now: tried again
+    if read is None or not read[2]:
+        _NOT_WHOLE[file.path] = seen
+        return False
+    _NOT_WHOLE.pop(file.path, None)
+    return read[1]
+
+
 def _send_skipped(
     files: list[ChannelFile],
     out: _StreamOutcome,
@@ -1265,25 +1296,34 @@ def _send_skipped(
     url: str,
     token: str,
     timeout: float,
+    max_bytes: int,
+    now: float,
     progress: Callable[[_StreamOutcome], None],
 ) -> None:
-    """Send the files passed over earlier that can be read now, one at a time. The server
-    drops rows below those it has of the stream: such a file is noted and not sent again."""
+    """Send the files passed over earlier that can be read now, one at a time, in POSTs of
+    about ``max_bytes``. The server drops rows below those it has of the stream: a file it
+    took nothing of is noted and not sent again."""
     for f in files:
-        if f.seq not in out.skipped or f.seq > out.hwm:
+        if f.seq not in out.skipped or f.seq > out.hwm or not _can_be_sent_whole(f, max_bytes):
             continue
-        read = _read_pending(f, 0)
-        if read is None or not (read[1] and read[2]):  # finished, and all of it
+        position, done, took, posted = 0, False, False, False
+        while not done:
+            batch = _assemble_channel_batch([f], position=position, max_bytes=max_bytes, now=now)
+            if batch.hi_seq is None or (batch.hi_seq < f.seq and batch.position == position):
+                break
+            done, position = batch.hi_seq == f.seq, batch.position
+            if batch.files:
+                disp, _ = _post_channel_batch(batch, url=url, token=token, timeout=timeout)
+                out.posts += 1
+                out.rows += disp.get("row_count") or 0
+                posted = True
+                # A part sent before a POST that failed comes back as held already.
+                took = took or not disp.get("deduped")
+        if not done:
             continue
-        table = read[0].table()
-        if table.num_rows:
-            legacy = not _has_sample_offsets(table)
-            batch = _ChannelBatch(files=[f], tables=[table], hi_seq=f.seq, legacy=legacy)
-            disp, _ = _post_channel_batch(batch, url=url, token=token, timeout=timeout)
-            out.posts += 1
+        if posted:
             out.files += 1
-            out.rows += disp.get("row_count") or 0
-            if disp.get("deduped"):
+            if not took:
                 log.warning("the server did not take channel segment %s", f.rel_path)
                 out.dropped.add(f.seq)
         out.skipped.discard(f.seq)
@@ -1314,7 +1354,16 @@ def _forward_stream(
     that ends before it hears the answer must still know of it."""
     out = _StreamOutcome(hwm=hwm, position=position, skipped=set(skipped), dropped=set(dropped))
     try:
-        _send_skipped(files, out, url=url, token=token, timeout=timeout, progress=progress)
+        _send_skipped(
+            files,
+            out,
+            url=url,
+            token=token,
+            timeout=timeout,
+            max_bytes=policy.channel_flush_bytes,
+            now=clock(),
+            progress=progress,
+        )
         while True:
             now = clock()
             pending = _pending_files(files, out.hwm)

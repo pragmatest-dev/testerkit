@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from testerkit import replication
 from testerkit.cli import forward_cmd
 from testerkit.cli.forward_cmd import ChannelsCursor, ForwardBatchPolicy
-from testerkit.data._append_file import PROCESS_KEY, WritingProcess
+from testerkit.data._append_file import PROCESS_KEY, AppendWriter, WritingProcess
 from testerkit.data.channels import store as store_module
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.retention import (
@@ -302,3 +302,68 @@ def test_the_folder_of_a_file_sent_in_part_is_read_again(
     )
     assert window.folders == [data / "channels" / old]
     store.close()
+
+
+def _tear(store: ChannelStore, first: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A write that fails with a part of it in the file: the samples go into the next one."""
+    real = AppendWriter.write_batch
+
+    def torn(self: AppendWriter, batch: pa.RecordBatch) -> None:
+        self._sink.write(b"\xff\xff\xff\xff\x40\x01\x00\x00half")
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(AppendWriter, "write_batch", torn)
+        with pytest.raises(OSError):
+            store.write_many("vout", [float(i) for i in range(first, first + 100)])
+    assert AppendWriter.write_batch is real
+    for writer in store._writers.values():
+        writer._timer_flush()
+
+
+def test_a_noted_torn_file_is_read_again_only_when_it_changed(
+    data: Path, store: ChannelStore, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _write(store, 0, 100)
+    _tear(store, 100, monkeypatch)
+    _forward(data)
+    reads: list[int] = []
+    real = forward_cmd.read_channel_file
+
+    def counted(file, start=0, *, max_bytes=None):
+        reads.append(file.seq)
+        return real(file, start, max_bytes=max_bytes)
+
+    monkeypatch.setattr(forward_cmd, "read_channel_file", counted)
+    _forward(data)
+    assert 0 in reads
+    reads.clear()
+    _forward(data)
+    _forward(data)
+    assert 0 not in reads
+    (path,) = (data / "channels").glob("*/*_0.arrow")
+    os.utime(path, (time.time() + 5, time.time() + 5))
+    _forward(data)
+    assert 0 in reads
+
+
+def test_a_noted_file_is_sent_in_parts(
+    data: Path, store: ChannelStore, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for start in (0, 100):
+        store.write_many("vout", list(range(start, start + 100)))
+    store.write_many("vout", [float(i) + 0.5 for i in range(200, 300)])  # the next file
+    real = forward_cmd.read_channel_file
+
+    def unreadable(file, start=0, *, max_bytes=None):
+        return None if file.seq == 0 else real(file, start, max_bytes=max_bytes)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(forward_cmd, "read_channel_file", unreadable)
+        _forward(data, clock=lambda: time.time() + 3600)
+    assert server.ranges == ["000200-000299"]
+    server.posts.clear()
+    _forward(data, policy=ForwardBatchPolicy(channel_flush_bytes=1))
+    assert server.ranges == ["000000-000099", "000100-000199"]
+    passed = json.loads((data / "channels" / "_forward_passed_over.json").read_text())
+    assert not any(passed["skipped"].values())

@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import glob
 import logging
 import os
 from dataclasses import dataclass
@@ -299,7 +298,12 @@ def _has_later_file(path: Path) -> bool:
     if (named := _file_number(path)) is None:
         return False
     stem, number = named
-    return any(path.parent.parent.glob(f"*/{glob.escape(stem)}_{number + 1}.arrow"))
+    name = f"{stem}_{number + 1}.arrow"
+    return any(
+        (folder / name).exists()
+        for folder in path.parent.parent.iterdir()
+        if folder.name >= path.parent.name  # a writer never goes back to an earlier day
+    )
 
 
 def _may_be_writer(pid: int, path: Path) -> bool:
