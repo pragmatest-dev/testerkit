@@ -13,6 +13,9 @@ EventSubscriber that accumulates events and writes TDMS on close.
           - {meas_name}: measurement value channels (props: limits/unit)
           - {meas_name}_outcome: outcome string channels
 
+      A measurement keeps its name. Where that is the name of another channel in this
+      list, the other one gets ``_2`` behind it, and its usual name as ``usual_name``.
+
 Constants (station, UUT, operator) go in root/group properties.
 Only per-vector-varying data becomes channels.
 """
@@ -48,6 +51,7 @@ from testerkit.data.exporters._helpers import (
     StepEnds,
     discover_dynamic_columns,
     group_paths,
+    names_beside,
 )
 from testerkit.data.subscribers._output_file import OutputFile
 
@@ -131,21 +135,29 @@ def _build_step_channels(
 
     channels: list[ChannelObject] = []
 
-    channels.append(
-        ChannelObject(
-            grp_name,
-            "vector_index",
-            vec_indices,
-        )
-    )
+    added = [
+        "vector_index",
+        *(f"in_{k}" for k in all_in_keys),
+        *(f"out_{k}" for k in all_out_keys),
+        *(f"{n}_outcome" for n in all_meas_names),
+    ]
+    added_names = iter(zip(added, names_beside(all_meas_names, added), strict=True))
+
+    def add(values: np.ndarray) -> None:
+        """Append the next of the *added* channels."""
+        usual, name = next(added_names)
+        props = {"usual_name": usual} if name != usual else None
+        channels.append(ChannelObject(grp_name, name, values, properties=props))
+
+    add(vec_indices)
 
     for k in all_in_keys:
         values = _column([m.inputs.get(k) for m in measurements] + [None] * len(unread))
-        channels.append(ChannelObject(grp_name, f"in_{k}", values))
+        add(values)
 
     for k in all_out_keys:
         values = _column([m.outputs.get(k) for m in measurements] + [o.get(k) for o in unread])
-        channels.append(ChannelObject(grp_name, f"out_{k}", values))
+        add(values)
 
     # Find first measurement event per name for metadata
     first_meas: dict[str, MeasurementRecorded] = {}
@@ -175,13 +187,7 @@ def _build_step_channels(
                 properties=props if props else None,
             )
         )
-        channels.append(
-            ChannelObject(
-                grp_name,
-                f"{mname}_outcome",
-                np.array(meas_outcomes[mname] + [""] * len(unread)),
-            )
-        )
+        add(np.array(meas_outcomes[mname] + [""] * len(unread)))
 
     return channels
 

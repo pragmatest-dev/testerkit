@@ -47,6 +47,27 @@ def discover_dynamic_columns(
     return in_keys, out_keys
 
 
+def names_beside(given: Iterable[str], added: Iterable[str]) -> list[str]:
+    """The names TesterKit gives in one place of a file, beside the *given* ones: each of
+    *added* as it is, or with ``_2``, ``_3`` and so on where the name is taken.
+
+    A name that another one of *added* would have by itself is taken, too, so that
+    ``in_x_2`` is always the input ``x_2`` and never a second ``in_x``."""
+    wanted = list(added)
+    used = set(given)
+    reserved = used | set(wanted)
+    names = []
+    for want in wanted:
+        name, number = want, 1
+        while name in (used if number == 1 else reserved):
+            number += 1
+            name = f"{want}_{number}"
+        used.add(name)
+        reserved.add(name)
+        names.append(name)
+    return names
+
+
 def group_paths(starts: dict[int, StepStarted]) -> dict[int, str]:
     """The path of each step for a format that names its groups by it, by ``step_index``: with
     the file (its ``/`` written ``.``) where tests of two files share the path, so that each

@@ -31,6 +31,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- A measurement with any name exports to HDF5 and TDMS ([#411](https://github.com/pragmatest-dev/testerkit/issues/411)). Before, `a` beside `a/b` stopped the HDF5 export, and `w` beside `w_outcome`, or a measurement called `vector_index`, the TDMS export. In TDMS the measurement keeps its name, and TesterKit's own channel gets `_2` behind it. **Breaking:** in HDF5 a name with a `/`, such as `a/b`, is now the dataset `a.b` and not `b` in a group `a`; the new attribute `name` of each dataset has the name as it was given.
 - The newest samples of a channel are in every answer: when two queries came at the same moment, one of them could miss them for an instant.
 - Ctrl-\ records the end of the run, and gives the instruments their full time to disconnect, also when the computer's clock is set forward meanwhile. Before, the process could end too early; the run was then recorded as aborted a little later.
 - A runs, events or channels service that starts again answers once it has read the files written to disk while none ran; before, the first answers could hold only a part ([#457](https://github.com/pragmatest-dev/testerkit/issues/457), [#454](https://github.com/pragmatest-dev/testerkit/issues/454), Y335).
