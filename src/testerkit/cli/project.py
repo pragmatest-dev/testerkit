@@ -228,8 +228,9 @@ def init(
         if vscode_present or check_command("code"):
             ai_tools.append(("copilot", "GitHub Copilot"))
         if ai_tools and not no_ai:
-            first_tool = ai_tools[0][0]
-            click.echo(f"\nTip: wire up your AI tool with  testerkit setup {first_tool}")
+            click.echo("\nTip: connect your AI assistant to TesterKit:")
+            for command, name in ai_tools:
+                click.echo(f"  testerkit setup {command:<12} {name}")
 
     if ai:
         original_cwd = os.getcwd()

@@ -450,3 +450,14 @@ class TestInitNamedProject:
     def test_tests_can_import_from_the_project_root(self, tmp_path, tier):
         init_project(tmp_path, git=False, tier=tier)
         assert 'pythonpath = ["."]' in (tmp_path / "pyproject.toml").read_text()
+
+
+def test_init_names_the_setup_command_of_every_assistant_it_finds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("testerkit.init.check_command", lambda command: command != "uv")
+    result = CliRunner().invoke(init, ["bench-a", "--no-input", "--no-git"])
+    assert result.exit_code == 0, result.output
+    assert "testerkit setup claude-code" in result.output
+    assert "testerkit setup copilot" in result.output
