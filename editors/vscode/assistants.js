@@ -26,21 +26,26 @@ const givesTools = () => Boolean(vscode.lm?.registerMcpServerDefinitionProvider)
 const copilotHas = (root) => ['.github', '.claude', '.agents'].some((at) => fs.existsSync(path.join(root, at, 'skills', 'testerkit-data', 'SKILL.md')));
 const ASSISTANTS = [
   { label: 'GitHub Copilot', name: 'copilot', get args() { return givesTools() ? ['--no-mcp'] : []; }, used: there('github.copilot-chat'), has: copilotHas,
-    get detail() {
+    detail: 'Teaches Copilot to work with TesterKit.',
+    get about() {
       const adds = 'Adds skills to .github/skills and a TesterKit section to .github/copilot-instructions.md and AGENTS.md, which you can commit. ';
       return adds + (givesTools() ? 'The extension already gives Copilot the tools.' : 'Adds the tools to .vscode/mcp.json.');
     } },
   { label: 'Claude Code', name: 'claude-code', used: there('anthropic.claude-code'), has: claudeHas,
-    detail: 'Adds skills to .claude/skills, a TesterKit section to CLAUDE.md, and the tools with the `claude` command. Without that command, the terminal shows how to add them.' },
+    detail: 'Gives Claude Code TesterKit\'s tools, and teaches it when to use them.',
+    about: 'Adds skills to .claude/skills, a TesterKit section to CLAUDE.md, and the tools with the `claude` command. Without that command no tools are added: install it, then run the line that the terminal shows.' },
   { label: 'Cursor', name: 'cursor', used: () => /cursor/i.test(vscode.env.appName),
     has: (root) => listed(json(root, '.cursor', 'mcp.json')) || listed(json(os.homedir(), '.cursor', 'mcp.json')),
-    detail: 'Adds the tools to .cursor/mcp.json, skills to .cursor/skills and a TesterKit section to AGENTS.md.' },
+    detail: 'Gives Cursor TesterKit\'s tools, and teaches it when to use them.',
+    about: 'Adds the tools to .cursor/mcp.json, skills to .cursor/skills and a TesterKit section to AGENTS.md.' },
   { label: 'Cline', name: 'cline', used: there('saoudrizwan.claude-dev'),
     has: () => listed(json(clineSettings())),
-    detail: 'Adds the tools to Cline\'s own settings, for all your projects.' },
+    detail: 'Gives Cline TesterKit\'s tools, in all your projects.',
+    about: 'Adds the tools to Cline\'s own settings, for all your projects.' },
   { label: 'Codex', name: 'codex', used: there('openai.chatgpt'),
     has: () => /^\s*\[mcp_servers\.testerkit\]/m.test(read(os.homedir(), '.codex', 'config.toml')),
-    detail: 'Adds skills to .agents/skills and a TesterKit section to AGENTS.md. Prints the lines to add to ~/.codex/config.toml.' },
+    detail: 'Teaches Codex to work with TesterKit, and shows how to add the tools.',
+    about: 'Adds skills to .agents/skills and a TesterKit section to AGENTS.md. Prints the lines to add to ~/.codex/config.toml.' },
 ];
 
 function clineSettings() {
@@ -54,19 +59,19 @@ const isSetUp = (label, root) => ASSISTANTS.find((a) => a.label === label).has(r
 /** The first assistant in this editor that does not have TesterKit's tools. */
 const toSetUp = (root) => ASSISTANTS.find((a) => a.used() && !a.has(root));
 
-/** Lets the user pick an assistant, `{label, detail, args}`, with the one of this editor first; undefined when they closed the list. */
+/** Lets the user pick an assistant, `{label, about, args}`, with the one of this editor first; undefined when they closed the list. */
 async function pick(root, title, ...others) {
   const first = toSetUp(root);
   const options = ASSISTANTS.map((a) => ({ ...a, description: a.has(root) ? 'set up' : '' }));
   options.sort((a, b) => (b.name === first?.name) - (a.name === first?.name));
   const got = await vscode.window.showQuickPick([...options, ...others], { title, placeHolder: 'They can start runs and change project files' });
-  return got?.name ? { label: got.label, detail: got.detail, args: ['setup', got.name, ...(got.args || [])] } : got;
+  return got?.name ? { label: got.label, about: got.about, args: ['setup', got.name, ...(got.args || [])] } : got;
 }
 
 /** Sets up the assistant the user picks for an existing project. */
 async function setUp(root, command) {
   const got = await pick(root, 'Set up TesterKit for which AI assistant?');
-  if (got) await setup.runSteps(root, `Set up ${got.label} for this project?`, 'Set Up', [[command, ...got.args]], got.detail);
+  if (got) await setup.runSteps(root, `Set up ${got.label} for this project?`, 'Set Up', [[command, ...got.args]], got.about);
 }
 
 /** The same question for a new project, where the answer can be none: null. */
@@ -81,7 +86,7 @@ function copilotSkills(root) {
   const copilot = ASSISTANTS[0];
   const own = fs.existsSync(path.join(root, '.github', 'skills', 'testerkit-data', 'SKILL.md'));
   if (!own && (!copilot.used() || copilot.has(root))) return undefined;
-  return { there: own, args: ['setup', copilot.name, ...copilot.args], about: copilot.detail };
+  return { there: own, args: ['setup', copilot.name, ...copilot.args], about: copilot.about };
 }
 
 /** TesterKit's tools for Copilot, unless the project lists them itself (`testerkit setup copilot`). */

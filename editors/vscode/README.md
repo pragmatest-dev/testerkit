@@ -44,9 +44,8 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
 TesterKit itself comes from your project's Python, never from the extension, so the editor, the terminal and your
 tests use the same one. The panel says what is missing and offers to fix it:
 
-- **Create Project** in a folder without a `testerkit.yaml`: choose **Blank** or one with an example test, and the AI
-  assistant to set up. It installs TesterKit in the folder's own `.venv`, or the Python
-  you chose, and adds the project's files.
+- **Create Project** in a folder without a `testerkit.yaml`: installs TesterKit in the folder's own
+  `.venv`, or the Python you chose, and adds the project's files. It asks which AI assistant to set up.
 - **Install TesterKit** when the project's Python does not have it, or **Choose Python** if another one does.
 - **Update TesterKit** when it is older than 0.8.0, which this extension needs.
 

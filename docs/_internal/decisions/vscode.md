@@ -7,7 +7,10 @@ that it was tried on Linux only. *Why:* Stop works differently on Windows. If it
 the cleanup doesn't run and a supply can stay on. A try by hand alone has to be repeated for each release.
 macOS has only the check by a program. *Not built yet: #221.*
 
-**Y452 – Create Project offers Blank first, and every starter asks which AI assistant to set up (2027-01-02).** Blank
-is TesterKit and the project's files without an example test, before Bringup, Bench and Factory. The list of assistants
-comes whether or not one is found or signed in, and None is an answer. *Why:* Blank is the one to use with an assistant,
-and an editor where nobody had signed in to Copilot yet made a project without its skills and didn't say so.
+**Y452 – Create Project makes a plain project and asks which AI assistant to set up (2027-01-02).** It runs `testerkit
+init` without a tier: TesterKit and the project's files, no example test and no list of starters. The list of assistants
+comes whether or not one is found or signed in, and None is an answer. This replaces the list of Blank, Bringup, Bench
+and Factory from earlier the same day. *Why:* it is there to help a user scaffold a new project, and the runs of an
+example would fill their results with data that says nothing of their product. An editor where nobody had signed in to
+Copilot yet made a project without its skills and didn't say so. The command line keeps its tiers (Y437). Later: a
+wizard that fits an example to the user's product before its first run.

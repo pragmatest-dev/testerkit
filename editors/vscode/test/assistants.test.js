@@ -64,6 +64,7 @@ test('Copilot\'s skills are offered where there are none, and renewed where setu
   assert.equal(toSetUp(root), undefined);
   put(path.join(root, '.github', 'skills', 'testerkit-data', 'SKILL.md'), '');
   assert.deepEqual([copilotSkills(root).there, copilotSkills(root).args], [true, ['setup', 'copilot', '--no-mcp']]);
+  assert.match(copilotSkills(root).about, /\.github\/skills/);
 });
 
 test('Copilot gets the project\'s own TesterKit, once', () => {

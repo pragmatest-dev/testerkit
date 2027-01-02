@@ -116,7 +116,7 @@ test('a second button runs its own steps after the others', async () => {
   assert.match(options.detail, /uv pip\n\nInstall with Copilot Skills also runs:\n\ntesterkit setup copilot --no-mcp\n\nAdds skills\./);
 });
 
-test('a new project is blank unless told otherwise, and asks for the assistant', async () => {
+test('a new project has no example test, and asks for the assistant', async () => {
   const cp = require('node:child_process');
   const { execFile } = cp;
   const { homedir } = os;
@@ -139,20 +139,19 @@ test('a new project is blank unless told otherwise, and asks for the assistant',
   const nth = (n) => (items) => items[n];
   const named = (label) => (items) => items.find((item) => item.label === label);
   try {
-    assert.deepEqual(await created(nth(0), named('None'), 'Create'), ['testerkit init --no-input --no-ai']);
-    assert.deepEqual(state.shown[2].options.detail.split('\n\n')[0], 'Adds the project\'s files.');
-    assert.deepEqual(await created(nth(0), nth(0), 'Create'), ['testerkit init --no-input --no-ai', 'testerkit setup copilot --no-mcp'], 'Copilot is first, also before someone signs in to it');
-    assert.match(state.shown[2].options.detail, /\n\nGitHub Copilot: Adds skills/);
-    assert.deepEqual(await created(named('Bench'), named('Claude Code'), 'Create'), ['testerkit init --tier bench --no-input --no-ai', 'testerkit setup claude-code']);
-    assert.match(state.shown[2].options.detail, /with an example test/);
+    assert.deepEqual(await created(named('None'), 'Create'), ['testerkit init --no-input --no-ai']);
+    assert.deepEqual(state.shown[1].options.detail.split('\n\n')[0], 'Adds the project\'s files.');
+    assert.deepEqual(await created(nth(0), 'Create'), ['testerkit init --no-input --no-ai', 'testerkit setup copilot --no-mcp'], 'Copilot is first, also before someone signs in to it');
+    assert.match(state.shown[1].options.detail, /\n\nGitHub Copilot: Adds skills/);
+    assert.deepEqual(await created(named('Claude Code'), 'Create'), ['testerkit init --no-input --no-ai', 'testerkit setup claude-code']);
     state.installed = ['anthropic.claude-code'];
-    assert.deepEqual(await created(nth(0), nth(0), 'Create'), ['testerkit init --no-input --no-ai', 'testerkit setup claude-code'], 'the one of this editor is first');
+    assert.deepEqual(await created(nth(0), 'Create'), ['testerkit init --no-input --no-ai', 'testerkit setup claude-code'], 'the one of this editor is first');
     state.settings.python = '/shared/python';
     cp.execFile = (file, args, options, done) => done(null, JSON.stringify({ python: '/shared/python', own: false }));
-    await created(nth(0), named('None'), undefined);
-    assert.match(state.shown[2].options.detail, /^Installs TesterKit in the Python you chose, \/shared\/python, and adds/);
-    assert.deepEqual(await created(nth(0), undefined), [], 'a closed list creates nothing');
-    assert.equal(state.shown.length, 2);
+    await created(named('None'), undefined);
+    assert.match(state.shown[1].options.detail, /^Installs TesterKit in the Python you chose, \/shared\/python, and adds/);
+    assert.deepEqual(await created(undefined), [], 'a closed list creates nothing');
+    assert.equal(state.shown.length, 1);
   } finally { cp.execFile = execFile; os.homedir = homedir; }
 });
 
