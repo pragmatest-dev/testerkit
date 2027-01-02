@@ -357,6 +357,21 @@ def _finalize_channel_store(push_relay: PushRelay) -> None:
         pass
 
 
+def also_saying(exc: Exception, sentence: str) -> Exception:
+    """An error of the kind of *exc* whose message goes on with *sentence*."""
+    message = f"{str(exc).rstrip('.')}. {sentence}"
+    try:
+        return type(exc)(message)
+    except Exception:  # noqa: BLE001 - a kind that is not made from one message
+        return RuntimeError(message)
+
+
+def _not_saved(samples: int, channel_id: str) -> str:
+    """What an error says of samples that were refused."""
+    count = "1 sample" if samples == 1 else f"{samples} samples"
+    return f"{count} of '{channel_id}' {'was' if samples == 1 else 'were'} not saved"
+
+
 class ChannelStore:
     """Streaming Arrow IPC store for instrument channel data.
 
@@ -468,6 +483,8 @@ class ChannelStore:
         # interactive bringup).
         self._channel_run_ids: dict[StreamKey, UUID | None] = {}
         self._closed = False
+        # The open ``channels.stream`` sinks: they hold samples that ``close`` saves first.
+        self._sinks: weakref.WeakSet[Any] = weakref.WeakSet()
         self._next_flight_lookup = 0.0
         # Lazy daemon spin: the store object is cheap, but ``open()`` (Flight
         # serve + push thread) is the ~per-session cost. A session that writes
@@ -784,6 +801,7 @@ class ChannelStore:
             )
         key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site_index)
         with self._storing(key) as started:
+            self.refuse_if_closed(channel_id, None)
             self._register(
                 channel_id,
                 unit=unit,
@@ -929,6 +947,13 @@ class ChannelStore:
                 uut_pin=key.uut_pin,
                 waiting=waiting,
             )
+        except Exception as exc:
+            if not waiting[0]:
+                raise
+            lost = _not_saved(waiting[0], key.channel_id)
+            if lost in str(exc):  # the closed store's own words
+                raise
+            raise also_saying(exc, f"{lost}.") from exc
         finally:
             if waiting[0]:  # refused: these samples get no offset
                 self.add_waiting(key, -waiting[0])
@@ -1043,6 +1068,8 @@ class ChannelStore:
                 + _instead_of_a_channel(first)
             )
 
+        self.refuse_if_closed(channel_id, len(values))  # before it opens anything
+
         # Lazy daemon spin: the first real append opens the store (Flight serve +
         # push thread). Idempotent — a no-op for an already-open store.
         with held_step_timeout():
@@ -1063,7 +1090,7 @@ class ChannelStore:
 
         if isinstance(first, (bool, int, float, str)):
             # ---- Scalar fast path: columnar, no per-row objects ----
-            with self._storing(stream) as started:
+            with self._storing(stream, n) as started:
                 writer = self._writers.get(stream)
                 try:
                     kind = _leaf_kind(values)
@@ -1165,7 +1192,7 @@ class ChannelStore:
         rows: list[dict] = []
         samples = []
         value_types: list[str] = []
-        with self._storing(stream) as started:
+        with self._storing(stream, n) as started:
             writer = self._writers.get(stream)
             try:
                 for i, value in enumerate(values):
@@ -1276,7 +1303,7 @@ class ChannelStore:
         return self.link(key, offsets[0] if n == 1 else None)
 
     @contextmanager
-    def _storing(self, key: StreamKey) -> Iterator[list[ChannelStarted]]:
+    def _storing(self, key: StreamKey, samples: int = 0) -> Iterator[list[ChannelStarted]]:
         """One thread at a time per stream, from choosing a write's type until its rows are
         with the writer: a second thread, such as a sink's timer, must not change the type
         in between.
@@ -1287,12 +1314,35 @@ class ChannelStore:
         started: list[ChannelStarted] = []
         try:
             with held_step_timeout(), self._write_locks.setdefault(key, threading.RLock()):
+                if samples:  # inside the lock: ``close`` takes it to end the stream's file
+                    self.refuse_if_closed(key.channel_id, samples)
                 yield started
         finally:
             if self._event_log is not None:
                 for event in started:
                     self._event_log.emit(event)
                     self._last_spine_emit = datetime.now(UTC)
+
+    def refuse_if_closed(self, channel_id: str, samples: int | None) -> None:
+        """Raise ``RuntimeError`` on a closed store. *samples* is what a write brought,
+        ``None`` for a declare."""
+        if self._closed:
+            lost = (
+                f"'{channel_id}' was not declared"
+                if samples is None
+                else _not_saved(samples, channel_id)
+            )
+            raise RuntimeError(
+                f"The channel store of session {str(self._session_id)[:8]} is closed: {lost}."
+            )
+
+    def add_sink(self, sink: Any) -> None:
+        """Have :meth:`close` save what *sink* holds."""
+        self._sinks.add(sink)
+
+    def remove_sink(self, sink: Any) -> None:
+        """Forget a sink that has closed."""
+        self._sinks.discard(sink)
 
     @staticmethod
     def _widened(writer: _ChannelWriter | None, value_type: str) -> str:
@@ -1988,7 +2038,7 @@ class ChannelStore:
         return self._closed
 
     def close(self) -> None:
-        """Flush all writers, write channel registry, close.
+        """Save what the open sinks hold, flush all writers, write channel registry, close.
 
         Position 2 (item 4b): emits one :class:`ChannelEnded`
         (``reason="session_ended"``) per channel that received at least
@@ -1998,6 +2048,16 @@ class ChannelStore:
         """
         if self._finalizer is not None:
             self._finalizer.detach()
+        # The sinks first: what one holds can be the first samples of a channel.
+        if not self._closed:
+            for sink in list(self._sinks):
+                try:
+                    sink.close()
+                except Exception as exc:  # noqa: BLE001 - the rest is still to be saved
+                    warn(
+                        f"ChannelStore failed to write '{sink.channel_id}': {exc}",
+                        stacklevel=2,
+                    )
         # Position 2: emit ChannelEnded for every channel touched in
         # this session — before tearing down Flight / writers so the
         # event log captures the lifecycle marker while the event log
@@ -2017,14 +2077,19 @@ class ChannelStore:
 
         # Close the segment writers first: each file that ends announces itself to the
         # daemon (the notify) while the relay and Flight client are still up.
-        for writer in self._writers.values():
-            try:
-                writer.close()
-            except _WRITE_ERRORS as exc:
-                warn(
-                    f"ChannelStore failed to write '{writer.channel_id}': {exc}",
-                    stacklevel=2,
-                )
+        # Under the stream's lock: a write that is under way ends first.
+        for key, lock in list(self._write_locks.items()):
+            with lock:
+                writer = self._writers.get(key)
+                if writer is None:
+                    continue
+                try:
+                    writer.close()
+                except _WRITE_ERRORS as exc:
+                    warn(
+                        f"ChannelStore failed to write '{writer.channel_id}': {exc}",
+                        stacklevel=2,
+                    )
 
         # Stop the async pusher (if any) and let it drain before tearing down
         # the Flight writers it uses.

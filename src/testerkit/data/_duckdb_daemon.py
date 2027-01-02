@@ -1447,8 +1447,9 @@ def daemon_run(events_dir: Path) -> None:
     _index_epoch.stamp_epochs_ledger(events_dir, fingerprint, _installed_version())
     _reopen_unsaved_runs(conn, _installed_version())
     index_id = _index_id(conn)
+    # Not built until the scan of this start has ended: events written while no service ran are
+    # only known then.
     build = IndexBuild()
-    build.opened(with_index=_index_epoch.get_scan_watermark(conn) is not None)
 
     # Fully lock-free (``parallel=True``): reads AND writes run on
     # per-thread cursors under DuckDB MVCC, no Python mutex. One batch's

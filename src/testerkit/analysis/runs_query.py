@@ -647,7 +647,8 @@ class RunsQuery:
 
     def index_built(self) -> bool:
         """Whether the runs index is built, without waiting for it. It stays true while a running
-        service only reads new files.
+        service only reads new files. A service that starts again is not built until it has read
+        the files written while none ran.
 
         Until then a query waits for it.
         """

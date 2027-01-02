@@ -148,7 +148,7 @@ This doesn't change your data. The next command that reads it takes longer.
 
 An index that is being built answers nothing until it has read every file, so a list never comes back with a part of the data. This also holds after `testerkit data index build --rebuild`, and for the new index that an [upgrade](../deployment/upgrades.md) makes.
 
-A runs, events or channels service that starts with an index it built before answers while it reads the files written since. The files service answers once it has read them.
+The same holds for the files on disk when a service starts again: it answers once it has read those written while it didn't run. A run that had no run file yet is saved afterwards, from its events, and can be missing from the first answers.
 
 A test run does not wait: it takes answers to its [prompts](../runs/answer-a-prompt.md) and follows new events while an index is built. A file that an index can't read is left out, and the service's log names it.
 

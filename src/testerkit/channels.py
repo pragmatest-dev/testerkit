@@ -52,6 +52,7 @@ from testerkit.data.channels.models import (
     sample_schema,
     stream_key,
 )
+from testerkit.data.channels.store import also_saying
 from testerkit.data.channels.window import decode_value_column
 from testerkit.data.data_dir import channels_folder, resolve_data_dir
 from testerkit.data.models import as_time
@@ -259,6 +260,9 @@ class _ChannelSink:
         self._buf: list[Any] = []
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
+        # What the timer's flush was refused with, for the next write or close to raise.
+        self._refused: Exception | None = None
+        store.add_sink(self)
 
     @property
     def store(self) -> Any:
@@ -293,14 +297,23 @@ class _ChannelSink:
 
     def write(self, sample: Any) -> str:
         """Buffer one sample; flush as a columnar batch at the size cap or the
-        sink flush interval. Returns the channel URI."""
-        if self._closed:
-            raise RuntimeError(
-                f"channel sink for {self._channel_id!r} is closed; opening a new "
-                "sink (or call channels.write) is required."
-            )
+        sink flush interval. Returns the channel URI.
+
+        Raises what an earlier flush was refused with; *sample* is then not taken."""
         opts = self._store.options
         with self._lock:
+            # under the lock: the store may be closing this sink
+            if self._closed or self._store.closed:
+                # A closed store refuses in its own words: a new sink would not help.
+                self._store.refuse_if_closed(self._channel_id, 1)
+                raise RuntimeError(
+                    f"channel sink for {self._channel_id!r} is closed; opening a new "
+                    "sink (or call channels.write) is required."
+                )
+            try:
+                self._raise_refused()
+            except Exception as exc:
+                raise also_saying(exc, "The sample of this write was not saved either.") from exc
             self._buf.append(sample)
             self._store.add_waiting(self._key, 1)
             if len(self._buf) >= opts.sink_flush_rows:
@@ -314,7 +327,16 @@ class _ChannelSink:
     def _timer_flush(self) -> None:
         with self._lock:
             self._timer = None
-            self._flush_locked()
+            try:
+                self._flush_locked()
+            except Exception as exc:  # noqa: BLE001 - nobody hears this thread
+                self._refused = exc
+
+    def _raise_refused(self) -> None:
+        """Caller holds ``_lock``."""
+        refused, self._refused = self._refused, None
+        if refused is not None:
+            raise refused
 
     def _flush_locked(self) -> None:
         """Flush the buffer as one columnar block. Caller holds ``_lock``."""
@@ -332,8 +354,12 @@ class _ChannelSink:
     def close(self) -> None:
         """Flush remaining buffered samples and mark closed. Idempotent."""
         with self._lock:
-            self._flush_locked()
-        self._closed = True
+            try:
+                self._raise_refused()
+                self._flush_locked()
+            finally:
+                self._closed = True
+                self._store.remove_sink(self)
 
 
 def _channels_dir() -> Path:
@@ -426,7 +452,8 @@ def query(
 
 def index_built() -> bool:
     """Whether the channels index is built, without waiting for it. It stays true while a running
-    service only reads new files.
+    service only reads new files. A service that starts again is not built until it has read the
+    files written while none ran.
 
     Until then :func:`query` waits for it.
     """

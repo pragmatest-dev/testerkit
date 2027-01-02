@@ -395,8 +395,8 @@ class ChannelIndex:
             "CREATE TABLE live.channel_live AS SELECT * FROM channel_index LIMIT 0"
         )
         self._load_listing()
-        watermark = _index_epoch.get_scan_watermark(self._index_db)
-        self.build.opened(with_index=watermark is not None)
+        # Not built until the scan of this start has ended: samples written while no service
+        # ran are only known then.
         if scan:
             self._scan_disk()
 
@@ -513,7 +513,8 @@ class ChannelIndex:
         the files the system did not let it read, each with the system's reason.
 
         ``starts`` is given for files the index already holds a part of, with the byte
-        position to read each from: they are not counted in the build's progress."""
+        position to read each from: they are not counted among the build's files, only as
+        progress, part by part."""
         unreadable: dict[Path, str] = {}
         group: list[_Segment] = []
         held = 0
@@ -524,6 +525,7 @@ class ChannelIndex:
                 while segment is not None and segment.more:
                     self._write_segments([*group, segment])
                     group, held = [], 0
+                    self.build.look()
                     segment = self._read_segment(arrow_file, segment.end)
             except OSError as exc:
                 unreadable[arrow_file] = os.strerror(exc.errno) if exc.errno else str(exc)
@@ -534,6 +536,8 @@ class ChannelIndex:
                 raise
             if starts is None:
                 self.build.advance(1)
+            else:
+                self.build.look()
             if segment is None:
                 continue
             size = segment.rows.nbytes
@@ -822,9 +826,10 @@ class ChannelIndex:
                 if self._listed_at.get(folder) != mtime:
                     changed[folder] = mtime
         reading = sorted({*folders, *changed})
-        self.build.listed(
-            total=sum(1 for f in reading for _ in self.build.finding(f.glob("*.arrow")))
-        )
+        listed = sum(1 for f in reading for _ in self.build.finding(f.glob("*.arrow")))
+        # Files the index holds a part of and has to read on are not read yet.
+        pending = set() if self.build.status.built else set(self._open_files_to_read(set())[0])
+        self.build.listed(total=listed + sum(p.parent not in reading for p in pending))
         unreadable: dict[Path, str] = {}
         looked: list[Path] = []
         for folder in reading:
@@ -834,8 +839,9 @@ class ChannelIndex:
                     self._index_db, "_ingested", [str(f) for f in files]
                 )
             new = [f for f in files if str(f) not in seen]
-            if len(files) > len(new):  # the segments the index already holds
-                self.build.advance(len(files) - len(new))
+            held = len(files) - len(new) - len(pending.intersection(files))
+            if held:  # the segments the index already holds
+                self.build.advance(held)
             looked += new
             unreadable |= self._ingest_segments(new)
             if unreadable:  # told to whoever waits for the rest of the build
@@ -851,6 +857,7 @@ class ChannelIndex:
         starts, not_looked = self._open_files_to_read(set(looked))
         unreadable |= not_looked | self._ingest_segments(list(starts), starts)
         looked += starts
+        self.build.advance(len(pending - unreadable.keys()))
         self.trim_live()
         self.build.cannot_read(_named(unreadable))
         for path, why in unreadable.items():
