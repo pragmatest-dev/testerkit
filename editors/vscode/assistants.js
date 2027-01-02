@@ -31,7 +31,7 @@ const ASSISTANTS = [
       return adds + (givesTools() ? 'The extension already gives Copilot the tools.' : 'Adds the tools to .vscode/mcp.json.');
     } },
   { label: 'Claude Code', name: 'claude-code', used: there('anthropic.claude-code'), has: claudeHas,
-    detail: 'Adds the tools to Claude Code, skills to .claude/skills and a TesterKit section to CLAUDE.md.' },
+    detail: 'Adds skills to .claude/skills, a TesterKit section to CLAUDE.md, and the tools with the `claude` command. Without that command, the terminal shows how to add them.' },
   { label: 'Cursor', name: 'cursor', used: () => /cursor/i.test(vscode.env.appName),
     has: (root) => listed(json(root, '.cursor', 'mcp.json')) || listed(json(os.homedir(), '.cursor', 'mcp.json')),
     detail: 'Adds the tools to .cursor/mcp.json, skills to .cursor/skills and a TesterKit section to AGENTS.md.' },
@@ -54,13 +54,26 @@ const isSetUp = (label, root) => ASSISTANTS.find((a) => a.label === label).has(r
 /** The first assistant in this editor that does not have TesterKit's tools. */
 const toSetUp = (root) => ASSISTANTS.find((a) => a.used() && !a.has(root));
 
-/** Lets the user pick an assistant, and runs its `testerkit setup` command. */
-async function setUp(root, command) {
+/** Lets the user pick an assistant, `{label, detail, args}`, with the one of this editor first; undefined when they closed the list. */
+async function pick(root, title, ...others) {
   const first = toSetUp(root);
   const options = ASSISTANTS.map((a) => ({ ...a, description: a.has(root) ? 'set up' : '' }));
   options.sort((a, b) => (b.name === first?.name) - (a.name === first?.name));
-  const got = await vscode.window.showQuickPick(options, { title: 'Set up TesterKit for which AI assistant?', placeHolder: 'They can start runs and change project files' });
-  if (got) await setup.runSteps(root, `Set up ${got.label} for this project?`, 'Set Up', [[command, 'setup', got.name, ...(got.args || [])]], got.detail);
+  const got = await vscode.window.showQuickPick([...options, ...others], { title, placeHolder: 'They can start runs and change project files' });
+  return got?.name ? { label: got.label, detail: got.detail, args: ['setup', got.name, ...(got.args || [])] } : got;
+}
+
+/** Sets up the assistant the user picks for an existing project. */
+async function setUp(root, command) {
+  const got = await pick(root, 'Set up TesterKit for which AI assistant?');
+  if (got) await setup.runSteps(root, `Set up ${got.label} for this project?`, 'Set Up', [[command, ...got.args]], got.detail);
+}
+
+/** The same question for a new project, where the answer can be none: null. */
+async function pickForNew(root) {
+  const none = { label: 'None', detail: 'You can add one later with Set Up AI Assistant.' };
+  const got = await pick(root, 'Set up an AI assistant for the project?', none);
+  return got === none ? null : got;
 }
 
 /** What an install does about Copilot's skills: renews its own, offers them where there are none. */
@@ -80,4 +93,4 @@ function copilotServers(root, command, version) {
   return [server];
 }
 
-module.exports = { copilotServers, copilotSkills, isSetUp, setUp, toSetUp };
+module.exports = { copilotServers, copilotSkills, isSetUp, pickForNew, setUp, toSetUp };

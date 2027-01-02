@@ -16,7 +16,8 @@ class ProcessExecution { constructor(process, args, options) { Object.assign(thi
 const state = { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], panels: [], watched: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {}, started: new Emitter(), ended: new Emitter() };
 const say = (kind) => async (text, ...rest) => {
   state.shown.push({ kind, text, buttons: rest.filter((r) => typeof r === 'string'), options: rest.find((r) => typeof r === 'object') });
-  return state.answers.shift();
+  const answer = state.answers.shift();
+  return typeof answer === 'function' ? answer(text) : answer;
 };
 
 const vscode = {
