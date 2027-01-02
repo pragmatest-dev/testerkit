@@ -131,6 +131,7 @@ TARGETED_TESTS=(
   tests/test_query_service.py
   tests/test_files_channels_api.py
   tests/test_forward_contract.py
+  tests/test_upgrade_from_074.py
 )
 
 # TK_REQUIRE_MINIO=1: a MinIO-unavailable skip becomes a failure (a skipped gate is no gate).
