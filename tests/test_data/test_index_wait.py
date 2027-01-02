@@ -608,6 +608,37 @@ def test_the_files_index_is_not_built_until_the_scan_of_this_start_ends(
     assert at_start[0]["built"] is False
 
 
+@pytest.mark.parametrize("service", [runs_daemon, events_daemon], ids=["runs", "events"])
+def test_a_restarted_index_is_not_built_until_the_scan_of_this_start_ends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, service: Any
+) -> None:
+    name = _index_epoch.index_file_name(service._projection_fingerprint())
+    conn, _ = service._open_index(tmp_path / name)
+    _index_epoch.bump_after_scan(conn, [tmp_path / "2026-05-31"])  # built by an earlier start
+    assert _index_epoch.get_scan_watermark(conn) is not None
+    conn.close()
+    builds: list[IndexBuild] = []
+
+    class _Made(IndexBuild):
+        def __init__(self, *, built: bool = False) -> None:
+            super().__init__(built=built)
+            builds.append(self)
+
+    class _Served(Exception):
+        pass
+
+    def serve(**_kwargs: Any) -> None:
+        raise _Served  # the service would answer from here on; its scan has not run
+
+    monkeypatch.setattr(service, "IndexBuild", _Made)
+    monkeypatch.setattr(service, "start_flight_server_in_daemon", serve)
+
+    with pytest.raises(_Served):
+        service.daemon_run(tmp_path)
+
+    assert [build.status.built for build in builds] == [False]
+
+
 class _Counted(IndexBuild):
     looks = 0
     found_at_listing = -1

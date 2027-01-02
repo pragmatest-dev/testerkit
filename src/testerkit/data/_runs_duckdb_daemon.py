@@ -3859,8 +3859,9 @@ def daemon_run(runs_dir: Path) -> None:
     index_path = runs_dir / _index_file_name(fingerprint)
     conn, _ = _open_index(index_path)
     _stamp_epochs_ledger(runs_dir, fingerprint, _installed_version())
+    # Not built until the scan of this start has ended: run files written while no service ran are
+    # only known then.
     build = IndexBuild()
-    build.opened(with_index=_index_epoch.get_scan_watermark(conn) is not None)
 
     # Writer lock — serializes the index WRITERS (materialize ingest,
     # do_put, background recovery) against each other on the daemon's

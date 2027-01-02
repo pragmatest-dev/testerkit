@@ -321,7 +321,8 @@ class EventStore:
 
     def index_built(self) -> bool:
         """Whether the events index is built, without waiting for it. It stays true while a
-        running service only reads new files.
+        running service only reads new files. A service that starts again is not built until it
+        has read what was written while none ran.
 
         Until then a query waits for it.
         """

@@ -179,7 +179,8 @@ commands, Python, the HTTP API and the MCP tools wait until it is complete. Comm
 total and the seconds; a Python call gives one warning. The wait ends with an error that has both counts:
 in commands and Python after 60 seconds without progress or when the index service stops, in the HTTP API
 (status 503 with `Retry-After`) and the MCP tools after 10 seconds. What a call returns doesn't change. Screens don't wait:
-they show what has been read and say that it is incomplete. The limit is on the time without progress, not on
+they show what has been read and say that it is incomplete. A restart is no exception: until this start's scan has ended, an answer
+waits or is refused, never a part. The limit is on the time without progress, not on
 the whole time, so that a large store can finish. *Why:* a part looks like a complete answer, and a wait
 without a sign of life looks like a hang.
 
