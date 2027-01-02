@@ -252,6 +252,8 @@ class _ChannelSink:
         self._key = stream_key(
             channel_id, instrument_role, instrument_channel, uut_pin, store.site_index
         )
+        # One stream of one store: its link never changes, so it is built once, not per sample.
+        self._uri: str = store.link(self._key)
         self._run_id = run_id  # captured at construction; timer flushes off-thread
         self._closed = False
         self._buf: list[Any] = []
@@ -287,7 +289,7 @@ class _ChannelSink:
                 sink.write(sample)
                 observe("capture", sink)   # the output is sink.uri
         """
-        return self._store.link(self._key)
+        return self._uri
 
     def write(self, sample: Any) -> str:
         """Buffer one sample; flush as a columnar batch at the size cap or the
@@ -307,7 +309,7 @@ class _ChannelSink:
                 self._timer = threading.Timer(opts.sink_flush_interval_seconds, self._timer_flush)
                 self._timer.daemon = True
                 self._timer.start()
-        return self._store.link(self._key)
+        return self._uri
 
     def _timer_flush(self) -> None:
         with self._lock:
