@@ -1,0 +1,95 @@
+name: Publish VS Code extension
+
+# Fires on an extension tag (ext-vX.Y.Z), after the PyPI release (vX.Y.Z) of the same version.
+# Started by hand, it builds the .vsix and publishes nothing: download the artifact and install it.
+on:
+  push:
+    tags:
+      - "ext-v*"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # vsce takes the version from package.json, not from the tag.
+      - name: The tag, the extension and TesterKit have one version
+        if: github.ref_type == 'tag'
+        run: |
+          tag="${GITHUB_REF_NAME#ext-v}"
+          extension=$(node -p "require('./editors/vscode/package.json').version")
+          testerkit=$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml | head -1)
+          echo "tag $tag, extension $extension, TesterKit $testerkit"
+          if [ "$tag" != "$extension" ] || [ "$tag" != "$testerkit" ]; then
+            echo "::error::These three versions must be the same."
+            exit 1
+          fi
+      # The extension installs TesterKit from PyPI, so the release goes there first.
+      - name: PyPI has this TesterKit, and the one the extension needs
+        if: github.ref_type == 'tag'
+        run: |
+          needs=$(sed -n "s/^const NEEDS = '\(.*\)';$/\1/p" editors/vscode/setup.js)
+          test -n "$needs"
+          for version in "$needs" "${GITHUB_REF_NAME#ext-v}"; do
+            curl -fsS --retry 5 --retry-all-errors --retry-delay 15 -o /dev/null "https://pypi.org/pypi/testerkit/$version/json" \
+              || { echo "::error::TesterKit $version is not on PyPI. Publish it first."; exit 1; }
+          done
+      - run: npm test
+        working-directory: editors/vscode
+      - run: npx --yes @vscode/vsce@4 package -o testerkit.vsix
+        working-directory: editors/vscode
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: editors/vscode/testerkit.vsix
+
+  # A policy of the `pragmatest` publisher names this repository and this file (RELEASING.md).
+  marketplace:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ext-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+      # The Marketplace sometimes answers later than vsce waits, and has the version all the same.
+      - run: |
+          for wait in 15 30 60 120 0; do
+            npx --yes @vscode/vsce@4 publish --oidc --skip-duplicate --packagePath testerkit.vsix && exit 0
+            sleep "$wait"
+          done
+          exit 1
+
+  # For Cursor, Windsurf, VSCodium and other editors that cannot use the Marketplace.
+  open-vsx:
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/ext-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+      - env:
+          OVSX_PAT: ${{ secrets.OVSX_TOKEN }}
+        run: |
+          test -n "$OVSX_PAT" || { echo "::error::The repository has no OVSX_TOKEN secret."; exit 1; }
+          for wait in 15 30 60 120 0; do
+            npx --yes ovsx publish testerkit.vsix --skip-duplicate && exit 0
+            sleep "$wait"
+          done
+          exit 1

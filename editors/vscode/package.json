@@ -5,13 +5,23 @@
   "version": "0.0.11",
   "publisher": "pragmatest",
   "icon": "media/icon.png",
-  "private": true,
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/pragmatest-dev/testerkit",
     "directory": "editors/vscode"
   },
+  "homepage": "https://pragmatest.com/testerkit",
+  "bugs": {
+    "url": "https://github.com/pragmatest-dev/testerkit/issues"
+  },
+  "keywords": [
+    "hardware test",
+    "test automation",
+    "pytest",
+    "instruments",
+    "measurements"
+  ],
   "engines": {
     "vscode": "^1.90.0"
   },

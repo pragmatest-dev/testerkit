@@ -1,3 +1,6 @@
 .vscode/**
 *.vsix
 test/**
+.gitignore
+# The pictures of the listing: the README names them by their address on GitHub.
+pictures/**

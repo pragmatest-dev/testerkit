@@ -2,6 +2,8 @@
 
 Run TesterKit sequences from the editor and see what happened.
 
+![A sequence file with each step's last result beside it, and the unit that failed under Needs Attention](https://raw.githubusercontent.com/pragmatest-dev/testerkit/main/editors/vscode/pictures/results.png)
+
 **Tried on Linux only so far,** in VS Code in the browser. Nobody has tried it on Windows, on macOS or in the desktop
 program yet. If you use it there, check first that **Stop** runs your cleanup, with no unit connected.
 
@@ -33,6 +35,8 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
   `testerkit setup` command. It is in the **…** menu of the Run and Project sections, in the Command Palette, and in the section itself while the
   assistant in your editor is not set up. The tools can start runs and change project files; whether the assistant
   asks first depends on its own settings.
+
+![A step stopped at a breakpoint, with its inputs and limits in the Step section](https://raw.githubusercontent.com/pragmatest-dev/testerkit/main/editors/vscode/pictures/debug.png)
 
 TesterKit itself comes from your project's Python, never from the extension, so the editor, the terminal and your
 tests use the same one. The panel says what is missing and offers to fix it:
