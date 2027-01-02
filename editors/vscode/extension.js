@@ -1140,7 +1140,7 @@ async function activate(context) {
     await check();
   };
   const buttons = {
-    createProject: (root) => setup.create(root, assistants.copilotSkills(root)),
+    createProject: (root) => setup.create(root, () => assistants.pickForNew(root)),
     install: (root) => {
       if (project?.live.size) throw new Error('A run is going. Update TesterKit when it has ended.');
       return setup.install(root, assistants.copilotSkills(root), () => {

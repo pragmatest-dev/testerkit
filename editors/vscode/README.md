@@ -44,10 +44,12 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
 TesterKit itself comes from your project's Python, never from the extension, so the editor, the terminal and your
 tests use the same one. The panel says what is missing and offers to fix it:
 
-- **Create Project** in a folder without a `testerkit.yaml`: makes a `.venv`, installs TesterKit and adds the starter files.
+- **Create Project** in a folder without a `testerkit.yaml`: choose **Blank** or one with an example test, and the AI
+  assistant to set up. It installs TesterKit in the folder's own `.venv`, or the Python
+  you chose, and adds the project's files.
 - **Install TesterKit** when the project's Python does not have it, or **Choose Python** if another one does.
 - **Update TesterKit** when it is older than 0.8.0, which this extension needs.
 
-Each shows its commands before it runs them. With Copilot in the editor, **Create** and **Install** have a second button that adds
+Each shows its commands before it runs them. With Copilot in the editor, **Install** has a second button that adds
 its skills too, and **Update** renews them. Later, **Install or Update TesterKit** and **Choose Python** are in the **…** menu of the Run and Project sections.
 It uses the Python named in `testerkit.python`, then the project's `.venv`, then the interpreter chosen in the Python extension.

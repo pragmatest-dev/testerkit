@@ -11,6 +11,7 @@ const NEEDS = '0.8.0';
 const PACKAGE = 'testerkit>=' + NEEDS;
 const windows = process.platform === 'win32';
 const TIERS = [
+  { label: 'Blank', detail: 'No example test. For your own part and instruments, by hand or with an AI assistant.' },
   { label: 'Bringup', tier: 'bringup', detail: 'One test with its limit in the code, and mock instruments.' },
   { label: 'Bench', tier: 'bench', detail: 'A station, a part, a fixture and a swept test, with mock instruments.' },
   { label: 'Factory', tier: 'factory', detail: 'Bench, plus production, validation and characterization profiles.' },
@@ -176,9 +177,12 @@ async function install(root, skills, release) {
 const withSkills = (skills, command) => (skills ? { about: skills.about, steps: [[command, ...skills.args]] } : undefined);
 const offered = (skills, button, more) => (skills && !skills.there ? { button: `${button} with Copilot Skills`, ...more } : undefined);
 
-async function create(root, skills) {
+/** `ask` lets the user pick an assistant, `{label, detail, args}`: null for none, undefined when they closed the list. */
+async function create(root, ask) {
   const chosen = await vscode.window.showQuickPick(TIERS, { title: `Create a TesterKit project in ${path.basename(root)}`, placeHolder: 'What to start with' });
   if (!chosen) return;
+  const assistant = await ask();
+  if (assistant === undefined) return;
   // A new project gets its own `.venv`: the Python found may be another project's.
   const own = inside(path.join(root, '.venv'), 'python');
   let found = await look(root);
@@ -186,8 +190,15 @@ async function create(root, skills) {
   const steps = stateOf(found) === 'ready' ? [] : installSteps(root, found, findUv());
   if (!steps) return noPython();
   const command = program(setting() || own);
-  steps.push([command, 'init', '--tier', chosen.tier, '--no-input']);
-  return runSteps(root, 'Create a TesterKit project in this folder?', 'Create', steps, '', offered(skills, 'Create', withSkills(skills, command)));
+  const where = setting() ? `the Python you chose, ${setting()}` : 'this folder\'s own .venv';
+  const installs = steps.length ? `Installs TesterKit in ${where}, and adds` : 'Adds';
+  const about = [`${installs} the project's files${chosen.tier ? ' with an example test' : ''}.`];
+  steps.push([command, 'init', ...(chosen.tier ? ['--tier', chosen.tier] : []), '--no-input', '--no-ai']);
+  if (assistant) {
+    steps.push([command, ...assistant.args]);
+    about.push(`${assistant.label}: ${assistant.detail}`);
+  }
+  return runSteps(root, 'Create a TesterKit project in this folder?', 'Create', steps, about.join('\n\n'));
 }
 
 /** Sets `testerkit.python` for this workspace, from the Python extension's list or a file. */
