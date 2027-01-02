@@ -843,7 +843,7 @@ See [Launch requests](../runs/launch-requests.md).
 | <a id="fixture_serial_number"></a>`fixture_serial_number` | str or None |  | Serial number of the fixture. |
 | <a id="inline_profile"></a>`inline_profile` | [profile keys](profile-file.md#profile-keys) or None |  | Whole profile that is given here in place of a file; it can't be combined with `test_profile` or `no_test_profile`. |
 | <a id="inline_sequence"></a>`inline_sequence` | [sequence keys](sequence-file.md#sequence-keys) or None |  | Whole sequence that is given here in place of a file; it can't be combined with `sequence` or `no_sequence`. |
-| <a id="inputs"></a>`inputs` | dict[str, str] or None |  | Answers to the project's `required_inputs`, by name; these are not asked. |
+| <a id="inputs"></a>`inputs` | dict[str, str or int or float] or None |  | Answers to the project's `required_inputs`, by name, as text or a number; these are not asked. |
 | <a id="keyword"></a>`keyword` | str or None |  | Only tests whose name fits this `pytest` expression, as with the option `-k`. |
 | <a id="mock_instruments"></a>`mock_instruments` | bool or None |  | `true` runs with mocks in place of the instruments, `false` with real ones; left out, the profile or the project decides. |
 | <a id="no_sequence"></a>`no_sequence` | bool | `false` | `true` runs without a sequence, also when the project has a `default_sequence`. |

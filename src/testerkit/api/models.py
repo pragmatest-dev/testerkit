@@ -5,7 +5,15 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    StrictStr,
+    model_validator,
+)
 from pydantic.json_schema import SkipJsonSchema
 
 from testerkit.data.events import AnsweredBy
@@ -14,6 +22,9 @@ from testerkit.execution.inline import check_inline_limits, check_inline_marks
 from testerkit.execution.value_sources import SourceWord
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import SequenceConfig
+
+# An answer to a required input: text, or a number, which a yes or no is not.
+InputValue = StrictStr | StrictInt | StrictFloat
 
 
 class InlineSequence(SequenceConfig):
@@ -158,9 +169,12 @@ class LaunchRequest(BaseModel):
             "with `test_profile` or `no_test_profile`."
         ),
     )
-    inputs: dict[str, str] | None = Field(
+    inputs: dict[str, InputValue] | None = Field(
         default=None,
-        description="Answers to the project's `required_inputs`, by name; these are not asked.",
+        description=(
+            "Answers to the project's `required_inputs`, by name, as text or a number; these "
+            "are not asked."
+        ),
     )
     relayed: list[str] | None = Field(
         default=None,

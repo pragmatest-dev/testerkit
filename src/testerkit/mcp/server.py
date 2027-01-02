@@ -77,7 +77,7 @@ try:
 except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the submodule
     from fastmcp.tools import ToolResult  # type: ignore[attr-defined, no-redef]
 
-from testerkit.api.models import InlineSequence, PromptAnswerRequest
+from testerkit.api.models import InlineSequence, InputValue, PromptAnswerRequest
 from testerkit.api.params import (
     SITE_IS_SITE_INDEX,
     EntityTypeText,
@@ -789,10 +789,11 @@ def create_mcp_server() -> FastMCP:
             ),
         ] = False,
         inputs: Annotated[
-            dict[str, str] | None,
+            dict[str, InputValue] | None,
             Field(
                 description=(
-                    "Answers to the project's `required_inputs`, by name; these are not asked."
+                    "Answers to the project's `required_inputs`, by name, as text or a number; "
+                    "these are not asked."
                 )
             ),
         ] = None,

@@ -108,7 +108,7 @@ Start a run and return at once with `{run_id, status}`.
 | <a id="fixture_serial_number"></a>`fixture_serial_number` | string |  |  | Serial number of the fixture. |
 | <a id="inline_profile"></a>`inline_profile` | object |  |  | Whole profile given here in place of a file, with the keys of `profiles/<name>.yaml`. |
 | <a id="inline_sequence"></a>`inline_sequence` | object |  |  | Whole sequence given here in place of a file, with the keys of `sequences/<id>.yaml` without an id. |
-| <a id="inputs"></a>`inputs` | object |  |  | Answers to the project's `required_inputs`, by name; these are not asked. |
+| <a id="inputs"></a>`inputs` | object |  |  | Answers to the project's `required_inputs`, by name, as text or a number; these are not asked. |
 | <a id="keyword"></a>`keyword` | string |  |  | Only tests whose name fits this `pytest` expression, as with the option `-k`. |
 | <a id="mock_instruments"></a>`mock_instruments` | boolean |  |  | `true` runs with mocks in place of the instruments, `false` with real ones; left out, the profile or the project decides. |
 | <a id="no_sequence"></a>`no_sequence` | boolean | `false` |  | `true` runs without a sequence, for example to run a test that the project's `default_sequence` doesn't list. |
