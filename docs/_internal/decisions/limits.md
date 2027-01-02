@@ -130,3 +130,10 @@ a difference in spelling looks like a gap and would stop good runs. *Replaces Y2
 **Y233 – A loop over connections never skips a check,** and a limit from the part is only checked
 at that characteristic's own pins. A loop with nothing to visit is an error. *Why:* a loop that ran
 zero times passed a failing check unseen.
+
+## Units
+
+**Y416 – TesterKit ships `%/V`, `%/A`, `%/degC` and `ppm/degC` (2026-12-31),** with the quantities
+`ratio_per_voltage`, `ratio_per_current` and, for the last two, `ratio_per_temperature`. *Why:* datasheets
+give line regulation in `%/V`, and a part file with that unit was refused. Open for later: whether a project
+may declare a unit whose quantity is new.

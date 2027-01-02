@@ -15,7 +15,8 @@ commit, a merge on another branch included, runs:
   every test file that names the module;
 * every test file that names a changed test helper or another changed Python file, such as a
   script;
-* the docs tests, when it changes a docs page, a skill or an agent brief.
+* the docs tests, when it changes a docs page, a skill or an agent brief;
+* the naming tests, when it changes what they read: the code, the docs, an example or an editor.
 
 It never runs everything, also when it changes a ``conftest.py``, ``pyproject.toml`` or
 ``uv.lock``. A test that reaches a changed module only through another module is not chosen
@@ -43,6 +44,10 @@ DOCS_READ = (
     "tests/docs_known_drift.toml",
     "tests/dead_names.py",
 )
+
+# What NAMES_TESTS read: a word that is no longer used can come back in any of these.
+NAMES_TESTS = {"tests/test_naming.py"}
+NAMES_READ = ("src/", "docs/", "examples/", "editors/", "README.md", "CONTRIBUTING.md")
 
 # Where code decides whether a run counts (Y292): any change there runs the scan for readers that
 # decide it without the one helper.
@@ -83,8 +88,11 @@ def _module_of(path: str) -> str | None:
 
 
 def _is_test_file(path: str) -> bool:
+    """Whether *path* is one of our test files. A project under ``tests/fixtures`` has tests of
+    its own: in our run, its drivers and settings would be those of the tests after it."""
     name = Path(path).name
-    return path.startswith("tests/") and name.startswith("test_") and name.endswith(".py")
+    ours = path.startswith("tests/") and not path.startswith("tests/fixtures/")
+    return ours and name.startswith("test_") and name.endswith(".py")
 
 
 def _names(module: str, is_package: bool, text: str) -> bool:
@@ -200,6 +208,8 @@ def chosen_tests(
             chosen |= DOCS_TESTS
         if path.startswith(COUNTS_READ):
             chosen |= COUNTS_TESTS
+        if path.startswith(NAMES_READ):
+            chosen |= NAMES_TESTS
         module = _module_of(path)
         if module is not None:
             package = name.name == "__init__.py"
@@ -231,7 +241,8 @@ def main() -> int:
     if runs_everything(sys.argv[1:], branch, code and _merging()):
         print("Running the full suite.")
         return subprocess.call([*PYTEST, "--durations=10"])
-    test_files = {str(p): p.read_text(errors="replace") for p in Path("tests").rglob("test_*.py")}
+    found = [p for p in Path("tests").rglob("test_*.py") if _is_test_file(p.as_posix())]
+    test_files = {p.as_posix(): p.read_text(errors="replace") for p in found}
     tests = chosen_tests(changed, test_files)
     if not tests:
         print("No test file covers the changed files; the full suite runs at the merge into main.")

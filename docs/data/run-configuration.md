@@ -1,99 +1,52 @@
 # Run configuration
 
-The run configuration is a file, `run_config.json`, that TesterKit saves with each `pytest` run. It names the files and settings the run was made with, such as the [station file](../stations/stations.md) and the option `--test-profile production`.
+The run configuration is a file, `run_config.yaml`, that TesterKit saves with each `pytest` run. It holds the text of each configuration file the run used, such as the [station file](../stations/stations.md).
 
-A YAML file can change after the run. The saved configuration has a fingerprint of the content each file had, and TesterKit [keeps that content](#sections) separately.
+A YAML file can change after the run, and it may never have been committed. The saved configuration still has the text the run used.
 
-The [Configuration tab](../operator-ui/run-page.md#configuration-tab) of a run compares it with git.
+The [Configuration tab](../operator-ui/run-page.md#configuration-tab) of a run shows it.
 
 ## Saved configuration
 
-This is part of the configuration of a production run. The project checks the 3.3 V rail of a board:
+This is part of the configuration of a run. The project checks the 3.3 V rail of a board:
 
-```json
-{
-  "sections": [
-    {
-      "kind": "station",
-      "name": "bench_01",
-      "source": "committed",
-      "path": "stations/bench_01.yaml",
-      "content_hash": "a54d3d6f..."
-    }
-  ],
-  "env_launch": [],
-  "overrides": [
-    {"name": "--station-serial-number", "value": "BENCH-01-A"},
-    {"name": "--fixture-serial-number", "value": "FX-01"},
-    {"name": "--test-profile", "value": "production"}
-  ],
-  "phase": {"requested": "production", "phase": "production"}
-}
+```yaml
+# run_config.yaml
+stations/bench_01.yaml: |
+  name: Bench 01
+  instruments:
+    psu:
+      type: psu
+      driver: drivers.PSU
+testerkit.yaml: |
+  name: buck-tests
 ```
 
-The hash is shortened here, and some fields and the other sections are left out. The file is in the [files store](files.md), in the folder of the run's [session](sessions.md). The [Files screen](../operator-ui/files.md) lists it too.
+Each entry is the path of a file and, under it, the file's text exactly as written, with its comments. The file is in the [files store](files.md), in the folder of the run's [session](sessions.md). The [Files screen](../operator-ui/files.md) lists it too. [Run configuration file](../reference/run-config-file.md) says which files it holds and how their paths are written.
 
-## Sections
+TesterKit saves it whether or not the files are committed. The run's [git commit](traceability.md#code-version) says which test code ran; the configuration holds no test code, and no [asset](../stations/assets.md) files.
 
-A section stands for one definition the run used. The run above has these:
+> **Nothing is hidden in the saved file.** A password or token written in one of these files is in `run_config.yaml` too.
 
-| `kind` | `name` | `path` |
-|---|---|---|
-| `project` | `buck-tests` | `testerkit.yaml` |
-| `profile` | `production` | `profiles/production.yaml` |
-| `station` | `bench_01` | `stations/bench_01.yaml` |
-| `part` | `buck_3v3` | `parts/buck_3v3.yaml` |
-| `fixture` | `buck_3v3_bench` | `fixtures/buck_3v3_bench.yaml` |
-| `instrument` | `bench_dmm` | `instruments/bench_dmm.yaml` |
-| `instrument` | `bench_psu` | `instruments/bench_psu.yaml` |
-| `sequence` | `rail` | `sequences/rail.yaml` |
+The file holds no options of the `pytest` command and no environment variables. Whether a session ran with mocks in place of the instruments is `mock_instruments` on its [`session.started`](../reference/event-types.md#mock_instruments) event.
 
-A run without a sequence has no `sequence` section, and so on.
+## Committed or not
 
-`source` compares the file with git:
-
-- `committed`: it is the same as in the last commit of the repository that contains the file, which can be a git submodule.
-- `modified`: it is different, or git doesn't track it.
-- `unknown`: the project is not in git, or git did not answer.
-- `inline`: the launch passed the content itself, without a file.
-
-`content_hash` is a fingerprint of the settings in the file: the same settings give the same hash, also when a comment differs. TesterKit saves the content under that name in `files/_sections/` in the [data directory](data-directory.md), once for all runs that used it.
-
-The sections don't contain your test code. A limit written in a test, with a marker, is part of that code. The run's [git commit](traceability.md#code-version) says which code ran.
-
-## Launch settings
-
-`overrides` lists the options of the `pytest` command that choose or change the configuration, such as `--station-definition`, `--test-profile` or `--mock-instruments`. `env_launch` lists the environment variables that do the same, such as `TESTERKIT_MOCK_INSTRUMENTS`. [Run configuration file](../reference/run-config-file.md) has both lists.
-
-The serial number of the unit and the operator are not here. They are saved in the run itself.
-
-TesterKit takes these secrets out of the configuration before it saves it:
-
-- **By name:** the value of a setting whose name has a word such as `password`, `token`, `secret`, `credential` or `api_key` in it, under `params`, `mock_config`, `connections` and `auto_answers`. `[redacted]` is saved in its place.
-- **By form:** a text with a bearer token, a GitHub token or a private key in it, in the same places and in the launch settings. It is also saved as `[redacted]`.
-- **In an address:** the user and the password, as in `tcp://user:password@host`, in every setting. `REDACTED` is saved in their place.
-
-Every other value is saved as it is.
-
-## Phase settings
-
-A [phase](../profiles/phases.md) is the stage of testing the product is in, such as production. The `project` section holds each phase of the project with all its [policies](../profiles/policies.md), the rules a run of that phase must follow. Policies you didn't write are saved with their default.
-
-`phase` has the phase you asked for and the phase the run is saved in. A [rehearsal](../profiles/rehearsals.md), a run that doesn't count, is saved in the phase you asked for, so both are `production`. The run's column `run_rehearsal` marks it.
-
-A run is in `development` unless its [profile](../profiles/profiles.md), `--test-phase` or the environment variable `TESTERKIT_TEST_PHASE` names another phase. [Mock](../stations/mocks.md) instruments or uncommitted code don't move a run to `development`: by default, the other phases refuse to start it.
+The saved file does not say whether a file was committed. It is worked out when the configuration is shown, in the project folder where you look at it: a file whose saved text is the text at the run's git commit is **As committed**, and any other is **Not committed**. Line endings don't count. It is not known when the run names no git commit, when there is no repository or no such commit, and for a file from outside the project.
 
 ## Configuration comparison
 
-Each run also saves `config_hash`, a fingerprint of its whole configuration. Two runs with the same `config_hash` had the same definitions, launch settings and phase. In the example project, the production runs of SN001 and SN002 have the same hash. A run with mock instruments has another one.
+Each run also saves `config_hash`, a SHA-256 over the path and the text of each file in its `run_config.yaml`. Two runs with the same `config_hash` used the same files with the same text. A changed comment gives another one. Windows line ends (CRLF) count as LF, so one project gives the same `config_hash` on Windows and Linux; `run_config.yaml` keeps each file's text exactly as written. The phase, the serial numbers and the git state don't change it. An option of the `pytest` command that doesn't change which files are used doesn't change it either. `--station-definition`, `--fixture-definition`, `--sequence`, `--no-sequence`, `--test-profile`, `--no-test-profile`, `--uut-part-number` and `--uut-revision` choose files, so they can.
 
-When the hashes differ, compare the sections: one with another `content_hash` is a definition that changed. If all are the same, compare `source`, `overrides`, `env_launch` and `phase`.
+## The address in the run
 
-[Pruning old files](manage-data.md#pruning) deletes `run_config.json` even if you keep the run. The `config_hash` stays in the run, and the content stays in `files/_sections/`.
+Each run also saves `run_config_uri`, the address of its `run_config.yaml`, such as `file://2026-12-30/3f2a1b0c-…/run_config.yaml`. The part after `file://` is the path under `files/` in the [data directory](data-directory.md). Like the other run columns, it is on every row of the [run file](../reference/run-file.md), and `RunsQuery` returns it with the run.
+
+[Pruning old files](manage-data.md#pruning) keeps `run_config.yaml` as long as the run is there, and `testerkit data promote` copies it with the run. A run without `run_config_uri` shows no configuration.
 
 ## Related pages
 
 - [Traceability](traceability.md): what a run says about the unit, the bench and the code.
 - [Trace a limit](../limits/trace-a-limit.md): find where a limit came from.
 - [Compare two runs](../analysis/compare-runs.md): see what changed between them.
-- [Run configuration file](../reference/run-config-file.md): every field.
+- [Run configuration file](../reference/run-config-file.md): which files, under which paths.

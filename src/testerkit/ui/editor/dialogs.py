@@ -110,10 +110,15 @@ def _heading(text: str) -> None:
 
 
 def save_dialog(
-    files: Sequence[FileDiff], on_save: Callable[[], Any], *, changed: bool = False
+    files: Sequence[FileDiff],
+    on_save: Callable[[], Any],
+    *,
+    changed: bool = False,
+    moved: tuple[str, str] | None = None,
 ) -> ui.dialog:
     """Show what a save would change, and save only when told to. With ``changed``, say that
-    it is not what was shown before."""
+    it is not what was shown before; with ``moved``, that the changes were started on the first
+    branch and go to the second."""
     dialog, card = _dialog()
 
     def save() -> Any:
@@ -124,12 +129,16 @@ def save_dialog(
         _heading(f"{len(files)} file{'' if len(files) == 1 else 's'} changed")
         if changed:
             ui.label("The changes are different now. Look again before saving.").classes("tk-nd")
+        if moved:
+            started, now = moved
+            with ui.element("div").classes("tk-branch-moved"):
+                ui.label(f"You started this on {started}. You are now on {now}. Save it there?")
         for file in files:
             ui.label(file.path).classes("tk-path")
             ui.html(diff_html(file.diff), sanitize=False).classes("tk-diff")
         with ui.element("div").classes("tk-actions"):
             button("Keep editing", dialog.close)
-            button("Save", save, primary=True)
+            button(f"Save on {moved[1]}" if moved else "Save", save, primary=True)
     dialog.open()
     return dialog
 

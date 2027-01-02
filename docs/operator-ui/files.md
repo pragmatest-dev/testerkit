@@ -6,9 +6,9 @@ The Files screen lists the files that tests saved, such as pictures, logs and in
 
 ## Contents
 
-Each row has the **Filename**, **Type**, **Size** and time **Created**, newest first. `run_config.json` and `packages.json` are written by TesterKit: they are the [configuration the run used](../data/run-configuration.md) and the [packages it used](../data/trace-a-unit.md#environment).
+Each row has the **Filename**, **Type**, **Size** and time **Created**, newest first. `run_config.yaml` and `packages.json` are written by TesterKit: they are the [configuration the run used](../data/run-configuration.md) and the [packages it used](../data/trace-a-unit.md#environment). A file named by a long run of letters and digits is [kept once](../data/files.md#files-kept-once), such as a prompt's picture; it has no session.
 
-**Live** says **● live** for a file that is still being written, if it was started while the screen was open, and **○ done** for a saved file.
+**Live** says **● live** for a file that is still being written with `testerkit.files.stream`, also one that was started before you opened the screen, **○ done** for a saved file, and **not closed** for one whose session ended while it was being written, such as when the program was killed. A **not closed** row has no size and no link.
 
 The screen reads the newest 1000 files and lists up to 200 of those that match the filters.
 
@@ -20,11 +20,11 @@ The screen reads the newest 1000 files and lists up to 200 of those that match t
 
 ## Filters
 
-**Type**, **Filename contains**, **Since (ISO)** and **Until (ISO)** narrow the list. Files that are still being written stay in it. Write a time as `2026-12-25T22:57:30`, in the time zone of the computer that runs `testerkit serve`. **Created** is in the time zone of your browser. The filters are kept in the address, for example `/files?name=burn`.
+**Type**, **Filename contains**, **Since (ISO)** and **Until (ISO)** narrow the list. Rows of **● live** and **not closed** files are filtered too, by the session, type, name and the time they were started. Write a time as `2026-12-25T22:57:30`, in the time zone of the computer that runs `testerkit serve`. **Created** is in the time zone of your browser. The filters are kept in the address, for example `/files?name=burn`.
 
 ## Empty state
 
-"No artifact files yet." or "FileStore directory not found." means that nothing is saved, not even the `run_config.json` of a run. "No files match the current filters." means that there are files, and the filters leave all of them out.
+"No artifact files yet." or "FileStore directory not found." means that nothing is saved, not even the `run_config.yaml` of a run. "No files match the current filters." means that there are files, and the filters leave all of them out.
 
 ## Related pages
 

@@ -206,15 +206,17 @@ def retried_step_events(name: str, idx: int, *, t: float, run_id: UUID = RUN_ID)
     out: list[Any] = []
     for sr in (0, 1):
         base = t + sr * 10
-        out.append(StepStarted(**kw, retry=sr, occurred_at=ts(base)))
+        out.append(StepStarted(**kw, step_retry=sr, occurred_at=ts(base)))
         out.append(
-            VectorStarted(**kw, vector_index=0, retry=sr, step_retry=sr, occurred_at=ts(base + 1))
+            VectorStarted(
+                **kw, vector_index=0, vector_retry=sr, step_retry=sr, occurred_at=ts(base + 1)
+            )
         )
         out.append(
             MeasurementRecorded(
                 **kw,
                 vector_index=0,
-                retry=sr,
+                vector_retry=sr,
                 step_retry=sr,
                 measurement_name="settle",
                 value=0.9 + sr,
@@ -229,7 +231,7 @@ def retried_step_events(name: str, idx: int, *, t: float, run_id: UUID = RUN_ID)
             VectorEnded(
                 **kw,
                 vector_index=0,
-                retry=sr,
+                vector_retry=sr,
                 step_retry=sr,
                 outcome="failed" if sr == 0 else "passed",
                 occurred_at=ts(base + 1),
@@ -237,7 +239,10 @@ def retried_step_events(name: str, idx: int, *, t: float, run_id: UUID = RUN_ID)
         )
         out.append(
             StepEnded(
-                **kw, retry=sr, outcome="failed" if sr == 0 else "passed", occurred_at=ts(base + 2)
+                **kw,
+                step_retry=sr,
+                outcome="failed" if sr == 0 else "passed",
+                occurred_at=ts(base + 2),
             )
         )
     return out
@@ -291,7 +296,7 @@ def representative_events(*, ended: bool = True, run_id: UUID = RUN_ID) -> list[
         InstrumentConnected(
             session_id=SESSION_ID,
             run_id=run_id,
-            role="dmm",
+            instrument_role="dmm",
             definition="keithley_001",
             resource_name="GPIB::16",
             manufacturer="Keithley",

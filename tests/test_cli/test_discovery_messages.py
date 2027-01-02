@@ -5,6 +5,7 @@ No instrument and no VISA library is needed: PyVISA, zeroconf and pyserial are s
 
 from __future__ import annotations
 
+import json
 import sys
 import tomllib
 from pathlib import Path
@@ -20,9 +21,16 @@ from pyvisa.resources import MessageBasedResource
 
 from testerkit.cli import _setup, main
 from testerkit.config_errors import ConfigError
-from testerkit.instruments.discovery import discover, get_info, lxi
+from testerkit.instruments.discovery import (
+    check_import,
+    discover,
+    get_info,
+    get_protocol,
+    lxi,
+)
 from testerkit.instruments.visa_library import connect_error_text, explain_connect_error
-from testerkit.models.instrument import InstrumentInfo
+from testerkit.mcp.tools import discover_tool
+from testerkit.models.instrument import InstrumentInfo, SearchProblem
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.pytest_plugin import run_instruments
 
@@ -225,19 +233,30 @@ def test_a_shared_instrument_names_the_missing_library(no_visa_library) -> None:
 
 @pytest.mark.parametrize("known", ["visa", "lxi"])
 def test_setup_asks_once_for_an_address_two_scans_return(bench, monkeypatch, known) -> None:
-    psu = InstrumentInfo(manufacturer="Acme", model="PSU", serial="S1")
+    psu = InstrumentInfo(manufacturer="Acme", model="PSU", serial_number="S1")
     results = {
         "visa": [("TCPIP0::192.0.2.7::inst0::INSTR", psu if known == "visa" else None)],
         "lxi": [("TCPIP::192.0.2.7::INSTR", psu if known == "lxi" else None)],
     }
     if known == "visa":
         results["lxi"] = [("TCPIP::192.0.2.7::INSTR", psu)]
-    monkeypatch.setattr(_setup, "discover_and_identify", lambda *args: results)
+    monkeypatch.setattr(_setup, "discover_and_identify", lambda *args, **_: results)
 
     answered = _setup.scan(())
 
     spelling = "TCPIP0::192.0.2.7::inst0::INSTR" if known == "visa" else "TCPIP::192.0.2.7::INSTR"
     assert answered == [(spelling, psu)]
+
+
+def test_setup_says_what_the_scan_could_not_do_as_discover_does(monkeypatch, capsys) -> None:
+    def scanned(*_: object, problems: dict[str, SearchProblem]) -> dict:
+        problems["acme"] = SearchProblem(searched=True, message="Not identified. No such field")
+        return {"acme": [("LB::1", None)]}
+
+    monkeypatch.setattr(_setup, "discover_and_identify", scanned)
+
+    assert _setup.scan(()) == []
+    assert "ACME: Not identified. No such field" in capsys.readouterr().out
 
 
 def test_setup_keeps_one_name_from_two_plugins_unless_it_is_a_visa_address(
@@ -246,7 +265,7 @@ def test_setup_keeps_one_name_from_two_plugins_unless_it_is_a_visa_address(
     daq = InstrumentInfo(manufacturer="NI", model="USB-6009")
     relay = InstrumentInfo(manufacturer="Acme", model="Relay")
     results = {"ni": [("Dev1", daq)], "acme": [("Dev1", relay)]}
-    monkeypatch.setattr(_setup, "discover_and_identify", lambda *args: results)
+    monkeypatch.setattr(_setup, "discover_and_identify", lambda *args, **_: results)
 
     assert _setup.scan(()) == [("Dev1", daq), ("Dev1", relay)]
 
@@ -361,3 +380,88 @@ def test_the_ni_extra_installs_the_ni_scan() -> None:
     extras = tomllib.loads(project.read_text())["project"]["optional-dependencies"]
 
     assert any(requirement.startswith("nisyscfg") for requirement in extras["ni"])
+
+
+@pytest.mark.parametrize("identify", ["--identify", "--no-identify"])
+def test_a_scan_without_zeroconf_says_that_lxi_was_not_searched(monkeypatch, identify) -> None:
+    monkeypatch.setitem(sys.modules, "zeroconf", None)  # as if it were not installed
+
+    result = _run("discover", "--protocol", "lxi", identify)
+
+    assert "LXI: Not searched." in result.output, result.output
+    assert "pip install zeroconf" in result.output
+    assert "No instruments found" not in result.output
+    as_json = _run("discover", "--protocol", "lxi", identify, "--json")
+    assert json.loads(as_json.stdout) == {"lxi": []}
+    assert "pip install zeroconf" in as_json.stderr
+    reply = discover_tool(["lxi"])
+    assert reply["problems"]["lxi"]["searched"] is False
+    assert "pip install zeroconf" in reply["problems"]["lxi"]["message"]
+
+
+@pytest.mark.parametrize(
+    ("library", "said"), [("pyvisa_py.highlevel", True), ("pyvisa.ctwrapper.highlevel", False)]
+)
+def test_pyvisa_py_without_zeroconf_says_what_it_did_not_search(monkeypatch, library, said) -> None:
+    monkeypatch.setitem(sys.modules, "zeroconf", None)
+    visalib = type("Library", (), {"__module__": library})()
+    manager = MagicMock()
+    manager.return_value.visalib = visalib
+    manager.return_value.list_resources.return_value = []
+    monkeypatch.setattr(pyvisa, "ResourceManager", manager)
+
+    result = _run("discover", "--protocol", "visa")
+
+    assert "VISA: No instruments found" in result.output, result.output
+    assert ("HiSLIP" in result.output) is said
+
+
+def test_a_search_that_finds_nothing_has_no_problem(monkeypatch) -> None:
+    monkeypatch.setattr(serial.tools.list_ports, "comports", list)
+
+    result = _run("discover", "--protocol", "serial", "--json")
+
+    assert json.loads(result.stdout) == {"serial": []}
+
+
+def test_a_package_that_fails_to_import_shows_its_own_error(tmp_path, monkeypatch) -> None:
+    (tmp_path / "broken_vendor.py").write_text("import a_module_that_is_not_there\n")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    with pytest.raises(ModuleNotFoundError, match="a_module_that_is_not_there"):
+        check_import("broken_vendor", "pip install broken_vendor")
+    with pytest.raises(ImportError, match="pip install absent_vendor"):
+        check_import("absent_vendor.tools", "pip install absent_vendor")
+
+
+def test_ni_without_its_own_software_is_not_searched(monkeypatch) -> None:
+    errors = MagicMock()
+    errors.LibraryNotInstalledError = type("LibraryNotInstalledError", (Exception,), {})
+    nisyscfg = MagicMock(errors=errors)
+    nisyscfg.Session.side_effect = errors.LibraryNotInstalledError("NI is not installed")
+    monkeypatch.setitem(sys.modules, "nisyscfg", nisyscfg)
+    monkeypatch.setitem(sys.modules, "nisyscfg.errors", errors)
+
+    reply = discover_tool(["ni"])
+
+    assert reply["problems"]["ni"] == {
+        "searched": False,
+        "message": "Not searched. NI is not installed",
+    }
+
+
+def test_an_identity_that_needs_a_missing_package_keeps_what_was_found(monkeypatch) -> None:
+    monkeypatch.setattr(serial.tools.list_ports, "comports", lambda: [MagicMock(device="COM3")])
+
+    def missing(self, resource_name):
+        raise ImportError("pip install vendor")
+
+    monkeypatch.setattr(type(get_protocol("serial")), "get_info", missing)
+
+    reply = discover_tool(["serial"])
+
+    assert [found["resource_name"] for found in reply["resources"]] == ["ASRL3::INSTR"]
+    assert reply["problems"]["serial"] == {
+        "searched": True,
+        "message": "Not identified. pip install vendor",
+    }

@@ -16,7 +16,16 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from types import UnionType
-from typing import Annotated, Any, Literal, Union, cast, get_args, get_origin
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Literal,
+    Union,
+    cast,
+    get_args,
+    get_origin,
+)
 from uuid import UUID
 
 from pydantic import BaseModel, RootModel, TypeAdapter, ValidationError
@@ -34,7 +43,16 @@ from testerkit.api.config_lists import (
     profile_detail,
 )
 from testerkit.api.models import LaunchRequest, PromptAnswerRequest
-from testerkit.api.params import IsoTime
+from testerkit.api.params import (
+    ENTITY_TYPES,
+    OPEN_PAGES,
+    PROJECT_ACTIONS,
+    SAVEABLE_TYPES,
+    IsoTime,
+    MetricsAction,
+    RunsAction,
+    StepsAction,
+)
 from testerkit.api.prompts.service import (
     PromptRefused,
     answer_prompt,
@@ -70,9 +88,11 @@ from testerkit.data.channels.models import (
     WiringFilter,
     parse_channel_kind,
 )
-from testerkit.data.data_dir import project_data_dir
+from testerkit.data.data_dir import channels_folder, files_folder, project_data_dir
+from testerkit.data.files import run_file_store
 from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.models import Outcome, ensure_utc
+from testerkit.data.page_cursor import decode_cursor, encode_cursor
 from testerkit.execution.role_clashes import station_save_warnings
 from testerkit.execution.sequence import missing_test_warnings
 from testerkit.execution.test_source import source_loader
@@ -92,6 +112,7 @@ from testerkit.models.config_problem import (
     problem,
 )
 from testerkit.models.definition_files import SaveResult
+from testerkit.models.instrument import SearchProblem
 from testerkit.models.names_and_units import (
     find_project_root,
     project_folder,
@@ -145,6 +166,9 @@ from testerkit.store import (
 )
 from testerkit.utils.enum_meta import lookup_enum as _lookup_enum_fn
 from testerkit.utils.enum_meta import render_enum_reference as _render_enum_reference_fn
+
+if TYPE_CHECKING:
+    from testerkit.data.event_store import EventStore
 
 logger = logging.getLogger(__name__)
 
@@ -268,19 +292,8 @@ def testerkit_tool(
         version: With ``save`` over an existing file: the ``version`` that ``get`` returned.
         preview: With ``save``: return the diff and write nothing.
     """
-    valid_actions = [
-        "init",
-        "list",
-        "get",
-        "save",
-        "read",
-        "new",
-        "validate",
-        "lookup_enum",
-        "enum_reference",
-    ]
-    if action not in valid_actions:
-        return problem(400, f"Unknown action '{action}'. Valid: {valid_actions}")
+    if action not in PROJECT_ACTIONS:
+        return problem(400, f"Unknown action '{action}'. Valid: {list(PROJECT_ACTIONS)}")
 
     if action == "lookup_enum":
         return _lookup_enum(id or path or "")
@@ -367,7 +380,7 @@ def _validate_path(path: str | None, project: str) -> dict[str, Any]:
 
     Leaving *path* out checks the whole project, the same files as ``testerkit validate --json``
     with no paths: the definition folders and ``testerkit.yaml``.
-    ``{"files": [{"file", "status", "errors", "warnings"}], "passed": n, "failed": n}``.
+    ``{"files": [{"file", "status", "errors", "warnings", "notes"}], "passed": n, "failed": n}``.
     """
     root = get_project_root(project)
     if path is None or not path.strip():
@@ -465,28 +478,6 @@ def _init_project(
 # =============================================================================
 # List entities
 # =============================================================================
-
-ENTITY_TYPES = [
-    "station",
-    "part",
-    "sequence",
-    "fixture",
-    "instrument",
-    "asset",
-    "profile",
-    "run",
-]
-# Everything except "run" (read-only test results) can be saved.
-SAVEABLE_TYPES = [
-    "station",
-    "part",
-    "sequence",
-    "fixture",
-    "instrument",
-    "asset",
-    "profile",
-    "test",
-]
 
 
 def _request_not_valid(exc: ValidationError) -> dict[str, Any]:
@@ -1082,14 +1073,14 @@ import pytest
 @pytest.mark.parametrize("load", [0.1, 0.5, 3.0])
 def test_output_voltage(context, psu, dmm, verify) -> None:
     """Output voltage under various conditions."""
-    psu.set_voltage(context.get_param("vin", 12.0))
+    psu.set_voltage(context.inputs.get("vin", 12.0))
     psu.enable_output()
     verify("output_voltage", float(dmm.measure_dc_voltage()))
 
 
 def test_quiescent_current(context, psu, verify) -> None:
     """Quiescent current in uA."""
-    psu.set_voltage(context.get_param("vin", 12.0))
+    psu.set_voltage(context.inputs.get("vin", 12.0))
     psu.enable_output()
     current_a = psu.measure_current()  # amps
     verify("quiescent_current", current_a * 1e6)  # uA
@@ -1098,9 +1089,9 @@ def test_quiescent_current(context, psu, verify) -> None:
 @pytest.mark.parametrize("load_current", [0.5, 1.0, 2.0])
 def test_load_regulation(context, psu, dmm, eload, verify) -> None:
     """Output voltage under load."""
-    psu.set_voltage(context.get_param("vin", 12.0))
+    psu.set_voltage(context.inputs.get("vin", 12.0))
     psu.enable_output()
-    eload.set_current(context.get_param("load_current"))
+    eload.set_current(context.inputs["load_current"])
     eload.enable()
     verify("output_voltage", float(dmm.measure_dc_voltage()))
     eload.disable()
@@ -1152,27 +1143,32 @@ NOTES
 
 INSTRUMENT_TEMPLATE = '''"""{instrument_name} driver.
 
-Supports both real hardware (VISA) and mock mode (--mock-instruments).
+Name it in the station file, `driver: drivers.{class_name}`. TesterKit passes the role's
+`resource_name` as `resource`. A mocked role needs nothing here.
 """
 
-from typing import Any
-
-from testerkit.instruments.visa import VisaInstrument
+import pyvisa
 
 
-class {class_name}(VisaInstrument):
+class {class_name}:
     """{instrument_name} driver."""
 
-    def __init__(
-        self,
-        resource: str,
-        simulate: bool = False,
-        mock_config: dict[str, Any] | None = None,
-    ):
-        super().__init__(resource=resource, simulate=simulate, sim_config=mock_config)
+    def __init__(self, resource: str) -> None:
+        self.resource = resource
 
+    def connect(self) -> None:
+        self._visa = pyvisa.ResourceManager().open_resource(
+            self.resource, read_termination="\\n", write_termination="\\n", timeout=5000
+        )
+        self.query("*IDN?")  # raises an error here if the instrument doesn't answer
 
-    # Implement capability methods here
+    def disconnect(self) -> None:
+        self._visa.close()
+
+    def query(self, command: str) -> str:
+        return self._visa.query(command)
+
+    # Add the methods your tests call, with the commands of your instrument's manual:
     # def measure_voltage(self) -> float:
     #     return float(self.query("MEAS:VOLT:DC?"))
 '''
@@ -1344,12 +1340,14 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
             None scans all registered protocols.
 
     Returns:
-        Discovered instruments grouped by protocol with identity info.
+        Discovered instruments with identity info, and under ``problems`` each protocol
+        that could not search.
     """
     try:
         from testerkit.instruments.discovery import discover_and_identify, list_protocols
 
-        results = discover_and_identify(protocols)
+        problems: dict[str, SearchProblem] = {}
+        results = discover_and_identify(protocols, problems=problems)
 
         from testerkit.store import list_catalog_entries
 
@@ -1364,14 +1362,14 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
                     "protocol": proto,
                     "manufacturer": None,
                     "model": None,
-                    "serial": None,
+                    "serial_number": None,
                     "type": None,
                     "definition": None,
                 }
                 if info:
                     entry["manufacturer"] = info.manufacturer
                     entry["model"] = info.model
-                    entry["serial"] = info.serial
+                    entry["serial_number"] = info.serial_number
                     # Look up type from catalog by model match
                     for cat_id, cat_entry in catalog.items():
                         if (
@@ -1390,6 +1388,7 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
             "protocols_scanned": list(results.keys()),
             "available_protocols": list_protocols(),
             "resources": discovered,
+            "problems": {name: problem.model_dump() for name, problem in problems.items()},
         }
 
     except ConfigError as exc:
@@ -1439,7 +1438,7 @@ def match_report(part_id: str, station_id: str | None, project: str | None) -> d
             return problem(404, f"Station '{station_id}' not found")
         return station_match_report(part, station).model_dump(mode="json")
     return MatchAllResponse(
-        part_id=part_id, stations=find_all_station_matches(part, project_root=root)
+        part_definition=part_id, stations=find_all_station_matches(part, project_root=root)
     ).model_dump(mode="json")
 
 
@@ -1488,14 +1487,14 @@ def _match(
 
                 compatible.append(
                     {
-                        "station_id": sid,
+                        "station_definition": sid,
                         "compatible": len(missing) == 0,
                         "missing_instruments": list(missing) if missing else None,
                     }
                 )
 
         return {
-            "fixture_id": fixture_id,
+            "fixture_definition": fixture_id,
             "required_instruments": list(required_instruments),
             "stations": compatible,
         }
@@ -1531,6 +1530,11 @@ async def run_tool(project: str, fields: dict[str, Any]) -> dict[str, Any]:
     except NotADirectoryError as exc:
         return problem(404, str(exc))
     return launched.model_dump(mode="json", exclude_none=True)
+
+
+def prompt_picture_bytes(uri: str, project: str | None = None) -> bytes | None:
+    """The picture at *uri* (an open prompt's ``image``) from the project's files store."""
+    return run_file_store(_resolve_data_dir(project)).read(uri)
 
 
 def prompts_tool(
@@ -1600,12 +1604,7 @@ def open_tool(
     """Get URL to open entity in browser UI: at *base_url*, else at the running
     ``testerkit serve`` of the entity's project, else at the default address. An entity the
     project does not have is "not found"; a definition with a problem gets its address."""
-    routes = {
-        "part": f"/parts/{id}",
-        "station": f"/stations/{id}",
-        "run": f"/results/{id}",
-        "fixture": f"/fixtures/{id}",
-    }
+    routes = {kind: f"/{page}/{id}" for kind, page in OPEN_PAGES.items()}
 
     if entity_type not in routes:
         return problem(400, f"Unknown type '{entity_type}'. Valid: {list(routes.keys())}")
@@ -1658,10 +1657,14 @@ def _resolve_data_dir(project: str | None) -> Path:
 def events_query(
     session_id: str | None = None,
     event_type: str | None = None,
-    role: str | None = None,
+    instrument_role: str | None = None,
     since: str | None = None,
     limit: int = 100,
     *,
+    cursor: str | None = None,
+    until: str | None = None,
+    with_total: bool = True,
+    asked: dict[str, str | None] | None = None,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Query events from the event store.
@@ -1671,37 +1674,70 @@ def events_query(
     Args:
         session_id: Filter by session UUID.
         event_type: Filter by event type (e.g. "channel.started").
-        role: Filter by instrument role.
+        instrument_role: Filter by instrument role.
         since: ISO timestamp (UTC; bare values without an offset are treated as UTC).
             Only events after this time are returned.
         limit: Max events to return (default 100).
+        cursor: The ``next_cursor`` of an earlier answer, for the older events that follow it.
+        until: ISO timestamp or date, read like ``since``; a date includes that day.
+        with_total: ``False`` leaves ``total`` out, for a caller that does not show it.
+        asked: ``since`` and ``until`` as the caller wrote them, where they were resolved
+            before this call: the cursor is checked against these.
         data_dir: Explicit results directory (takes precedence).
     """
     from testerkit.data.event_store import EventStore
 
     store = EventStore(_data_dir=data_dir)
     try:
-        since_dt = _parse_utc_timestamp(since) if since else None
-        sid = UUID(session_id) if session_id else None
-        # The latest ``limit`` that match, every filter applied by the store. It reads a
-        # limit of 0 as no limit; here it asks for nothing.
-        events = (
-            store.events(
-                session_id=sid,
-                event_type=event_type,
-                role=role,
-                since=since_dt,
-                limit=limit,
-            )
-            if limit > 0
-            else []
-        )
-        return {"events": events, "count": len(events)}
+        filters: dict[str, Any] = {
+            "session_id": UUID(session_id) if session_id else None,
+            "event_type": event_type,
+            "instrument_role": instrument_role,
+            "since": _parse_utc_timestamp(since) if since else None,
+            "until": _events_until(until) if until else None,
+        }
+        given = {**filters, "since": since, "until": until, **(asked or {})}
+        return _events_page(store, "events", "events", limit, cursor, filters, given, with_total)
     finally:
         store.close()
 
 
-def sessions_query(*, limit: int = 100, data_dir: Path | None = None) -> dict[str, Any]:
+def _events_until(value: str) -> str:
+    """The last moment that ``until`` includes, in UTC as events are: a date is its whole day."""
+    if len(value) == len("2026-01-31"):
+        value = f"{value}T23:59:59.999999"
+    return _parse_utc_timestamp(value).isoformat()
+
+
+def _events_page(
+    store: "EventStore",
+    kind: str,
+    key: str,
+    limit: int,
+    cursor: str | None,
+    filters: dict[str, Any],
+    given: dict[str, Any],
+    with_total: bool,
+) -> dict[str, Any]:
+    """One page of the events that match *filters*, under *key*; *given* are the filters as
+    the cursor knows them."""
+    before = int(decode_cursor(kind, cursor, given)[1]) if cursor else None
+    events, older = store._page(limit=limit, before=before, **filters)
+    answer: dict[str, Any] = {key: events}
+    if with_total:
+        answer["total"] = store._count(**filters)
+    if older is not None:
+        answer["next_cursor"] = encode_cursor(kind, given, None, older)
+    return answer
+
+
+def sessions_query(
+    *,
+    limit: int = 100,
+    cursor: str | None = None,
+    with_total: bool = True,
+    data_dir: Path | None = None,
+) -> dict[str, Any]:
     """List the most recent ``limit`` sessions with metadata from SessionStarted events.
 
     Shared implementation for HTTP API and MCP tool.
@@ -1710,8 +1746,8 @@ def sessions_query(*, limit: int = 100, data_dir: Path | None = None) -> dict[st
 
     store = EventStore(_data_dir=data_dir)
     try:
-        sessions = store.sessions(limit=limit)
-        return {"sessions": sessions, "count": len(sessions)}
+        filters = {"event_type": "session.started"}
+        return _events_page(store, "sessions", "sessions", limit, cursor, filters, {}, with_total)
     finally:
         store.close()
 
@@ -1750,6 +1786,7 @@ def query_channel_streams(
     max_points: int | None = None,
     wiring: WiringFilter | None = None,
     kind: str | None = None,
+    writer_key: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> ChannelQueryResult:
@@ -1766,14 +1803,14 @@ def query_channel_streams(
 
     chosen = parse_channel_kind(kind)
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return ChannelQueryResult(channel_id=channel_id, data=[])
 
     since_dt = _parse_utc_timestamp(since) if since else None
     until_dt = _parse_utc_timestamp(until) if until else None
     wiring = wiring or WiringFilter()
 
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         streams = _matching_streams(client, channel_id, session_id, wiring, chosen)
         common: dict[str, Any] = {
             "session_id": session_id,
@@ -1782,10 +1819,12 @@ def query_channel_streams(
             "last_n": last_n,
             "max_points": max_points,
             "kind": chosen,
+            "writer_key": writer_key,
+            "keep_wiring": True,
         }
         if len(streams) <= 1:
             table = client.query(channel_id, **common, wiring=wiring)
-            return ChannelQueryResult(channel_id=channel_id, data=table.to_pylist())
+            return ChannelQueryResult(channel_id=channel_id, data=_sample_rows(table))
         out: list[ChannelStreamData] = []
         for key in streams:
             table = client.query(channel_id, **common, wiring=WiringFilter.from_key(key))
@@ -1796,10 +1835,21 @@ def query_channel_streams(
                     uut_pin=key.uut_pin,
                     site_index=key.site_index,
                     site=key.site,
-                    data=table.to_pylist(),
+                    data=_sample_rows(table),
                 )
             )
     return ChannelQueryResult(channel_id=channel_id, streams=out)
+
+
+def _sample_rows(table: Any) -> list[dict[str, Any]]:
+    """The rows of a ``keep_wiring`` query as served: without the stream's ``wiring`` tag,
+    and ``writer_key`` as its first 8 characters."""
+    rows = table.to_pylist()
+    for row in rows:
+        row.pop("wiring", None)
+        if "writer_key" in row:
+            row["writer_key"] = row["writer_key"][:8]
+    return rows
 
 
 def list_stream_keys(
@@ -1813,9 +1863,9 @@ def list_stream_keys(
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return []
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         return _matching_streams(client, channel_id, session_id, wiring or WiringFilter())
 
 
@@ -1841,14 +1891,27 @@ def _matching_streams(
     )
 
 
+def list_stream_writers(
+    channel_id: str, session_id: str | None = None, *, data_dir: Path | None = None
+) -> list[tuple[str, str, str]]:
+    """Every ``(session_id, wiring tag, writer_key)`` that stored a sample of the name."""
+    from testerkit.data.channels.client import channel_query_client
+
+    base = data_dir if data_dir else _resolve_data_dir(None)
+    if not (channels_folder(base)).exists():
+        return []
+    with channel_query_client(channels_folder(base)) as client:
+        return client.stream_writers(channel_id, session_id)
+
+
 def list_stream_kinds(channel_id: str, *, data_dir: Path | None = None) -> list[SessionStream]:
     """What each session wrote on each stream of the name."""
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return []
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         return [row for row in client.stream_kinds() if row.stream.channel_id == channel_id]
 
 
@@ -1864,6 +1927,7 @@ def channels_query(
     uut_pin: str | None = None,
     site_index: int | Literal[""] | None = None,
     kind: str | None = None,
+    writer_key: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -1872,6 +1936,9 @@ def channels_query(
     Shared implementation for HTTP API and MCP tool. Each row carries its
     ``sample_offset`` — the sample's per-session position. That's part of the
     channel ticket (``channel://…&sample_offset=N``), so it travels with the data.
+    Each writer (one producing process) counts its own positions, so a row also carries
+    ``writer_key``: the first 8 characters of the writer id stored in the file (``""``
+    for data written by TesterKit 0.7), as the ticket's ``writer_key``.
 
     A name read through several wirings is several streams. When one stream
     matches, the result is ``{"channel_id": name, "data": [...]}``; when more
@@ -1895,6 +1962,8 @@ def channels_query(
             launch; ``""`` for streams outside one.
         kind: Only the samples of one kind: ``number``, ``bool``, ``text``, ``list`` or
             ``dict``.
+        writer_key: Only the samples of one writer, named as in each row's ``writer_key``;
+            ``""`` for the samples TesterKit 0.7 wrote.
         data_dir: Explicit results directory (takes precedence).
     """
     try:
@@ -1902,7 +1971,7 @@ def channels_query(
     except ValueError as exc:
         return problem(422, str(exc))
     try:
-        return query_channel_streams(
+        result = query_channel_streams(
             channel_id,
             session_id,
             since,
@@ -1916,10 +1985,25 @@ def channels_query(
                 site_index=site_index,
             ),
             kind,
+            writer_key,
             data_dir=data_dir,
-        ).to_json()
+        )
     except ChannelTypeError as exc:
         return problem(409, str(exc))
+    # An empty answer is for a channel that exists: a name nothing was recorded under is not one.
+    if not result.data and not result.streams and not _channel_exists(channel_id, data_dir):
+        return problem(404, f"Channel '{channel_id}' not found")
+    return result.to_json()
+
+
+def _channel_exists(channel_id: str, data_dir: Path | None) -> bool:
+    """Whether the store knows a channel of this name (it had a sample or an open stream)."""
+    base = data_dir if data_dir else _resolve_data_dir(None)
+    if not channels_folder(base).exists():
+        return False
+    return any(d.channel_id == channel_id for d in list_channel_streams(data_dir=base)) or bool(
+        list_stream_kinds(channel_id, data_dir=base)
+    )
 
 
 def files_query(
@@ -1928,6 +2012,8 @@ def files_query(
     run_id: str | None = None,
     limit: int = 50,
     *,
+    cursor: str | None = None,
+    with_total: bool = True,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """List FileStore artifacts from the file catalog.
@@ -1941,17 +2027,25 @@ def files_query(
     from testerkit.data.files import catalog_manager
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    files_dir = base / "files"
-    if not files_dir.exists():
-        return {"files": []}
+    given = {"uri": uri, "session_id": session_id, "run_id": run_id}
+    files_dir = files_folder(base)  # need not exist: the files can be kept elsewhere
     rows = catalog_manager.list_artifacts(
         files_dir,
         uri=uri,
         session_id=session_id,
         run_id=run_id,
-        limit=limit,
+        limit=limit + 1 if limit > 0 else limit,
+        after=decode_cursor("files", cursor, given) if cursor else None,
     )
-    return {"files": rows}
+    answer: dict[str, Any] = {"files": rows[: max(limit, 0)]}
+    if with_total:
+        answer["total"] = catalog_manager.count_artifacts(
+            files_dir, uri=uri, session_id=session_id, run_id=run_id
+        )
+    if limit > 0 and len(rows) > limit:
+        last = rows[limit - 1]
+        answer["next_cursor"] = encode_cursor("files", given, last["created_at"], last["uri"])
+    return answer
 
 
 def list_channel_streams(*, data_dir: Path | None = None) -> list[ChannelDescriptor]:
@@ -1959,9 +2053,9 @@ def list_channel_streams(*, data_dir: Path | None = None) -> list[ChannelDescrip
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return []
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         return client.channels()
 
 
@@ -1989,11 +2083,11 @@ def recent_channel_streams(
     from testerkit.data.channels.client import channel_query_client
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return []
 
     out: list[ChannelWithRecent] = []
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         streams = client.channels()
         if session_id:
             wrote = {
@@ -2016,13 +2110,15 @@ def recent_channel_streams(
                 rows = []
 
             samples, latest = _build_recent_series(rows)
-            last_updated = (
+            last_updated_at = (
                 str(rows[-1]["received_at"]) if rows and rows[-1].get("received_at") else None
             )
             out.append(
                 ChannelWithRecent(
                     **d.model_dump(),
-                    recent=ChannelRecent(latest=latest, samples=samples, last_updated=last_updated),
+                    recent=ChannelRecent(
+                        latest=latest, samples=samples, last_updated_at=last_updated_at
+                    ),
                 )
             )
     return out
@@ -2056,7 +2152,7 @@ def channels_recent_query(
 def _derive_liveness(
     session_id: str,
     channel_id: str,
-    last_updated: datetime | None,
+    last_updated_at: datetime | None,
     closed: set[tuple[str, str]],
     ended: set[str],
     now: datetime,
@@ -2074,7 +2170,7 @@ def _derive_liveness(
         return "closed"
     if session_id in ended:
         return "dead"
-    if last_updated is not None and (now - last_updated).total_seconds() <= stale_after:
+    if last_updated_at is not None and (now - last_updated_at).total_seconds() <= stale_after:
         return "live"
     return "open_stale"
 
@@ -2088,7 +2184,7 @@ def channels_liveness_query(
 
     One row per ``(hostname, channel, session)`` version, each tagged
     ``liveness ∈ {live, open_stale, closed, dead}``. The descriptor and
-    ``last_updated`` come from the channel store's own registry (the source of
+    ``last_updated_at`` come from the channel store's own registry (the source of
     truth); the terminal lifecycle signals come from the event store (the
     authority on session/channel close) as augmentation. ``stale_after`` is the
     freshness window — there is no universal "live" without a rate expectation,
@@ -2099,10 +2195,10 @@ def channels_liveness_query(
     from testerkit.data.event_store import EventStore
 
     base = data_dir if data_dir else _resolve_data_dir(None)
-    if not (base / "channels").exists():
+    if not (channels_folder(base)).exists():
         return {"channels": []}
 
-    with channel_query_client(base / "channels") as client:
+    with channel_query_client(channels_folder(base)) as client:
         registry = client.channel_registry().to_pylist()
 
     # Terminal lifecycle signals (augmentation). If the event store is
@@ -2130,12 +2226,12 @@ def channels_liveness_query(
     rows: list[dict[str, Any]] = []
     for r in registry:
         sid, cid = str(r.get("session_id")), r.get("channel_id", "")
-        live = _derive_liveness(sid, cid, r.get("last_updated"), closed, ended, now, stale_after)
+        live = _derive_liveness(sid, cid, r.get("last_updated_at"), closed, ended, now, stale_after)
         rows.append(
             {
                 **r,
                 "first_seen_at": str(r["first_seen_at"]) if r.get("first_seen_at") else None,
-                "last_updated": str(r["last_updated"]) if r.get("last_updated") else None,
+                "last_updated_at": str(r["last_updated_at"]) if r.get("last_updated_at") else None,
                 "liveness": live,
             }
         )
@@ -2207,27 +2303,47 @@ def _channel_row_scalar(row: dict[str, Any]) -> Any:
 def events_tool(
     session_id: str | None = None,
     event_type: str | None = None,
-    role: str | None = None,
+    instrument_role: str | None = None,
     since: str | None = None,
     limit: int = 100,
     project: str | None = None,
+    cursor: str | None = None,
+    until: str | None = None,
     *,
+    with_total: bool = True,
+    asked: dict[str, str | None] | None = None,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """Query events from the event store (MCP tool wrapper)."""
     return events_query(
         session_id,
         event_type,
-        role,
+        instrument_role,
         since,
         limit,
+        cursor=cursor,
+        until=until,
+        with_total=with_total,
+        asked=asked,
         data_dir=data_dir or _resolve_data_dir(project),
     )
 
 
-def sessions_tool(project: str | None = None, *, data_dir: Path | None = None) -> dict[str, Any]:
+def sessions_tool(
+    project: str | None = None,
+    limit: int = 100,
+    cursor: str | None = None,
+    *,
+    with_total: bool = True,
+    data_dir: Path | None = None,
+) -> dict[str, Any]:
     """List known sessions (MCP tool wrapper)."""
-    return sessions_query(data_dir=data_dir or _resolve_data_dir(project))
+    return sessions_query(
+        limit=limit,
+        cursor=cursor,
+        with_total=with_total,
+        data_dir=data_dir or _resolve_data_dir(project),
+    )
 
 
 def channels_tool(
@@ -2241,6 +2357,7 @@ def channels_tool(
     uut_pin: str | None = None,
     site_index: int | Literal[""] | None = None,
     kind: str | None = None,
+    writer_key: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
@@ -2255,6 +2372,7 @@ def channels_tool(
         uut_pin=uut_pin,
         site_index=site_index,
         kind=kind,
+        writer_key=writer_key,
         data_dir=data_dir or _resolve_data_dir(project),
     )
 
@@ -2265,7 +2383,9 @@ def files_tool(
     run_id: str | None = None,
     limit: int = 50,
     project: str | None = None,
+    cursor: str | None = None,
     *,
+    with_total: bool = True,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """List FileStore artifacts (MCP tool wrapper)."""
@@ -2274,13 +2394,15 @@ def files_tool(
         session_id=session_id,
         run_id=run_id,
         limit=limit,
+        cursor=cursor,
+        with_total=with_total,
         data_dir=data_dir or _resolve_data_dir(project),
     )
 
 
 def steps_tool(
     run_id: str,
-    action: Literal["list", "tree"] = "list",
+    action: StepsAction = "list",
     project: str | None = None,
     include_incomplete: bool = False,
     *,
@@ -2295,8 +2417,9 @@ def steps_tool(
         project: Project root path.
         include_incomplete: Also return the steps that are running or have not started.
     """
-    if action not in ("list", "tree"):
-        return problem(400, f"Unknown action '{action}'. Valid: ['list', 'tree']")
+    if action not in get_args(StepsAction):
+        valid = list(get_args(StepsAction))
+        return problem(400, f"Unknown action '{action}'. Valid: {valid}")
 
     from testerkit.api.schemas import load_run_steps
 
@@ -2316,7 +2439,7 @@ def steps_tool(
 
 
 def runs_tool(
-    action: Literal["list", "get", "refused"] = "list",
+    action: RunsAction = "list",
     run_id: str | None = None,
     limit: int = 50,
     project: str | None = None,
@@ -2328,21 +2451,38 @@ def runs_tool(
     station_hostname: str | None = None,
     test_phase: str | None = None,
     outcome: Outcome | None = None,
+    profile_id: str | None = None,
+    sequence_id: str | None = None,
+    instrument_role: str | None = None,
+    instrument_serial_number: str | None = None,
+    project_name: str | None = None,
+    git_remote: str | None = None,
+    since: str | None = None,
+    until: str | None = None,
+    cursor: str | None = None,
+    include_incomplete: bool = False,
 ) -> dict[str, Any]:
     """Query the runs table.
 
     Args:
         action: ``list`` returns the most recent runs; ``get`` returns
-            one run by ``run_id``, with TesterKit's warnings during it; ``refused``
+            one run by ``run_id``, what ``GET /runs/{run_id}`` returns; ``refused``
             returns the runs the index could not show (not saved included), with the
             reason for each (what ``GET /runs/refused`` returns).
         run_id: Required when ``action='get'``: the run's id, or a start of it that only one
             run has.
         limit: Cap on rows returned by ``list`` (default 50).
         project: Project root path.
-        uut_serial_number, uut_part_number, uut_lot_number, station_definition,
-            station_hostname, test_phase, outcome: Filters of ``list``, each a run column
-            matched exactly, as on ``GET /runs``.
+        uut_part_number, uut_lot_number, station_definition, station_hostname, test_phase,
+            outcome, profile_id, sequence_id: Filters of ``list``, each a run column matched
+            exactly, as on ``GET /runs``.
+        uut_serial_number, instrument_role, instrument_serial_number: Filters of ``list``: the
+            whole number or role, ``*`` for any characters (``A-1*``).
+        project_name, git_remote: Filters of ``list``: the project, as on
+            :meth:`RunsQuery.list_recent`. ``project`` is the project's folder instead.
+        since, until: Filters of ``list``: the first and last day or time of the period.
+        cursor: The ``next_cursor`` of an earlier ``list``, for the runs that follow it.
+        include_incomplete: For ``get``: also the steps that are running or have not started.
     """
     filters: dict[str, Any] = {
         "uut_serial_number": uut_serial_number,
@@ -2352,38 +2492,73 @@ def runs_tool(
         "station_hostname": station_hostname,
         "test_phase": test_phase,
         "outcome": outcome,
+        "profile_id": profile_id,
+        "sequence_id": sequence_id,
+        "instrument_role": instrument_role,
+        "instrument_serial_number": instrument_serial_number,
+        "project_name": project_name,
+        "git_remote": git_remote,
+        "since": since,
+        "until": until,
     }
-    if action != "list" and any(filters.values()):
+    if action != "list" and (any(filters.values()) or cursor):
         return problem(422, f"Filters work only with action='list', not '{action}'")
 
-    from testerkit.analysis.runs_query import RunsQuery
-    from testerkit.api.schemas import load_run_warnings
     from testerkit.data.refused_runs import refused_runs_report
 
     if action == "refused":
         return refused_runs_report(data_dir=_resolve_data_dir(project)).model_dump(mode="json")
+    if action == "list":
+        return runs_query(
+            limit=limit, cursor=cursor, data_dir=_resolve_data_dir(project), **filters
+        )
 
-    q = RunsQuery(_data_dir=_resolve_data_dir(project))
-    try:
-        if action == "get":
-            if not run_id:
-                return problem(400, "run_id is required when action='get'")
-            run = q.get(run_id)
-            if run is None:
-                return {"run": None}
-            warnings = load_run_warnings(run.run_id or run_id, data_dir=_resolve_data_dir(project))
-            return {
-                "run": run.model_dump(mode="json")
-                | {"warnings": [w.model_dump(mode="json") for w in warnings]}
-            }
-        return {
-            "runs": [
-                r.model_dump(mode="json", exclude={"file_path"})
-                for r in q.list_recent(limit=limit, include_incomplete=True, **filters)
-            ]
-        }
-    finally:
-        q.close()
+    if not run_id:
+        return problem(400, "run_id is required when action='get'")
+    # The HTTP route's object: the run with its steps, readings and warnings (Y144, Y173).
+    from testerkit.api.schemas import load_run_view
+
+    view = load_run_view(
+        run_id, include_incomplete=include_incomplete, data_dir=_resolve_data_dir(project)
+    )
+    if view is None:
+        return problem(404, f"Run '{run_id}' not found")
+    return view.model_dump(mode="json")
+
+
+def runs_query(
+    *,
+    limit: int = 50,
+    cursor: str | None = None,
+    data_dir: Path | str | None = None,
+    with_total: bool = True,
+    asked: dict[str, str | None] | None = None,
+    **filters: Any,
+) -> dict[str, Any]:
+    """One page of runs, newest first: what ``GET /runs``, the MCP tool and ``testerkit runs
+    --json`` answer. *filters* are those of :meth:`RunsQuery.list_recent`; *asked* are
+    ``since`` and ``until`` as the caller wrote them, which the cursor is checked against."""
+    from testerkit.analysis.runs_query import RunsQuery
+
+    given = {**filters, **(asked or {})}
+    with RunsQuery(_data_dir=data_dir) as q:
+        rows = q.list_recent(
+            limit=limit + 1 if limit > 0 else limit,
+            _after=decode_cursor("runs", cursor, given) if cursor else None,
+            include_incomplete=True,
+            **filters,
+        )
+        total = q.count(include_incomplete=True, **filters) if with_total else None
+    page = rows[: max(limit, 0)]
+    answer: dict[str, Any] = {
+        "runs": [r.model_dump(mode="json", exclude={"file_path"}) for r in page],
+    }
+    if total is not None:
+        answer["total"] = total
+    if page and len(rows) > len(page):
+        last = page[-1]
+        answer["next_cursor"] = encode_cursor("runs", given, last.started_at, str(last.run_id))
+    return answer
 
 
 def history_tool(
@@ -2452,21 +2627,12 @@ def schema_tool(yaml_type: str | None = None) -> dict[str, Any]:
 # Tool 10: testerkit_metrics — manufacturing-test analytics
 # ---------------------------------------------------------------------------
 
-MetricsAction = Literal["yield", "pareto", "ppk", "trend", "retest", "time_loss"]
-_METRICS_ACTIONS: tuple[MetricsAction, ...] = (
-    "yield",
-    "pareto",
-    "ppk",
-    "trend",
-    "retest",
-    "time_loss",
-)
-
 
 def metrics_tool(
     action: str,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    station_definition: str | None = None,
     test_phase: str | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -2483,12 +2649,14 @@ def metrics_tool(
 
     Args:
         action: One of: yield, pareto, ppk, trend, retest, time_loss.
-            ``yield`` returns yield rows per (part, station, phase, sequence, period)
+            ``yield`` returns yield rows per (part, hostname,
+            station definition, phase, sequence, period)
             with FPY, final yield, total yield (passes per run), runs per unit, run
             counts, duration stats, RTY (rolled throughput yield) and DPMO (defects
             per million measurement opportunities).
         uut_part_number: Filter by part number.
-        station_hostname: Filter by station hostname.
+        station_hostname: Filter by the computer's name.
+        station_definition: Filter by the station file's id.
         uut_lot_number: Filter by lot number.
         profile_id: Filter by the test profile the run used.
         sequence_id: Filter by sequence. "(no sequence)" selects the runs that have none.
@@ -2507,8 +2675,9 @@ def metrics_tool(
     """
     if new := METRICS_ACTIONS.get(action):
         return problem(400, f"action '{action}' is now '{new}'")
-    if action not in _METRICS_ACTIONS:
-        return problem(400, f"Unknown action '{action}'. Valid: {list(_METRICS_ACTIONS)}")
+    if action not in get_args(MetricsAction):
+        valid = list(get_args(MetricsAction))
+        return problem(400, f"Unknown action '{action}'. Valid: {valid}")
 
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
@@ -2517,6 +2686,7 @@ def metrics_tool(
     kwargs: dict[str, Any] = {
         "uut_part_number": uut_part_number,
         "station_hostname": station_hostname,
+        "station_definition": station_definition,
         "test_phase": test_phase,
         "since": since,
         "until": until,
@@ -2564,6 +2734,7 @@ def input_set_cells_tool(
     step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    station_definition: str | None = None,
     test_phase: list[str] | None = None,
     sequence_id: str | None = None,
     input_set_codes: list[str] | None = None,
@@ -2575,9 +2746,10 @@ def input_set_cells_tool(
     """Cells of one measurement over a window of station days (each station's local calendar
     date; ``since`` and ``until`` are those dates, passed through unconverted).
 
-    A cell is the measurements sharing one input set, scope (part, station, phase,
-    sequence), outcome, attempt and limit set. ``characteristic`` and ``uut_pin`` match
-    exactly: leave them out to match measurements that have none.
+    A cell is the measurements sharing one input set, scope (part, hostname,
+    station definition, phase, sequence), outcome, attempt and limit set.
+    ``characteristic`` and ``uut_pin`` match exactly: leave them out to match measurements that
+    have none.
 
     Args:
         step_path: Step path of the measurement.
@@ -2589,7 +2761,8 @@ def input_set_cells_tool(
         characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
-        station_hostname: Narrow to one station hostname.
+        station_hostname: Narrow to one hostname.
+        station_definition: Narrow to one station definition.
         test_phase: Narrow to these test phases, a list (no default phase filter; an empty
             list or none means every phase).
         sequence_id: Narrow to one sequence.
@@ -2616,6 +2789,7 @@ def input_set_cells_tool(
                 "until": until,
                 "uut_part_number": uut_part_number,
                 "station_hostname": station_hostname,
+                "station_definition": station_definition,
                 "test_phase": test_phase,
                 "sequence_id": sequence_id,
                 "input_set_codes": input_set_codes,
@@ -2639,6 +2813,7 @@ def input_set_days_tool(
     step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    station_definition: str | None = None,
     test_phase: list[str] | None = None,
     sequence_id: str | None = None,
     input_set_codes: list[str] | None = None,
@@ -2665,7 +2840,8 @@ def input_set_days_tool(
         characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
-        station_hostname: Narrow to one station hostname.
+        station_hostname: Narrow to one hostname.
+        station_definition: Narrow to one station definition.
         test_phase: Narrow to these test phases, a list (an empty list or none means every
             phase).
         sequence_id: Narrow to one sequence.
@@ -2693,6 +2869,7 @@ def input_set_days_tool(
                 "until": until,
                 "uut_part_number": uut_part_number,
                 "station_hostname": station_hostname,
+                "station_definition": station_definition,
                 "test_phase": test_phase,
                 "sequence_id": sequence_id,
                 "input_set_codes": input_set_codes,
@@ -2754,23 +2931,28 @@ def input_sets_tool(
 def measurement_identities_tool(
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    station_definition: str | None = None,
     project: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
     """The measurement identities (step, name, characteristic ID, pin) seen on each part and
-    station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
+    station, narrowed to ``uut_part_number``, ``station_hostname`` and
+    ``station_definition`` when given.
 
     Args:
         uut_part_number: Narrow to one part number.
-        station_hostname: Narrow to one station hostname.
+        station_hostname: Narrow to one hostname.
+        station_definition: Narrow to one station definition.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import MeasurementsQuery
 
     with MeasurementsQuery(_data_dir=data_dir or _resolve_data_dir(project)) as store:
         rows = store.measurement_identities(
-            uut_part_number=uut_part_number, station_hostname=station_hostname
+            uut_part_number=uut_part_number,
+            station_hostname=station_hostname,
+            station_definition=station_definition,
         )
         return {"data": [r.model_dump(mode="json") for r in rows]}
 
@@ -2778,14 +2960,15 @@ def measurement_identities_tool(
 def station_day_label_tool(
     uut_part_number: str | list[str] | None = None,
     station_hostname: str | list[str] | None = None,
+    station_definition: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
     project: str | None = None,
     *,
     data_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """The label for the station days of the runs of ``uut_part_number`` and
-    ``station_hostname``.
+    """The label for the station days of the runs of ``uut_part_number``,
+    ``station_hostname`` and ``station_definition``.
 
     Summary days are each station's local calendar date. The label names the zone of the
     stations in view: ``Day (station time, America/Los_Angeles)`` for one zone name,
@@ -2799,7 +2982,7 @@ def station_day_label_tool(
     Args:
         uut_part_number: Narrow to one part number or a list of them (an empty list or none
             means every part).
-        station_hostname: Narrow to one station hostname or a list of them (an empty list or
+        station_hostname: Narrow to one hostname or a list of them (an empty list or
             none means every station).
         since: First station day, ``YYYY-MM-DD`` (inclusive).
         until: Last station day, ``YYYY-MM-DD`` (inclusive).
@@ -2824,6 +3007,7 @@ def station_day_label_tool(
         label = store.station_day_label(
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             since=first,
             until=last,
         )
@@ -2842,11 +3026,12 @@ def input_set_values_tool(
     step_target: str | None = None,
     uut_part_number: str | None = None,
     station_hostname: str | None = None,
+    station_definition: str | None = None,
     test_phase: list[str] | None = None,
     sequence_id: str | None = None,
     include_retried: bool = False,
     include: list[dict[str, str]] | None = None,
-    outcome: str | None = None,
+    measurement_outcome: str | None = None,
     limit_low: float | None = None,
     limit_high: float | None = None,
     limit_comparator: str | None = None,
@@ -2857,11 +3042,12 @@ def input_set_values_tool(
 ) -> dict[str, Any]:
     """Raw measurement rows of one cell, from a ``testerkit_input_set_cells`` row.
 
-    Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, station, phase,
+    Pass the whole cell row as ``cell`` to get exactly that cell's rows (part, hostname, station
+    definition, phase,
     outcome, attempt and limit set all matched exactly, null included). Or, for a hand-written
-    query, pass the separate filters (``outcome``, the limit set, ...); each row says whether
-    it is the ``final`` or a ``retried`` attempt. ``characteristic`` and ``uut_pin`` match
-    exactly: leave them out to match measurements that have none.
+    query, pass the separate filters (``measurement_outcome``, the limit set, ...); each row
+    says whether it is the ``final`` or a ``retried`` attempt. ``characteristic`` and
+    ``uut_pin`` match exactly: leave them out to match measurements that have none.
 
     Args:
         step_path: Step path of the measurement.
@@ -2875,7 +3061,8 @@ def input_set_values_tool(
         characteristic: Characteristic of the measurement (default: none).
         uut_pin: UUT pin of the measurement (default: none).
         uut_part_number: Narrow to one part number.
-        station_hostname: Narrow to one station hostname.
+        station_hostname: Narrow to one hostname.
+        station_definition: Narrow to one station definition.
         test_phase: Narrow to these test phases, a list (no default phase filter; an empty
             list or none means every phase).
         sequence_id: Narrow to one sequence.
@@ -2883,17 +3070,18 @@ def input_set_values_tool(
         include: Input / output fields to read back per row, as ``{"role": "output" |
             "input", "name": ...}`` objects; their values come back in each row's
             ``outputs`` / ``inputs``.
-        outcome: Narrow to this measurement outcome (the cell's).
+        measurement_outcome: Narrow to this measurement outcome (the cell's).
         limit_low: The cell's lower limit. Give the cell's non-null limit values (any of
             ``limit_low`` / ``limit_high`` / ``limit_comparator``) to match its limit set
             exactly; one left out matches null.
         limit_high: The cell's upper limit (see ``limit_low``).
         limit_comparator: The cell's limit comparator (see ``limit_low``).
         cell: One row of ``testerkit_input_set_cells`` exactly as returned. Replaces
-            ``uut_part_number``, ``station_hostname``, ``test_phase``, ``sequence_id``,
-            ``include_retried``, ``outcome`` and the limit fields, which must then be left
-            out; its identity fields must equal this call's ``step_path``, ``measurement_name``,
-            ``characteristic``, ``uut_pin`` and ``input_set_code``.
+            ``uut_part_number``, ``station_hostname``, ``station_definition``,
+            ``test_phase``, ``sequence_id``,
+            ``include_retried``, ``measurement_outcome`` and the limit fields, which must
+            then be left out; its identity fields must equal this call's ``step_path``,
+            ``measurement_name``, ``characteristic``, ``uut_pin`` and ``input_set_code``.
         project: Project root path.
     """
     from testerkit.analysis.measurements_query import IncludeFieldTypeError, MeasurementsQuery
@@ -2908,7 +3096,7 @@ def input_set_values_tool(
         request = InputSetValuesRequest.model_validate(
             {
                 **(limit_set if any(v is not None for v in limit_set.values()) else {}),
-                "outcome": outcome,
+                "measurement_outcome": measurement_outcome,
                 "step_path": step_path,
                 "step_target": step_target,
                 "measurement_name": measurement_name,
@@ -2920,6 +3108,7 @@ def input_set_values_tool(
                 "input_set_code": input_set_code,
                 "uut_part_number": uut_part_number,
                 "station_hostname": station_hostname,
+                "station_definition": station_definition,
                 "test_phase": test_phase,
                 "sequence_id": sequence_id,
                 "include_retried": include_retried,

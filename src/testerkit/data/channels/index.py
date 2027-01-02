@@ -17,28 +17,42 @@ read filters by a ``session_id`` query parameter, never an instance field.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
-import re
+import logging
+import os
 import threading
+import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import duckdb
 import pyarrow as pa
-import pyarrow.ipc as ipc
+import pyarrow.compute as pc
 
 from testerkit.config_errors import warn
 from testerkit.data import _index_epoch
+from testerkit.data._append_file import (
+    PROCESS_KEY,
+    append_finished,
+    has_later_file,
+    header_says_may_be_written,
+    read_append,
+    read_to_its_end,
+)
 from testerkit.data._catalog_keys import (
     CHANNEL_SAMPLE_KEY,
     SAMPLE_WIRING_COL,
+    SAMPLE_WRITER_COL,
 )
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data.channels.models import (
     OWN_COLUMNS,
     SEGMENT_STEM_RE,
+    WRITER_KEY_METADATA,
     ChannelDescriptor,
     ChannelKind,
     ChannelSample,
@@ -70,6 +84,43 @@ from testerkit.data.schema_versions import (
     KNOWN_SCHEMA_VERSIONS,
     SchemaStore,
 )
+
+_logger = logging.getLogger(__name__)
+
+
+def _named(unreadable: dict[Path, str]) -> str:
+    return ", ".join(f"{path} ({why})" for path, why in unreadable.items())
+
+
+def _is_the_files(exc: Exception) -> bool:
+    """Whether *exc*, raised while a segment already read is converted or written, is about
+    its content, which leaves that segment out. A database, disk or memory error is not: it
+    ends the scan, which is then run again."""
+    if isinstance(exc, duckdb.Error):
+        return isinstance(exc, duckdb.DataError)  # a value the index cannot convert
+    return not isinstance(exc, (OSError, MemoryError))
+
+
+# A catch-up's group of segments is also cut before the rows it holds pass this many bytes,
+# which bounds its memory. It is what one full segment of 10,000-point waveforms holds at the
+# default writer_flush_threshold of 100 samples (measured: 20 MB), so a group of large
+# segments holds about what ingest one file at a time did. Bytes, not rows: a sample is from
+# a few bytes to megabytes.
+_GROUP_BYTES = 20_000_000
+
+
+@dataclass(frozen=True)
+class _Segment:
+    """What one read of a file found, converted, waiting to be written."""
+
+    path: Path
+    desc: ChannelDescriptor | None
+    newest: datetime | None  # its latest received_at
+    rows: pa.Table
+    start: int  # the byte position read from; 0 is the start of the file
+    end: int  # where the next read starts
+    finished: bool  # the file will not grow
+    more: bool  # the file holds batches past ``end`` that were left for the next read
 
 
 def _to_utc(dt: datetime | None) -> datetime | None:
@@ -213,6 +264,8 @@ class ChannelIndex:
             # The sample's stream tag (``""`` = unwired) — internal to the derived
             # cache, never returned by ``query``.
             ("wiring", pa.utf8()),
+            # The id of the writer that produced the sample (``""`` = TesterKit 0.7).
+            ("writer_key", pa.utf8()),
         ]
     )
 
@@ -229,6 +282,7 @@ class ChannelIndex:
         ("value", "VARCHAR"),
         ("sample_offset", "BIGINT"),
         ("wiring", "VARCHAR"),
+        ("writer_key", "VARCHAR"),
     )
     # Comma-joined column names, in schema order — used to make every
     # channel_index / live.channel_live insert column-explicit (never
@@ -240,18 +294,19 @@ class ChannelIndex:
     _REGISTRY_COLUMNS = (
         "channel_id, session_id, hostname, value_type, instrument_role, "
         "instrument_resource_name, instrument_channel, uut_pin, site_index, site, unit, "
-        "first_seen_at, last_updated"
+        "first_seen_at, last_updated_at"
     )
     # The registry stores an absent instrument channel / pin as ``''`` (part of the
     # primary key); reads give it back as NULL.
     _REGISTRY_SELECT = (
         "channel_id, session_id, hostname, value_type, instrument_role, "
         "instrument_resource_name, NULLIF(instrument_channel, '') AS instrument_channel, "
-        "NULLIF(uut_pin, '') AS uut_pin, site_index, site, unit, first_seen_at, last_updated"
+        "NULLIF(uut_pin, '') AS uut_pin, site_index, site, unit, first_seen_at, last_updated_at"
     )
 
     def __init__(self, channels_dir: Path) -> None:
         self._channels_dir = channels_dir
+        self._listed_at: dict[Path, int] = {}  # older folders: their time at the last listing
         # Served descriptor caches, read back from the registry on open and kept current by
         # absorb_descriptor: the newest per stream, and the listing (the newest session's
         # descriptor per stream and kind). Then each live session's own.
@@ -263,10 +318,14 @@ class ChannelIndex:
         self._index_lock = threading.Lock()
         self._pending: list[dict[str, Any]] = []
         self._pending_lock = threading.Lock()
+        # Held from taking the pending rows until they are in the index.
+        self._flush_lock = threading.Lock()
         self._pending_threshold = 100
         self._scan_stop = threading.Event()
         self._scan_thread: threading.Thread | None = None
         self.build = IndexBuild(built=False)
+        # The segments logged as ones the system cannot read, until they are read again.
+        self._unreadable: set[Path] = set()
 
     # ---- descriptor cache ----
 
@@ -293,13 +352,13 @@ class ChannelIndex:
     # ---- lifecycle ----
 
     def open(self, *, scan: bool = True) -> None:
-        """Open the on-disk index and fold in segments closed since last run.
+        """Open the on-disk index and fold in what was written since last run.
 
         The index is a persistent, content-addressed derived cache
         (``_index.<fp>.duckdb`` in the channels dir, see "Derived-index
         versioning" above): it survives a service restart and is brought
-        current by an **incremental** scan — only segments not already in the
-        ``_ingested`` ledger are read (vs. the old wipe-and-rebuild-from-all
+        current by an **incremental** scan — only what the ``_ingested`` ledger does
+        not hold yet is read (vs. the old wipe-and-rebuild-from-all
         on every start). Producer IPC files remain the durable truth. A
         schema/read-path change forks a NEW fingerprinted file instead of
         mutating this one in place; the cold-start scan below repopulates it
@@ -330,8 +389,8 @@ class ChannelIndex:
             "CREATE TABLE live.channel_live AS SELECT * FROM channel_index LIMIT 0"
         )
         self._load_listing()
-        watermark = _index_epoch.get_scan_watermark(self._index_db)
-        self.build.opened(with_index=watermark is not None)
+        # Not built until the scan of this start has ended: samples written while no service
+        # ran are only known then.
         if scan:
             self._scan_disk()
 
@@ -380,13 +439,12 @@ class ChannelIndex:
         conn.execute(f"CREATE TABLE IF NOT EXISTS channel_index ({columns_ddl})")
         for name, sql_type in ChannelIndex._CHANNEL_INDEX_COLUMNS:
             conn.execute(f"ALTER TABLE channel_index ADD COLUMN IF NOT EXISTS {name} {sql_type}")
-        # Ledger of ingested segments — keyed on path alone. A channel
-        # segment is written exactly once (one batch, then closed
-        # immutable), so a path that's already recorded never needs
-        # re-reading. (Events key on (path, mtime, size) because its IPC
-        # files grow; channel segments don't.)
+        # Ledger of ingested files, one row for each path. A channel file grows:
+        # ``byte_offset`` is where the next read of it starts, ``row_count`` the rows taken
+        # from it so far, and a ``finished`` file will not grow and is not read again.
         conn.execute(
-            "CREATE TABLE IF NOT EXISTS _ingested (path VARCHAR PRIMARY KEY, row_count BIGINT)"
+            "CREATE TABLE IF NOT EXISTS _ingested (path VARCHAR PRIMARY KEY, row_count BIGINT, "
+            "byte_offset BIGINT NOT NULL DEFAULT 0, finished BOOLEAN NOT NULL DEFAULT false)"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_channel_index_cid_recv "
@@ -394,7 +452,7 @@ class ChannelIndex:
         )
         # Derived registry: one version row per (stream, session) — a stream is a
         # channel name plus its wiring. Each session that opens a stream appends a
-        # row, so current def = latest, history = all rows. ``last_updated`` (coarse) is the
+        # row, so current def = latest, history = all rows. ``last_updated_at`` (coarse) is the
         # freshest received_at seen, for liveness staleness.
         conn.execute(
             """
@@ -414,7 +472,7 @@ class ChannelIndex:
                 unit VARCHAR,
                 attributes VARCHAR,
                 first_seen_at TIMESTAMPTZ,
-                last_updated TIMESTAMPTZ,
+                last_updated_at TIMESTAMPTZ,
                 PRIMARY KEY (
                     channel_id, instrument_role, instrument_channel, uut_pin, site_label, session_id
                 )
@@ -434,73 +492,278 @@ class ChannelIndex:
     # ---- segment scanning ----
 
     def _ingest_segment(self, arrow_file: Path) -> bool:
-        """Read one closed segment into the index (idempotent via the ledger).
+        """Read one file from its start into the index (idempotent via the ledger).
 
-        Returns True when the segment is now in the index. A torn / still-open or
-        schema-refused segment is left out of the ledger so a later pass re-reads it.
+        Returns True when what it holds is now in the index. A file with nothing to read
+        yet, or refused for its schema, is left out of the ledger so a later pass re-reads it.
         """
-        path_str = str(arrow_file)
+        segment = self._read_segment(arrow_file)
+        return segment is not None and self._write_segments([segment])
+
+    def _ingest_segments(
+        self, files: list[Path], starts: dict[Path, int] | None = None
+    ) -> dict[Path, str]:
+        """Ingest ``files`` in order, in groups, with the result of one at a time. Returns
+        the files the system did not let it read, each with the system's reason.
+
+        ``starts`` is given for files the index already holds a part of, with the byte
+        position to read each from: they are not counted among the build's files, only as
+        progress, part by part."""
+        unreadable: dict[Path, str] = {}
+        group: list[_Segment] = []
+        held = 0
+        for arrow_file in files:
+            try:
+                segment = self._read_segment(arrow_file, starts[arrow_file] if starts else 0)
+                # A long file is read in parts, each written before the next is read.
+                while segment is not None and segment.more:
+                    self._write_segments([*group, segment])
+                    group, held = [], 0
+                    self.build.look()
+                    segment = self._read_segment(arrow_file, segment.end)
+            except OSError as exc:
+                unreadable[arrow_file] = os.strerror(exc.errno) if exc.errno else str(exc)
+                self.build.look()
+                continue
+            except Exception:
+                self._write_segments(group)  # the files before it are indexed
+                raise
+            if starts is None:
+                self.build.advance(1)
+            else:
+                self.build.look()
+            if segment is None:
+                continue
+            size = segment.rows.nbytes
+            if len(group) >= _index_epoch.GROUP_FILES or held + size > _GROUP_BYTES:
+                self._write_segments(group)
+                group, held = [], 0
+            group.append(segment)
+            held += size
+        self._write_segments(group)
+        return unreadable
+
+    def _read_segment(self, arrow_file: Path, start: int = 0) -> _Segment | None:
+        """Read and convert what a file holds past byte ``start``, writing nothing. ``None``
+        for a file with nothing to write: not a channel file, gone, no complete batch yet,
+        refused, or not convertible. Raises when the system cannot read it (permissions,
+        disk, open files)."""
         m = SEGMENT_STEM_RE.match(arrow_file.stem)
         if not m:
-            return False
-        try:
-            reader = ipc.open_stream(pa.OSFile(path_str, "rb"))
-            table = reader.read_all()
-        except (pa.ArrowInvalid, OSError) as exc:
-            warn(f"Channel segment not read, cut off or damaged: {path_str}: {exc}", stacklevel=2)
-            return False
-        try:
-            return self._index_segment(arrow_file, table, m)
-        except _index_epoch.NOT_THE_FILE:
-            raise  # the disk or the index, not this segment: the scan tries again
-        except Exception as exc:  # noqa: BLE001 - one bad segment must not stop the scan
-            warn(f"Channel segment skipped, {path_str}: {exc}", stacklevel=2)
-            return False
-
-    def _index_segment(self, arrow_file: Path, table: pa.Table, m: re.Match[str]) -> bool:
+            return None
         path_str = str(arrow_file)
+        damaged = f"Channel segment not read, cut off or damaged: {path_str}"
         try:
-            adapter = dispatch(
-                SchemaStore.CHANNELS, stamp_from_arrow_metadata(table.schema.metadata)
+            over = has_later_file(arrow_file)  # before the read
+            found = read_append(arrow_file, start, _GROUP_BYTES)
+            if found is None:
+                warn(damaged, stacklevel=2)
+                return None
+            finished = append_finished(arrow_file, found, over)
+            if PROCESS_KEY not in (found.schema.metadata or {}):
+                # Written by TesterKit 0.7 in one go: read whole, or not at all.
+                if not finished:
+                    warn(damaged, stacklevel=2)
+                    return None
+            elif not finished and not found.batches:
+                return None  # nothing new in a file that still grows
+            if (
+                not found.cut
+                and not read_to_its_end(arrow_file, found)
+                and (finished or header_says_may_be_written(arrow_file, found.schema) is False)
+            ):
+                warn(damaged, stacklevel=2)  # its writer is gone: what can be read is kept
+        except FileNotFoundError:
+            warn(damaged, stacklevel=2)
+            return None
+        table = found.table()
+        try:
+            try:
+                adapter = dispatch(
+                    SchemaStore.CHANNELS, stamp_from_arrow_metadata(table.schema.metadata)
+                )
+            except SchemaVersionRefused as exc:
+                # Surface it (permanent → warn-once; deferrable → debug), then skip
+                # WITHOUT ledgering so a deferrable (newer) segment is re-read next
+                # scan and a newer daemon ingests it (#43).
+                report_schema_refusal(exc, path_str)
+                return None
+            table = adapter(table)
+            name = m["name"]
+            desc = self._descriptor_of(table.schema)
+            # The descriptor names the wiring; the file's tag is the fallback. An
+            # existing role-only file ``{name}_{session8}.arrow`` thereby gets the same
+            # tag as new files of that wiring.
+            wiring = desc.stream_key.tag if desc is not None else (m["wiring"] or "")
+            named = (table.schema.metadata or {}).get(WRITER_KEY_METADATA)
+            writer_key = named.decode() if named else ""
+            newest = None
+            if desc is not None and "received_at" in table.column_names:
+                received = table.column("received_at").to_pylist()
+                newest = max((t for t in received if t is not None), default=None)
+            rows = pa.Table.from_pylist(
+                self._segment_rows_to_index(name, table, wiring, writer_key),
+                schema=self._INDEX_ARROW_SCHEMA,
             )
-        except SchemaVersionRefused as exc:
-            # Surface it (permanent → warn-once; deferrable → debug), then skip
-            # WITHOUT ledgering so a deferrable (newer) segment is re-read next
-            # scan and a newer daemon ingests it (#43).
-            report_schema_refusal(exc, path_str)
-            return False
-        table = adapter(table)
-        name = m["name"]
-        desc = self.absorb_descriptor(name, table.schema)
-        # The descriptor names the wiring; the file's tag is the fallback. An
-        # existing role-only file ``{name}_{session8}.arrow`` thereby gets the same
-        # tag as new files of that wiring.
-        wiring = desc.stream_key.tag if desc is not None else (m["wiring"] or "")
-        if desc is not None and "received_at" in table.column_names:
-            recv = [t for t in table.column("received_at").to_pylist() if t is not None]
-            if recv:
-                self.bump_last_updated(desc.stream_key, desc.session_id, max(recv))
-        rows = self._segment_rows_to_index(name, table, wiring)
-        self._insert_index_rows(rows, "channel_index", ledger_path=path_str)
+        except Exception as exc:  # noqa: BLE001 - one bad segment must not stop the scan
+            if not _is_the_files(exc):
+                raise
+            warn(f"Channel segment skipped, {path_str}: {exc}", stacklevel=2)
+            return None
+        return _Segment(arrow_file, desc, newest, rows, start, found.offset, finished, found.cut)
+
+    def _write_segments(self, group: list[_Segment]) -> bool:
+        """Write ``group``; True when all of it is in the index. A group that fails on a
+        segment's content is written one by one, which leaves that segment out alone."""
+        try:
+            self._write_group(group)
+        except Exception as exc:  # noqa: BLE001 - one bad segment must not stop the scan
+            if not _is_the_files(exc):
+                raise
+            if len(group) == 1:
+                warn(f"Channel segment skipped, {group[0].path}: {exc}", stacklevel=2)
+                return False
+            return all([self._write_segments([segment]) for segment in group])
         return True
 
+    def _write_group(self, group: list[_Segment]) -> None:
+        """One registry write per distinct descriptor, then the rows and their ledger
+        marks in one transaction, so that no failure or crash leaves rows unmarked (the
+        next scan would add them again)."""
+        if self._index_db is None or not group:
+            return
+        # In file order. A stream has one descriptor in a session until its integers
+        # become floats, which is a second one.
+        descriptors = {s.desc.model_dump_json(): s.desc for s in group if s.desc is not None}
+        newest: dict[tuple[StreamKey, str], datetime] = {}
+        for segment in group:
+            if segment.desc is None or segment.newest is None:
+                continue
+            key = (segment.desc.stream_key, segment.desc.session_id)
+            if key not in newest or segment.newest > newest[key]:
+                newest[key] = segment.newest
+        for desc in descriptors.values():
+            self._absorb(desc)
+        for (stream, session_id), ts in newest.items():
+            self.bump_last_updated(stream, session_id, ts)
+        with self._index_lock:
+            # The writer's notify and the catch-up scan can read one file at once: a read is
+            # taken only when it starts where the ledger says the next one does.
+            stored = _index_epoch.ledger_rows(
+                self._index_db,
+                "_ingested",
+                [str(s.path) for s in group],
+                "byte_offset, finished",
+            )
+            new = [s for s in group if stored.get(str(s.path), (0, False)) == (s.start, False)]
+            if not new:
+                return
+            ledger = pa.table(
+                {
+                    "path": pa.array([str(s.path) for s in new], pa.string()),
+                    "row_count": pa.array([s.rows.num_rows for s in new], pa.int64()),
+                    "byte_offset": pa.array([s.end for s in new], pa.int64()),
+                    "finished": pa.array([s.finished for s in new], pa.bool_()),
+                }
+            )
+            self._index_db.register("_incoming", pa.concat_tables([s.rows for s in new]))
+            self._index_db.register("_incoming_ledger", ledger)
+            try:
+                self._index_db.execute("BEGIN")
+                try:
+                    self._index_db.execute(
+                        f"INSERT INTO channel_index ({self._INDEX_COLUMN_NAMES}) "
+                        f"SELECT {self._INDEX_COLUMN_NAMES} FROM _incoming"
+                    )
+                    self._index_db.execute(
+                        "INSERT INTO _ingested (path, row_count, byte_offset, finished) "
+                        "SELECT path, row_count, byte_offset, finished FROM _incoming_ledger "
+                        "ON CONFLICT (path) DO UPDATE SET "
+                        "row_count = _ingested.row_count + excluded.row_count, "
+                        "byte_offset = excluded.byte_offset, finished = excluded.finished"
+                    )
+                    self._index_db.execute("COMMIT")
+                except BaseException:
+                    # A failed COMMIT has rolled back already.
+                    with contextlib.suppress(duckdb.Error):
+                        self._index_db.execute("ROLLBACK")
+                    raise
+            finally:
+                self._index_db.unregister("_incoming")
+                self._index_db.unregister("_incoming_ledger")
+
     def ingest_segment(self, path: str | Path) -> None:
-        """The writer's notify: a segment just closed. Fold it into the index at once
-        and drop the live-overlay copies of its samples (the combined view never has
-        a gap: a live row is deleted only once the index holds the same sample)."""
+        """The writer's notify: a file grew or ended. Fold what is new into the index at
+        once and drop the live-overlay copies of its samples (the combined view never has
+        a gap: a live row is deleted only once the index holds the same sample).
+
+        A file the system cannot read is logged and left to the catch-up scan: raised
+        to the writer, it would close the writer's streams."""
         if self._index_db is None:
             return
         arrow_file = Path(path)
         with self._index_lock:
-            seen = _index_epoch.known_paths(self._index_db, "_ingested", [str(arrow_file)])
-        if not seen and not self._ingest_segment(arrow_file):
-            return
+            stored = _index_epoch.ledger_rows(
+                self._index_db, "_ingested", [str(arrow_file)], "byte_offset, finished"
+            )
+        start, finished = stored.get(str(arrow_file), (0, False))
+        more = not finished
+        while more:
+            try:
+                segment = self._read_segment(arrow_file, start)
+            except OSError as exc:
+                why = os.strerror(exc.errno) if exc.errno else str(exc)
+                self._report_unreadable(arrow_file, why)
+                return
+            if segment is None or not self._write_segments([segment]):
+                return
+            start, more = segment.end, segment.more
         self.trim_live()
+
+    def _open_files_to_read(self, read_now: set[Path]) -> tuple[dict[Path, int], dict[Path, str]]:
+        """The files the ledger does not hold as finished that have something to read, each
+        with its byte position, and those the system did not let it look at. Found through
+        the ledger, whatever their folder: a writer that is idle, or one that ended without
+        ending its file. A file is read when it has grown, or when its writer has a later one."""
+        assert self._index_db is not None
+        with self._index_lock:
+            rows = self._index_db.execute(
+                "SELECT path, byte_offset FROM _ingested WHERE NOT finished"
+            ).fetchall()
+        starts: dict[Path, int] = {}
+        unreadable: dict[Path, str] = {}
+        gone: list[str] = []
+        for name, offset in rows:
+            path = Path(name)
+            if path in read_now:
+                continue
+            try:
+                if path.stat().st_size > offset or has_later_file(path):
+                    starts[path] = offset
+            except FileNotFoundError:
+                gone.append(name)  # deleted: not looked at again
+            except OSError as exc:
+                unreadable[path] = os.strerror(exc.errno) if exc.errno else str(exc)
+        if gone:
+            with self._index_lock:
+                self._index_db.executemany(
+                    "UPDATE _ingested SET finished = true WHERE path = ?", [[n] for n in gone]
+                )
+        return starts, unreadable
+
+    def _report_unreadable(self, path: Path, why: str) -> None:
+        """Log *path* as not read by the system, once until it is read again."""
+        if path not in self._unreadable:
+            self._unreadable.add(path)
+            _logger.warning(
+                "Channel segment not read, tried again at every catch-up: %s: %s", path, why
+            )
 
     def trim_live(self) -> None:
         """Delete live-overlay rows the durable index already holds.
 
-        Keyed on the sample identity (channel, wiring, session, sample_offset) — the same
+        Keyed on the sample identity (channel, wiring, session, writer_key,
+        sample_offset) — the same
         key the query dedups on — and bounded to the index rows no older than the
         oldest live row, so the cost follows the overlay, not the history.
         """
@@ -523,33 +786,85 @@ class ChannelIndex:
             )
 
     def _scan_disk(self) -> None:
-        """Catch-up scan for segments whose notify was lost (daemon down).
+        """Catch-up scan for what a lost notify left unread (daemon down).
 
-        Reads the date folders from the scan watermark (one day back) forward — or
-        every folder once for an index with no watermark — and ingests the segments
-        the ledger does not hold. The ledger is probed per path, never loaded whole.
+        Reads the date folders from the scan watermark (one day back) forward, and those
+        written since (a session that goes on for days writes into the folder of its first
+        day) — or every folder once for an index with no watermark — and ingests the segments
+        the ledger does not hold. The ledger is probed per path, never loaded whole. The
+        files it holds as unfinished are read on from their byte position.
+
+        A segment the system cannot read is passed, and the watermark does not pass its
+        folder, so every later scan tries it again. The service's log names it when it
+        first cannot be read and when it is read again; ``build.status.unreadable`` holds
+        it meanwhile, which is shown only while the index is still being built (the
+        building card and :class:`~testerkit.data.index_wait.IndexNotReadyError`).
         """
         if self._index_db is None:
             return
         with self._index_lock:
             watermark = _index_epoch.get_scan_watermark(self._index_db)
         folders, _full = _index_epoch.folders_to_scan(self._channels_dir, watermark)
-        self.build.listed(
-            total=sum(1 for f in folders for _ in self.build.finding(f.glob("*.arrow")))
-        )
-        for folder in folders:
+        # An older folder written since is listed when its time has changed since the last
+        # scan that read all of it.
+        changed: dict[Path, int] = {}
+        older: set[Path] = set()
+        if watermark is not None:
+            written = _index_epoch.written_date_folders([self._channels_dir], watermark)
+            older = set(written) - set(folders)
+            for folder in older:
+                try:
+                    mtime = folder.stat().st_mtime_ns
+                except OSError:
+                    continue
+                if self._listed_at.get(folder) != mtime:
+                    changed[folder] = mtime
+        reading = sorted({*folders, *changed})
+        listed = sum(1 for f in reading for _ in self.build.finding(f.glob("*.arrow")))
+        # Files the index holds a part of and has to read on are not read yet.
+        pending = set() if self.build.status.built else set(self._open_files_to_read(set())[0])
+        self.build.listed(total=listed + sum(p.parent not in reading for p in pending))
+        unreadable: dict[Path, str] = {}
+        looked: list[Path] = []
+        for folder in reading:
             files = sorted(self.build.looking(folder.glob("*.arrow")))
             with self._index_lock:
                 seen = _index_epoch.known_paths(
                     self._index_db, "_ingested", [str(f) for f in files]
                 )
-            for arrow_file in files:
-                if str(arrow_file) not in seen:
-                    self._ingest_segment(arrow_file)
-                self.build.advance(1)
+            new = [f for f in files if str(f) not in seen]
+            held = len(files) - len(new) - len(pending.intersection(files))
+            if held:  # the segments the index already holds
+                self.build.advance(held)
+            looked += new
+            unreadable |= self._ingest_segments(new)
+            if unreadable:  # told to whoever waits for the rest of the build
+                self.build.cannot_read(_named(unreadable))
+            # A time from this moment can stay the same through one more write.
+            if folder in changed and time.time() - changed[folder] / 1e9 > 2.0:
+                with self._index_lock:
+                    held = _index_epoch.known_paths(
+                        self._index_db, "_ingested", [str(f) for f in files]
+                    )
+                if len(held) == len(files):  # else the next scan tries the rest again
+                    self._listed_at[folder] = changed[folder]
+        starts, not_looked = self._open_files_to_read(set(looked))
+        unreadable |= not_looked | self._ingest_segments(list(starts), starts)
+        looked += starts
+        self.build.advance(len(pending - unreadable.keys()))
         self.trim_live()
+        self.build.cannot_read(_named(unreadable))
+        for path, why in unreadable.items():
+            self._report_unreadable(path, why)
+        for path in looked:
+            if path in self._unreadable and path not in unreadable:
+                self._unreadable.discard(path)
+                _logger.warning("Channel segment read again: %s", path)
+        if unreadable:
+            oldest = min(path.parent.name for path in unreadable)
+            folders = [folder for folder in folders if folder.name <= oldest]
         with self._index_lock:
-            _index_epoch.bump_after_scan(self._index_db, folders)
+            _index_epoch.bump_after_scan(self._index_db, sorted({*folders, *older}))
         self.build.done()
 
     def start_background_scan(self, interval: float = 5.0) -> None:
@@ -580,7 +895,7 @@ class ChannelIndex:
     def _load_listing(self) -> None:
         """Fill the listing from the registry: the scan reads only segments it has not
         seen, so the streams of an index already built come from here."""
-        cols = [c.strip() for c in self._REGISTRY_COLUMNS.split(",") if "last_updated" not in c]
+        cols = [c.strip() for c in self._REGISTRY_COLUMNS.split(",") if "last_updated_at" not in c]
         rows = self._cursor().execute(
             f"SELECT {', '.join(cols)}, attributes FROM channel_registry "
             "QUALIFY row_number() OVER (PARTITION BY channel_id, instrument_role, "
@@ -612,24 +927,37 @@ class ChannelIndex:
         ``None`` if absent) so callers can reuse it without re-parsing. ``live`` keeps
         it as its session's own too, for the batches that follow on the same stream.
         """
+        desc = self._descriptor_of(schema)
+        if desc is None:
+            return None
+        self._absorb(desc)
+        if live:
+            self._sessions[(desc.stream_key, desc.session_id)] = desc
+        return desc
+
+    @staticmethod
+    def _descriptor_of(schema: pa.Schema) -> ChannelDescriptor | None:
         meta = (schema.metadata or {}).get(b"testerkit.channel_descriptor")
         if not meta:
             return None
         desc = ChannelDescriptor.model_validate_json(meta)
+        # A time saved without an offset is UTC, and compares with the others.
+        if desc.first_seen_at.tzinfo is None:
+            desc.first_seen_at = desc.first_seen_at.replace(tzinfo=UTC)
+        return desc
+
+    def _absorb(self, desc: ChannelDescriptor) -> None:
         # Registry row is per (stream, session): establish it even when the listing
         # already holds another session's descriptor of this stream and kind.
         self._register_descriptor_row(desc)
-        if live:
-            self._sessions[(desc.stream_key, desc.session_id)] = desc
         self._list_descriptor(desc)
-        return desc
 
     def _register_descriptor_row(self, desc: ChannelDescriptor) -> None:
         """Establish a (channel, session) registry version row (idempotent).
 
         A session whose integers became floats keeps one row, of floats, in whatever
         order its segments arrive.
-        Carries the per-session hostname/descriptor; ``last_updated`` starts NULL
+        Carries the per-session hostname/descriptor; ``last_updated_at`` starts NULL
         and is advanced by :meth:`bump_last_updated`. No-op off the indexed daemon.
         """
         if self._index_db is None:
@@ -640,7 +968,7 @@ class ChannelIndex:
                 INSERT INTO channel_registry
                     (channel_id, session_id, hostname, value_type, instrument_role,
                      instrument_resource_name, instrument_channel, uut_pin, site_index, site,
-                     site_label, unit, attributes, first_seen_at, last_updated)
+                     site_label, unit, attributes, first_seen_at, last_updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
                 ON CONFLICT (
                     channel_id, instrument_role, instrument_channel, uut_pin, site_label, session_id
@@ -668,15 +996,16 @@ class ChannelIndex:
             )
 
     def bump_last_updated(self, key: StreamKey, session_id: str, ts: datetime | None) -> None:
-        """Advance a registry row's ``last_updated`` to ``ts`` if newer (NULL-safe)."""
+        """Advance a registry row's ``last_updated_at`` to ``ts`` if newer (NULL-safe)."""
         if self._index_db is None or ts is None or not session_id:
             return
         with self._index_lock:
             self._index_db.execute(
                 """
                 UPDATE channel_registry
-                SET last_updated = CASE
-                    WHEN last_updated IS NULL OR ? > last_updated THEN ? ELSE last_updated END
+                SET last_updated_at = CASE
+                    WHEN last_updated_at IS NULL OR ? > last_updated_at THEN ?
+                    ELSE last_updated_at END
                 WHERE channel_id = ? AND instrument_role = ? AND instrument_channel = ?
                     AND uut_pin = ? AND site_label = ? AND session_id = ?
                 """,
@@ -691,6 +1020,27 @@ class ChannelIndex:
                     session_id,
                 ],
             )
+
+    def stream_writers(self, channel_id: str, session_id: str | None = None) -> pa.Table:
+        """Every ``(session_id, wiring, writer_key)`` that stored a sample of the name.
+
+        Read from all stored and live rows, never a reduced window, so a writer with few
+        samples is in it too. ``session_id`` keeps one session's.
+        """
+        columns = f"session_id, {SAMPLE_WIRING_COL}, {SAMPLE_WRITER_COL}"
+        if self._index_db is None:
+            return pa.table({c: [] for c in columns.split(", ")})
+        self._flush_pending()
+        where, params = "WHERE channel_id = ?", [channel_id]
+        if session_id:
+            where += " AND left(session_id, 8) = left(?, 8)"
+            params.append(session_id)
+        result = self._cursor().sql(
+            f"SELECT {columns} FROM channel_index {where} "
+            f"UNION SELECT {columns} FROM live.channel_live {where}",
+            params=params * 2,
+        )
+        return result.to_arrow_reader().read_all()
 
     def query_registry(self) -> pa.Table:
         """All ``(hostname, channel, session)`` registry version rows.
@@ -717,7 +1067,7 @@ class ChannelIndex:
 
     @classmethod
     def _segment_rows_to_index(
-        cls, channel_id: str, table: pa.Table, wiring: str
+        cls, channel_id: str, table: pa.Table, wiring: str, writer_key: str
     ) -> list[dict[str, Any]]:
         """Convert a typed segment table to index rows (``value`` JSON-encoded).
 
@@ -754,63 +1104,37 @@ class ChannelIndex:
                     # runtime fold would double-count it with a null sample_offset).
                     "sample_offset": r.get("sample_offset", -1),
                     "wiring": wiring,
+                    "writer_key": writer_key,
                 }
             )
         return out
 
-    def _insert_index_rows(
-        self,
-        rows: list[dict[str, Any]],
-        table: str,
-        *,
-        ledger_path: str | None = None,
-    ) -> None:
+    def _insert_index_rows(self, rows: list[dict[str, Any]], table: str) -> None:
         """Insert index rows under the write lock (single writer).
 
-        ``table`` is ``channel_index`` (durable, segment-scanned) or
-        ``live.channel_live`` (ephemeral overlay). ``ledger_path``, when
-        given, records the source segment in ``_ingested`` in the SAME
-        transaction as the insert, so a crash can't half-record a segment.
+        ``table`` is ``channel_index`` (durable) or ``live.channel_live`` (ephemeral
+        overlay). Segments go in through :meth:`_write_group`, with their ledger marks.
         Column-explicit (not ``SELECT *``), like ``files/catalog.py``'s
         ``_UPSERT_SQL``, so a table carrying an orphaned column from an older
         code version still aligns by name instead of a positional
         column-count ``BinderException``.
         """
-        if self._index_db is None:
-            return
-        if not rows:
-            # An empty segment still needs its ledger mark so it isn't
-            # re-read on every restart.
-            if ledger_path is not None:
-                with self._index_lock:
-                    self._index_db.execute(
-                        "INSERT OR IGNORE INTO _ingested (path, row_count) VALUES (?, 0)",
-                        [ledger_path],
-                    )
+        if self._index_db is None or not rows:
             return
         tbl = pa.Table.from_pylist(rows, schema=self._INDEX_ARROW_SCHEMA)
         with self._index_lock:
-            # The writer's notify and the catch-up scan can read one segment at once.
-            if ledger_path is not None and _index_epoch.known_paths(
-                self._index_db, "_ingested", [ledger_path]
-            ):
-                return
             self._index_db.register("_incoming", tbl)
             self._index_db.execute(
                 f"INSERT INTO {table} ({self._INDEX_COLUMN_NAMES}) "
                 f"SELECT {self._INDEX_COLUMN_NAMES} FROM _incoming"
             )
             self._index_db.unregister("_incoming")
-            if ledger_path is not None:
-                self._index_db.execute(
-                    "INSERT OR IGNORE INTO _ingested (path, row_count) VALUES (?, ?)",
-                    [ledger_path, len(rows)],
-                )
 
     def insert_live_columnar(self, src_batch: pa.RecordBatch, wiring: str) -> None:
         """Columnar index insert for the scalar fast path: project the wire batch's
         columns straight into the index schema and INSERT…SELECT — no per-row
-        dict build. The wire ``value`` (JSON utf8) is already the index encoding."""
+        dict build. The wire ``value`` (JSON utf8) is already the index encoding; the
+        writer is the batch's ``writer_key`` column."""
         if self._index_db is None or src_batch.num_rows == 0:
             return
         idx = pa.record_batch(
@@ -818,6 +1142,8 @@ class ChannelIndex:
                 name: (
                     pa.repeat(wiring, src_batch.num_rows).cast(pa.utf8())
                     if name == SAMPLE_WIRING_COL
+                    else pc.fill_null(src_batch.column(name), "")
+                    if name == SAMPLE_WRITER_COL
                     else src_batch.column(name)
                 )
                 for name in self._INDEX_ARROW_SCHEMA.names
@@ -845,6 +1171,7 @@ class ChannelIndex:
             "value": encode_value(sample.value),
             "sample_offset": sample.sample_offset,
             SAMPLE_WIRING_COL: wiring,
+            SAMPLE_WRITER_COL: sample.writer_key,
         }
 
     def extend_pending(self, rows: list[dict[str, Any]]) -> None:
@@ -858,16 +1185,20 @@ class ChannelIndex:
             self._flush_pending()
 
     def _flush_pending(self) -> None:
-        """Move pending live rows into the index."""
-        with self._pending_lock:
-            if not self._pending:
-                return
-            pending = self._pending
-            self._pending = []
-        # Live rows land in the ephemeral overlay, NOT the durable index:
-        # their durable copy is the producer segment, folded into
-        # channel_index by the incremental scan on the next restart.
-        self._insert_index_rows(pending, "live.channel_live")
+        """Move pending live rows into the index.
+
+        On return, rows that another thread is moving are in it too: a query that did not
+        wait for them would miss them."""
+        with self._flush_lock:
+            with self._pending_lock:
+                if not self._pending:
+                    return
+                pending = self._pending
+                self._pending = []
+            # Live rows land in the ephemeral overlay, NOT the durable index:
+            # their durable copy is the producer segment, folded into
+            # channel_index by the incremental scan on the next restart.
+            self._insert_index_rows(pending, "live.channel_live")
 
     # ---- query ----
 
@@ -881,15 +1212,19 @@ class ChannelIndex:
         last_n: int | None,
         max_points: int | None,
         sample_offset: int | None = None,
+        sample_count: int | None = None,
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
         kind: str | None = None,
+        writer_key: str | None = None,
     ) -> pa.Table:
         """At-rest query served from the warm index (∪ pending buffer).
 
-        ``wiring`` narrows a name to some of its streams (see :class:`WiringFilter`).
-        ``keep_wiring`` keeps the per-row ``wiring`` tag column the dedup keys by; it
-        is dropped otherwise. ``kind`` keeps the samples of the sessions whose registry
+        ``wiring`` narrows a name to some of its streams (see :class:`WiringFilter`),
+        ``writer_key`` to one writer (its first 8 characters;
+        ``""`` is the data TesterKit 0.7 wrote). ``keep_wiring`` keeps the
+        per-row ``wiring`` and ``writer_key`` columns the dedup keys by; they are dropped
+        otherwise. ``kind`` keeps the samples of the sessions whose registry
         row has that kind.
         """
         chosen = parse_channel_kind(kind)
@@ -926,7 +1261,8 @@ class ChannelIndex:
                 empty = cur.sql(
                     "SELECT received_at, sampled_at, value, driver_method, "
                     "session_id, sample_interval_seconds, sample_offset"
-                    f"{', ' + SAMPLE_WIRING_COL if keep_wiring else ''} FROM channel_index LIMIT 0"
+                    f"{', ' + SAMPLE_WRITER_COL + ', ' + SAMPLE_WIRING_COL if keep_wiring else ''}"
+                    " FROM channel_index LIMIT 0"
                 )
                 return decode_value_column(empty.to_arrow_reader().read_all())
         # Union the durable index with the live overlay (same columns). A sample
@@ -934,7 +1270,8 @@ class ChannelIndex:
         # runtime fold can put it in both (deduped at the call site below).
         sql = [
             "SELECT received_at, sampled_at, value, driver_method, "
-            f"session_id, sample_interval_seconds, sample_offset, {SAMPLE_WIRING_COL} FROM ("
+            "session_id, sample_interval_seconds, sample_offset, "
+            f"{SAMPLE_WRITER_COL}, {SAMPLE_WIRING_COL} FROM ("
             "SELECT * FROM channel_index UNION ALL SELECT * FROM live.channel_live"
             ") WHERE channel_id = ?"
         ]
@@ -945,6 +1282,10 @@ class ChannelIndex:
         if session_id:
             sql.append("AND left(session_id, 8) = left(?, 8)")
             params.append(session_id)
+        writer_sql = f"AND left({SAMPLE_WRITER_COL}, 8) = left(?, 8)"
+        if writer_key is not None:
+            sql.append(writer_sql)
+            params.append(writer_key)
         start_utc = _to_utc(start)
         end_utc = _to_utc(end)
         if start_utc is not None:
@@ -954,8 +1295,9 @@ class ChannelIndex:
             sql.append("AND received_at <= ?")
             params.append(end_utc)
         if sample_offset is not None:
-            sql.append("AND sample_offset = ?")
-            params.append(sample_offset)
+            sql.append("AND sample_offset >= ? AND sample_offset < ?")
+            count = 1 if sample_count is None else sample_count
+            params.extend((sample_offset, sample_offset + count))
         take = 0
         if last_n is None:
             sql.append("ORDER BY received_at, sample_offset")
@@ -969,6 +1311,9 @@ class ChannelIndex:
             if stream_sql:
                 overlay_sql += f" {stream_sql}"
                 overlay_params.extend(stream_params)
+            if writer_key is not None:
+                overlay_sql += f" {writer_sql}"
+                overlay_params.append(writer_key)
             overlay = cur.execute(overlay_sql, overlay_params).fetchall()
             take = last_n + (int(overlay[0][0]) if overlay else 0)
             sql.append("ORDER BY received_at DESC, sample_offset DESC LIMIT ?")
@@ -991,7 +1336,7 @@ class ChannelIndex:
                 break
             take *= 2
         if not keep_wiring:
-            table = table.drop_columns([SAMPLE_WIRING_COL])
+            table = table.drop_columns([SAMPLE_WRITER_COL, SAMPLE_WIRING_COL])
 
         if last_n is not None and table.num_rows > last_n:
             table = table.slice(table.num_rows - last_n)

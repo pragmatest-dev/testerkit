@@ -58,7 +58,7 @@ def test_rail_within_spec(dmm, verify) -> None:
 ```
 
 `dmm` comes from the mock fixtures in the `tests/conftest.py` that
-`testerkit init <name> --tier bringup` writes (`MagicMock` stand-ins for `dmm`
+`testerkit init <name> --tier bringup` writes (`MagicMock` mocks of `dmm`
 and `psu`, with `mock_instruments: true` in `testerkit.yaml`). `pytest` passes
 on that scaffold with no hardware.
 
@@ -97,7 +97,9 @@ another part is refused (a part built on a listed one with `base:` passes), and 
 Depth: `testerkit docs show sequences/write-a-sequence`.
 
 **Flow in a sequence** (all YAML, no test code): a step is `test:`, `action:` (code that
-does something and is not meant to judge; same keys as `test:` except `limits:`),
+does something and is not meant to judge; same keys as `test:` except `limits:`; a check such
+as "all outputs are off" is a `test:` step of its own, because an `assert` or `verify` in an
+action gives a warning on every run),
 `prompt:` (asks the operator) or `sequence: <id>` (runs another sequence file as a group).
 `setup:` runs before `main:` and `cleanup:` after it (`steps:` means the same as `main:`; write
 `steps:` when it is the only list), and a step name is unique across the
@@ -106,6 +108,7 @@ stop too; a failed or errored setup step skips the rest of setup and `main:`; `o
 `requires:` on a cleanup step are load errors; Ctrl-C and SIGTERM never skip
 cleanup, however often they come. For one test or class, a `yield` fixture is the tool, not these lists.
 A supply that a setup step or class fixture leaves on must be wired directly: a `route:` opens after each step or test.
+TesterKit closes no route by itself: use a routed pin inside `with routes.for_pin("TP_VOUT"):`.
 `requires: [step, ...]` skips a step whose prerequisite did not pass (only PASSED or
 DONE counts as passed); `on_fail: stop` (step or top of file) ends the run after that
 step fails (a check that does not hold: a missed limit, a failed `assert`, `pytest.fail()`, or `pytest.raises` with nothing raised; a protection check that must stop needs it), `on_error: stop` (the default) ends it when
@@ -124,7 +127,8 @@ interrupted once: its `finally:` blocks run to their end with no second limit, s
 have a limit belongs in a `cleanup:` step with its own `timeout_seconds`. A prompt step
 refuses it on the step (it has one inside `prompt:`), and `marks: [{timeout: N}]` is refused.
 `pytest --sequence <id> --use-auto-answers` runs prompt steps without an operator, using
-each prompt's `auto_answer:`, in `development` only. Pages: `sequences/control-the-flow`,
+each prompt's `auto_answer:`, only in a phase with `require_operator_answers: false`, as
+`development` is by default. Pages: `sequences/control-the-flow`,
 `sequences/called-sequences`, `tests/automatic-answers`.
 
 A **call step** (`sequence: <id>`) carries only `name`, `description`, `on_fail`,

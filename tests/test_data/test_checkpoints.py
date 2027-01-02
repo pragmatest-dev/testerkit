@@ -29,6 +29,7 @@ from testerkit.models.data_options import RUN_ORPHAN_TIMEOUT_SECONDS, SessionOpt
 class CollectingLog(EventLog):
     def __init__(self) -> None:
         self.emitted: list[Any] = []
+        self._writer_key = str(uuid4())
 
     def emit(self, event: Any) -> None:
         self.emitted.append(event)

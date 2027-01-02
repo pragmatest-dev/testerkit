@@ -24,7 +24,7 @@ Usage::
     )
 
     # Session / instrument events via EventStore:
-    ui_subscribe(store, handle_event, event_type="instrument.set")
+    ui_subscribe(store, handle_event, event_type="instrument.connected")
 
     # Channel data — bind once, subscribe per-component:
     bind_channel_store(station.channel_store)
@@ -43,6 +43,7 @@ from testerkit.data.channels.client import ChannelClient
 from testerkit.data.channels.models import ChannelSample
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.event_store import EventStore
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 
 def _on_ui_loop(fn: Callable[..., None], *args: object) -> None:
@@ -60,12 +61,13 @@ def _on_ui_loop(fn: Callable[..., None], *args: object) -> None:
         fn(*args)
 
 
+@renamed_keywords({"role": "instrument_role"})
 def ui_subscribe(
     store: EventStore,
     callback: Callable[[dict], None],
     *,
     event_type: str | None = None,
-    role: str | None = None,
+    instrument_role: str | None = None,
     session_id: UUID | None = None,
     run_id: UUID | None = None,
     since: datetime | None = None,
@@ -83,7 +85,7 @@ def ui_subscribe(
     return store.on_event(
         lambda evt: _on_ui_loop(callback, evt),
         event_type=event_type,
-        role=role,
+        instrument_role=instrument_role,
         session_id=session_id,
         run_id=run_id,
         since=since,

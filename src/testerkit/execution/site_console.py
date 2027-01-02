@@ -11,6 +11,7 @@ import re
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from functools import partial
 from uuid import UUID
 
 from rich.console import Console, ConsoleOptions, Group, RenderResult
@@ -346,7 +347,7 @@ class SiteConsole:
             self._desk = PromptDesk(
                 self._titles,
                 lambda: reduced.open(session_id=session),
-                ask_open_prompt,
+                partial(ask_open_prompt, data_dir=self._store._data_dir),
                 lambda prompt, answer: offer_answer(self._store, prompt, answer),
                 pause=self.board.pause if self.board else lambda: None,
                 resume=self.board.resume if self.board else lambda: None,

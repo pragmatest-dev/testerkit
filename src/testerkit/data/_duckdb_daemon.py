@@ -380,14 +380,18 @@ def _maintain_open_runs(
     latest = dict(cur.execute(_LATEST_MARKS.format(where=f" AND run_id IN ({ph})"), ids).fetchall())
     new, seen = set(started), set(marked)
     opened = [
-        [r]
+        r
         for r in ids
         if (r in new and latest.get(r, UNSAVED) in KEEPS_RUN_OPEN)
         or (r in seen and latest.get(r) == UNSAVED)
     ]
-    _many(cur, "INSERT INTO unmaterialized_runs VALUES (?) ON CONFLICT DO NOTHING", opened)
-    closed = [[r] for r in ids if r in latest and latest[r] not in KEEPS_RUN_OPEN]
-    _many(cur, "DELETE FROM unmaterialized_runs WHERE run_id = ?", closed)
+    _with_rows(
+        cur,
+        "INSERT INTO unmaterialized_runs SELECT k FROM {rows} WHERE true ON CONFLICT DO NOTHING",
+        {"k": _texts(opened)},
+    )
+    closed = [r for r in ids if r in latest and latest[r] not in KEEPS_RUN_OPEN]
+    _with_keys(cur, "DELETE FROM unmaterialized_runs WHERE run_id IN ({keys})", closed)
 
 
 _REOPENED_KEY = "unsaved_runs_reopened"
@@ -418,6 +422,32 @@ def _many(cur: duckdb.DuckDBPyConnection, sql: str, rows: list[list[Any]]) -> No
         cur.executemany(sql, rows)
 
 
+def _with_rows(
+    cur: duckdb.DuckDBPyConnection, sql: str, columns: dict[str, pa.Array | pa.ChunkedArray]
+) -> None:
+    """Run ``sql`` once over all of ``columns``, the table ``{rows}`` in it; nothing for no
+    rows. The derived state takes one statement for a batch: row by row (``executemany``)
+    was about half of a rebuild of the events index."""
+    rows = pa.table(columns)
+    if rows.num_rows == 0:
+        return
+    view = f"_derived_{threading.get_ident()}"
+    cur.register(view, rows)
+    try:
+        cur.execute(sql.format(rows=view))
+    finally:
+        cur.unregister(view)
+
+
+def _with_keys(cur: duckdb.DuckDBPyConnection, sql: str, keys: list[str]) -> None:
+    """:func:`_with_rows` for a statement over a list of keys, ``IN ({keys})`` in ``sql``."""
+    _with_rows(cur, sql.replace("{keys}", "SELECT k FROM {rows}"), {"k": _texts(keys)})
+
+
+def _texts(values: list[Any]) -> pa.Array:
+    return pa.array(values, pa.string())
+
+
 def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
     """Fold one inserted batch into ``open_sessions`` / ``sealed_sessions`` /
     ``unmaterialized_runs`` / ``open_prompts``. Cost follows the batch, never the history."""
@@ -431,15 +461,21 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
 
     ends = _ends_in(table)
     ended = list(ends)
-    _many(
+    _with_rows(
         cur,
-        "INSERT INTO sealed_sessions VALUES (?, ?, ?, ?) ON CONFLICT (session_id) DO UPDATE "
+        "INSERT INTO sealed_sessions SELECT sid, ended, writer, pos FROM {rows} WHERE true "
+        "ON CONFLICT (session_id) DO UPDATE "
         "SET ended_us=excluded.ended_us, writer_key=excluded.writer_key, "
         "event_offset=excluded.event_offset WHERE excluded.ended_us IS NOT NULL AND "
         "(sealed_sessions.ended_us IS NULL OR "
         "(excluded.ended_us, excluded.writer_key, excluded.event_offset) < "
         "(sealed_sessions.ended_us, sealed_sessions.writer_key, sealed_sessions.event_offset))",
-        [[sid, *(end or (None, None, None))] for sid, end in ends.items()],
+        {
+            "sid": _texts(ended),
+            "ended": pa.array([end.at if end else None for end in ends.values()], pa.int64()),
+            "writer": _texts([end.writer_key if end else None for end in ends.values()]),
+            "pos": pa.array([end.offset if end else None for end in ends.values()], pa.int64()),
+        },
     )
     started = table.filter(pc.equal(ets, "session.started")).select(  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
         ["session_id", "occurred_at", "json"]
@@ -450,37 +486,45 @@ def _maintain_derived_state(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> 
             "SELECT session_id FROM sealed_sessions WHERE session_id IN ({ph})",
             [s for s in pc.unique(started.column("session_id")).to_pylist() if s],  # type: ignore[attr-defined]  # pyarrow.compute stubs omit these
         )
-        for sid, at, payload in zip(
-            started.column("session_id").to_pylist(),
-            started.column("occurred_at").to_pylist(),
-            started.column("json").to_pylist(),
-            strict=True,
+        # One row per session, as one row after the other would leave it: the first
+        # ``session.started`` of the batch dates a new row, the last one's will wins.
+        first: dict[str, int] = {}
+        wills: dict[str, tuple[float, float, str]] = {}
+        for i, (sid, payload) in enumerate(
+            zip(
+                started.column("session_id").to_pylist(),
+                started.column("json").to_pylist(),
+                strict=True,
+            )
         ):
             if not sid or sid in sealed:
                 continue
-            lease, grace, reason = _will_of(payload)
-            cur.execute(
-                "INSERT INTO open_sessions VALUES (?, ?, ?, ?, ?) "
-                "ON CONFLICT (session_id) DO UPDATE SET lease=excluded.lease, "
-                "grace=excluded.grace, reason=excluded.reason",
-                [sid, lease, grace, reason, at],
-            )
+            first.setdefault(sid, i)
+            wills[sid] = _will_of(payload)
+        _with_rows(
+            cur,
+            "INSERT INTO open_sessions "
+            "SELECT sid, lease, grace, reason, seen_at FROM {rows} WHERE true "
+            "ON CONFLICT (session_id) DO UPDATE SET lease=excluded.lease, "
+            "grace=excluded.grace, reason=excluded.reason",
+            {
+                "sid": _texts(list(wills)),
+                "lease": pa.array([w[0] for w in wills.values()], pa.float64()),
+                "grace": pa.array([w[1] for w in wills.values()], pa.float64()),
+                "reason": _texts([w[2] for w in wills.values()]),
+                "seen_at": started.column("occurred_at").take(
+                    pa.array(list(first.values()), pa.int64())
+                ),
+            },
+        )
     latest = table.group_by("session_id").aggregate([("occurred_at", "max")])
-    _many(
+    _with_rows(
         cur,
-        "UPDATE open_sessions SET last_event = greatest(last_event, ?) WHERE session_id = ?",
-        [
-            [at, sid]
-            for sid, at in zip(
-                latest.column("session_id").to_pylist(),
-                latest.column("occurred_at_max").to_pylist(),
-                strict=True,
-            )
-            if sid
-        ],
+        "UPDATE open_sessions SET last_event = greatest(open_sessions.last_event, d.newest) "
+        "FROM {rows} AS d WHERE open_sessions.session_id = d.sid",
+        {"sid": latest.column("session_id"), "newest": latest.column("occurred_at_max")},
     )
-    if ended:
-        _many(cur, "DELETE FROM open_sessions WHERE session_id = ?", [[s] for s in ended])
+    _with_keys(cur, "DELETE FROM open_sessions WHERE session_id IN ({keys})", ended)
 
     _maintain_open_runs(cur, _ids("run.started", "run_id"), _ids("run.materialized", "run_id"))
 
@@ -519,30 +563,30 @@ def _maintain_open_prompts(cur: duckdb.DuckDBPyConnection, table: pa.Table) -> N
             "AND session_id IN ({ph})",
             session_ids,
         )
-        _many(
+        # One row per event id; of a repeat in the batch the first is kept.
+        fresh: dict[str, tuple[Any, ...]] = {}
+        for i, d, s, r in opened:
+            if d not in answered and r not in run_ended and s not in session_ended:
+                fresh.setdefault(i, (i, d, s, r))
+        _with_rows(
             cur,
-            "INSERT INTO open_prompts VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING",
-            [
-                [i, d, s, r]
-                for i, d, s, r in opened
-                if d not in answered and r not in run_ended and s not in session_ended
-            ],
+            "INSERT INTO open_prompts SELECT id, prompt_id, session_id, run_id FROM {rows} "
+            "ON CONFLICT DO NOTHING",
+            {
+                name: _texts([row[n] for row in fresh.values()])
+                for n, name in enumerate(("id", "prompt_id", "session_id", "run_id"))
+            },
         )
-    _many(
-        cur,
-        "DELETE FROM open_prompts WHERE prompt_id = ?",
-        [[d] for (d,) in _rows("prompt.answered", "prompt_id") if d],
-    )
-    _many(
-        cur,
-        "DELETE FROM open_prompts WHERE run_id = ?",
-        [[r] for (r,) in _rows("run.ended", "run_id") if r],
-    )
-    _many(
-        cur,
-        "DELETE FROM open_prompts WHERE session_id = ?",
-        [[x] for (x,) in _rows("session.ended", "session_id") if x],
-    )
+    for event_type, column in (
+        ("prompt.answered", "prompt_id"),
+        ("run.ended", "run_id"),
+        ("session.ended", "session_id"),
+    ):
+        _with_keys(
+            cur,
+            f"DELETE FROM open_prompts WHERE {column} IN ({{keys}})",
+            [k for (k,) in _rows(event_type, column) if k],
+        )
 
 
 def _delete_rows(cur: duckdb.DuckDBPyConnection, rows: list[tuple[str, str, str, Any]]) -> None:
@@ -554,11 +598,11 @@ def _delete_rows(cur: duckdb.DuckDBPyConnection, rows: list[tuple[str, str, str,
         cur.execute(f"DELETE FROM events WHERE id IN ({marks})", chunk)
         cur.execute(f"DELETE FROM open_prompts WHERE id IN ({marks})", chunk)
     # A run whose start was removed waits for no file.
-    _many(
+    _with_keys(
         cur,
-        "DELETE FROM unmaterialized_runs WHERE run_id = ? AND run_id NOT IN "
+        "DELETE FROM unmaterialized_runs WHERE run_id IN ({keys}) AND run_id NOT IN "
         "(SELECT run_id FROM events WHERE event_type = 'run.started' AND run_id IS NOT NULL)",
-        [[r[3]] for r in rows if r[2] == "run.started"],
+        [r[3] for r in rows if r[2] == "run.started"],
     )
 
 
@@ -1071,12 +1115,6 @@ class _EventFile:
     table: pa.Table
 
 
-# A group is one insert plus one ledger write, whatever it holds. The row cap keeps
-# a group's rows in one DuckDB row group, so they are numbered in file order.
-_GROUP_FILES = 500
-_GROUP_ROWS = 50_000
-
-
 def _ingest_new_files(
     conn: duckdb.DuckDBPyConnection,
     files: list[tuple[Path, os.stat_result]],
@@ -1128,7 +1166,10 @@ def _ingest_new_files(
             if on_read is not None:
                 on_read(1)
             continue
-        if len(group) >= _GROUP_FILES or rows + table.num_rows > _GROUP_ROWS:
+        if (
+            len(group) >= _index_epoch.GROUP_FILES
+            or rows + table.num_rows > _index_epoch.GROUP_ROWS
+        ):
             _flush()
         group.append(_EventFile(fpath, stat, table))
         rows += table.num_rows
@@ -1272,13 +1313,19 @@ def _ingest_named_files(
     Returns whether every one of them has now been read (late rows that are left out count
     as read), and the rows this added to the index, for the live subscribers.
     """
-    files: list[tuple[Path, os.stat_result]] = []
-    ids: list[str] = []
+    stats: list[tuple[Path, os.stat_result]] = []
     for path in paths:
         try:
-            files.append((path, path.stat()))
+            stats.append((path, path.stat()))
         except FileNotFoundError:
             continue
+    # A file the index holds as it is now is not read again: a caller may name thousands.
+    # One it could not read is tried again.
+    files = _not_held(cur, stats)
+    if not files:
+        return True, None
+    ids: list[str] = []
+    for path, _ in files:
         table = read_ipc_batches(path)
         if table is not None and "id" in table.column_names:
             ids.extend(table.column("id").to_pylist())
@@ -1298,6 +1345,15 @@ def _ingest_named_files(
     return read, added if added.num_rows else None
 
 
+def _not_held(
+    cur: duckdb.DuckDBPyConnection, stats: list[tuple[Path, os.stat_result]]
+) -> list[tuple[Path, os.stat_result]]:
+    """The files in *stats* whose events the index does not hold as the file is now."""
+    paths = [str(p) for p, _ in stats]
+    known = _index_epoch.ledger_rows(cur, "_ingested", paths, "mtime, size, status")
+    return [(p, s) for p, s in stats if known.get(str(p)) != (s.st_mtime, s.st_size, "ok")]
+
+
 def _read_event_files(
     server: DuckDBFlightServer, cur: duckdb.DuckDBPyConnection, paths: list[Path]
 ) -> bool:
@@ -1312,7 +1368,8 @@ def _read_session_files(
     server: DuckDBFlightServer, cur: duckdb.DuckDBPyConnection, events_dir: Path, session_id: str
 ) -> bool:
     """:func:`_read_event_files` for every event file of one session."""
-    return _read_event_files(server, cur, sorted(events_dir.glob(f"*/{session_id}-*.arrow")))
+    paths = sorted(events_dir.glob(f"*/{session_id}-*.arrow"), key=event_file_order)
+    return _read_event_files(server, cur, paths)
 
 
 _INDEX_ID_KEY = "index_id"
@@ -1390,8 +1447,9 @@ def daemon_run(events_dir: Path) -> None:
     _index_epoch.stamp_epochs_ledger(events_dir, fingerprint, _installed_version())
     _reopen_unsaved_runs(conn, _installed_version())
     index_id = _index_id(conn)
+    # Not built until the scan of this start has ended: events written while no service ran are
+    # only known then.
     build = IndexBuild()
-    build.opened(with_index=_index_epoch.get_scan_watermark(conn) is not None)
 
     # Fully lock-free (``parallel=True``): reads AND writes run on
     # per-thread cursors under DuckDB MVCC, no Python mutex. One batch's
@@ -1464,8 +1522,11 @@ def daemon_run(events_dir: Path) -> None:
         # The runs daemon's orphan sweep has a dead process's files read before it ends a run.
         def _ingest_action(body: bytes) -> bytes:
             paths = [Path(p) for p in json.loads(body)]
-            read = _read_event_files(server, _events_cursor(), paths)
-            return json.dumps({"read": read}).encode()
+            cur = _events_cursor()
+            read = _read_event_files(server, cur, paths)
+            stats = [(p, p.stat()) for p in paths if p.exists()]
+            unread = [str(p) for p, _ in _not_held(cur, stats)]
+            return json.dumps({"read": read, "unread": unread}).encode()
 
         server.register_action(INGEST_FILES_ACTION, _ingest_action)
         server.register_action(

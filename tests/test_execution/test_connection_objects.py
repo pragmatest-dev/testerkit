@@ -319,7 +319,8 @@ LOOKUPS = """
         '''A looked-up route with a busy channel is refused at once: a channel another holder
         reserved, and one held as a closed route holds it, for which the route manager would
         wait its time limit, set to 2 s here.'''
-        request.getfixturevalue("_route_manager")._lock_timeout = 2.0
+        routes = request.getfixturevalue("_route_manager")
+        routes._lock_timeout = 2.0
         for key in (reserve_key("SIM::look-sw", "9"), channel_key("SIM::look-sw", "9")):
             meta = ResourceMeta(pid=os.getpid(), session_id=uuid4(), station_definition="other",
                                 role="sw", acquired_at=datetime.now(UTC))
@@ -327,7 +328,8 @@ LOOKUPS = """
             started = time.monotonic()
             try:
                 with pytest.raises(Exception, match="SIM::look-sw"):
-                    context.connections["routed"].instrument.measure_dc_voltage("1")
+                    context.connections["routed"].instrument  # reserves the route's channel
+                    routes.close("routed")
             finally:
                 release_resource(key, lock)
             assert time.monotonic() - started < 1
@@ -453,8 +455,8 @@ def test_no_fixture_file(pytester: pytest.Pytester) -> None:
     assert "but the test used none of" not in result.stdout.str()
 
 
-class _Seen:
-    """An observer that notes the active connection at every driver access."""
+class _Driver:
+    """Notes the active connection at every use."""
 
     def __init__(self) -> None:
         self.at: list[str | None] = []
@@ -463,21 +465,17 @@ class _Seen:
         active = get_active_connection()
         self.at.append(active.name if active else None)
 
-    def on_call(self, name, args, kwargs, result) -> None:
+    @property
+    def level(self) -> float:
         self._note()
+        return 1.0
 
-    def on_getattr(self, name, value):
+    @level.setter
+    def level(self, value: float) -> None:
         self._note()
-        return value
-
-    def on_setattr(self, name, value) -> None:
-        self._note()
-
-
-class _Driver:
-    level = 1.0
 
     def measure(self, channel="1"):
+        self._note()
         return 1.0
 
 
@@ -486,8 +484,8 @@ def _definition(name: str, channel: str | None) -> FixtureConnection:
 
 
 def test_a_call_through_a_connection_belongs_to_it() -> None:
-    seen = _Seen()
-    meter = InstrumentProxy(_Driver(), "dmm", cast(Any, seen))
+    driver = _Driver()
+    meter = InstrumentProxy(driver, "dmm", cast(Any, None))
     vin = wired(meter, _definition("vin", None))
     vout = wired(meter, _definition("vout", "2"))
     token = push_active_connection(_definition("loop", "3"))
@@ -498,7 +496,7 @@ def test_a_call_through_a_connection_belongs_to_it() -> None:
         assert cast(Any, get_active_connection()).name == "loop"
     finally:
         reset_active_connection(token)
-    assert seen.at == ["vin", "vin", "vin", "vout"]
+    assert driver.at == ["vin", "vin", "vin", "vout"]
 
 
 @pytest.mark.parametrize(
@@ -515,9 +513,7 @@ def test_a_call_through_a_connection_belongs_to_it() -> None:
     ],
 )
 def test_only_a_certain_wrong_channel_warns(wired_to, used, warns) -> None:
-    meter = wired(
-        InstrumentProxy(_Driver(), "dmm", cast(Any, _Seen())), _definition("vout", wired_to)
-    )
+    meter = wired(InstrumentProxy(_Driver(), "dmm", cast(Any, None)), _definition("vout", wired_to))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         meter.measure(used)

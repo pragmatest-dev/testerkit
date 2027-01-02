@@ -3,9 +3,11 @@
 Canonical example of a TesterKit station UI. Demonstrates:
 
 - **Channel data** via ``channel_data`` — PSU readback, DMM readings,
-  scope waveforms all update live from any process (this UI, pytest, scripts).
-- **Session events** via ``ui_subscribe`` — instrument activity log and
-  session table stream cross-process events from the shared EventStore.
+  scope waveforms all update live from any process (this UI, pytest, scripts)
+  that saves them. A driver call saves nothing by itself: this UI saves what it
+  reads with ``station.observe``.
+- **Session events** via ``ui_subscribe`` — the session table streams
+  cross-process events from the shared EventStore.
 - **Instrument control** — connect/disconnect, apply settings, take readings.
 
 Run it in the folder of an example that names a ``default_station``::
@@ -38,7 +40,7 @@ from testerkit.connect import StationConnection
 from testerkit.data.channels.models import ChannelSample
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.ui import bind_channel_store, channel_data
-from testerkit.ui.components import create_instrument_activity, create_session_table
+from testerkit.ui.components import create_session_table
 from testerkit.ui.shared.components import InstrumentToggle
 
 # ---------------------------------------------------------------------------
@@ -138,6 +140,12 @@ app.on_startup(_init_station)
 app.on_shutdown(_shutdown_station)
 
 
+def _save(station: StationConnection, name: str, value: object) -> None:
+    """Put what a driver returned in a channel; a mock with no value returns nothing."""
+    if value is not None:
+        station.observe(name, value)
+
+
 # ---------------------------------------------------------------------------
 # Page
 # ---------------------------------------------------------------------------
@@ -173,12 +181,6 @@ def main_page() -> None:
 
         store = station.event_store
         assert store is not None
-        with ui.card().classes("w-full"):
-            ui.label("Instrument Activity").classes(
-                "text-lg font-semibold mb-2",
-            )
-            create_instrument_activity(store)
-
         with ui.card().classes("w-full"):
             ui.label("Station Sessions").classes(
                 "text-lg font-semibold mb-1",
@@ -248,10 +250,10 @@ def _build_readback_card(
             with ui.row().classes("gap-2 mt-3"):
                 for ch in layout.reads:
 
-                    def _read(fn: str = ch.method) -> None:
+                    def _read(fn: str = ch.method, name: str = ch.channel) -> None:
                         if not toggle.ensure():
                             return
-                        getattr(toggle.driver, fn)()
+                        _save(station, f"{role}.{name}", getattr(toggle.driver, fn)())
 
                     ui.button(ch.label, on_click=_read).props(
                         "color=primary dense outline",
@@ -334,18 +336,20 @@ def _build_scope_card(
 
         running = {"active": False, "task": None}
 
+        def _fetch() -> None:
+            _save(station, f"{role}.waveform", toggle.driver.fetch_waveform("CH1"))
+
         async def _continuous() -> None:
             while running["active"]:
                 if not toggle.connected:
                     await asyncio.sleep(0.1)
                     continue
-                await run.io_bound(toggle.driver.fetch_waveform, "CH1")
+                await run.io_bound(_fetch)
                 await asyncio.sleep(0.05)
 
         def _start() -> None:
             if running["active"] or not toggle.ensure():
                 return
-            station.configure(role, "start_continuous", channel="CH1")
             running["active"] = True
             running["task"] = background_tasks.create(_continuous())
             run_btn.props(remove="color=positive", add="color=negative")
@@ -356,7 +360,6 @@ def _build_scope_card(
             if running["task"]:
                 running["task"].cancel()
                 running["task"] = None
-            station.configure(role, "stop_continuous")
             run_btn.props(remove="color=negative", add="color=positive")
             run_btn.text = "Run"
             acq_count[0] = 0
@@ -366,8 +369,7 @@ def _build_scope_card(
             def _single() -> None:
                 if not toggle.ensure():
                     return
-                station.configure(role, "single_acquisition", channel="CH1")
-                toggle.driver.fetch_waveform("CH1")
+                _fetch()
 
             ui.button("Single", on_click=_single).props(
                 "color=primary dense outline",

@@ -40,8 +40,9 @@ from testerkit.data.read_models import (
 )
 from testerkit.models.asset import AssetKind, AssetRole, FixtureAssetSite
 from testerkit.models.catalog import InstrumentDefinition
-from testerkit.models.config_problem import ConfigProblem, FileWarning
+from testerkit.models.config_problem import ConfigProblem, FileNote, FileWarning
 from testerkit.models.definition_files import DefinitionFiles
+from testerkit.models.instrument import SearchProblem
 from testerkit.models.part import PartDefinition
 from testerkit.models.project import ProfileConfig, ProfileEntry
 from testerkit.models.sequence import CLEARABLE_KEYS, SequenceConfig
@@ -63,7 +64,17 @@ class RunResponse(RunRow):
     )
 
 
-class RunsListResponse(BaseModel):
+class PageResponse(BaseModel):
+    """What every list that is answered in pages carries beside its entries (Y218 (182))."""
+
+    total: int = Field(description="How many entries match the filters, over all pages.")
+    next_cursor: str | None = Field(
+        default=None,
+        description="Give it as `cursor` to get the next page; left out on the last page.",
+    )
+
+
+class RunsListResponse(PageResponse):
     """``GET /runs`` — list of recent runs (denormalized run-level summaries)."""
 
     runs: list[RunResponse]
@@ -112,7 +123,7 @@ class RunLaunchResponse(BaseModel):
 
     run_id: str
     status: Literal["running"]
-    #: The run's live page, when ``testerkit serve`` is running on this machine.
+    #: The run's page, when ``testerkit serve`` is running on this machine.
     live_url: str | None = None
     #: What to check about the launch's settings, such as a phase that
     #: ``testerkit.yaml`` does not list.
@@ -128,7 +139,6 @@ class ActiveRunsResponse(BaseModel):
     """``GET /active`` — currently-tracked runs."""
 
     active_runs: list[ActiveRun]
-    count: int
 
 
 # ---------------------------------------------------------------------------
@@ -251,7 +261,7 @@ class PartsListResponse(BaseModel):
 class PartRequirementsResponse(BaseModel):
     """``GET /parts/{part_id}/requirements`` — required capabilities."""
 
-    part_id: str
+    part_definition: str
     requirements: list[RequirementSummary]
 
 
@@ -366,7 +376,7 @@ class ProfileDetail(BaseModel):
 class StationCapabilitiesResponse(BaseModel):
     """``GET /stations/{station_id}/capabilities`` — what the station provides."""
 
-    station_id: str
+    station_definition: str
     capabilities: list[CapabilitySummary]
 
 
@@ -512,26 +522,24 @@ class FileCatalogRow(BaseModel):
     attributes: str | None
 
 
-class FilesCatalogResponse(BaseModel):
-    """``GET /files/catalog`` — catalog rows, newest first."""
+class FilesCatalogResponse(PageResponse):
+    """``GET /files`` — catalog rows, newest first."""
 
     files: list[FileCatalogRow]
 
 
-class EventsResponse(BaseModel):
-    """``GET /events`` — matching events, oldest first."""
+class EventsResponse(PageResponse):
+    """``GET /events`` — the newest matching events, oldest first."""
 
     # Free-form: each event type has its own payload fields.
     events: Annotated[list[dict[str, Any]], SPELLED]
-    count: int
 
 
-class SessionsResponse(BaseModel):
+class SessionsResponse(PageResponse):
     """``GET /sessions`` — the ``session.started`` event of each listed session."""
 
     # Free-form: an event, payload fields and all.
     sessions: Annotated[list[dict[str, Any]], SPELLED]
-    count: int
 
 
 class SessionDetailResponse(BaseModel):
@@ -597,19 +605,23 @@ class DiscoveredResource(BaseModel):
     protocol: str
     manufacturer: _PluginText | None
     model: _PluginText | None
-    serial: _PluginText | None
+    serial_number: _PluginText | None
     type: str | None
     definition: str | None
 
 
 class DiscoverResponse(BaseModel):
-    """``GET /discover`` — the instruments found."""
+    """``POST /discover`` — the instruments found."""
 
     success: bool
     count: int
     protocols_scanned: list[str]
     available_protocols: list[str]
     resources: list[DiscoveredResource]
+    problems: dict[str, SearchProblem] = Field(
+        default_factory=dict,
+        description="Each protocol that could not search, or not search everything, and why.",
+    )
 
 
 class OpenEntityResponse(BaseModel):
@@ -695,6 +707,7 @@ class ValidatedFile(BaseModel):
     status: Literal["passed", "failed"]
     errors: list[str]
     warnings: list[FileWarning]
+    notes: list[FileNote]
 
 
 class ValidateResponse(BaseModel):

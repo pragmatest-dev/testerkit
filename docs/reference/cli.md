@@ -30,7 +30,7 @@ Initialize a new TesterKit project.
 |---|---|---|
 | `NAME` | `text` | Folder to create for the project; left out, the current folder is set up. |
 | `--no-git` | `flag` | Skip git initialization |
-| `--discover` | `flag` | Auto-discover instruments and create station file |
+| `--discover` | `flag` | Search for instruments over VISA, say what is found and write a station file. |
 | `--starter`/`--no-starter` | `flag` | Generate starter example files (prompts if not specified) |
 | `--tier` | `{bringup, bench, factory}` | Scaffold tier. |
 | `--ai` | `{claude-code, claude-desktop, copilot}` | Set up AI tool integration (MCP server + project instructions) |
@@ -436,30 +436,37 @@ See [Run lifecycle](../runs/run-lifecycle.md).
 
 ### `testerkit runs` (group)
 
-List recent test runs; the add-again command tries refused runs again.
+List recent test runs; the recover command tries to read or save refused runs again.
 
 See [Runs](../runs/runs.md).
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--data-dir` | `text` | Results directory |
-| `--limit` | `integer` | Number of runs to show  *(default: `20`)* |
+| `--limit` | `integer` | How many entries the answer has at most; the newest ones are given.  *(default: `20`)* |
+| `--cursor` | `text` | The next_cursor of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 | `--since` | `text` | Show runs started at or after this time. |
 | `--until` | `text` | Show runs started at or before this time; a date alone includes that day. |
 | `--utc` | `flag` | Display timestamps in UTC (trailing Z) and interpret bare --since/--until values as UTC. |
-| `--uut-serial-number` | `text` | Only runs of this unit |
-| `--uut-part-number` | `text` | Only runs of this part number |
-| `--uut-lot-number` | `text` | Only runs of this lot |
-| `--station-definition` | `text` | Only runs on this station file's id |
-| `--station-hostname` | `text` | Only runs on this computer |
-| `--test-phase` | `text` | Only runs of this phase |
-| `--outcome` | `{passed, failed, skipped, errored, terminated, aborted, done}` | Only runs that ended so |
-| `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not added, not saved) with the reason for each. |
+| `--uut-serial-number` | `text` | Only runs of the unit with this serial number. |
+| `--instrument-role` | `text` | Only runs that recorded an instrument under this role, such as dmm. |
+| `--instrument-serial-number` | `text` | Only runs that recorded an instrument with this serial number; mocks are left out. |
+| `--uut-part-number` | `text` | Only runs of this part number. |
+| `--uut-lot-number` | `text` | Only runs of this lot. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
+| `--test-phase` | `text` | Only runs of this phase. |
+| `--outcome` | `{passed, failed, skipped, errored, terminated, aborted, done}` | Only runs with this result: passed, failed, errored, skipped, done, terminated or aborted. |
+| `--profile-id` | `text` | Only runs with this test profile. |
+| `--sequence-id` | `text` | Only runs of this sequence. |
+| `--project-name` | `text` | Only runs of the project with this name, without regard to capitals: the name in its testerkit.yaml. |
+| `--git-remote` | `text` | Only runs of the repository at this address; without project_name, only those that saved no project name, so runs of named projects are left out. |
+| `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not listed, not saved) with the reason for each. |
 | `--json` | `flag` | Output as JSON |
 
-#### `testerkit runs add-again`
+#### `testerkit runs recover`
 
-Try the refused runs again: one attempt at each refused run, then a line per run.
+Try once to read or save each refused run again, then print a line per run.
 
 | Argument / option | Type | Description |
 |---|---|---|
@@ -475,6 +482,7 @@ Show details for a specific test run.
 | `--data-dir` | `text` | Results directory |
 | `-f`/`--format` | `{html, pdf, json, csv}` | Generate report in format |
 | `-o`/`--output` | `text` | Output file or directory |
+| `--json` | `flag` | Print the JSON report to standard output; writes no file. |
 | `-t`/`--template` | `text` | Report template name  *(default: `default`)* |
 | `--env` | `flag` | Show environment snapshot |
 | `-v`/`--verbose` | `flag` | Show each step's full step_path (and the run's parquet file) as a location locator |
@@ -513,7 +521,8 @@ Query channel data from the streaming channel store.
 | `--instrument-channel` | `text` | Only samples from this channel of the instrument. |
 | `--uut-pin` | `text` | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
 | `--site-index` | `text` | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
-| `--kind` | `text` | Only samples of one kind: number, bool, text, list or dict. |
+| `--kind` | `text` | Only samples of one kind of value; one of number, bool, text, list, dict. |
+| `--writer-key` | `text` | Only samples of one writer (one producing process): the first 8 characters of the writer id stored in the file, as in each sample's writer_key; an empty text selects samples TesterKit 0.7 wrote. |
 | `--json` | `flag` | Output as JSON |
 
 See [Read channel data](../data/read-channel-data.md).
@@ -548,6 +557,18 @@ Eagerly build the CURRENT index epoch of every store (or those named by --store)
 | `--rebuild` | `flag` | Discard the current epoch of each --store first, so it rebuilds fresh from the files. |
 | `--background` | `flag` | Start the services and return immediately; don't block until the runs index is warm. |
 
+##### `testerkit data index clean`
+
+Remove stale index epochs by last-access (never the current epoch), in all four stores unless --store names some.
+
+| Argument / option | Type | Description |
+|---|---|---|
+| `--store` | `{runs, events, channels, files, all}` | Stores whose stale epochs to remove: runs, events, channels, files or all (repeatable). |
+| `--data-dir` | `text` | Results directory |
+| `--keep-last` | `integer` | Always keep at least this many most-recently-seen epochs.  *(default: `3`)* |
+| `--older-than` | `text` | Never remove an epoch last seen more recently than this (e.g. 30d).  *(default: `30d`)* |
+| `--dry-run` | `flag` | Show what would be removed; delete nothing. |
+
 ##### `testerkit data index list`
 
 List every index epoch (all four stores unless --store names some): fingerprint, versions, rows, size, last seen.
@@ -556,18 +577,6 @@ List every index epoch (all four stores unless --store names some): fingerprint,
 |---|---|---|
 | `--store` | `{runs, events, channels, files, all}` | Stores to list: runs, events, channels, files or all (repeatable). |
 | `--data-dir` | `text` | Results directory |
-
-##### `testerkit data index prune`
-
-Remove stale index epochs by last-access (never the current epoch), in all four stores unless --store names some.
-
-| Argument / option | Type | Description |
-|---|---|---|
-| `--store` | `{runs, events, channels, files, all}` | Stores whose stale epochs to prune: runs, events, channels, files or all (repeatable). |
-| `--data-dir` | `text` | Results directory |
-| `--keep-last` | `integer` | Always keep at least this many most-recently-seen epochs.  *(default: `3`)* |
-| `--older-than` | `text` | Never remove an epoch last seen more recently than this (e.g. 30d).  *(default: `30d`)* |
-| `--dry-run` | `flag` | Show what would be removed; delete nothing. |
 
 ##### `testerkit data index rm`
 
@@ -617,12 +626,14 @@ Query events from the event store.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--session-id` | `text` | Only events of this session, by its full id. |
-| `--event-type` | `text` | Only events of this type, such as session.started. |
-| `--role` | `text` | Only events of the instrument with this role. |
+| `--event-type` | `text` | Only events of this type, such as session.started; one of channel.checkpointed, channel.ended, channel.started, file.checkpointed, file.ended, file.started, instrument.configured, instrument.connected, instrument.disconnected, instrument.identity_verified, instrument.released, instrument.reserved, instrument.set, measurement.recorded, output.recorded, prompt.answer_offered, prompt.answered, prompt.opened, route.closed, route.opened, run.ended, run.materialized, run.started, session.ended, session.started, site.ended, site.started, step.ended, step.started, steps.discovered, sync.arrived, sync.released, vector.ended, vector.started, warning.raised. |
+| `--instrument-role` | `text` | Only events of the instrument with this role. |
 | `--since` | `text` | Only events after this time. |
 | `--limit` | `integer` | How many entries the answer has at most; the newest ones are given.  *(default: `100`)* |
 | `--data-dir` | `text` | Results directory |
-| `--utc` | `flag` | Display timestamps in UTC and read bare --since values as UTC. |
+| `--cursor` | `text` | The next_cursor of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
+| `--until` | `text` | Only events up to this time; a date alone includes that day. |
+| `--utc` | `flag` | Display timestamps in UTC and read bare --since and --until values as UTC. |
 | `--json` | `flag` | Output as JSON |
 
 See [Read events](../data/read-events.md).
@@ -651,6 +662,7 @@ List FileStore artifacts (blobs, waveforms, streaming captures).
 | `--run-id` | `text` | Only files of this run. |
 | `--limit` | `integer` | How many entries the answer has at most; the newest ones are given.  *(default: `50`)* |
 | `--data-dir` | `text` | Results directory |
+| `--cursor` | `text` | The next_cursor of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 | `--json` | `flag` | Output as JSON |
 
 See [Files](../data/files.md).
@@ -662,6 +674,8 @@ List known sessions with metadata.
 | Argument / option | Type | Description |
 |---|---|---|
 | `--data-dir` | `text` | Results directory |
+| `--limit` | `integer` | How many entries the answer has at most; the newest ones are given.  *(default: `100`)* |
+| `--cursor` | `text` | The next_cursor of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 | `--json` | `flag` | Output as JSON |
 
 See [Sessions](../data/sessions.md).
@@ -681,7 +695,8 @@ Cells of one measurement over a window of station days (each station's local cal
 | `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
 | `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
 | `--uut-part-number` | `text` | Only this part number. |
-| `--station-hostname` | `text` | Only the station with this computer name. |
+| `--station-hostname` | `text` | Only the computer with this name. |
+| `--station-definition` | `text` | Only this station definition, by its file name without .yaml. |
 | `--test-phase` | `text` | Only these phases; left out or empty, every phase. |
 | `--sequence-id` | `text` | Only this sequence. |
 | `--input-set-codes` | `text` | Only these input sets, by their input_set_code from testerkit_input_sets. |
@@ -705,7 +720,8 @@ The cells of testerkit_input_set_cells one station day at a time, oldest first.
 | `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
 | `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
 | `--uut-part-number` | `text` | Only this part number. |
-| `--station-hostname` | `text` | Only the station with this computer name. |
+| `--station-hostname` | `text` | Only the computer with this name. |
+| `--station-definition` | `text` | Only this station definition, by its file name without .yaml. |
 | `--test-phase` | `text` | Only these phases; left out or empty, every phase. |
 | `--sequence-id` | `text` | Only this sequence. |
 | `--input-set-codes` | `text` | Input sets to follow over the days, one to ten, by their input_set_code from testerkit_input_sets. |
@@ -731,15 +747,16 @@ Raw measurement rows of one cell, from a testerkit_input_set_cells row.
 | `--characteristic` | `text` | Characteristic of the measurement; left out, only measurements without one. |
 | `--uut-pin` | `text` | Pin of the measurement; left out, only measurements without one. |
 | `--uut-part-number` | `text` | Only this part number. |
-| `--station-hostname` | `text` | Only the station with this computer name. |
+| `--station-hostname` | `text` | Only the computer with this name. |
+| `--station-definition` | `text` | Only this station definition, by its file name without .yaml. |
 | `--test-phase` | `text` | Only these phases; left out or empty, every phase. |
 | `--sequence-id` | `text` | Only this sequence. |
 | `--include-retried` | `flag` | Also gives the attempts that a retry replaced. |
 | `--include` | `text` | Inputs and outputs to add to each reading, as {"role": "input" \| "output", "name": ...} objects. |
-| `--outcome` | `text` | Only readings with this result, such as failed. |
+| `--measurement-outcome` | `text` | Only readings with this result; one of passed, failed, skipped, errored, terminated, aborted, done. |
 | `--limit-low` | `float` | Only readings that were judged with this lower limit. |
 | `--limit-high` | `float` | Only readings that were judged with this upper limit. |
-| `--limit-comparator` | `text` | Only readings that were judged with this comparator. |
+| `--limit-comparator` | `text` | Only readings that were judged with this comparator; one of EQ, NE, LT, LE, GT, GE, GELE, GELT, GTLE, GTLT. |
 | `--cell` | `text` | One row of testerkit_input_set_cells exactly as returned, in place of the separate filters. |
 | `--step-target` | `text` | Only the test of this file and function, as a row's step_target names it; left out, every test of the step. |
 | `--data-dir` | `text` | Results directory |
@@ -765,12 +782,13 @@ See [Comparable results](../analysis/comparable-results.md).
 
 ### `testerkit measurement-identities`
 
-The measurement identities (step, name, characteristic ID, pin) seen on each part and station, narrowed to uut_part_number and station_hostname when given.
+The measurement identities (step, name, characteristic ID, pin) seen on each part, hostname and station definition, narrowed to uut_part_number, station_hostname and station_definition when given.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--uut-part-number` | `text` | Only measurements of this part number. |
-| `--station-hostname` | `text` | Only measurements from the station with this computer name. |
+| `--station-hostname` | `text` | Only measurements from the computer with this name. |
+| `--station-definition` | `text` | Only measurements on this station definition, by its file name without .yaml. |
 | `--data-dir` | `text` | Results directory |
 | `--json` | `flag` | Output as JSON |
 
@@ -790,16 +808,17 @@ Top failures (Pareto).
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
-| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
-| `--profile-id` | `text` | Test profile the run used |
-| `--uut-lot-number` | `text` | UUT lot number |
-| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
-| `--uut-part-number` | `text` | Part number |
+| `--sequence-id` | `text` | Only runs of this sequence. |
+| `--profile-id` | `text` | Only runs with this test profile. |
+| `--uut-lot-number` | `text` | Only runs of this lot. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
+| `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
-| `--test-phase` | `text` | Test phase (or 'all') |
+| `--test-phase` | `text` | Only runs of this phase, or all for every phase. |
 | `--data-dir` | `text` | Results directory |
-| `--top` | `integer` | Number of top failures  *(default: `10`)* |
+| `--top-n` | `integer` | How many of the most frequent failures are listed.  *(default: `10`)* |
 | `--group-by` | `{part, step, measurement}` | Lens for the pareto: `part` groups runs by `uut_part_number` (most-failing SKUs); `step` groups steps by `step_path` (most-failing tests); `measurement` groups limit-bearing measurements by name (the historical default).  *(default: `part`)* |
 
 #### `testerkit metrics ppk`
@@ -810,17 +829,18 @@ Process performance (Ppk/Pp) per measurement.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
-| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
-| `--profile-id` | `text` | Test profile the run used |
-| `--uut-lot-number` | `text` | UUT lot number |
-| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
-| `--uut-part-number` | `text` | Part number |
+| `--sequence-id` | `text` | Only runs of this sequence. |
+| `--profile-id` | `text` | Only runs with this test profile. |
+| `--uut-lot-number` | `text` | Only runs of this lot. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
+| `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
-| `--test-phase` | `text` | Test phase (or 'all') |
+| `--test-phase` | `text` | Only runs of this phase, or all for every phase. |
 | `--data-dir` | `text` | Results directory |
-| `--min-samples` | `integer` | Minimum sample count  *(default: `10`)* |
-| `--readings` | `{first, last, all}` | Which readings count when a unit was measured more than once.  *(default: `first`)* |
+| `--min-samples` | `integer` | How many readings a measurement must have to be listed.  *(default: `10`)* |
+| `--readings` | `{first, last, all}` | Which readings count when a unit was measured more than once: its first ever, its last or all.  *(default: `first`)* |
 
 #### `testerkit metrics retest`
 
@@ -830,16 +850,17 @@ Retest rates: units run more than once with the same sequence.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
-| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
-| `--profile-id` | `text` | Test profile the run used |
-| `--uut-lot-number` | `text` | UUT lot number |
-| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
-| `--uut-part-number` | `text` | Part number |
+| `--sequence-id` | `text` | Only runs of this sequence. |
+| `--profile-id` | `text` | Only runs with this test profile. |
+| `--uut-lot-number` | `text` | Only runs of this lot. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
+| `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
-| `--test-phase` | `text` | Test phase (or 'all') |
+| `--test-phase` | `text` | Only runs of this phase, or all for every phase. |
 | `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
+| `--period` | `{day, week, month}` | Length of time that one row of the answer covers.  *(default: `day`)* |
 
 #### `testerkit metrics time-loss`
 
@@ -849,16 +870,17 @@ Time lost to failures and errors.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
-| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
-| `--profile-id` | `text` | Test profile the run used |
-| `--uut-lot-number` | `text` | UUT lot number |
-| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
-| `--uut-part-number` | `text` | Part number |
+| `--sequence-id` | `text` | Only runs of this sequence. |
+| `--profile-id` | `text` | Only runs with this test profile. |
+| `--uut-lot-number` | `text` | Only runs of this lot. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
+| `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
-| `--test-phase` | `text` | Test phase (or 'all') |
+| `--test-phase` | `text` | Only runs of this phase, or all for every phase. |
 | `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
+| `--period` | `{day, week, month}` | Length of time that one row of the answer covers.  *(default: `day`)* |
 
 #### `testerkit metrics trend`
 
@@ -868,16 +890,17 @@ Yield trend over time.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
-| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
-| `--profile-id` | `text` | Test profile the run used |
-| `--uut-lot-number` | `text` | UUT lot number |
-| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
-| `--uut-part-number` | `text` | Part number |
+| `--sequence-id` | `text` | Only runs of this sequence. |
+| `--profile-id` | `text` | Only runs with this test profile. |
+| `--uut-lot-number` | `text` | Only runs of this lot. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
+| `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
-| `--test-phase` | `text` | Test phase (or 'all') |
+| `--test-phase` | `text` | Only runs of this phase, or all for every phase. |
 | `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
+| `--period` | `{day, week, month}` | Length of time that one row of the answer covers.  *(default: `day`)* |
 
 #### `testerkit metrics yield`
 
@@ -887,25 +910,27 @@ Yield: FPY, final yield, total yield, runs per unit, RTY, DPMO, duration stats.
 |---|---|---|
 | `--json` | `flag` | Output as JSON |
 | `--utc` | `flag` | Interpret bare --since/--until values as UTC. |
-| `--sequence-id` | `text` | Sequence the run ran ('(no sequence)' for runs that have none) |
-| `--profile-id` | `text` | Test profile the run used |
-| `--uut-lot-number` | `text` | UUT lot number |
-| `--station-hostname` | `text` | Station hostname (the station_hostname column) |
-| `--uut-part-number` | `text` | Part number |
+| `--sequence-id` | `text` | Only runs of this sequence. |
+| `--profile-id` | `text` | Only runs with this test profile. |
+| `--uut-lot-number` | `text` | Only runs of this lot. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml. |
+| `--station-hostname` | `text` | Only runs from the computer with this name. |
+| `--uut-part-number` | `text` | Only runs of this part number. |
 | `--until` | `text` | Include runs started at or before this time; a date alone includes that day. |
 | `--since` | `text` | Include runs started at or after this time. |
-| `--test-phase` | `text` | Test phase (or 'all') |
+| `--test-phase` | `text` | Only runs of this phase, or all for every phase. |
 | `--data-dir` | `text` | Results directory |
-| `--period` | `{day, week, month}` | Length of time that one row covers.  *(default: `day`)* |
+| `--period` | `{day, week, month}` | Length of time that one row of the answer covers.  *(default: `day`)* |
 
 ### `testerkit station-day-label`
 
-The label for the station days of the runs of uut_part_number and station_hostname.
+The label for the station days of the runs of uut_part_number, station_hostname and station_definition.
 
 | Argument / option | Type | Description |
 |---|---|---|
 | `--uut-part-number` | `text` | Only runs of this part number, or of one in a list; left out, every part. |
-| `--station-hostname` | `text` | Only runs on the station with this computer name, or on one in a list; left out, every station. |
+| `--station-hostname` | `text` | Only runs from the computer with this name, or from one in a list; left out, every computer. |
+| `--station-definition` | `text` | Only runs on this station definition, by its file name without .yaml, or on one in a list; left out, every one. |
 | `--since` | `text` | First station day, YYYY-MM-DD: the calendar date at the station. |
 | `--until` | `text` | Last station day, YYYY-MM-DD, itself included. |
 | `--data-dir` | `text` | Results directory |
@@ -940,6 +965,7 @@ Forward this bench's data artifacts to a central server (store-and-forward).
 | `--files`/`--no-files` | `flag` | Forward new file blobs + sidecars (ON by default; --no-files to skip). |
 | `--runs`/`--no-runs` | `flag` | Forward finished run Parquet + per-run events artifacts (ON by default; --no-runs to skip). |
 | `--no-cursor` | `flag` | Stateless catch-up/re-seed: read every enabled store's FULL set and never read or write any _forward_cursor.json (correctness rests on server-side dedup). |
+| `--full-check` | `flag` | Look through every date folder once, and send what is not on the lists of what was sent. |
 | `--max-bytes` | `integer` | Max bytes per events request (default 16777216, or $TESTERKIT_FORWARD_MAX_BYTES); a large backlog is split into ascending chunks under this cap so a single POST can't exceed the server's request limit. |
 | `--channel-flush-bytes` | `integer` | Send a channel stream's pending segments once they total this many bytes (default 4194304, or $TESTERKIT_FORWARD_CHANNEL_FLUSH_BYTES). |
 | `--channel-flush-age-seconds` | `float` | Send a channel stream's pending segments once the oldest is this many seconds old (default 60, or $TESTERKIT_FORWARD_CHANNEL_FLUSH_AGE_SECONDS). |
@@ -1018,7 +1044,7 @@ Get URL to view an entity in the browser UI.
 
 | Argument / option | Type | Description |
 |---|---|---|
-| `TYPE` | `text` | What to open: part, station, run or fixture. |
+| `TYPE` | `text` | What to open; one of part, station, run, fixture. |
 | `ID` | `text` | Id of the run, or the name of the file without .yaml. |
 | `--base-url` | `text` | Address of the operator interface; left out, the running testerkit serve of this project, or http://localhost:8000 when none runs; over HTTP, the address of the request. |
 | `--project` | `text` | Folder of the project; left out, the project of the working folder. |

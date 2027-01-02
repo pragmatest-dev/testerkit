@@ -127,7 +127,7 @@ class TestOneConnectionPerPinAndFunction:
         assert "add `function:`" in str(info.value)
 
     def test_same_pin_and_same_function_is_an_error(self) -> None:
-        with pytest.raises(ValidationError, match="both wire pin"):
+        with pytest.raises(ValidationError, match="both wire pin") as info:
             _fixture(
                 {
                     "connections": {
@@ -136,6 +136,23 @@ class TestOneConnectionPerPinAndFunction:
                     }
                 }
             )
+
+        assert "leave out its `function:`" in str(info.value)
+
+    def test_a_feed_without_function_leaves_the_reading_to_the_meter(self) -> None:
+        fixture = _fixture(
+            {
+                "connections": {
+                    "supply": {"uut_pin": "V", "instrument_role": "psu"},
+                    "meter": {"uut_pin": "V", "instrument_role": "dmm", "function": "dc_voltage"},
+                }
+            }
+        )
+
+        found = fixture.connection_for_pin("V", MeasurementFunction.DC_VOLTAGE)
+
+        assert found is not None
+        assert found.instrument_role == "dmm"
 
     def test_function_tells_connections_on_one_pin_apart(self) -> None:
         fixture = _fixture(

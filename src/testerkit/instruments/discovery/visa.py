@@ -9,8 +9,8 @@ from testerkit.instruments.discovery._base import (
     check_import,
     parse_idn,
 )
-from testerkit.instruments.visa_library import query_idn
-from testerkit.models.instrument import InstrumentInfo
+from testerkit.instruments.visa_library import hislip_problem, query_idn, visa_library_problem
+from testerkit.models.instrument import InstrumentInfo, SearchProblem
 
 logger = logging.getLogger(__name__)
 
@@ -93,3 +93,10 @@ class VisaDiscovery(InstrumentDiscovery):
 
     def get_info(self, resource_name: str) -> InstrumentInfo | None:
         return get_info_visa(resource_name)
+
+    def _search_problem(self, found: list[str]) -> SearchProblem | None:
+        if not found and (no_library := visa_library_problem()):
+            return SearchProblem(searched=False, message=no_library)
+        if hislip := hislip_problem():
+            return SearchProblem(searched=True, message=hislip)
+        return None

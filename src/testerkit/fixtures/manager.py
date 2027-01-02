@@ -41,7 +41,7 @@ class FixtureManager:
 
     When a ``route_manager`` is provided and a connection has a
     ``route``, the returned instrument is wrapped in a ``RoutedProxy``
-    that lazy-activates the switch route on first use.
+    that refuses calls while the route is not closed.
 
     Example:
         # Load from configs
@@ -148,7 +148,7 @@ class FixtureManager:
         """Get instrument instance for a fixture connection.
 
         If the connection has a switch route and a route_manager is available,
-        returns a RoutedProxy that lazy-activates the route on first use.
+        returns a RoutedProxy, which refuses calls while the route is not closed.
 
         Args:
             connection_name: Fixture connection name (e.g., "vout_measure")
@@ -170,7 +170,7 @@ class FixtureManager:
         """Get instrument instance for a UUT pin.
 
         If the connection has a switch route and a route_manager is available,
-        returns a RoutedProxy that lazy-activates the route on first use.
+        returns a RoutedProxy, which refuses calls while the route is not closed.
 
         Args:
             pin_name: UUT pin name (e.g., "VOUT")
@@ -230,8 +230,8 @@ class FixtureManager:
 
         Reads ``_active_connection_var`` (pushed by ``ctx.connections``
         iteration). When a connection is active, confirms it routes to
-        ``instrument`` and activates the connection's switch route (if
-        any) before returning. When no connection is active (e.g.,
+        ``instrument`` and that its switch route (if any) is closed; it
+        closes none. When no connection is active (e.g.,
         tests without spec/connections markers or tests that bypass
         ``ctx.connections``), returns ``None`` and the driver fixture
         falls back to whatever default wiring it chooses.
@@ -248,6 +248,7 @@ class FixtureManager:
             RuntimeError: If an active connection targets a different
                 instrument than the one requesting routing — a test
                 authoring error that would otherwise silently mis-route.
+            RouteNotClosedError: The connection has a route and it is not closed.
         """
         from testerkit.execution._state import get_active_connection
 
@@ -261,7 +262,7 @@ class FixtureManager:
                 f"testerkit_connections marker declares the correct instrument for this driver."
             )
         if connection.route is not None and self._route_manager is not None:
-            self._route_manager.activate(connection.name)
+            self._route_manager.require_closed(connection.name)
         return connection
 
     def _resolve_instrument(
@@ -281,7 +282,8 @@ def connection_instrument(
     """The instrument *connection* leads to, as a test gets it.
 
     It knows the wired channel, to warn when a driver call uses another, and a connection with
-    a switch route is wrapped so that the route closes at the first use.
+    a switch route is wrapped so that no call reaches the instrument while the route is not
+    closed.
     """
     if connection.instrument_role not in instruments:
         raise KeyError(

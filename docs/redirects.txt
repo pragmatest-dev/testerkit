@@ -100,7 +100,7 @@ reference/operator-ui/files operator-ui/files
 reference/operator-ui/fixtures operator-ui/fixtures
 reference/operator-ui/instruments operator-ui/instruments
 reference/operator-ui/launch operator-ui/launch
-reference/operator-ui/live operator-ui/live
+reference/operator-ui/live operator-ui/run-page
 reference/operator-ui/measurements operator-ui/measurements
 reference/operator-ui/metrics operator-ui/metrics
 reference/operator-ui/parts operator-ui/parts
@@ -130,9 +130,10 @@ tutorial/06-specifications get-started/tutorial/part
 tutorial/07-real-instruments get-started/tutorial/real-instruments
 tutorial/08-capabilities stations/matching
 tutorial/09-production get-started/tutorial/profiles-and-phases
-tutorial/10-live-monitoring operator-ui/live
+tutorial/10-live-monitoring operator-ui/run-page
 tutorial/11-waveforms-and-evidence tests/capture-a-waveform
 tutorial/12-continuous-monitoring tests/stream-a-signal
 tutorial/13-parallel-testing fixtures/sites
 tutorial/index get-started/tutorial/index
 tutorial/quickstart get-started/quickstart
+operator-ui/live operator-ui/run-page

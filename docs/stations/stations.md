@@ -83,7 +83,7 @@ Each run saves the station's id, name and location, and the computer's name. The
 
 The run also saves the time zone and its difference to UTC. A changed `timezone` applies to later runs only.
 
-`testerkit runs`, `testerkit show`, the HTML and PDF reports and the operator UI show the station's name with its serial number, such as `Bench 01 · BENCH-0002`. Without a name they show its id, and without a station the computer's name. `testerkit runs --json` has each value on its own.
+`testerkit runs`, `testerkit show`, the HTML and PDF reports and the operator UI show the station's name with its serial number, such as `Bench 01 · BENCH-0002`. Without a name they show its id, and without a station they leave it empty. The computer's name is shown separately, as the hostname. The metrics and the **Measurements** screen count by the hostname and the station's id, so two station files on one computer are counted apart. `testerkit runs --json` has each value on its own.
 
 ## Related pages
 

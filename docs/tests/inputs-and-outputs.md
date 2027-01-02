@@ -37,7 +37,14 @@ Without the input, the result says that the rail was at 3.31 V, but not at which
 
 Record the value you set as the input, and the value you read back as an output. On real hardware a read-back varies a little, and as an input it would split those groups.
 
-**The last value replaces earlier ones,** also for measurements already taken, when a test calls `configure` again with the same name. For several values, use a [sweep](sweeps.md), which runs the test under each condition.
+**Set inputs before the readings.** Before the first reading, a second `configure` of a name replaces the value. After a `verify`, `measure` or `observe` in the same step or vector, every `configure` there is an error, also with the same value:
+
+```text
+ConfiguredAfterReading: vin was 5.0 when v_rail was measured, so it can't change to 5.5 in the same place.
+Use a sweep to measure at several values.
+```
+
+Each pass of a [vector loop](sweeps.md) is a new place. A number that a [prompt](prompts.md) with a `limit:` saves as a measurement is a reading; any other answer isn't, and neither is what TesterKit records from an instrument call or what a fixture observes, such as a firmware version. For several values, use a [sweep](sweeps.md), which runs the test under each condition.
 
 ## Outputs
 
@@ -54,11 +61,13 @@ To keep both, use two names, or stream("temp", value) for many values.
 
 To keep both, use two names. For many values of one signal, use [`stream`](stream-a-signal.md). The same value twice gives no warning. For a list, a trace or a file, both are stored and the test links only to the second.
 
-Each condition of a [sweep](sweeps.md) keeps its own value, and so does the test around a loop over `vectors`. The same holds for a value saved on the run. Driver calls that TesterKit [records](../stations/recorded-calls.md) by itself give no warning.
+Each vector of a [sweep](sweeps.md) keeps its own value, and so does the test around a loop over `vectors`. The same holds for a value saved on the run.
 
 When a line stops the test, such as a failed `verify`, only the inputs and outputs recorded before it are saved, so call `observe` before `verify`.
 
 `show` leaves out the units of inputs and outputs. The saved run has them.
+
+A test reads them back from [`context.inputs`](../reference/python-context.md#contextinputs) and [`context.outputs`](../reference/python-context.md#contextoutputs), or from the fixtures `inputs` and `outputs`.
 
 ## Automatic inputs
 
@@ -140,13 +149,13 @@ def test_overshoot(observe, verify, psu, scope) -> None:
 `waveform.Y` is the list of samples. `show` prints the reference, which starts with `channel://`:
 
 ```text
-      observed scope_step=channel://scope_step?session=766726db-e51b-479b-9fe8-ff304716b5e1&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=
+      observed scope_step=channel://scope_step?session=766726db-e51b-479b-9fe8-ff304716b5e1&sample_offset=0&instrument_role=&instrument_channel=&uut_pin=&writer_key=9c1b7e22
 
 Measurements:
   overshoot: 0.0373269851 V [passed]  limit 0 to 0.5
 ```
 
-A waveform or [file](attach-a-file.md) saved with `observe` is linked to every measurement that the same test makes under the same condition, whatever their names or order. The [run's page](../operator-ui/run-page.md) shows the link.
+A waveform or [file](attach-a-file.md) saved with `observe` is linked to every measurement that the same test makes in the same vector, whatever their names or order. The [run's page](../operator-ui/run-page.md) shows the link.
 
 ## Related pages
 

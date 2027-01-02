@@ -27,6 +27,8 @@ def prompts():
 def _describe(prompt: OpenPrompt) -> str:
     where = f" (step {prompt.step_name})" if prompt.step_name else ""
     lines = [f"{prompt.id}  [{prompt.type}] {prompt.title}: {prompt.message}{where}"]
+    if prompt.image:
+        lines.append(f"    picture: {prompt.image}")
     if prompt.choices:
         lines.extend(f"    {index}: {choice}" for index, choice in enumerate(prompt.choices))
     if prompt.input_type == "number":

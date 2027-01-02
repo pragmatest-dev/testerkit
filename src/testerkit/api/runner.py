@@ -34,6 +34,7 @@ from testerkit.execution.profiles import (
     launch_rules_phase,
     required_input_key_to_cli_flag,
 )
+from testerkit.execution.prompt_images import check_prompt_pictures, picture_problems
 from testerkit.execution.value_sources import VALUE_SOURCES_ENV, encode_value_sources
 from testerkit.models.data_options import resolve_orphan_timeout
 from testerkit.models.names_and_units import project_folder
@@ -75,6 +76,22 @@ def _check_inputs(request: LaunchRequest, project: ProjectConfig) -> None:
                     if declared
                     else "declare it under `required_inputs:` in testerkit.yaml"
                 ),
+            )
+
+
+def _check_pictures(request: LaunchRequest, project: ProjectConfig, project_root: Path) -> None:
+    """Refuse a launch whose required inputs or inline bodies name an unusable picture. Saved
+    sequences and profiles are checked by the run, before its first step.
+
+    Raises:
+        ConfigError: a picture is missing or unusable.
+    """
+    check_prompt_pictures(project.required_inputs, "required_inputs", project_root)
+    for name in ("inline_sequence", "inline_profile"):
+        body = getattr(request, name)
+        for problem in picture_problems(body, project_root) if body is not None else []:
+            raise ConfigError(
+                field=f"{name}.{problem.field}", problem=problem.problem, fix=problem.fix
             )
 
 
@@ -266,6 +283,7 @@ class TestRunner:
         _check_test_path(request)
         _check_station_host(request, project_root)
         _check_inputs(request, project)
+        _check_pictures(request, project, project_root)
         if request.inline_sequence is not None:
             check_inline_sequence(request.inline_sequence)
         phase = (
@@ -382,7 +400,7 @@ class TestRunner:
 
         # Set up environment for subprocess
         env = os.environ.copy()
-        # Pass run ID so the run's questions (and its live page) are linked to it
+        # Pass run ID so the run's questions (and its page) are linked to it
         env["_TESTERKIT_RUN_ID"] = run_info.run_id
         # Pass session ID for multi-site coordination: every site shares the launch's session
         env["_TESTERKIT_SESSION_ID"] = run_info.run_id

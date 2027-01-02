@@ -10,13 +10,14 @@ import logging
 import os
 import re
 import subprocess
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from testerkit.config_errors import ConfigError
 from testerkit.models.names_and_units import project_folder
-from testerkit.store import load_project_config
+from testerkit.store import load_project_file
 
 logger = logging.getLogger(__name__)
 
@@ -146,6 +147,19 @@ def get_git_branch(cwd: Path | str | None = None) -> str | None:
     return None
 
 
+def get_git_checkout(cwd: Path | str | None = None) -> str | None:
+    """What is checked out at *cwd*, in words: the branch, or ``commit <short hash>`` when no
+    branch is. ``None`` without git. Also right before the first commit."""
+    try:
+        branch = _run_git("symbolic-ref", "--short", "-q", "HEAD", cwd=cwd)
+        if branch.returncode == 0:
+            return branch.stdout.strip() or None
+        commit = _run_git("rev-parse", "--short", "HEAD", cwd=cwd)
+        return f"commit {commit.stdout.strip()}" if commit.returncode == 0 else None
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+
+
 def get_git_remote(cwd: Path | str | None = None) -> str | None:
     """Get the URL of the ``origin`` remote, or None if not configured.
 
@@ -178,6 +192,17 @@ def repository_address(url: str) -> str:
     return host + path.rstrip("/").removesuffix(".git")
 
 
+def in_repository(saved: str | None, remote: str | None, *, named: bool) -> bool:
+    """Whether a run that saved the address *saved* belongs to the repository at *remote*.
+
+    For a *named* project, a run that saved no address, and every run without a *remote*,
+    belongs too. A project without a name has only the address to find its runs by.
+    """
+    if not remote or not saved:
+        return named
+    return repository_address(saved) == repository_address(remote)
+
+
 def _git_repo_root(cwd: Path | str | None = None) -> Path | None:
     """Return the git repo root directory, or None if not in a repo."""
     try:
@@ -203,35 +228,16 @@ def _remote_leaf_name(remote_url: str) -> str | None:
     return name or None
 
 
-def get_project_name(cwd: Path | str | None = None) -> str:
-    """Resolve a human-readable project name.
-
-    Resolution chain (first non-None wins):
-    1. ``testerkit.yaml`` → ``name`` field
-    2. Git remote leaf name (e.g. ``github.com/org/board_a.git`` → ``board_a``)
-    3. Git repo root folder name
-    4. CWD folder name
-    """
-    resolved_cwd = Path(cwd) if cwd is not None else project_folder() or Path.cwd()
-
+def get_project_name(cwd: Path | str | None = None) -> str | None:
+    """The ``name`` written in ``testerkit.yaml``; ``None`` without one. Never guessed."""
+    root = Path(cwd) if cwd is not None else project_folder() or Path.cwd()
     try:
-        config = load_project_config(resolved_cwd)
-        if config.name != "testerkit":
-            return config.name
-    except Exception:
+        # Without the file the loader gives a stand-in name, which nobody wrote.
+        if (root / "testerkit.yaml").exists():
+            return load_project_file(root).name or None
+    except ConfigError:
         logger.debug("Could not read testerkit.yaml for project name", exc_info=True)
-
-    remote = get_git_remote(cwd)
-    if remote:
-        leaf = _remote_leaf_name(remote)
-        if leaf:
-            return leaf
-
-    root = _git_repo_root(cwd)
-    if root:
-        return root.name
-
-    return resolved_cwd.name
+    return None
 
 
 def commit_problems(cwd: Path | str | None = None, loaded_files: Iterable[Path] = ()) -> list[str]:
@@ -294,31 +300,3 @@ def commit_problems(cwd: Path | str | None = None, loaded_files: Iterable[Path] 
 def is_git_clean(cwd: Path | str | None = None) -> bool:
     """Whether the code at *cwd* is committed (:func:`commit_problems` finds nothing)."""
     return not commit_problems(cwd)
-
-
-def file_source_kinds(files: Sequence[Path]) -> dict[Path, str]:
-    """Whether each config file's content is the one committed at ``HEAD``.
-
-    ``committed``: the file's git blob hash equals the blob at ``HEAD``. ``modified``: it
-    differs, or the file is not in git (untracked, or no commit yet). ``unknown``: git is
-    unavailable or the file is not inside a repository. Each file is looked up from its own
-    folder, so in the repository that holds it: a submodule's files are not in the project's.
-    """
-    return {file: _file_source_kind(file) for file in files}
-
-
-def _file_source_kind(file: Path) -> str:
-    resolved = file.resolve()
-    cwd, spec = resolved.parent, resolved.name
-    try:
-        if _run_git("rev-parse", "--git-dir", cwd=cwd).returncode != 0:
-            return "unknown"
-        working = _run_git("hash-object", "--", spec, cwd=cwd)
-        if working.returncode != 0:
-            return "unknown"
-        head = _run_git("rev-parse", f"HEAD:./{spec}", cwd=cwd)
-    except (subprocess.TimeoutExpired, FileNotFoundError):
-        return "unknown"
-    if head.returncode == 0 and head.stdout.strip() == working.stdout.strip():
-        return "committed"
-    return "modified"

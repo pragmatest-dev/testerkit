@@ -19,21 +19,21 @@ class TestInstrumentInfo:
         data = {
             "manufacturer": "Keithley",
             "model": "2400",
-            "serial": "ABC123",
+            "serial_number": "ABC123",
             "firmware": "A02",
         }
         info = InstrumentInfo.model_validate(data)
         assert info.manufacturer == "Keithley"
         assert info.model == "2400"
-        assert info.serial == "ABC123"
+        assert info.serial_number == "ABC123"
         assert info.firmware == "A02"
 
     def test_numeric_fields_coerced(self):
         """Numeric model/serial coerced to string by Pydantic."""
-        data = {"model": 2400, "serial": 12345}
+        data = {"model": 2400, "serial_number": 12345}
         info = InstrumentInfo.model_validate(data)
         assert info.model == "2400"
-        assert info.serial == "12345"
+        assert info.serial_number == "12345"
 
 
 class TestCalibrationInfo:

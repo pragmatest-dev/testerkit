@@ -79,18 +79,95 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!chart.tkSet) {
       chart.tkSet = chart.setOption.bind(chart);
       chart.tkDark = false;
-      chart.setOption = (option, ...rest) =>
-        chart.tkSet(dark() ? swap(option, toDark) : option, ...rest);
+      chart.setOption = (option, ...rest) => {
+        if (!dark()) return chart.tkSet(option, ...rest);
+        chart.tkSet(swap(option, toDark), ...rest);
+        repaint(chart);  // what the theme gave the chart is light: a first or a replaced option
+      };
     }
-    if (chart.tkDark === dark() || !chart.getOption()) return;
+    if (chart.tkDark === dark() || !chart.getOption()?.series) return;
+    repaint(chart);
+  };
+  const repaint = chart => {
     chart.tkDark = dark();
     chart.tkSet(swap(chart.getOption(), chart.tkDark ? toDark : toLight), {notMerge: true});
   };
-  new MutationObserver(() => document.querySelectorAll('.nicegui-echart').forEach(follow))
-    .observe(document.body,
-             {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
+  const all = () => document.querySelectorAll('.nicegui-echart').forEach(follow);
+  new MutationObserver(all).observe(document.body,
+      {subtree: true, childList: true, attributes: true, attributeFilter: ['class']});
+  all();  // a chart of a page that was dark from the start
 });
 </script>"""
+
+
+#: The choices of the light and dark switch: what is saved, its icon and its name.
+_CHOICES = (
+    ("device", "devices", "Device"),
+    ("light", "light_mode", "Light"),
+    ("dark", "dark_mode", "Dark"),
+)
+
+# The choice is kept in the browser. This runs in the head, before the body is drawn: a saved
+# dark is on the body from the first paint. With nothing saved, or a value that is none of the
+# three, it changes nothing and Light is marked.
+_CHOSEN = """<script>
+(() => {
+  const key = 'testerkit-theme';
+  let chosen = null;
+  try {
+    const saved = localStorage.getItem(key);
+    if (__CHOICES__.includes(saved)) chosen = saved;
+  } catch {}  // a browser that keeps nothing
+  const dark = () => chosen === 'dark' ||
+      (chosen === 'device' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const mark = () => {
+    const marked = document.body.dataset.tkTheme = chosen || 'light';
+    document.querySelectorAll('[data-choice]').forEach(
+        button => button.setAttribute('aria-pressed', button.dataset.choice === marked));
+  };
+  const apply = () => {
+    if (chosen) Quasar.Dark.set(chosen === 'device' ? 'auto' : chosen === 'dark');
+  };
+  const choose = choice => {
+    chosen = choice;
+    try { localStorage.setItem(key, choice); } catch {}
+    apply();
+    mark();
+  };
+  window.tkTheme = {apply, choose};
+  if (dark()) new MutationObserver((_, observer) => {
+    if (!document.body) return;
+    document.body.classList.add('body--dark');
+    observer.disconnect();
+  }).observe(document.documentElement, {childList: true});
+  document.addEventListener('DOMContentLoaded', mark);
+  // Paper is white: a page is light while it prints.
+  addEventListener('beforeprint', () => chosen && Quasar.Dark.set(false));
+  addEventListener('afterprint', apply);
+})();
+</script>"""
+
+# NiceGUI sets the page's own light or dark while it starts; the choice is set right after,
+# before anything of the page is drawn.
+_APPLY = "\nwindow.tkTheme?.apply();\n"
+
+
+def _chosen_script() -> str:
+    values = json.dumps([value for value, _, _ in _CHOICES])
+    return _CHOSEN.replace("__CHOICES__", values)
+
+
+def theme_switch() -> None:
+    """The Device / Light / Dark control. A click changes the page in the browser alone, so
+    nothing on the page is loaded or drawn again."""
+    ui.add_head_html(_chosen_script())
+    if _APPLY not in app.config.vue_config_script:
+        app.config.vue_config_script += _APPLY
+    with ui.row().classes("testerkit-theme").props('role=group aria-label="Light or dark"'):
+        for value, icon, name in _CHOICES:
+            button = ui.button(icon=icon, color=None).classes("testerkit-button")
+            button.props(f'flat dense aria-label="{name}" data-choice={value}').tooltip(name)
+            button.on("click", js_handler=f"() => window.tkTheme.choose('{value}')")
 
 
 def data_range(low: float, high: float, *, round_low: bool = False) -> dict[str, Any]:
@@ -118,7 +195,13 @@ def chart_theme() -> dict[str, Any]:
         "backgroundColor": "transparent",
         "textStyle": {"fontFamily": theme_values()["font-text"]},
         "title": {"textStyle": {"color": text}, "subtextStyle": {"color": muted}},
-        "legend": {"textStyle": {"color": text}, "inactiveColor": colour("line-strong")},
+        "legend": {
+            "textStyle": {"color": text},
+            "inactiveColor": colour("line-strong"),
+            "pageTextStyle": {"color": muted},
+            "pageIconColor": colour("accent"),
+            "pageIconInactiveColor": colour("line-strong"),
+        },
         "tooltip": {
             "backgroundColor": colour("surface-raised"),
             "borderColor": colour("line-strong"),

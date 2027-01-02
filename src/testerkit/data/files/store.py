@@ -8,6 +8,9 @@ via ``classify_value``).
 
 URI format:    ``file://{date}/{session_id}/{filename}``
 On disk:       ``{data_dir}/files/{date}/{session_id}/{filename}``
+
+A file kept once per project (a prompt's picture) is named by its bytes instead:
+``file://_content/{sha256}.{ext}``. It belongs to no session.
 Sidecar:       ``{filename}.meta.json`` (item 1c — MIME + size +
                user attributes)
 
@@ -30,13 +33,16 @@ dirs lands in 1d.
 from __future__ import annotations
 
 import hashlib
+import json
+import logging
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from testerkit.data._catalog_keys import FILE_URI_SCHEME, file_name_part
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME, file_name_part
+from testerkit.data.data_dir import files_folder, resolve_data_dir
 from testerkit.data.files._backend import BlobBackend, resolve_files_backend
 from testerkit.data.files.catalog import catalog_row
 from testerkit.data.files.catalog_manager import (
@@ -45,13 +51,24 @@ from testerkit.data.files.catalog_manager import (
 from testerkit.data.files.models import FileArtifactMetadata
 from testerkit.data.files.serializers import find_serializer
 from testerkit.data.files.streaming import StreamingSink, _BaseSink, get_format
+from testerkit.data.pictures import PICTURE_TYPES
 from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.utils.renamed_keywords import renamed_keywords
 
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
 
+logger = logging.getLogger(__name__)
+
 _SIDECAR_SUFFIX = ".meta.json"
+
+
+def _is_json_object(data: bytes | None) -> bool:
+    try:
+        return data is not None and isinstance(json.loads(data), dict)
+    except ValueError:
+        return False
+
 
 # Truncate vector_id to N chars for filename prefix (audit trail
 # without bloating). Matches existing ``VECTOR_ID_LENGTH`` convention
@@ -82,17 +99,19 @@ class FileStore:
         self, *, _data_dir: Path | str | None = None, backend_uri: str | None = None
     ) -> None:
         self._data_dir = resolve_data_dir(_data_dir)
-        self._files_dir = self._data_dir / "files"
+        self._files_dir = files_folder(self._data_dir)
         # Blob bytes flow through this backend (local disk by default; an
         # object store by config — the only thing that changes for a swap).
         # Default root is self._files_dir so it tracks whatever resolved the
         # data dir (incl. test monkeypatches); env/config override only when
         # no explicit _data_dir was given.
-        self._backend = BlobBackend.from_uri(
-            resolve_files_backend(
-                self._files_dir, allow_override=_data_dir is None, backend_uri=backend_uri
-            )
+        # Resolved as files_place() does, so that a linked data folder is one place.
+        self._place = resolve_files_backend(
+            self._files_dir.resolve(),
+            allow_override=_data_dir is None,
+            backend_uri=backend_uri,
         )
+        self._backend = BlobBackend.from_uri(self._place)
 
     @renamed_keywords({"resource": "instrument_resource_name"})
     def write(
@@ -214,10 +233,58 @@ class FileStore:
                         meta=metadata,
                         created_at=datetime.now(UTC),
                     ),
+                    self._place,
                 )
                 return uri
         finally:
             self._release_key(key)
+
+    def _keep_content(self, data: bytes, ending: str) -> str:
+        """Keep the picture *data* once; return its ``file://_content/...`` URI.
+
+        The name is the SHA-256 of the bytes and *ending* says their type, so the same bytes
+        again only give the address of the file that is there. Processes that save the same
+        bytes at once each write a file of their own name and move it into place: the address
+        never holds a part of a file.
+        """
+        filename = f"{hashlib.sha256(data).hexdigest()}{ending}"
+        key = f"{CONTENT_FOLDER}/{filename}"
+        uri = f"{FILE_URI_SCHEME}{key}"
+        metadata = FileArtifactMetadata(
+            mime=PICTURE_TYPES[ending], extension=ending, size_bytes=len(data)
+        )
+        with held_step_timeout():
+            self._publish_once(key, data)
+            sidecar = f"{key}{_SIDECAR_SUFFIX}"
+            # A sidecar that reads is left as it is: a newer version may have written it.
+            if not _is_json_object(self._backend.read_bytes(sidecar)):
+                self._backend.write_bytes(sidecar, metadata.model_dump_json().encode())
+            _catalog_push(
+                self._files_dir,
+                catalog_row(
+                    uri=uri,
+                    session_id=None,
+                    name=filename,
+                    key=key,
+                    meta=metadata,
+                    # When it was first saved, however often it is saved again.
+                    created_at=self._backend.modified_at(key) or datetime.now(UTC),
+                ),
+                self._place,
+            )
+        return uri
+
+    def _publish_once(self, key: str, data: bytes) -> None:
+        """Put *data* at *key* unless it is there already; a damaged copy is written again."""
+        if self._backend.size(key) == len(data) and self._backend.read_bytes(key) == data:
+            return
+        try:
+            self._backend.write_bytes(key, data)
+        except OSError:
+            # Windows refuses to replace a file that another process is reading: the other
+            # process put the same bytes there.
+            if self._backend.read_bytes(key) != data:
+                raise
 
     def open_stream(
         self,
@@ -299,6 +366,7 @@ class FileStore:
             self._backend.write_bytes(
                 f"{key}{_SIDECAR_SUFFIX}", metadata.model_dump_json().encode()
             )
+            self._mark_date_written(key)
             _catalog_push(
                 self._files_dir,
                 catalog_row(
@@ -309,6 +377,8 @@ class FileStore:
                     meta=metadata,
                     created_at=datetime.now(UTC),
                 ),
+                self._place,
+                str(sink.file_id),
             )
 
         common: dict[str, Any] = {
@@ -443,6 +513,28 @@ class FileStore:
         return key
 
     # ----- internals -------------------------------------------------
+
+    def _mark_date_written(self, key: str) -> None:
+        """Note that the date folder of *key* has a file that was finished on a later day.
+
+        A recording that runs for days is filed under the day it started, which the upload
+        has stopped reading. It also reads the date folders of this data folder that were
+        written since: setting the folder's time here says so, wherever the files are kept.
+        """
+        day = key.split("/", 1)[0]
+        if day != datetime.now(UTC).date().isoformat():
+            folder = self._files_dir / day
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                os.utime(folder)
+            except OSError as exc:  # a share that refuses it: the recording is saved
+                logger.warning(
+                    "The folder time of %s was not set, so `testerkit forward` may miss %s: %s. "
+                    "`testerkit forward --full-check` sends it.",
+                    folder,
+                    key,
+                    exc,
+                )
 
     def _claim_key(self, session_id: str, stem: str, ext: str) -> tuple[str, str]:
         """``(filename, backend key)`` that no artifact has and no open write holds.

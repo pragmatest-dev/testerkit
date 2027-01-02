@@ -33,10 +33,12 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import pyarrow as pa
 
+from testerkit.config_errors import frames_to_caller, show_warning
 from testerkit.data._catalog_keys import (
     SAMPLE_OFFSET_COL,
     SAMPLE_SESSION_COL,
     SAMPLE_WIRING_COL,
+    SAMPLE_WRITER_COL,
 )
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient, channel_query_client
@@ -50,9 +52,10 @@ from testerkit.data.channels.models import (
     sample_schema,
     stream_key,
 )
+from testerkit.data.channels.store import also_saying
 from testerkit.data.channels.window import decode_value_column
-from testerkit.data.data_dir import resolve_data_dir
-from testerkit.data.ref import stream_uri
+from testerkit.data.data_dir import channels_folder, resolve_data_dir
+from testerkit.data.models import as_time
 from testerkit.execution._state import (
     get_channel_store,
     get_current_run_scope,
@@ -250,11 +253,26 @@ class _ChannelSink:
         self._key = stream_key(
             channel_id, instrument_role, instrument_channel, uut_pin, store.site_index
         )
+        # One stream of one store: its link never changes, so it is built once, not per sample.
+        self._uri: str = store.link(self._key)
         self._run_id = run_id  # captured at construction; timer flushes off-thread
         self._closed = False
         self._buf: list[Any] = []
         self._lock = threading.Lock()
         self._timer: threading.Timer | None = None
+        # What the timer's flush was refused with, for the next write or close to raise.
+        self._refused: Exception | None = None
+        store.add_sink(self)
+
+    @property
+    def store(self) -> Any:
+        """The store the sink writes to."""
+        return self._store
+
+    @property
+    def stream_key(self) -> Any:
+        """The stream the sink writes: the name and its wiring."""
+        return self._key
 
     @property
     def channel_id(self) -> str:
@@ -275,31 +293,50 @@ class _ChannelSink:
                 sink.write(sample)
                 observe("capture", sink)   # the output is sink.uri
         """
-        return stream_uri(self._key, str(self._store.session_id))
+        return self._uri
 
     def write(self, sample: Any) -> str:
         """Buffer one sample; flush as a columnar batch at the size cap or the
-        sink flush interval. Returns the channel URI."""
-        if self._closed:
-            raise RuntimeError(
-                f"channel sink for {self._channel_id!r} is closed; opening a new "
-                "sink (or call channels.write) is required."
-            )
+        sink flush interval. Returns the channel URI.
+
+        Raises what an earlier flush was refused with; *sample* is then not taken."""
         opts = self._store.options
         with self._lock:
+            # under the lock: the store may be closing this sink
+            if self._closed or self._store.closed:
+                # A closed store refuses in its own words: a new sink would not help.
+                self._store.refuse_if_closed(self._channel_id, 1)
+                raise RuntimeError(
+                    f"channel sink for {self._channel_id!r} is closed; opening a new "
+                    "sink (or call channels.write) is required."
+                )
+            try:
+                self._raise_refused()
+            except Exception as exc:
+                raise also_saying(exc, "The sample of this write was not saved either.") from exc
             self._buf.append(sample)
+            self._store.add_waiting(self._key, 1)
             if len(self._buf) >= opts.sink_flush_rows:
                 self._flush_locked()
             elif self._timer is None:
                 self._timer = threading.Timer(opts.sink_flush_interval_seconds, self._timer_flush)
                 self._timer.daemon = True
                 self._timer.start()
-        return stream_uri(self._key, str(self._store.session_id))
+        return self._uri
 
     def _timer_flush(self) -> None:
         with self._lock:
             self._timer = None
-            self._flush_locked()
+            try:
+                self._flush_locked()
+            except Exception as exc:  # noqa: BLE001 - nobody hears this thread
+                self._refused = exc
+
+    def _raise_refused(self) -> None:
+        """Caller holds ``_lock``."""
+        refused, self._refused = self._refused, None
+        if refused is not None:
+            raise refused
 
     def _flush_locked(self) -> None:
         """Flush the buffer as one columnar block. Caller holds ``_lock``."""
@@ -310,27 +347,37 @@ class _ChannelSink:
             return
         batch = self._buf
         self._buf = []
-        # write_many is the shared columnar core — a bare-value block flushes as
+        # The shared columnar core of ``write_many``: a bare-value block flushes as
         # one typed segment append + one wire push, no per-sample objects.
-        self._store.write_many(
-            self._channel_id,
-            batch,
-            run_id=self._run_id,
-            instrument_role=self._key.instrument_role,
-            instrument_channel=self._key.instrument_channel,
-            uut_pin=self._key.uut_pin,
-        )
+        self._store.write_waiting(self._key, batch, self._run_id)
 
     def close(self) -> None:
         """Flush remaining buffered samples and mark closed. Idempotent."""
         with self._lock:
-            self._flush_locked()
-        self._closed = True
+            try:
+                self._raise_refused()
+                self._flush_locked()
+            finally:
+                self._closed = True
+                self._store.remove_sink(self)
 
 
 def _channels_dir() -> Path:
     """The project's channels directory (where the daemon serves from)."""
-    return resolve_data_dir() / "channels"
+    return channels_folder(resolve_data_dir())
+
+
+# Names that :func:`query` has said no channel has: once is enough in a process.
+_said_unknown: set[str] = set()
+_LISTED_AGAIN_SECONDS = 0.5
+
+
+def _listed_names(client: Any) -> set[str]:
+    """The channel names that the service and this process's store know."""
+    store = get_channel_store()
+    names = {desc.channel_id for desc in client.channels()}
+    names.update(desc.channel_id for desc, _ in (store.list_channel_info() if store else []))
+    return names
 
 
 @renamed_keywords({"site": "site_index"})
@@ -339,8 +386,8 @@ def query(
     *,
     namespace: str | None = None,
     session_id: str | None = None,
-    start: datetime | None = None,
-    end: datetime | None = None,
+    start: datetime | str | None = None,
+    end: datetime | str | None = None,
     last_n: int | None = None,
     max_points: int | None = None,
     instrument_role: str | None = None,
@@ -363,9 +410,13 @@ def query(
     ``kind`` reads only the samples of one kind: ``number``, ``bool``, ``text``, ``list``
     or ``dict`` (``None`` reads every kind).
 
+    ``start`` and ``end`` take a ``datetime`` or text such as ``"2026-12-24"``; without an
+    offset the time is UTC. An empty answer for a name that no channel has gives a warning.
+
     Raises:
-        ValueError: ``kind`` is not one of the five.
+        ValueError: ``kind`` is not one of the five, or a time is not one.
     """
+    start, end = as_time(start, "start"), as_time(end, "end")
     full_name = f"{namespace}.{name}" if namespace else name
     with channel_query_client(_channels_dir()) as client:
         table = client.query(
@@ -383,6 +434,15 @@ def query(
             ),
             kind=kind,
         )
+        if table.num_rows == 0 and full_name not in _said_unknown:
+            # What this process just wrote may not be in the service's list yet.
+            listed = full_name in _listed_names(client)
+            if not listed:  # another store may have written it a moment ago
+                time.sleep(_LISTED_AGAIN_SECONDS)
+                listed = full_name in _listed_names(client)
+            if not listed:
+                _said_unknown.add(full_name)
+                show_warning(f'No channel named "{full_name}".', stacklevel=frames_to_caller())
     # ``sample_offset`` is an internal ordering cursor (the window-stitch dedup key),
     # never part of the public read contract — drop it from query results.
     if "sample_offset" in table.column_names:
@@ -392,7 +452,8 @@ def query(
 
 def index_built() -> bool:
     """Whether the channels index is built, without waiting for it. It stays true while a running
-    service only reads new files.
+    service only reads new files. A service that starts again is not built until it has read the
+    files written while none ran.
 
     Until then :func:`query` waits for it.
     """
@@ -602,29 +663,31 @@ def _history_to_wire_batch(
             "sample_offset": _col("sample_offset", -1),
             "wiring": wiring,
             "site_index": [(site_of_wiring or {}).get(tag or "") for tag in wiring],
+            "writer_key": [w or "" for w in _col("writer_key", "")],
         },
         schema=sample_schema(),
     )
 
 
 def _dedup_against_history(
-    batch: pa.RecordBatch, high_water: dict[tuple[str, str], int]
+    batch: pa.RecordBatch, high_water: dict[tuple[str, str, str], int]
 ) -> pa.RecordBatch | None:
     """Drop live rows already covered by the history prefill.
 
     A live row duplicates a history row iff its ``sample_offset`` is at or below the
-    high-water mark seen in history for its stream, keyed by ``(session_id, wiring)``:
-    each stream counts its own offsets, so two wirings of one name never shadow each
-    other. Returns the survivors (or ``None`` if every row is a duplicate).
+    high-water mark seen in history for its stream and writer, keyed by
+    ``(session_id, wiring, writer_key)``: each writer counts its own offsets on each
+    stream, so none shadows another. Returns the survivors (``None`` if every row is a duplicate).
     """
     if not high_water:
         return batch
     sessions = batch.column(SAMPLE_SESSION_COL).to_pylist()
     wirings = batch.column(SAMPLE_WIRING_COL).to_pylist()
+    writers = batch.column(SAMPLE_WRITER_COL).to_pylist()
     seqs = batch.column(SAMPLE_OFFSET_COL).to_pylist()
     mask = [
-        s is None or q > high_water.get((s, w or ""), -1)
-        for s, w, q in zip(sessions, wirings, seqs, strict=True)
+        s is None or q > high_water.get((s, w or "", k or ""), -1)
+        for s, w, k, q in zip(sessions, wirings, writers, seqs, strict=True)
     ]
     if all(mask):
         return batch
@@ -655,8 +718,8 @@ def window(
     the same batch shape (both carry the ``wiring`` column naming each row's stream)
     and are joined at the seam with no gap (subscribe runs before the history read)
     and no double-counted sample: a live row is dropped only when its stream
-    ``(session, wiring)`` already has that ``sample_offset`` in history, so a name
-    read through several wirings loses no row. ``value`` is typed as for
+    and writer already have that ``sample_offset`` in history, so a name read through
+    several wirings, or written by several processes, loses no row. ``value`` is typed as for
     :func:`live`. ``max_hz`` throttles the live tail. Returns an unsubscribe callable.
 
     The wiring fields and ``kind`` narrow the samples (history and live) as they do for
@@ -676,7 +739,7 @@ def window(
 
     lock = threading.Lock()
     live_buffer: list[pa.RecordBatch] = []
-    high_water: dict[tuple[str, str], int] = {}
+    high_water: dict[tuple[str, str, str], int] = {}
     buffering = [True]
     forward, stop_throttle = _batch_delivery(full_name, callback, max_hz)
 
@@ -708,14 +771,15 @@ def window(
         kind=kind,
     )
     if SAMPLE_OFFSET_COL in history.column_names and history.num_rows:
-        for s, w, q in zip(
+        for s, w, k, q in zip(
             history.column(SAMPLE_SESSION_COL).to_pylist(),
             history.column(SAMPLE_WIRING_COL).to_pylist(),
+            history.column(SAMPLE_WRITER_COL).to_pylist(),
             history.column(SAMPLE_OFFSET_COL).to_pylist(),
             strict=True,
         ):
-            if s is not None and q > high_water.get((s, w or ""), -1):
-                high_water[(s, w or "")] = q
+            if s is not None and q > high_water.get((s, w or "", k or ""), -1):
+                high_water[(s, w or "", k or "")] = q
 
     site_of_wiring = {
         d.stream_key.tag: d.site_index for d in client.channels() if d.channel_id == full_name

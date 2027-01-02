@@ -18,7 +18,7 @@ from uuid import UUID
 from testerkit.config_errors import show_warning
 from testerkit.data.channels.models import StreamKey, stream_key, waveform_channel_fields
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
+from testerkit.data.events import ChannelStarted
 from testerkit.data.files import get_filestore
 from testerkit.data.models import Waveform
 from testerkit.data.ref import classify_value, make_channel_uri, parse_channel_uri
@@ -102,7 +102,7 @@ class InstrumentEventBuilder:
           ``classify_value`` flags as ``"blob"``) route through
           :func:`FileStore.write` (build item 3b). The returned
           ``file://`` URI is written into ChannelStore as the channel's
-          sample value — a ``scalar:str`` channel (relies on C2's typed
+          sample value — a ``str`` channel (relies on C2's typed
           leaf-types, build item 14) so the live channel timeline
           carries the claim-check. URI returned to the caller for
           stamping as an output.
@@ -236,35 +236,8 @@ class InstrumentEventBuilder:
                         if isinstance(first.wiring.site_index, int)
                         else None
                     ),
+                    writer_key=first.writer_key,
                 )
-
-    def set(self, channel: str, value: Any, attr: str = "") -> None:
-        """Emit an InstrumentSet event."""
-        event_value = self._store_value(channel, value, attr)
-        self._event_log.emit(
-            InstrumentSet(
-                session_id=self._session_id,
-                run_id=self._run_id,
-                instrument_role=self._role,
-                channel_id=channel,
-                attribute=attr,
-                value=event_value,
-                resource_name=self._resource_name,
-            )
-        )
-
-    def configure(self, method: str, parameters: dict[str, Any]) -> None:
-        """Emit an InstrumentConfigured event."""
-        self._event_log.emit(
-            InstrumentConfigured(
-                session_id=self._session_id,
-                run_id=self._run_id,
-                instrument_role=self._role,
-                method=method,
-                parameters=parameters,
-                resource_name=self._resource_name,
-            )
-        )
 
 
 class DriverObserver:

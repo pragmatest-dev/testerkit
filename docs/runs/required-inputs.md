@@ -68,7 +68,7 @@ The questions come before the first test, in the order of the file, except that 
     unit: "degC"
 ```
 
-With `prompt_type: choice`, you pick one from the list `choices`. [Prompts](../tests/prompts.md) describes the kinds of question.
+`image:` adds a [picture](../tests/prompts.md#pictures) to the question. With `prompt_type: choice`, you pick one from the list `choices`. [Prompts](../tests/prompts.md) describes the kinds of question.
 
 A required input can't have a `limit`, because it is asked before the first step and nothing judges it. To judge an answer, such as a reading from a panel meter, ask for it in a [step with a `prompt`](../tests/prompts.md).
 

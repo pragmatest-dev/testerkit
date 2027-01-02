@@ -159,7 +159,7 @@ class TestGenerateReport:
         assert obj["run_id"] == run_id
         assert obj["summary"]["total"] == 3
         assert obj["summary"]["passed"] == 2
-        assert obj["uut"]["serial"] == "SN-001"
+        assert obj["uut"]["serial_number"] == "SN-001"
         assert len(obj["measurements"]) == 3
 
     def test_csv(self, data_dir, run_id, tmp_path):
@@ -224,7 +224,7 @@ class TestGenerateReport:
 
     def test_nan_and_infinity_are_printed(self, sample_run, request, tmp_path):
         vector = sample_run.steps[0].vectors[0]
-        vector.params = {"vin": float("inf")}
+        vector.inputs = {"vin": float("inf")}
         vector.measurements[0].value = float("nan")
         data_dir = request.getfixturevalue("data_dir")
         data = load_run_data(str(sample_run.run_id), str(data_dir))
@@ -313,6 +313,35 @@ class TestCLI:
         assert result.exit_code == 0
         assert "Report generated" in result.output
         assert Path(out_file).exists()
+
+    def test_show_json_prints_what_the_json_file_holds(self, data_dir, run_id, tmp_path):
+        from click.testing import CliRunner
+
+        from testerkit.cli import main
+
+        runner = CliRunner()
+        show = ["show", run_id, "--data-dir", str(data_dir)]
+        out_file = tmp_path / "report.json"
+        written = runner.invoke(main, [*show, "-f", "json", "-o", str(out_file)])
+        assert written.exit_code == 0, written.output
+
+        with runner.isolated_filesystem(temp_dir=tmp_path) as folder:
+            printed = runner.invoke(main, [*show, "--json"])
+            assert list(Path(folder).iterdir()) == []
+        assert printed.exit_code == 0, printed.output
+        assert printed.stdout == out_file.read_text()
+        assert json.loads(printed.stdout)["run_id"] == run_id
+
+    @pytest.mark.parametrize("extra", [["-f", "json"], ["-o", "out.json"]])
+    def test_show_json_takes_no_report_option(self, extra):
+        from click.testing import CliRunner
+
+        from testerkit.cli import main
+
+        result = CliRunner().invoke(main, ["show", "abc", "--json", *extra])
+        assert result.exit_code == 2
+        assert f"{extra[0]} does not apply" in result.stderr
+        assert result.stdout == ""
 
     def test_show_terminal(self, data_dir, run_id):
         from click.testing import CliRunner
@@ -427,7 +456,7 @@ class TestShowOfARetriedSweptRun:
 
     def test_each_reading_shows_once_in_the_order_taken(self, shown):
         assert shown.total_measurements == 4
-        assert [(m["measurement_name"], m["retry"]) for m in shown.measurements] == [
+        assert [(m["measurement_name"], m["step_retry"]) for m in shown.measurements] == [
             ("z_first", 0),
             ("a_second", 0),
             ("z_first", 1),
@@ -440,10 +469,10 @@ class TestShowOfARetriedSweptRun:
 
     def test_csv_report_tells_attempts_apart_and_json_is_unchanged(self, shown, tmp_path):
         rows = generate_report(shown, tmp_path / "r.csv", fmt="csv").read_text().splitlines()
-        assert "vector_index,retry" in rows[0]
+        assert "vector_index,step_retry,vector_retry" in rows[0]
         assert ",3.4485," in rows[1]
         report = json.loads(generate_report(shown, tmp_path / "r.json", fmt="json").read_text())
-        assert "retry" not in report["measurements"][0]
+        assert not {"retry", "step_retry", "vector_retry"} & set(report["measurements"][0])
 
 
 class _Tables(HTMLParser):
@@ -481,7 +510,7 @@ def test_html_report_of_a_run_with_a_sweep_and_a_retry(tmp_path):
         return TestVector(
             index=index,
             retry=retry,
-            params={"load": load},
+            inputs={"load": load},
             outcome=outcome,
             measurements=[reading],
         )

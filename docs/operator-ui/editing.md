@@ -6,7 +6,7 @@ This page covers what all of them do. An editor page names the kind of file it s
 
 ## Saving
 
-Changes are not written to the files as you type. **Save** shows what will change in each file, and writes only when you press Save again. If the changes are no longer what the dialog showed, it shows them again and asks again. The fields take nothing while the files are written.
+Changes are not written to the files as you type. **Save** shows what will change in each file, and writes only when you press Save again. If the changes are no longer what the window showed, it shows them again and asks again. The fields take nothing while the files are written.
 
 **Save** is off while nothing has changed, or while your changes add a problem that [`testerkit validate`](../configuration/validation.md) would report. Pressing it then says why. The **left** button lists what is still needed.
 
@@ -24,7 +24,7 @@ If the connection to `testerkit serve` drops and is back within about three seco
 
 ## Undo
 
-**Undo** and **Redo** take back and repeat one change at a time. Ctrl+Z and Ctrl+Shift+Z do the same, except while a dialog is open. When a step changes a file other than the one shown, the note names it.
+**Undo** and **Redo** take back and repeat one change at a time. Ctrl+Z and Ctrl+Shift+Z do the same, except while a window is open. When a step changes a file other than the one shown, the note names it.
 
 ## New files
 
@@ -43,6 +43,12 @@ Comments in the file are kept. When a change has to remove one, the note says wh
 A file that you edit elsewhere and that has no unsaved changes is read again when the page is opened, when it gets the focus and before a change. A line says so, and the undo steps of that file go with it.
 
 A file with unsaved changes keeps them. A line says that it changed on disk, and **Save** is refused until you press **Read it again**. That drops your unsaved changes to the file, after you confirm. Some changes go into two files at once, such as renaming a step that a profile also sets. Such a change is dropped from both, and the question names the other file. Your other changes are kept.
+
+## Another git branch
+
+The top bar of every page shows the git branch of the project, or the commit when no branch is checked out. It is only shown: switch with git or your code editor, and the page follows within a few seconds. A project without git shows nothing there.
+
+If the branch changes while you have unsaved changes, they are kept. The branch turns amber and a line names both branches. **Save** then says which branch you started on, and its button names the one that is written to, such as **Save on new-bench**. Switch back and the notice goes away.
 
 ## Refused values
 

@@ -42,13 +42,13 @@ def test_a_file_store_address_that_leads_out_is_neither_served_nor_deleted(outsi
     nested = f"{inside.parent.relative_to(files).as_posix()}/{_leading_to(outside, inside.parent)}"
     for address in (up, nested, f"/{up}", up.replace("/", "\\")):
         out = f"file://{address}"
-        assert client.get("/api/files", params={"uri": out}).status_code == 404, address
+        assert client.get("/api/files/content", params={"uri": out}).status_code == 404, address
         assert store.read(out) is None and store.size(out) is None
         assert store.read_range(out) is None and store.open_input(out) is None
         assert load_file(None, out) == out
         store.delete(out)
         assert outside.exists()
-    assert client.get("/api/files", params={"uri": uri}).content == b"kept"
+    assert client.get("/api/files/content", params={"uri": uri}).content == b"kept"
 
 
 def test_an_older_reference_that_leads_out_of_its_folder_is_not_read(

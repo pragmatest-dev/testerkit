@@ -6,7 +6,7 @@ The Channels screen lists the recorded signals, such as the voltage a multimeter
 
 ## Contents
 
-Each row is a [stream](../data/channels.md#stream-identity), one signal path. `dmm.dc_voltage · TP_VOUT @ left` is the multimeter's voltage at the pin `TP_VOUT`, for the site `left`. `@` is there only when several units were tested at once. Without a known pin, the instrument's role stands in its place, with the channel if it is known, as in `psu.voltage · psu`. A name alone is a signal that a test wrote itself. **Latest** is the last value, and **History** a small curve of the last samples. The list updates during a run.
+Each row is a [stream](../data/channels.md#stream-identity), one signal path. `dmm.dc_voltage · TP_VOUT @ left` is the multimeter's voltage at the pin `TP_VOUT`, for the site `left`. `@` is there only when several units were tested at once. Without a known pin, the instrument's role stands in its place, with the channel if it is known, as in `psu.voltage · psu`. A name alone is a signal written without its instrument. **Latest** is the last value, and **History** a small curve of the last samples. The list updates during a run.
 
 ## Actions
 
@@ -19,7 +19,7 @@ A click on a row opens the signal's page, with its details, a chart and a table 
 | **closed** | The recording ended. |
 | **idle** | No sample in the last few seconds, and the page didn't see the recording start. It may still be going on. |
 
-**Time** and **Offset** set the X axis. **Offset** is the number of the sample, counted from the start of each session, which lays several recordings over each other. After eight lines the colours repeat, and those lines are dashed.
+**Time** and **Offset** set the X axis. **Offset** is the number of the sample, counted from the start of each session, which lays several recordings over each other. A chart of one stream has a line for each session. When several processes of one session wrote the signal, such as the workers of a launched run with `-n`, each has its own line, named with 8 characters of the writer's ID after the session. After eight lines the colours repeat, and those lines are dashed.
 
 ## Filters
 
@@ -41,7 +41,7 @@ received_at               value       session_id
 
 - "No channels recorded yet." No test has saved a signal.
 - "No channels match the current filters."
-- An unknown name gives "Channel 'name' is not registered." While the [channels index is built](../data/manage-data.md#index-rebuild), a name that isn't read yet gives "The channels index is still being built." with the files read and the total, and the page loads again when the index is built.
+- An unknown name gives "Channel 'name' is not registered." While the [channels index is built](../data/manage-data.md#index-rebuild), a name that isn't read yet gives "The channels index is still being built." with the files read and the total, and the page loads again when the index is built. A saved channel file that TesterKit is not allowed to read is named in the log of the channels service, and, only while the index is still being built, on that card and in `IndexNotReadyError`.
 
 ## Related pages
 

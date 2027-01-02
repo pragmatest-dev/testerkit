@@ -2,7 +2,7 @@
 
 At the end you have a [station file](stations.md) for your bench, and a check that its instruments answer. You need a [project](../configuration/projects.md), instruments that [a scan finds](find-instruments.md), and a [driver](drivers.md) for each, the Python class that talks to it.
 
-The output on this page comes from two simulated instruments. On your bench, the commands contact the real ones.
+The output on this page comes from two mock instruments. On your bench, the commands contact the real ones.
 
 ## Scan
 
@@ -40,7 +40,7 @@ Write these changes? [y/N]: y
 Written. Check them with: testerkit validate
 ```
 
-An instrument that can't be identified is left out. Add its role by hand, with its [address](addresses.md#resource-name) and driver.
+When a backend could not search, such as `LXI: Not searched.` for a missing package, a line under the first one says so. An instrument that can't be identified is left out. Add its role by hand, with its [address](addresses.md#resource-name) and driver.
 
 ## Station file
 

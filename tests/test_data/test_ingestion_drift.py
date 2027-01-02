@@ -134,7 +134,7 @@ def test_steps_materialized_surfaces_every_collected_step_column() -> None:
     )
 
 
-# --- vectors grain (swept condition points, split out 0.3.1 phase 6) --------
+# --- vectors grain (swept vectors, split out 0.3.1 phase 6) --------
 
 _VECTOR_ALIASES = {
     "vector_outcome": "outcome",

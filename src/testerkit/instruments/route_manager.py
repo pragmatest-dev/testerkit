@@ -3,8 +3,9 @@
 Manages the lifecycle of switch routes: the routed instrument's reservation,
 per-channel ownership across processes, the per-switch command gate,
 channel closure, settling time, conflict detection, and orderly teardown.
-Both the ``pins[]`` transparent pattern and the ``routes.for_pin()`` explicit
-pattern share this engine.
+Only ``routes`` closes a route. A connection's instrument and a saved reading ask it
+whether the route is closed (:meth:`RouteManager.require_closed`,
+:meth:`RouteManager.unclosed_for_reading`).
 
 A closed route is owned per channel, keyed by the switch's resource name
 (never the role name). Lock order: instrument reservation, then the switch's
@@ -24,7 +25,7 @@ from uuid import UUID, uuid4
 
 from filelock import BaseFileLock
 
-from testerkit.config_errors import ConfigError
+from testerkit.config_errors import ConfigError, ConfigWarning, show_config_warning, warn
 from testerkit.execution._state import (
     get_current_run_scope,
     get_current_site_name,
@@ -36,17 +37,21 @@ from testerkit.instruments.locks import (
     acquire_resource,
     clear_holder,
     describe_holder,
+    note_file,
     orphaned_keys,
     release_resource,
 )
 from testerkit.instruments.switch import (
     RouteConflictError,
     SwitchDriver,
+    SwitchRecords,
     channel_key,
     drop_key,
     gate_key,
+    open_after_failed_close,
     other_reservation_of,
     other_whole_switch_holders,
+    stuck_channels_message,
 )
 from testerkit.models.test_config import FixtureConnection, SwitchRoute
 
@@ -55,33 +60,63 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-__all__ = ["RouteConflictError", "RouteManager", "channel_key", "gate_key"]
+__all__ = [
+    "RouteConflictError",
+    "RouteManager",
+    "RouteNotClosedError",
+    "channel_key",
+    "gate_key",
+]
 
 _SWITCH_METHODS = ("close_channels", "open_channels", "open_all")
 
 _RETRY_SECONDS = 0.05
+
+_RENAMED = {
+    "activate": "routes.close(name)",
+    "deactivate": "routes.open(name)",
+    "deactivate_all": "routes.open_all()",
+    "active_routes": "routes.closed_routes",
+}
+
+
+class RouteNotClosedError(Exception):
+    """A routed connection was used while its route is not closed."""
 
 
 def open_orphans(
     role: str,
     resource: str,
     switch: SwitchDriver,
-    only: set[str] | None,
     emit_opened: Callable[[str, SwitchRoute], None] | None,
 ) -> None:
     """Open each free-but-recorded channel (a dead owner's), clear it, and say so.
 
-    Opens by channel, never ``open_all``. Call under the switch's command gate.
+    Opens by channel, never ``open_all``. Call under the switch's command gate. A channel a
+    live process holds is not touched.
+
+    Raises:
+        RouteConflictError: A channel could not be opened; every other one was still tried.
     """
+    stuck: list[str] = []
+    failure: Exception | None = None
     for orphan in orphaned_keys(f"{resource}#ch#"):
         key = channel_key(resource, orphan.channel)
-        if orphan.key != key or (only is not None and orphan.channel not in only):
+        if orphan.key != key:
             continue
-        switch.open_channels([orphan.channel])
+        try:
+            switch.open_channels([orphan.channel])
+        except Exception as exc:
+            stuck.append(orphan.channel)
+            failure = exc
+            continue
         clear_holder(key)
         if emit_opened is not None:
             emit_opened(orphan.connection, SwitchRoute(switch_role=role, channels=[orphan.channel]))
         logger.warning("Opened channel %s on %s left closed by a dead process", key, role)
+    if failure is not None:
+        notes = [note_file(channel_key(resource, channel)) for channel in stuck]
+        raise RouteConflictError(stuck_channels_message(role, stuck, failure, notes)) from failure
 
 
 def recover_switch_orphans(
@@ -102,7 +137,7 @@ def recover_switch_orphans(
         logger.warning("Skipping orphan recovery on %s: its command gate is busy", resource)
         return
     try:
-        open_orphans(role, resource, switch, None, emit_opened)
+        open_orphans(role, resource, switch, emit_opened)
     finally:
         drop_key(gate_key(resource), gate)
 
@@ -148,9 +183,12 @@ class RouteManager:
         self._switch_resources = dict(switch_resource_names or {})
         self._pool = pool
         self._fixture_id = fixture_id
+        self._records = pool.switch_records if pool is not None else SwitchRecords()
+        self._warned: set[str] = set()  # switches the running test was already warned about
+        self._stuck: dict[str, set[str]] = {}  # not opened, on a switch without notes on disk
 
         # Active state
-        self._active_routes: dict[str, SwitchRoute] = {}  # connection_name → active route
+        self._closed_routes: dict[str, SwitchRoute] = {}  # connection_name → active route
         self._held_keys: dict[str, list[tuple[str, BaseFileLock]]] = {}  # connection → keys
         # connection_name → (role it reserved, step_index, step_retry) as reserved
         self._reserved_roles: dict[str, tuple[str, int | None, int | None]] = {}
@@ -178,33 +216,133 @@ class RouteManager:
         """Close *connection_name*'s route at once or not at all, never waiting for a channel."""
         self._no_wait.add(connection_name)
 
+    def __getattr__(self, name: str) -> Any:
+        if now := _RENAMED.get(name):
+            raise AttributeError(f"routes has no {name!r}; it is now {now}")
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+    def begin_test(self, roles: set[str]) -> None:
+        """Start a test that takes the instruments of *roles* itself."""
+        self._records.begin_test(roles)
+        self._warned.clear()
+
+    def require_closed(self, connection_name: str) -> None:
+        """Refuse a call to the instrument of *connection_name* while its route is not closed.
+
+        Raises:
+            RouteNotClosedError: The connection has a route and it is not closed.
+        """
+        connection = self._unclosed(connection_name)
+        if connection is None:
+            return
+        raise RouteNotClosedError(
+            f"{self._step_prefix()}{connection.instrument_role} was not called: the route to "
+            f"{self._place(connection)} is not closed (connection `{connection_name}`"
+            f"{self._in_fixture_file()}).\n"
+            f"{self._off_first(connection)} take `routes` as an argument of the test and write:\n"
+            f"    {self._closing_line(connection)}"
+        )
+
+    def unclosed_for_reading(
+        self, reading: str, connection_name: str, *, takes_connection: bool
+    ) -> RouteNotClosedError | None:
+        """The error for a reading saved for *connection_name* while its route is not closed,
+        else ``None``. The caller saves the value and then raises it. *takes_connection* says
+        whether the call that saves it has ``connection=``."""
+        connection = self._unclosed(connection_name)
+        if connection is None:
+            return None
+        other = (
+            "If another instrument measured it, name its connection: "
+            'connection=connections["<name>"]'
+            if takes_connection
+            else "If another instrument measured it, save it outside the loop."
+        )
+        place = self._place(connection)
+        return RouteNotClosedError(
+            f"{self._step_prefix()}`{reading}` was saved for {place}, but the route to {place} "
+            f"is not closed (connection `{connection_name}`{self._in_fixture_file()}). "
+            "The value is saved.\n"
+            f"{self._off_first(connection)} take the reading and save it inside:\n"
+            f"    {self._closing_line(connection)}\n"
+            f"{other}"
+        )
+
+    @staticmethod
+    def _off_first(connection: FixtureConnection) -> str:
+        """What comes before the line to copy: closing a route onto a live supply."""
+        return (
+            "If an output on this route is on, switch it off first with the instrument itself "
+            f"(`{connection.instrument_role}`). Then"
+        )
+
+    def _unclosed(self, connection_name: str) -> FixtureConnection | None:
+        """The connection, when it has a route that is known not to be closed."""
+        connection = self._connections.get(connection_name)
+        if connection is None or connection.route is None:
+            return None
+        route = connection.route
+        # A call that says nothing about the channels forgot what was recorded as closed.
+        if self._records.is_closed(route.switch_role, route.channels):
+            return None
+        if not self._records.cannot_read(route.switch_role):
+            return connection
+        if route.switch_role not in self._warned:
+            self._warned.add(route.switch_role)
+            message = (
+                f"TesterKit can't check the route to {self._place(connection)}: this test "
+                f"drives `{route.switch_role}` with calls that don't say which channels are "
+                "closed."
+            )
+            try:
+                warn(message, ConfigWarning, stacklevel=4)
+            except ConfigWarning:  # warnings turned into errors: a warning changes no outcome
+                show_config_warning(message)
+        return None
+
+    @staticmethod
+    def _place(connection: FixtureConnection) -> str:
+        return connection.uut_pin or connection.net or connection.name
+
+    def _in_fixture_file(self) -> str:
+        return f" in fixtures/{self._fixture_id}.yaml" if self._fixture_id else ""
+
+    def _closing_line(self, connection: FixtureConnection) -> str:
+        """The line of a test that closes *connection*'s route."""
+        pin = connection.uut_pin
+        if pin and self._pin_to_connection.get(pin) == [connection.name]:
+            return f'with routes.for_pin("{pin}"):'
+        return (
+            f'routes.close("{connection.name}")  # and after it: routes.open("{connection.name}")'
+        )
+
     @property
     def has_routes(self) -> bool:
         """True if any fixture connections have switch routes."""
         return any(c.route is not None for c in self._connections.values())
 
     @property
-    def active_routes(self) -> dict[str, SwitchRoute]:
+    def closed_routes(self) -> dict[str, SwitchRoute]:
         """Currently active routes (connection_name → SwitchRoute)."""
-        return dict(self._active_routes)
+        return dict(self._closed_routes)
 
-    def activate(self, connection_name: str) -> None:
-        """Activate a switch route for a fixture connection.
+    def close(self, connection_name: str) -> None:
+        """Close the route of a fixture connection.
 
         Reserves the routed instrument for the step, takes the route's channel
         keys under the switch's command gate, closes the channels, and waits for
-        settling. No-op if the route is already active. A pytest test reserved the
+        settling. No-op if the route is already closed. A pytest test reserved the
         instrument and the channels before it started, so there is nothing to wait for:
         the reservation is re-entered and the keys are free. Used without that
         reservation (a script), it waits up to ``lock_timeout`` for a busy channel.
 
         Raises:
             KeyError: If connection not found or has no route.
-            RouteConflictError: If activation would conflict with active routes,
+            RouteConflictError: If closing would conflict with a closed route,
                 another process owns a channel past ``lock_timeout``, or the
                 step cannot hold the routed instrument.
         """
-        if connection_name in self._active_routes:
+        if connection_name in self._closed_routes:
             return  # Already active, no-op
 
         connection = self._connections.get(connection_name)
@@ -225,13 +363,17 @@ class RouteManager:
         try:
             self._close_route(connection_name, route, switch)
         except BaseException:
+            # The channels were opened again, or their state is unknown: either way, nothing
+            # recorded before says they are closed.
+            self._records.opened(route.switch_role, route.channels)
             self._release_instrument(connection_name)
             raise
 
         # Recorded before the wait: the relays are closed now, so a stop must find the route.
-        self._active_routes[connection_name] = route
+        self._closed_routes[connection_name] = route
         for ch in route.channels:
             self._channel_owners[(route.switch_role, ch)] = connection_name
+        self._records.closed(route.switch_role, route.channels)
 
         try:
             self._emit_route_closed(connection_name, route)
@@ -239,27 +381,27 @@ class RouteManager:
                 time.sleep(route.settling_seconds)
         except BaseException:
             try:
-                self.deactivate(connection_name)
+                self.open(connection_name)
             except Exception as exc:  # what stopped the wait is raised, not this
                 logger.error("Could not open route %s: %s", connection_name, exc)
             raise
 
         logger.debug(
-            "Route activated: %s → %s channels %s",
+            "Route closed: %s → %s channels %s",
             connection_name,
             route.switch_role,
             route.channels,
         )
 
-    def deactivate(self, connection_name: str) -> None:
-        """Deactivate a switch route for a fixture connection.
+    def open(self, connection_name: str) -> None:
+        """Open the route of a fixture connection.
 
         Opens this route's channels (never ``open_all``), then releases their
         keys and the routed instrument's reservation.
 
-        No-op if the route is not active.
+        No-op if the route is not closed.
         """
-        route = self._active_routes.pop(connection_name, None)
+        route = self._closed_routes.pop(connection_name, None)
         if route is None:
             return
 
@@ -267,6 +409,7 @@ class RouteManager:
             switch = self._get_switch(route.switch_role)
             self._open_route(connection_name, route, switch)
         finally:
+            self._records.opened(route.switch_role, route.channels)
             # Whatever the open did, this process no longer owns the route.
             self._drop_keys(self._held_keys.pop(connection_name, []))
             for ch in route.channels:
@@ -277,23 +420,23 @@ class RouteManager:
         self._emit_route_opened(connection_name, route)
 
         logger.debug(
-            "Route deactivated: %s → %s channels %s",
+            "Route opened: %s → %s channels %s",
             connection_name,
             route.switch_role,
             route.channels,
         )
 
-    def deactivate_all(self) -> None:
-        """Deactivate this process's active routes, releasing every key it holds.
+    def open_all(self) -> None:
+        """Open the routes this process closed, releasing every key it holds.
 
         Called at test teardown (per-test) or session teardown. Opens only the
         routes this manager closed, one ``open_channels`` call each.
         """
         self._no_wait.clear()
         failures: list[Exception] = []
-        for connection_name in list(self._active_routes):
+        for connection_name in list(self._closed_routes):
             try:
-                self.deactivate(connection_name)
+                self.open(connection_name)
             except Exception as exc:
                 logger.error("Could not open route %s: %s", connection_name, exc)
                 failures.append(exc)
@@ -302,7 +445,7 @@ class RouteManager:
 
     @contextmanager
     def for_pin(self, pin_name: str) -> Generator[None, None, None]:
-        """Activate switch route for a UUT pin. Use with direct instrument access.
+        """Close the route of a UUT pin for a ``with`` block.
 
         Usage::
 
@@ -316,11 +459,13 @@ class RouteManager:
             KeyError: If no routed fixture connection for this pin.
         """
         connection_name = self._resolve_pin(pin_name)
-        self.activate(connection_name)
+        closed_here = connection_name not in self._closed_routes
+        self.close(connection_name)
         try:
             yield
         finally:
-            self.deactivate(connection_name)
+            if closed_here:  # a block inside another leaves the route to the outer one
+                self.open(connection_name)
 
     def _resolve_pin(self, pin_name: str) -> str:
         """Resolve a UUT pin name to a fixture connection name."""
@@ -351,16 +496,16 @@ class RouteManager:
             owner = self._channel_owners.get((route.switch_role, ch))
             if owner is not None and owner != connection_name:
                 raise RouteConflictError(
-                    f"Cannot activate route for '{connection_name}': "
+                    f"Cannot close route '{connection_name}': "
                     f"switch channel ({route.switch_role}, {ch}) is owned by '{owner}'"
                 )
 
         # Instrument channel conflict: same instrument + channel already routed
         inst_key = (connection.instrument_role, connection.instrument_channel)
         for other_name in self._instrument_channel_map.get(inst_key, []):
-            if other_name != connection_name and other_name in self._active_routes:
+            if other_name != connection_name and other_name in self._closed_routes:
                 raise RouteConflictError(
-                    f"Cannot activate route for '{connection_name}': instrument channel "
+                    f"Cannot close route '{connection_name}': instrument channel "
                     f"({connection.instrument_role}, {connection.instrument_channel}) "
                     f"is already routed to '{other_name}'"
                 )
@@ -434,11 +579,9 @@ class RouteManager:
                 emit_opened=self._emit_route_opened,
             )
 
-    def _open_orphans(
-        self, role: str, resource: str, switch: SwitchDriver, only: set[str] | None
-    ) -> None:
+    def _open_orphans(self, role: str, resource: str, switch: SwitchDriver) -> None:
         """Open each free-but-recorded channel (a dead owner's), clear it, and say so."""
-        open_orphans(role, resource, switch, only, self._emit_route_opened)
+        open_orphans(role, resource, switch, self._emit_route_opened)
 
     def _release_instrument(self, connection_name: str) -> None:
         """Give back the reservation :meth:`_reserve_instrument` took for the route."""
@@ -458,7 +601,13 @@ class RouteManager:
         if resource is None:
             remote = self._remote_switch(route.switch_role)
             if remote is None:
-                switch.close_channels(route.channels)
+                self._open_stuck(connection_name, route.switch_role, switch)
+                try:
+                    switch.close_channels(route.channels)
+                except BaseException as exc:
+                    if not open_after_failed_close(switch, route.switch_role, route.channels, exc):
+                        self._stuck.setdefault(route.switch_role, set()).update(route.channels)
+                    raise
                 return
             # A switch the instrument server serves: the server owns the keys and the gate.
             no_wait = connection_name in self._no_wait
@@ -495,7 +644,12 @@ class RouteManager:
                 if whole:
                     blocked = ("", whole[0])
                 else:
-                    self._open_orphans(route.switch_role, resource, switch, only=set(channels))
+                    try:
+                        self._open_orphans(route.switch_role, resource, switch)
+                    except RouteConflictError as exc:
+                        raise RouteConflictError(
+                            f"{self._step_prefix()}cannot close route '{connection_name}': {exc}"
+                        ) from exc
                     # A channel another process reserved for its test is not ours to close.
                     for channel in channels:
                         reserved = other_reservation_of(resource, channel)
@@ -515,12 +669,15 @@ class RouteManager:
                 if blocked is None:
                     try:
                         switch.close_channels(route.channels)
-                    except BaseException:
-                        # A half-closed relay must stay findable: release the keys but
-                        # keep their holder details, so the next acquirer opens them.
-                        for key, lock in reversed(taken):
-                            release_resource(key, lock, keep_holder=True)
-                        taken.clear()
+                    except BaseException as exc:
+                        if not open_after_failed_close(
+                            switch, route.switch_role, route.channels, exc
+                        ):
+                            # A relay that may be closed must stay findable: release the keys
+                            # but keep their holder details, so the next acquirer opens them.
+                            for key, lock in reversed(taken):
+                                release_resource(key, lock, keep_holder=True)
+                            taken.clear()
                         raise
                     self._held_keys[connection_name] = taken
                     return
@@ -537,6 +694,21 @@ class RouteManager:
                     self._owned_message(connection_name, resource, channel, holder)
                 )
             time.sleep(_RETRY_SECONDS)
+
+    def _open_stuck(self, connection_name: str, role: str, switch: SwitchDriver) -> None:
+        """Open what this run failed to open on a switch with no resource name, which keeps
+        no note on disk; refuse the route while it can't be."""
+        stuck = self._stuck.get(role)
+        if not stuck:
+            return
+        try:
+            switch.open_channels(sorted(stuck))
+        except Exception as exc:
+            raise RouteConflictError(
+                f"{self._step_prefix()}cannot close route '{connection_name}': "
+                f"{stuck_channels_message(role, stuck, exc)}"
+            ) from exc
+        del self._stuck[role]
 
     def _take_gate(
         self, connection_name: str, route: SwitchRoute, resource: str, deadline: float
@@ -568,7 +740,11 @@ class RouteManager:
         if resource is None:
             remote = self._remote_switch(route.switch_role)
             if remote is None:
-                switch.open_channels(route.channels)
+                try:
+                    switch.open_channels(route.channels)
+                except BaseException:
+                    self._stuck.setdefault(route.switch_role, set()).update(route.channels)
+                    raise
             else:
                 remote.open_route(route.channels, self._lock_timeout)
             return
@@ -643,7 +819,7 @@ class RouteManager:
         from testerkit.data.events import RouteClosed
 
         kwargs: dict[str, Any] = {
-            "connection_name": connection_name,
+            "fixture_connection": connection_name,
             "switch_role": route.switch_role,
             "channels": route.channels,
         }
@@ -658,7 +834,7 @@ class RouteManager:
         from testerkit.data.events import RouteOpened
 
         kwargs: dict[str, Any] = {
-            "connection_name": connection_name,
+            "fixture_connection": connection_name,
             "switch_role": route.switch_role,
             "channels": route.channels,
         }

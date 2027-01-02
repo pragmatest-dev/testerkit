@@ -3,7 +3,7 @@ Checked: f1fa48c8
 Code:
 - src/testerkit/analysis/measurements_query.py
 - src/testerkit/cli/metrics.py
-Decisions: none recorded for the formulas on main
+Decisions: none recorded for the formulas on main, Y408
 Claims:
 - units, runs, grouping without the sequence: _RETEST_SQL, retest
 Runs (one project, a sequence of three steps, drivers that return made-up readings):

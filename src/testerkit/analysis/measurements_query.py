@@ -43,7 +43,7 @@ from testerkit.config_errors import ConfigError
 from testerkit.data import runs_duckdb_manager
 from testerkit.data._flight_query import FlightQueryClient
 from testerkit.data._input_sets import parse_input_set, set_label
-from testerkit.data._json_numbers import plain_json_sql
+from testerkit.data._json_numbers import loads_numbers, plain_json_sql
 from testerkit.data._sql_helpers import (
     glob_to_like_pattern,
     has_wildcard,
@@ -51,10 +51,10 @@ from testerkit.data._sql_helpers import (
     sequence_expr,
     sql_escape,
 )
-from testerkit.data.backends._row_helpers import _coerce_io_map_value, is_json_kind
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.backends._row_helpers import int_value, is_json_kind
+from testerkit.data.data_dir import resolve_data_dir, runs_folder
 from testerkit.data.measurement_projection import identity_target_expr
-from testerkit.data.models import ensure_utc
+from testerkit.data.models import Outcome, ensure_utc
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsRequest,
@@ -372,6 +372,7 @@ def _build_filter_clauses(
     *,
     uut_part_number: str | list[str] | None = None,
     station_hostname: str | list[str] | None = None,
+    station_definition: str | list[str] | None = None,
     test_phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -381,6 +382,7 @@ def _build_filter_clauses(
     sequence_expr: str = "sequence",
     part_expr: str = "part",
     station_expr: str = "station",
+    definition_expr: str = "definition",
     phase_expr: str = "phase",
     lot_expr: str = "lot",
     profile_expr: str = "profile",
@@ -421,6 +423,9 @@ def _build_filter_clauses(
     station_values = _coerce_filter_values(station_hostname)
     if station_values:
         clauses.append(_in_or_eq(station_expr, station_values, wildcards=True))
+    definition_values = _coerce_filter_values(station_definition)
+    if definition_values:
+        clauses.append(_in_or_eq(definition_expr, definition_values, wildcards=True))
     lot_values = _coerce_filter_values(uut_lot_number)
     if lot_values:
         clauses.append(_in_or_eq(lot_expr, lot_values))
@@ -519,6 +524,7 @@ def _build_where(
     *,
     uut_part_number: str | list[str] | None = None,
     station_hostname: str | list[str] | None = None,
+    station_definition: str | list[str] | None = None,
     test_phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -533,6 +539,7 @@ def _build_where(
     clauses = _build_filter_clauses(
         uut_part_number=uut_part_number,
         station_hostname=station_hostname,
+        station_definition=station_definition,
         test_phase=test_phase,
         since=since,
         until=until,
@@ -547,6 +554,7 @@ def _build_and_clauses(
     *,
     uut_part_number: str | list[str] | None = None,
     station_hostname: str | list[str] | None = None,
+    station_definition: str | list[str] | None = None,
     test_phase: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
@@ -561,6 +569,7 @@ def _build_and_clauses(
     clauses = _build_filter_clauses(
         uut_part_number=uut_part_number,
         station_hostname=station_hostname,
+        station_definition=station_definition,
         test_phase=test_phase,
         since=since,
         until=until,
@@ -576,6 +585,7 @@ def _build_and_clauses(
         # in ``ui/shared/services.py``). ``station_name`` is admin-
         # facing — never used as a filter target.
         station_expr="COALESCE(station_hostname, 'unknown')",
+        definition_expr="station_definition",
         phase_expr=_PHASE_EXPR,
         date_expr=_STATION_DAY,
     )
@@ -589,6 +599,7 @@ def other_phase_runs_in_view(
     *,
     uut_part_number: str | list[str] | None = None,
     station_hostname: str | list[str] | None = None,
+    station_definition: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
     uut_lot_number: str | list[str] | None = None,
@@ -606,6 +617,7 @@ def other_phase_runs_in_view(
         counts_sql("phase"),
         uut_part_number=uut_part_number,
         station_hostname=station_hostname,
+        station_definition=station_definition,
         since=since,
         until=until,
         uut_lot_number=uut_lot_number,
@@ -620,6 +632,7 @@ def _runs_in_view(
     *,
     uut_part_number: str | list[str] | None,
     station_hostname: str | list[str] | None,
+    station_definition: str | list[str] | None,
     since: str | None,
     until: str | None,
     uut_lot_number: str | list[str] | None,
@@ -630,6 +643,7 @@ def _runs_in_view(
     filters = _build_filter_clauses(
         uut_part_number=uut_part_number,
         station_hostname=station_hostname,
+        station_definition=station_definition,
         test_phase="all",
         since=since,
         until=until,
@@ -651,6 +665,7 @@ def other_phase_in_view(
     *,
     uut_part_number: str | list[str] | None = None,
     station_hostname: str | list[str] | None = None,
+    station_definition: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
     uut_lot_number: str | list[str] | None = None,
@@ -666,6 +681,7 @@ def other_phase_in_view(
     other_filters = _build_and_clauses(
         uut_part_number=uut_part_number,
         station_hostname=station_hostname,
+        station_definition=station_definition,
         test_phase="all",
         since=since,
         until=until,
@@ -728,7 +744,8 @@ def _period_col(period: str) -> str:
 # What counts as an attempt: a run that passed, failed or errored (an errored run is an attempt
 # that did not pass). A run that was stopped, or in which nothing was judged, is not one. This,
 # ``_RUN_CTES`` and ``_yield_sql`` are the whole counting rule of the yield and trend queries.
-_ATTEMPT = "run_outcome IN ('passed', 'failed', 'errored')"
+ATTEMPT_OUTCOMES = (Outcome.PASSED, Outcome.FAILED, Outcome.ERRORED)
+_ATTEMPT = f"run_outcome IN ({', '.join(repr(o.value) for o in ATTEMPT_OUTCOMES)})"
 
 # One row per run, from the run index, so a run that recorded no measurement counts too.
 # ``scoped`` is every run of the unit results in view: a unit's first attempt is its first
@@ -740,6 +757,7 @@ history AS (
         run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
+        NULLIF(station_definition, '') AS definition,
         COALESCE(test_phase, 'unknown') AS phase,
         {sequence_expr()} AS sequence,
         sequence_id,
@@ -790,6 +808,7 @@ def _yield_sql(keys: tuple[str, ...], period_placeholder: str) -> str:
     row_fields = {
         "uut_part_number": "part",
         "station_hostname": "station",
+        "station_definition": "definition",
         "test_phase": "phase",
         "sequence_id": "sequence",
         "period": "period_day",
@@ -895,7 +914,9 @@ FROM run_counts AS c
 """
 
 
-_YIELD_SQL = _yield_sql(("part", "station", "phase", "sequence", "period_day"), "period_expr")
+_YIELD_SQL = _yield_sql(
+    ("part", "station", "definition", "phase", "sequence", "period_day"), "period_expr"
+)
 
 _YIELD_OVERALL_SQL = _yield_sql((), "day_expr")
 
@@ -905,6 +926,7 @@ _PARETO_SQL = """
 SELECT
     COALESCE(uut_part_number, 'unknown') AS uut_part_number,
     COALESCE(station_hostname, 'unknown') AS station_hostname,
+    NULLIF(station_definition, '') AS station_definition,
     COALESCE(NULLIF(step_path, ''), step_name) AS step_path,
     ANY_VALUE(step_name) AS step_name,
     {step_target} AS step_target,
@@ -916,7 +938,7 @@ SELECT
 FROM measurements
 WHERE true
     {and_clauses}
-GROUP BY 1, 2, COALESCE(NULLIF(step_path, ''), step_name), {step_target}, measurement_name
+GROUP BY 1, 2, 3, COALESCE(NULLIF(step_path, ''), step_name), {step_target}, measurement_name
 HAVING COUNT(*) FILTER (WHERE measurement_outcome = 'failed') > 0
 ORDER BY fail_count DESC
 LIMIT {top_n}
@@ -926,6 +948,7 @@ _PPK_READINGS_SQL = """
 SELECT
     COALESCE(uut_part_number, 'unknown') AS part,
     COALESCE(station_hostname, 'unknown') AS station,
+    NULLIF(station_definition, '') AS definition,
     measurement_name,
     characteristic,
     uut_pin,
@@ -943,6 +966,7 @@ _PPK_ROWS_SQL = """
 SELECT
     part AS uut_part_number,
     station AS station_hostname,
+    definition AS station_definition,
     measurement_name,
     characteristic,
     uut_pin,
@@ -967,7 +991,7 @@ SELECT
         ), 3)
     END AS ppk
 FROM {source}
-GROUP BY part, station, measurement_name, characteristic, uut_pin, measurement_unit,
+GROUP BY part, station, definition, measurement_name, characteristic, uut_pin, measurement_unit,
     limit_low, limit_high{groups}
 HAVING COUNT(*) >= {min_samples}
 ORDER BY ppk ASC NULLS LAST
@@ -996,6 +1020,7 @@ _PPK_UNIT_READINGS_SQL = f"""
 SELECT
     COALESCE(uut_part_number, 'unknown') AS part,
     COALESCE(station_hostname, 'unknown') AS station,
+    NULLIF(station_definition, '') AS definition,
     step_path,
     {identity_target_expr()} AS step_target,
     measurement_name,
@@ -1036,7 +1061,8 @@ ranked AS (
 ),
 viewed AS (
     SELECT *, COUNT(*) FILTER (WHERE NOT ({kept})) OVER (
-        PARTITION BY part, station, {measured}, measurement_unit, limit_low, limit_high
+        PARTITION BY part, station, definition, {measured}, measurement_unit,
+            limit_low, limit_high
     ) AS left_out
     FROM ranked
     WHERE in_view
@@ -1049,6 +1075,7 @@ WITH {_RUN_CTES}
 SELECT
     part AS uut_part_number,
     station AS station_hostname,
+    definition AS station_definition,
     phase AS test_phase,
     sequence AS sequence_id,
     period_day AS period,
@@ -1058,8 +1085,8 @@ SELECT
           / NULLIF(COUNT(*), 0), 1) AS yield_pct
 FROM ranged
 WHERE {_ATTEMPT}
-GROUP BY part, station, phase, sequence, period_day
-ORDER BY period_day, part, station, phase, sequence
+GROUP BY part, station, definition, phase, sequence, period_day
+ORDER BY period_day, part, station, definition, phase, sequence
 """
 
 # A unit is in the row of its first attempt ever, one row per part, phase and period, however many
@@ -1075,7 +1102,7 @@ results AS (
     ) = 1
 ),
 units AS (
-    SELECT part, station, phase, period_day,
+    SELECT part, station, definition, phase, period_day,
         SUM(later_attempts) OVER (PARTITION BY part, unit, phase) AS retries
     FROM (SELECT * FROM results {{range_where}})
     QUALIFY ROW_NUMBER() OVER (
@@ -1085,6 +1112,7 @@ units AS (
 SELECT
     part AS uut_part_number,
     station AS station_hostname,
+    definition AS station_definition,
     phase AS test_phase,
     period_day AS period,
     COUNT(*) AS total_serials,
@@ -1092,8 +1120,8 @@ SELECT
     ROUND(COUNT(*) FILTER (WHERE retries > 0) * 100.0 / NULLIF(COUNT(*), 0), 2) AS retest_rate,
     ROUND(AVG(retries), 2) AS avg_retries
 FROM units
-GROUP BY part, station, phase, period_day
-ORDER BY period_day, part, station, phase
+GROUP BY part, station, definition, phase, period_day
+ORDER BY period_day, part, station, definition, phase
 """
 
 # Reads ``runs``, not the measurements: a run that errored before its first reading took time too.
@@ -1103,6 +1131,7 @@ WITH ended AS (
         run_rehearsal,
         COALESCE(uut_part_number, 'unknown') AS part,
         COALESCE(station_hostname, 'unknown') AS station,
+        NULLIF(station_definition, '') AS definition,
         COALESCE(test_phase, 'unknown') AS phase,
         {sequence_expr} AS sequence,
         uut_lot_number AS lot,
@@ -1122,6 +1151,7 @@ timed AS (
 SELECT
     part AS uut_part_number,
     station AS station_hostname,
+    definition AS station_definition,
     phase AS test_phase,
     period_day AS period,
     ROUND(SUM(duration_seconds), 2) AS total_time_seconds,
@@ -1130,8 +1160,8 @@ SELECT
     ROUND(SUM(duration_seconds) FILTER (WHERE run_outcome = 'errored'), 2) AS error_time_seconds
 FROM timed
 {where}
-GROUP BY part, station, phase, period_day
-ORDER BY period_day
+GROUP BY part, station, definition, phase, period_day
+ORDER BY period_day, part, station, definition, phase
 """
 
 
@@ -1160,7 +1190,7 @@ class MeasurementsQuery:
 
     def __init__(self, *, _data_dir: Path | str | None = None) -> None:
         data_dir = resolve_data_dir(_data_dir)
-        self._runs_dir = data_dir / "runs"
+        self._runs_dir = runs_folder(data_dir)
         self._runs_dir.mkdir(parents=True, exist_ok=True)
 
         location = runs_duckdb_manager.acquire(self._runs_dir)
@@ -1179,6 +1209,7 @@ class MeasurementsQuery:
         self,
         uut_part_number: str | list[str] | None,
         station_hostname: str | list[str] | None,
+        station_definition: str | list[str] | None,
         test_phase: str | list[str] | None,
         since: str | None,
         until: str | None,
@@ -1202,6 +1233,7 @@ class MeasurementsQuery:
             self._query_dicts,
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             since=since,
             until=until,
             uut_lot_number=uut_lot_number,
@@ -1217,6 +1249,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1232,6 +1265,7 @@ class MeasurementsQuery:
         found = self._effective_phase(
             uut_part_number,
             station_hostname,
+            station_definition,
             test_phase,
             since,
             until,
@@ -1248,6 +1282,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1264,6 +1299,7 @@ class MeasurementsQuery:
         if self.development_hidden(
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             since=since,
             until=until,
             uut_lot_number=uut_lot_number,
@@ -1279,6 +1315,7 @@ class MeasurementsQuery:
                 counts_sql(None),
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
+                station_definition=station_definition,
                 since=since,
                 until=until,
                 uut_lot_number=uut_lot_number,
@@ -1288,6 +1325,7 @@ class MeasurementsQuery:
         other_filters = _build_and_clauses(
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             test_phase="all",
             since=since,
             until=until,
@@ -1317,6 +1355,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None,
         station_hostname: str | list[str] | None,
+        station_definition: str | list[str] | None,
         test_phase: str | list[str] | None,
         since: str | None,
         until: str | None,
@@ -1333,6 +1372,7 @@ class MeasurementsQuery:
             test_phase=self._effective_phase(
                 uut_part_number,
                 station_hostname,
+                station_definition,
                 test_phase,
                 since,
                 until,
@@ -1345,6 +1385,7 @@ class MeasurementsQuery:
         picks = _build_filter_clauses(
             test_phase="all",
             station_hostname=station_hostname,
+            station_definition=station_definition,
             uut_lot_number=uut_lot_number,
             profile_id=profile_id,
             since=since,
@@ -1359,6 +1400,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1369,16 +1411,18 @@ class MeasurementsQuery:
     ) -> list[YieldRow]:
         """Yield summary: FPY, final yield, total yield, run counts, duration stats.
 
-        Returns one row per (uut_part_number, station_hostname, test_phase, sequence_id,
-        period). A unit is in the row of
+        Returns one row per (uut_part_number, station_hostname, station_definition, test_phase,
+        sequence_id, period). A unit is in the row of
         its first attempt; ``first_pass_total`` is the units of that row, the denominator of
-        both first-pass and final yield. ``station_hostname``, ``uut_lot_number``, ``profile_id``,
+        both first-pass and final yield. ``station_hostname``, ``station_definition``,
+        ``uut_lot_number``, ``profile_id``,
         ``since`` and ``until`` pick runs, and units by their first attempt; a picked unit's later
         attempts count even outside them.
         """
         where, range_where = self._yield_where(
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             test_phase=test_phase,
             since=since,
             until=until,
@@ -1400,6 +1444,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1410,6 +1455,7 @@ class MeasurementsQuery:
         """Pooled yield metrics over the entire filtered set — no grouping.
 
         Returns one :class:`YieldRow` with ``uut_part_number``, ``station_hostname``,
+        ``station_definition``,
         ``test_phase``, ``sequence_id`` and ``period`` all set to ``"all"``, or ``None`` when no
         runs match the filters.
 
@@ -1425,6 +1471,7 @@ class MeasurementsQuery:
         where, range_where = self._yield_where(
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             test_phase=test_phase,
             since=since,
             until=until,
@@ -1449,6 +1496,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1461,6 +1509,7 @@ class MeasurementsQuery:
         where, range_where = self._yield_where(
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             test_phase=test_phase,
             since=since,
             until=until,
@@ -1482,6 +1531,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1492,7 +1542,8 @@ class MeasurementsQuery:
     ) -> list[ParetoRow]:
         """Failure pareto analysis: top failure modes by count.
 
-        Returns one row per (uut_part_number, station_hostname, step, measurement). A step is
+        Returns one row per (uut_part_number, station_hostname, station_definition, step,
+        measurement). A step is
         identified by its path, so one that two calls of a sequence share has a row for each.
         """
         sql = _PARETO_SQL.format(
@@ -1500,9 +1551,11 @@ class MeasurementsQuery:
             and_clauses=_build_and_clauses(
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
+                station_definition=station_definition,
                 test_phase=self._effective_phase(
                     uut_part_number,
                     station_hostname,
+                    station_definition,
                     test_phase,
                     since,
                     until,
@@ -1583,6 +1636,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1599,14 +1653,16 @@ class MeasurementsQuery:
         is an error (outputs have no limits). ``None`` includes all
         measurements (existing behavior).
 
-        Returns one row per uut_part_number, station_hostname, step, set of conditions (the vector's
+        Returns one row per uut_part_number, station_hostname, station_definition, step, set of
+        conditions (the vector's
         inputs), measurement name, characteristic, pin and pair of limits, so Ppk is computed over
         one distribution. Readings and limits are first converted to the unit of the latest reading;
         a unit that doesn't convert to it has rows of its own.
 
         ``readings`` says which readings of a unit count when it was measured more than once:
         ``first`` (its first ever, for that row, phase and sequence), ``last`` or ``all``.
-        ``station_hostname``, ``uut_lot_number``, ``profile_id``, ``since`` and ``until`` choose
+        ``station_hostname``, ``station_definition``, ``uut_lot_number``, ``profile_id``,
+        ``since`` and ``until`` choose
         which of those are counted. Readings of a run that has not ended are not used.
         """
         if readings not in get_args(ReadingChoice):
@@ -1628,6 +1684,7 @@ class MeasurementsQuery:
         test_phase = self._effective_phase(
             uut_part_number,
             station_hostname,
+            station_definition,
             test_phase,
             since,
             until,
@@ -1643,6 +1700,7 @@ class MeasurementsQuery:
         }
         picks: dict[str, Any] = {
             "station_hostname": station_hostname,
+            "station_definition": station_definition,
             "uut_lot_number": uut_lot_number,
             "profile_id": profile_id,
             "since": since,
@@ -1665,6 +1723,7 @@ class MeasurementsQuery:
                     lot_expr="uut_lot_number",
                     profile_expr="profile_id",
                     station_expr="COALESCE(station_hostname, 'unknown')",
+                    definition_expr="station_definition",
                     date_expr=_STATION_DAY,
                 )
             )
@@ -1743,6 +1802,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1753,13 +1813,15 @@ class MeasurementsQuery:
     ) -> list[TrendRow]:
         """Yield trend over time.
 
-        Returns one row per (uut_part_number, station_hostname, test_phase, sequence_id,
+        Returns one row per (uut_part_number, station_hostname, station_definition, test_phase,
+        sequence_id,
         period). ``total`` and ``yield_pct``
         count attempts (runs that passed, failed or errored).
         """
         where, range_where = self._yield_where(
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             test_phase=test_phase,
             since=since,
             until=until,
@@ -1778,6 +1840,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1788,15 +1851,18 @@ class MeasurementsQuery:
     ) -> list[RetestRow]:
         """Retest rates: the units that were attempted more than once.
 
-        Returns one row per (uut_part_number, station_hostname, test_phase, period). A unit is in
+        Returns one row per (uut_part_number, station_hostname, station_definition, test_phase,
+        period). A unit is in
         the row of its first attempt, and counts once however many sequences it ran; it is retested
-        when any of them was attempted again. ``station_hostname``, ``uut_lot_number``,
+        when any of them was attempted again. ``station_hostname``, ``station_definition``,
+        ``uut_lot_number``,
         ``profile_id``, ``since`` and ``until`` pick units by their first attempt; a picked unit's
         later attempts count even outside them.
         """
         where, range_where = self._yield_where(
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             test_phase=test_phase,
             since=since,
             until=until,
@@ -1815,6 +1881,7 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         test_phase: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
@@ -1825,15 +1892,18 @@ class MeasurementsQuery:
     ) -> list[TimeLossRow]:
         """Time lost to failures and errors.
 
-        Returns one row per (uut_part_number, station_hostname, test_phase, period), over every run
+        Returns one row per (uut_part_number, station_hostname, station_definition, test_phase,
+        period), over every run
         that has ended, also one without a reading.
         """
         where = _build_where(
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             test_phase=self._effective_phase(
                 uut_part_number,
                 station_hostname,
+                station_definition,
                 test_phase,
                 since,
                 until,
@@ -2176,14 +2246,20 @@ class MeasurementsQuery:
 
     @renamed_keywords(_PART_AND_STATION)
     def measurement_identities(
-        self, *, uut_part_number: str | None = None, station_hostname: str | None = None
+        self,
+        *,
+        uut_part_number: str | None = None,
+        station_hostname: str | None = None,
+        station_definition: str | None = None,
     ) -> list[MeasurementCombinationsCatalogRow]:
-        """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given.
+        """The measurement identities (step, name, characteristic ID, pin) seen on each part,
+        hostname and station definition, narrowed to ``uut_part_number``, ``station_hostname`` and
+        ``station_definition`` when given.
         Count-free and all-time; the picker's catalog."""
         sql = local_measurement_combinations_select(
             part=uut_part_number,
             station=station_hostname,
+            station_definition=station_definition,
             measurements="measurements_materialized",
             runs="runs_materialized",
         )
@@ -2197,11 +2273,13 @@ class MeasurementsQuery:
         *,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
     ) -> StationDayLabel:
-        """The label for the station days of the runs of ``uut_part_number`` and
-        ``station_hostname`` (each a value or a list of values; each narrows when given and
+        """The label for the station days of the runs of ``uut_part_number``,
+        ``station_hostname`` and ``station_definition`` (each a value or a list of values; each
+        narrows when given and
         non-empty; exact match) whose station day falls in ``since`` .. ``until``
         (``YYYY-MM-DD``, inclusive; the same station days as the view's window):
         ``Day (station time, America/Los_Angeles)`` for one zone name,
@@ -2215,6 +2293,7 @@ class MeasurementsQuery:
         sql = local_station_time_select(
             part=uut_part_number,
             station=station_hostname,
+            station_definition=station_definition,
             runs="runs",
             since=since or None,
             until=until or None,
@@ -2259,6 +2338,7 @@ class MeasurementsQuery:
         joins = _EAVJoins()
         included: list[tuple[str, FieldRef]] = []  # (result column, ref)
         whole: set[str] = set()  # the columns of whole numbers, read as digits to stay exact
+        nested: set[str] = set()  # the columns of lists and dicts, read as their JSON text
         select = ""
         for i, ref in enumerate(request.include or []):
             column = f"include_{i}"
@@ -2271,6 +2351,9 @@ class MeasurementsQuery:
                 if vt == "int":
                     expr = f"COALESCE(CAST({alias}.value_int AS VARCHAR), {alias}.value_str)"
                     whole.add(column)
+                elif is_json_kind(vt):
+                    expr = f"{alias}.value_json"
+                    nested.add(column)
                 else:
                     expr = _eav_typed_expr(typed, alias)
             select += f", {expr} AS {column}"
@@ -2284,7 +2367,9 @@ class MeasurementsQuery:
             for column, ref in included:
                 value = raw.pop(column)
                 if column in whole:
-                    value = _coerce_io_map_value(value)
+                    value = int_value(None, value)
+                elif column in nested and value is not None:
+                    value = loads_numbers(value)
                 values[ref.role.value][ref.name] = value
             rows.append(
                 InputSetValueRow.model_validate(

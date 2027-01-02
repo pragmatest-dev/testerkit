@@ -21,9 +21,9 @@ VISA: Found 3 instrument(s)
   Keysight Technologies 34461A (SN: MY53000001) (TCPIP0::192.168.1.102::inst0::INSTR)
   TCPIP0::192.168.1.110::inst0::INSTR (could not identify)
 
-NI: No instruments found
+NI: Not searched. Protocol 'ni' requires nisyscfg, for National Instruments hardware only. Install with: pip install "testerkit[ni]", and NI System Configuration from ni.com
 
-LXI: No instruments found
+LXI: Not searched. Protocol 'lxi' requires zeroconf. Install with: pip install zeroconf
 
 Next: testerkit station setup
 ```
@@ -71,7 +71,21 @@ VISA: No VISA library is installed. Fix: install your instrument maker's VISA li
 
 PyVISA's [installation page](https://pyvisa.readthedocs.io/en/latest/introduction/getting.html) has the details.
 
-`No instruments found` means that a backend listed nothing. That also happens when its package is missing or it fails, and the scan doesn't say which. For VISA, check the power, the cable and the network, and look for the instrument in the VISA library's own tool. For the other backends, install the package from the table first.
+A backend whose package is missing says so, with the command that installs it:
+
+```text
+LXI: Not searched. Protocol 'lxi' requires zeroconf. Install with: pip install zeroconf
+```
+
+`pyvisa-py` also needs `zeroconf`, to find network instruments that use HiSLIP. Without it the VISA backend lists the others and adds:
+
+```text
+VISA: Network instruments that use HiSLIP were not searched for: pyvisa-py needs the package zeroconf. Install with: pip install zeroconf
+```
+
+`No instruments found` means that a backend searched and listed nothing. That also happens when the search fails, and the scan doesn't say so. For VISA, check the power, the cable and the network, and look for the instrument in the VISA library's own tool.
+
+`testerkit station setup` prints the same lines. `testerkit discover --json` writes these lines to standard error, and standard output holds the results alone. The HTTP API and the MCP tool give them under `problems`, by backend name, with `searched` `false` when the backend did not search.
 
 If you know an instrument's address, you don't need the scan. Write the address in the station file, then connect with [`testerkit station check`](set-up-a-station.md#station-check).
 

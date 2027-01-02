@@ -82,7 +82,7 @@ class TestDeriveLimit:
         assert limit.high == pytest.approx(expected_high)
 
     def test_limit_different_conditions(self, voltage_characteristic):
-        """Test deriving limit for different condition point."""
+        """Test deriving limit for different vector."""
         limit = derive_limit(
             voltage_characteristic,
             conditions={"temperature": 85, "load": 1.0},

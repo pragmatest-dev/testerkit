@@ -42,6 +42,7 @@ stream: {checkpoint_interval_seconds: 5}  # no field for this
 _FILES = {
     "testerkit.yaml": _PROJECT,
     "stations/bench.yaml": "name: Bench\ninstruments:\n  spare: {type: psu, mock: true}\n",
+    "fixtures/jig.yaml": "name: Jig\n",
     "profiles/line.yaml": "test_phase: production\n",
 }
 
@@ -170,7 +171,7 @@ def test_defaults_offer_what_the_project_has(tmp_path: Path) -> None:
     found = data.Project(ws)
     assert found.options("default_station") == ["bench"]
     assert found.options("default_profile") == ["line"]
-    assert found.options("default_fixture") == []
+    assert found.options("default_fixture") == ["jig"]
 
 
 _SECRETS = ("AKIAKEY", "s3cr/et", "urlpass", "12/abc", "notepass", "barepass")

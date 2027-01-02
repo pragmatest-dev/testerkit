@@ -43,13 +43,13 @@ def test_every_running_launch_counts_once(monkeypatch: pytest.MonkeyPatch) -> No
     assert active == {"launch": ["left", "right"], "s1": ["terminal"], "new": []}
 
 
-def test_a_click_opens_the_readings_or_the_question() -> None:
+def test_a_click_opens_the_launch_with_all_its_sites() -> None:
     assert (
-        layout._running_test_address("l", [_site("r1"), _site("r2")], waits=False)
-        == "/results/r1?tab=Measurements"
+        layout._running_test_address("l", [_site("r1"), _site("r2")])
+        == "/results/r1?tab=Measurements&site=all"
     )
-    assert layout._running_test_address("l", [_site("r1")], waits=True) == "/live/l"
-    assert layout._running_test_address("l", [], waits=False) == "/live/l"
+    assert layout._running_test_address("l", [_site("r1")]) == "/results/r1?tab=Measurements"
+    assert layout._running_test_address("l", []) == "/results/l"
 
 
 @pytest.mark.parametrize(
@@ -73,14 +73,14 @@ async def test_the_header_shows_running_tests_only_while_they_run(
 ) -> None:
     running = [("r1", "s1"), ("r2", "s2")]
     reads: list[list[str]] = []
-    timer = layout._Timer
+    timer = layout.PageTimer
 
     def sites(run_ids: list[str]) -> list[LaunchSite]:
         reads.append(run_ids)
         return [_site(r, f"SN-{r}") for r in run_ids]
 
     monkeypatch.setattr(layout.run, "io_bound", _read_directly)
-    monkeypatch.setattr(layout, "_Timer", lambda _seconds, callback: timer(0.01, callback))
+    monkeypatch.setattr(layout, "PageTimer", lambda _seconds, callback: timer(0.01, callback))
     monkeypatch.setattr(layout, "get_runner", lambda: SimpleNamespace(runs={}))
     monkeypatch.setattr(layout, "_read_running_runs", lambda: list(running))
     monkeypatch.setattr(layout, "_read_running_sites", sites)
@@ -98,8 +98,8 @@ async def test_the_header_shows_running_tests_only_while_they_run(
         links = sorted(user.find(kind=ui.link).elements, key=lambda link: link.id)
         opens = [str(link.props["href"]) for link in links]
         # The one that waits for an answer comes first.
-        assert [a for a in opens if a.startswith(("/live/", "/results/"))] == [
-            "/live/s2",
+        assert [a for a in opens if a.startswith("/results/")] == [
+            "/results/r2?tab=Measurements",
             "/results/r1?tab=Measurements",
         ]
 

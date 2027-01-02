@@ -63,7 +63,7 @@ def _class_run() -> _Events:
     events, scope = _started()
     scope.start_step("TestBoard", class_name="TestBoard", step_index=0)
     container = scope.test_run.steps[-1]
-    vector = TestVector(index=0, params={"temp": 1})
+    vector = TestVector(index=0, inputs={"temp": 1})
     scope.begin_outer_vector(vector)
     _step(scope, "test_b", 1, Outcome.FAILED, "TestBoard")
     _step(scope, "test_c", 2, Outcome.PASSED, "TestBoard")
@@ -143,7 +143,7 @@ def test_swept_class_keeps_the_worst_pass(read: Any, tmp_path: Path) -> None:
     for index, outcome in enumerate((Outcome.FAILED, Outcome.PASSED)):
         scope.start_step("TestBoard", class_name="TestBoard", step_index=0)
         container = scope.test_run.steps[-1]
-        vector = TestVector(index=index, params={"vin": 2 - index})
+        vector = TestVector(index=index, inputs={"vin": 2 - index})
         scope.begin_outer_vector(vector)
         _step(scope, "test_b", 1, outcome, "TestBoard", reading=f"b{index}")
         container.outcome = outcome
@@ -171,7 +171,7 @@ def test_swept_and_retried_test(
     events, scope = _started()
     for number, (index, attempt, outcome) in enumerate(ends):
         scope.start_step("test_a", step_index=0, step_retry=attempt)
-        vector = TestVector(index=index, params={"vin": index})
+        vector = TestVector(index=index, inputs={"vin": index})
         scope.begin_outer_vector(vector)
         scope.log_measurement(Measurement(name=f"a{number}", value=1.0, outcome=Outcome(outcome)))
         scope.test_run.steps[-1].outcome = Outcome(outcome)

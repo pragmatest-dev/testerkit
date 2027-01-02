@@ -11,7 +11,7 @@ The list has one row for each part, with its revision (**Rev**), number of chara
 A part's own page has these tabs:
 
 - **Pins:** the designator, type and net of each pin.
-- **Characteristics:** the specified values. Click one to open it.
+- **Characteristics:** the specified values. Click one to open it: its unit, and each [band](../parts/characteristics.md) with its values, accuracy and the values it applies at.
 - **Stations:** the [capabilities](../stations/capabilities.md) the part needs, which are what an instrument can measure or source, and under **Compatible Stations** the stations that have all of them. A station there also shows **Notes**, such as one meter for two readings, and what [matching](../stations/matching.md) found uncovered or couldn't check.
 
 **Function** is what has to be measured or sourced. **Inst. Direction** shows the part's direction, not the instrument's. For `rail_3v3`, the 3.3 V output of the example part, the instrument needs an input. **Signals** is empty unless the part file lists signals for the characteristic.
@@ -38,7 +38,7 @@ A station with only some of the capabilities isn't on that tab. `/parts/<part>/s
 
 ```text
 $ testerkit match --part-definition buck_3v3
-part_id: buck_3v3
+part_definition: buck_3v3
 stations:
   compatible:
     1:

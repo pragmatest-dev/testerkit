@@ -25,6 +25,7 @@ def _fake_fixture(
         parts=[part_id] if part_id else [],
         revision="",
         connections={f"c{i}": object() for i in range(n_connections)},
+        sites=[],
     )
 
 

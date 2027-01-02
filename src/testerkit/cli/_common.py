@@ -3,17 +3,22 @@
 from __future__ import annotations
 
 import configparser
+import re
 import shlex
 import sys
 import tomllib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Protocol, TypeVar
+from typing import Annotated, Any, Protocol, TypeVar, get_args, get_origin
 
 import click
+from pydantic.fields import FieldInfo
 
 from testerkit.config_errors import ConfigError
+from testerkit.models.instrument import SearchProblem
+from testerkit.models.names_and_units import find_project_root, project_folder
 from testerkit.store import definition_snapshot
+from testerkit.utils.paths import make_importable
 
 _T = TypeVar("_T")
 _Command = TypeVar("_Command", bound=Callable[..., Any] | click.Command)
@@ -28,6 +33,19 @@ class Argument(click.Argument):
 
     def get_help_record(self, ctx: click.Context) -> tuple[str, str]:
         return self.make_metavar(ctx), self.help or ""
+
+
+def plain_text(text: str) -> str:
+    """*text* without its Markdown marks, which a terminal shows as they are."""
+    return re.sub(r"^ *```.*\n", "", text, flags=re.MULTILINE).replace("``", "").replace("`", "")
+
+
+def help_of(annotation: Any) -> str:
+    """The description of a parameter, from its annotation (:mod:`testerkit.api.params`)."""
+    for extra in get_args(annotation)[1:] if get_origin(annotation) is Annotated else ():
+        if isinstance(extra, FieldInfo) and extra.description:
+            return plain_text(extra.description)
+    return ""
 
 
 def argument(name: str, **attrs: Any) -> Callable[[_Command], _Command]:
@@ -102,10 +120,24 @@ def _format_instrument(resource: str, info: object | None) -> str:
     if info and getattr(info, "manufacturer", None) and getattr(info, "model", None):
         mfr = info.manufacturer  # type: ignore[union-attr]
         model = info.model  # type: ignore[union-attr]
-        serial = getattr(info, "serial", None) or ""
+        serial = getattr(info, "serial_number", None) or ""
         serial_str = f" (SN: {serial})" if serial else ""
         return f"{mfr} {model}{serial_str} ({resource})"
     return f"{resource} (could not identify)"
+
+
+def _echo_problem(proto: str, problem: SearchProblem | None) -> None:
+    if problem:
+        click.echo(f"{proto.upper()}: {problem.message}")
+
+
+def _echo_nothing_found(proto: str, problem: SearchProblem | None) -> None:
+    """The lines of a source that lists nothing: "No instruments found" only after a search."""
+    if problem and not problem.searched:
+        click.echo(f"\n{proto.upper()}: {problem.message}")
+        return
+    click.echo(f"\n{proto.upper()}: No instruments found")
+    _echo_problem(proto, problem)
 
 
 def _discover_instruments(interactive: bool = True) -> dict[str, dict[str, dict[str, str]]] | None:
@@ -120,8 +152,9 @@ def _discover_instruments(interactive: bool = True) -> dict[str, dict[str, dict[
     """
     from testerkit.instruments.discovery import discover_and_identify
 
-    click.echo("\nDiscovering instruments...")
-    results = discover_and_identify(["visa"])
+    click.echo("\nSearching for instruments over VISA...")
+    problems: dict[str, SearchProblem] = {}
+    results = discover_and_identify(["visa"], problems=problems)
 
     from testerkit.instruments.discovery import InstrumentInfo
 
@@ -131,8 +164,10 @@ def _discover_instruments(interactive: bool = True) -> dict[str, dict[str, dict[
         all_instruments.extend(items)
 
     if not all_instruments:
-        click.echo("  No instruments found.")
+        _echo_nothing_found("visa", problems.get("visa"))
         return None
+    click.echo(f"VISA: Found {len(all_instruments)} instrument(s)")
+    _echo_problem("visa", problems.get("visa"))
 
     # First pass: determine default role for each instrument
     pending: list[tuple[str, InstrumentInfo | None, str]] = []
@@ -201,13 +236,21 @@ def _get_data_dir(data_dir):
     return str(resolve_data_dir(data_dir))
 
 
-def add_pytest_pythonpath(start: Path | None = None) -> None:
-    """Import what ``pytest`` imports: add its ``pythonpath`` setting to ``sys.path``.
+def add_import_folders(start: Path | None = None) -> None:
+    """Import what a test run imports: pytest's ``pythonpath`` setting, and behind everything
+    else the project folder.
 
     A project's drivers and helper modules are then importable by every command, not only
-    in a test run. The configuration file is found as pytest finds it, from the current
-    folder upwards.
+    in a test run.
     """
+    _add_pytest_pythonpath(start)
+    if folder := find_project_root(start) if start else project_folder():
+        make_importable(folder)
+
+
+def _add_pytest_pythonpath(start: Path | None) -> None:
+    """Add pytest's ``pythonpath`` setting to ``sys.path``. The configuration file is found
+    as pytest finds it, from the current folder upwards."""
     here = (start or Path.cwd()).resolve()
     for folder in (here, *here.parents):
         options = _pytest_options(folder)

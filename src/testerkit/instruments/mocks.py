@@ -108,7 +108,7 @@ def _make_mock_method(value: Any):
 
 
 def stand_in_values(instrument: object) -> dict[str, Any] | None:
-    """The configured values of a TesterKit stand-in, or ``None`` for anything else.
+    """The configured values of a TesterKit mock, or ``None`` for anything else.
 
     Looks through the instrument proxy. A real driver is never asked for an attribute: it may
     answer from the instrument, or from a server.
@@ -121,7 +121,7 @@ def stand_in_values(instrument: object) -> dict[str, Any] | None:
 
 
 def stand_in_replaces(instrument: object) -> tuple[str | None, str | None]:
-    """The ``driver:`` and ``definition:`` of the station role a stand-in replaces."""
+    """The ``driver:`` and ``definition:`` of the station role a mock replaces."""
     if type(instrument) is InstrumentProxy:
         instrument = object.__getattribute__(instrument, "_driver")
     if getattr(type(instrument), "_testerkit_stand_in", False) is True:

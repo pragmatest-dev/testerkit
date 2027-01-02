@@ -217,6 +217,9 @@ def test_a_project_file_error_is_reported_once_on_the_project_file(tmp_path, mon
     assert _fails(output) == ["testerkit.yaml"]
 
 
+_STOPPED = "fix testerkit.yaml first; other files were not checked"
+
+
 def test_a_broken_project_file_stops_validate_there(tmp_path, monkeypatch):
     _write(tmp_path, "testerkit.yaml", "name: demo\ncondition_names: 5\n")
     _write(tmp_path, "parts/p.yaml", "name: P\n")
@@ -224,7 +227,7 @@ def test_a_broken_project_file_stops_validate_there(tmp_path, monkeypatch):
     code, output = _validate(tmp_path, monkeypatch)
 
     assert code == 1
-    assert "fix testerkit.yaml first; other files were not checked" in output
+    assert _STOPPED in output
     assert "p.yaml" not in output
     assert ".yaml passed" not in output
 
@@ -238,14 +241,207 @@ def test_a_broken_project_file_json_lists_only_it(tmp_path, monkeypatch):
 
     assert result.exit_code == 1
     data = json.loads(result.output)
-    assert data["passed"] == 0
-    assert data["failed"] == 1
-    (entry,) = data["files"]
-    assert entry["file"] == "testerkit.yaml"
-    assert entry["status"] == "failed"
-    assert len(entry["errors"]) == 1
-    assert isinstance(entry["errors"][0], str)
-    assert data["not_checked"] == "fix testerkit.yaml first; other files were not checked"
+    assert (data["passed"], data["failed"]) == (0, 1)
+    (only,) = data["files"]
+    assert (only["file"], only["status"]) == ("testerkit.yaml", "failed")
+    assert len(only["errors"]) == 1
+    assert data["not_checked"] == _STOPPED
+
+
+def test_every_problem_of_the_project_file_is_listed_at_once(tmp_path, monkeypatch):
+    _write(
+        tmp_path,
+        "testerkit.yaml",
+        "nam: demo\n"
+        "dimensions: [vin]\n"
+        "runner: pytest\n"
+        "phases:\n"
+        "  production:\n"
+        "    require: [unit_serial_recorded]\n"
+        "    nonsense: true\n"
+        "  burn_in:\n"
+        "    unit_serial_recorded: true\n"
+        "    fixture_serial_recorded: true\n"
+        "channels: {sink_flush_interval: 1, writer_flush_interval: 1, bufer: 2}\n"
+        "stream: {checkpoint_cadence: 1}\n"
+        "units:\n"
+        "  widget: {quantity: count}\n"
+        "  V: {quantity: voltage}\n"
+        "required_inputs:\n"
+        "  a: {prompt_type: number, message: a, limit: {low: 1}}\n"
+        "  b: {prompt_type: number, message: b, limit: {low: 1}}\n",
+    )
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    for field in (
+        "nam:",
+        "dimensions:",
+        "runner:",
+        "phases.production.require:",
+        "phases.production.nonsense:",
+        "phases.burn_in.unit_serial_recorded:",
+        "phases.burn_in.fixture_serial_recorded:",
+        "channels.sink_flush_interval:",
+        "channels.writer_flush_interval:",
+        "channels.bufer:",
+        "stream.checkpoint_cadence:",
+        "units.widget.quantity:",
+        "units.V:",
+        "required_inputs.a.limit:",
+        "required_inputs.b.limit:",
+    ):
+        assert field in output, output
+    assert _STOPPED in output
+
+
+# A role that the profile's station lacks: the sequence passes with the default station.
+_OTHER_STATION = {
+    "testerkit.yaml": "name: d\ndefault_station: sa\n",
+    "stations/sa.yaml": "instruments:\n  dmm: {type: dmm, resource_name: X, "
+    "driver: unittest.mock.MagicMock}\n",
+    "stations/sb.yaml": "instruments:\n  psu: {type: psu, resource_name: X, "
+    "driver: unittest.mock.MagicMock}\n",
+    "tests/test_x.py": "def test_a(dmm):\n    pass\n",
+    "sequences/q.yaml": "steps:\n  - name: a\n    test: tests/test_x.py::test_a\n"
+    "    roles: {dmm: dmm}\n",
+    "profiles/p.yaml": "sequence: q\nstations: [sb]\n",
+}
+# A station that takes its bad driver from a base, which passes on its own.
+_BAD_BASE = {
+    "testerkit.yaml": "name: d\n",
+    "stations/base.yaml": "instruments:\n  dmm: {type: dmm, driver: drivers.nope.Nope}\n",
+    "stations/b1.yaml": "base: base\nhostname: h1\n",
+}
+
+
+@pytest.mark.parametrize(
+    ("files", "failing", "said"),
+    [
+        (_OTHER_STATION, "profiles/p.yaml", "is not a role of the station"),
+        (_BAD_BASE, "stations/b1.yaml", "drivers.nope.Nope"),
+    ],
+)
+def test_an_error_naming_a_file_that_passed_is_kept(tmp_path, monkeypatch, files, failing, said):
+    for rel, text in files.items():
+        _write(tmp_path, rel, text)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert _fails(output) == [failing]
+    assert said in output
+
+
+_BAD_ROLE = "instruments:\n  dmm: {type: dmm, resource_name: X, driver: drivers.nope.Nope}\n"
+
+
+@pytest.mark.parametrize(
+    ("files", "wrong", "needs_it"),
+    [
+        (
+            {"stations/base.yaml": _BAD_ROLE, "stations/b1.yaml": "base: base\nhostname: h1\n"},
+            "stations/base.yaml",
+            "stations/b1.yaml",
+        ),
+        (
+            {
+                "sequences/inner.yaml": "colour: 1\nsteps: []\n",
+                "sequences/outer.yaml": "steps:\n  - name: call\n    sequence: inner\n",
+            },
+            "sequences/inner.yaml",
+            "sequences/outer.yaml",
+        ),
+        (
+            {
+                "instruments/acme.yaml": "manufacturer: Acme\nbogus_key: 1\n",
+                "stations/s.yaml": "instruments:\n  dmm: {definition: acme, resource_name: X, "
+                "driver: unittest.mock.MagicMock}\n",
+            },
+            "instruments/acme.yaml",
+            "stations/s.yaml",
+        ),
+    ],
+)
+def test_a_file_that_needs_a_wrong_file_fails_and_names_it(
+    tmp_path, monkeypatch, files, wrong, needs_it
+):
+    _write(tmp_path, "testerkit.yaml", "name: d\n")
+    for rel, text in files.items():
+        _write(tmp_path, rel, text)
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert _fails(output) == sorted([wrong, needs_it]), output
+    # The error itself is said once; the file that needs it says where to look.
+    assert f"fix {wrong} first" in output, output
+
+
+def test_equal_wrong_values_of_two_keys_are_two_problems(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: d\n")
+    _write(
+        tmp_path, "profiles/p.yaml", "sequence: 5\nfixture: 5\non_fail: maybe\non_error: maybe\n"
+    )
+
+    _, output = _validate(tmp_path, monkeypatch)
+
+    for field in ("sequence:", "fixture:", "on_fail:", "on_error:"):
+        assert f"p.yaml: {field}" in output, output
+
+
+@pytest.mark.parametrize(
+    ("rel", "rest"),
+    [
+        ("stations/a.yaml", "instruments: {}\n"),
+        ("fixtures/a.yaml", ""),
+        ("sequences/a.yaml", "steps: []\n"),
+        ("profiles/a.yaml", ""),
+        ("parts/a.yaml", ""),
+        ("assets/a.yaml", "station: s\n"),
+    ],
+)
+def test_every_unknown_key_of_a_file_is_listed(tmp_path, monkeypatch, rel: str, rest: str):
+    _write(tmp_path, "testerkit.yaml", "name: d\n")
+    _write(tmp_path, rel, f"colour: 1\nshade: 2\n{rest}")
+
+    _, output = _validate(tmp_path, monkeypatch)
+
+    assert "a.yaml: colour:" in output, output
+    assert "a.yaml: shade:" in output, output
+
+
+def test_every_old_key_of_a_station_is_listed_at_once(tmp_path, monkeypatch):
+    _write(
+        tmp_path,
+        "stations/a.yaml",
+        "instruments:\n  psu: {type: psu, resource: X}\n  dmm: {type: dmm, resource: Y}\n",
+    )
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "instruments.psu.resource:" in output
+    assert "instruments.dmm.resource:" in output
+
+
+def test_every_step_that_names_a_class_is_listed_at_once(tmp_path, monkeypatch):
+    _write(tmp_path, "testerkit.yaml", "name: demo\n")
+    _write(tmp_path, "tests/test_x.py", "class TestA:\n    def test_a(self):\n        pass\n")
+    _write(
+        tmp_path,
+        "sequences/s.yaml",
+        "steps:\n"
+        "  - name: one\n    test: tests/test_x.py::TestA\n"
+        "  - name: two\n    test: tests/test_x.py::TestA\n",
+    )
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 1
+    assert "steps.one.test:" in output
+    assert "steps.two.test:" in output
 
 
 def test_a_clean_validate_json_has_no_not_checked_key(tmp_path, monkeypatch):
@@ -566,6 +762,16 @@ def test_validate_warns_of_a_role_no_file_of_the_project_writes(tmp_path, monkey
             "Unknown --test-profile='nothere'",
         ),
         (
+            {"testerkit.yaml": "name: demo\ndefault_station: nothere\n"},
+            "testerkit.yaml",
+            "default_station 'nothere' matches no station definition (no station files found)",
+        ),
+        (
+            {"testerkit.yaml": "name: demo\ndefault_fixture: nothere\n"},
+            "testerkit.yaml",
+            "default_fixture 'nothere' matches no fixture definition (no fixture files found)",
+        ),
+        (
             {"profiles/p.yaml": "sequence: rail\nsteps:\n  rail: {connections: [nowhere]}\n"},
             "profiles/p.yaml",
             "Fixture connection 'nowhere' not found in fixture config.",
@@ -584,6 +790,32 @@ def test_validate_finds_what_stops_a_run(tmp_path, monkeypatch, files, failing, 
     assert code == 1, output
     assert _fails(output) == [failing]
     assert said in output
+
+
+def test_a_default_station_and_fixture_that_exist_pass(tmp_path, monkeypatch):
+    """The two defaults are looked up as a run looks them up (#355)."""
+    _write(
+        tmp_path,
+        "testerkit.yaml",
+        "name: demo\ndefault_station: bench_01\ndefault_fixture: buck\n",
+    )
+    _write(tmp_path, "stations/bench_01.yaml", "name: Bench\n")
+    _write(tmp_path, "parts/prod.yaml", "name: Prod\n")
+    _write(tmp_path, "fixtures/buck.yaml", "parts: [prod]\nstations: [bench_01]\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
+
+
+def test_a_default_station_given_as_a_path_passes(tmp_path, monkeypatch):
+    """A run takes a path as ``default_station``; ``validate`` takes it too (#355)."""
+    _write(tmp_path, "testerkit.yaml", "name: demo\ndefault_station: stations/bench_01.yaml\n")
+    _write(tmp_path, "stations/bench_01.yaml", "name: Bench\n")
+
+    code, output = _validate(tmp_path, monkeypatch)
+
+    assert code == 0, output
 
 
 def test_a_broken_profile_fails_alone_and_the_others_still_apply(tmp_path, monkeypatch):
@@ -782,3 +1014,88 @@ def test_a_failed_file_says_what_it_writes_too(tmp_path, monkeypatch):
 
     assert code == 1, output
     assert "warning: type: instrument type 'eload' is a synonym" in output
+
+
+_BOARD = """
+pins:
+  J1: {designator: J1}
+  J2: {designator: J2}
+  J3: {designator: J3}
+characteristics:
+  output_voltage: {function: dc_voltage, direction: output, unit: V, pins: [J1, J2, J3]}
+"""
+
+
+def _bench(root: Path, *pins: str, extra: str = "") -> Path:
+    (root / "testerkit.yaml").write_text("name: demo\n")
+    for folder in ("parts", "fixtures"):
+        (root / folder).mkdir()
+    (root / "parts" / "board.yaml").write_text(_BOARD)
+    wired = "".join(f"  c{pin}: {{instrument_role: dmm, uut_pin: {pin}}}\n" for pin in pins)
+    connections = f"connections:\n{wired}" if pins else ""
+    (root / "fixtures" / "bench.yaml").write_text(connections + extra)
+    return root
+
+
+@pytest.mark.parametrize(
+    ("wired", "notes"),
+    [
+        (("J1", "J2", "J3"), []),
+        (
+            ("J1", "J2"),
+            [
+                'note: fixture "bench" connects output_voltage at J1 and J2, not at J3; if '
+                "that is not on purpose, connect J3 under `connections:`"
+            ],
+        ),
+        ((), []),
+    ],
+    ids=["all pins", "some pins", "no pins"],
+)
+def test_a_note_for_a_partly_connected_characteristic(
+    tmp_path: Path, wired: tuple[str, ...], notes: list[str]
+) -> None:
+    report = validate_project(_bench(tmp_path, *wired))
+
+    fixture = next(f for f in report.files if f.file == "fixtures/bench.yaml")
+    assert (report.failed, fixture.status) == (0, "passed")
+    assert [n.line() for n in fixture.notes] == notes
+    assert fixture.previews == notes
+    assert fixture.warnings == []
+
+
+def test_the_note_is_in_the_terminal_and_json(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(_bench(tmp_path, "J1"))
+
+    text = CliRunner().invoke(validate, [])
+    data = CliRunner().invoke(validate, ["--json"])
+
+    assert (text.exit_code, data.exit_code) == (0, 0)
+    assert '  note: fixture "bench" connects output_voltage at J1, not at J2 and J3;' in text.output
+    notes = {f["file"]: f["notes"] for f in json.loads(data.output)["files"]}
+    assert notes["fixtures/bench.yaml"][0]["field"] == "connections"
+    assert "not at J2 and J3" in notes["fixtures/bench.yaml"][0]["problem"]
+
+
+def test_the_note_names_the_site_it_holds_for(tmp_path: Path) -> None:
+    sites = (
+        "sites:\n  - name: left\n  - name: right\n    connections:\n"
+        "      c3: {instrument_role: dmm, uut_pin: J3}\n"
+    )
+    report = validate_project(_bench(tmp_path, "J1", "J2", extra=sites))
+
+    notes = [n.problem for f in report.files for n in f.notes]
+    assert notes == ['at site 0, fixture "bench" connects output_voltage at J1 and J2, not at J3']
+
+
+@pytest.mark.parametrize("parts", [1, 2])
+def test_without_parts_a_note_needs_one_part_that_fits(tmp_path: Path, parts: int) -> None:
+    root = _bench(tmp_path, "J1")
+    if parts == 2:
+        (root / "parts" / "other.yaml").write_text(_BOARD)
+
+    notes = [n for f in validate_project(root).files for n in f.notes]
+
+    assert len(notes) == (1 if parts == 1 else 0)

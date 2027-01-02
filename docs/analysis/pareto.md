@@ -12,7 +12,7 @@ You choose what the failures are grouped by:
 |---|---|---|
 | `part` (default) | a part number | failed and errored runs |
 | `step` | a [step](../sequences/steps.md), one named part of a test | failed and errored attempts of the step |
-| `measurement` | a measurement of a step, on one part and station; a step that a sequence calls twice has a row for each call | failed readings |
+| `measurement` | a measurement of a step, on one part, hostname and station definition; a step that a sequence calls twice has a row for each call | failed readings |
 
 Without a sequence, tests with one name in different files have a row each by step and by measurement. By step, two rows that would read the same add the file, such as `test_voltage (tests/test_a.py)`.
 
@@ -54,15 +54,15 @@ The error left no reading, so `ripple` has 1 failure in 11 readings here.
 
 **One fault can fill several rows.** If a low supply voltage makes three later steps fail, each has its own row. A step that calls a sequence fails with it and has its own row too. [Diagnosis](diagnosis.md) looks at what the failed readings have in common.
 
-**The same measurement can be listed more than once.** Each part and station has its own row, and the table doesn't print which. `--json` doesn't either, so select one part and station.
+**The same measurement can be listed more than once.** Each part, hostname and station definition has its own row. Rows of one part that would read the same end with their hostname and station definition, such as `(bench-pc · bench_01)`. Rows of different parts don't say which part, so select one with `--uut-part-number`.
 
 **Steps with the same path are added together,** also from different parts. The [path](../sequences/steps.md#step-path) is the step's name, after the names of the steps that called its sequence.
 
 ## Screens and commands
 
-- **Command line:** `testerkit metrics pareto` lists the first 10 rows. `--top` changes that.
+- **Command line:** `testerkit metrics pareto` lists the first 10 rows. `--top-n` changes that.
 - **[Metrics screen](../operator-ui/metrics.md):** the **Pareto** tab draws the first 15 as bars. The line is the running share of the failures in the bars shown, so it always ends at 100%.
-- **[HTTP API](../reference/http-api.md) and [MCP tools](../reference/mcp-tools.md):** by measurement only, with the part and station of each row.
+- **[HTTP API](../reference/http-api.md) and [MCP tools](../reference/mcp-tools.md):** by measurement only, with the part, hostname and station definition of each row.
 
 ## Related pages
 

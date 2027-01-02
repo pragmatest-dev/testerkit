@@ -13,6 +13,7 @@ from nicegui import ui
 # Local ``json`` is used by the per-event detail dialog; ``push_url_state``
 # imports its own json on demand.
 from testerkit.config_errors import ConfigError
+from testerkit.data.events import ALL_EVENTS
 from testerkit.data.old_names import check_event_type
 from testerkit.ui.shared.components import (
     data_table,
@@ -27,6 +28,7 @@ from testerkit.ui.shared.components import (
     refresh_button,
     render_no_data_card,
 )
+from testerkit.ui.shared.dialogs import prompt_picture
 from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import get_session, query_events, query_sessions
 from testerkit.ui.shared.timestamps import (
@@ -38,29 +40,10 @@ from testerkit.ui.shared.timestamps import (
 
 MAX_EVENTS = 10_000  # the most one table reads
 
-# Curated event-type list. The actual event store can hold any value
-# (see ``src/testerkit/data/events.py`` for the full ~25-class set); the
-# entries below are the categories worth a one-click filter. Every
-# value here must match the literal ``event_type`` of an actual event
-# class in events.py — drift quietly breaks the filter (no rows
-# returned).
+# Every type this version records, from the classes that define the events.
 _EVENT_TYPE_OPTIONS: list[str] = [
     "(any)",
-    "session.started",
-    "session.ended",
-    "run.started",
-    "run.ended",
-    "step.started",
-    "step.ended",
-    "measurement.recorded",
-    "channel.started",
-    "instrument.set",
-    "instrument.connected",
-    "instrument.disconnected",
-    "prompt.opened",
-    "prompt.answer_offered",
-    "prompt.answered",
-    "warning.raised",
+    *sorted(cls.model_fields["event_type"].default for cls in ALL_EVENTS),
 ]
 
 
@@ -92,7 +75,7 @@ async def events_page(
         page_header("Event Log", icon="event_note")
         ui.label(
             "Browse every event the platform recorded — session lifecycle, "
-            "instrument reads, test measurements, prompts."
+            "instruments, test measurements, prompts."
         ).classes("text-sm text-muted")
 
         filters = _Filters()
@@ -134,7 +117,7 @@ async def events_page(
             events = _events_of(
                 sessions,
                 event_type=filters.event_type() or None,
-                role=filters.role() or None,
+                instrument_role=filters.role() or None,
                 since=since_at.astimezone(UTC).isoformat() if since_at else None,
                 limit=current_limit,
             )
@@ -160,8 +143,9 @@ async def events_page(
                     type_options,
                     value=initial_event_type,
                     label="Event type",
+                    with_input=True,
                     on_change=lambda _: refresh(),
-                ).classes("w-56")
+                ).classes("w-72")
                 filters.role_input = ui.input(
                     "Role", value=role, on_change=lambda _: refresh()
                 ).classes("w-40")
@@ -240,7 +224,7 @@ def _events_of(
     sessions: list[str],
     *,
     event_type: str | None,
-    role: str | None,
+    instrument_role: str | None,
     since: str | None,
     limit: int,
 ) -> list[dict[str, Any]]:
@@ -250,7 +234,11 @@ def _events_of(
         if sid is not None and get_session(sid) is None and index_being_built("events") is None:
             continue  # an address naming no session matches nothing
         payload = query_events(
-            session_id=sid, event_type=event_type, role=role, since=since, limit=limit
+            session_id=sid,
+            event_type=event_type,
+            instrument_role=instrument_role,
+            since=since,
+            limit=limit,
         )
         events += payload.get("events") or []
     return _newest_first(events)[:limit]
@@ -354,7 +342,7 @@ def event_rows(
             "id": str(idx),
             "occurred_at": format_datetime(evt.get("occurred_at"), milliseconds=True),
             "event_type": evt.get("event_type") or "",
-            "role": evt.get("instrument_role") or evt.get("role") or "",
+            "role": evt.get("instrument_role") or "",
             "summary": _summarize(evt),
             "site": (sites or {}).get(evt.get("run_id") or "", ""),
         }
@@ -366,6 +354,8 @@ def _show_detail_dialog(event: dict[str, Any]) -> None:
     """Pop a dialog with the full event JSON."""
     with ui.dialog() as dialog, ui.card().classes("p-4 w-[min(900px,90vw)]"):
         ui.label(event.get("event_type") or "Event").classes("text-lg font-semibold mb-2")
+        if event.get("event_type") == "prompt.opened" and event.get("image"):
+            prompt_picture(event["image"]).classes("mb-2")
         try:
             content = json.dumps(event, indent=2, default=str)
         except (TypeError, ValueError):

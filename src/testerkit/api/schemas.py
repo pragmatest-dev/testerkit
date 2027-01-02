@@ -100,7 +100,8 @@ class InstrumentView(BaseModel):
     connected: bool = Field(
         default=False,
         description=(
-            "True after the instrument was connected; false for the entry at the start of the run."
+            "True: the instrument was connected. Runs of 0.7 and earlier also hold `false`, "
+            "for an instrument of the station that nothing connected."
         ),
     )
     identity_source: str | None = Field(
@@ -174,7 +175,7 @@ class MeasurementView(BaseModel):
     )
     # Which vector and attempt took the reading, for the CSV report; not part of the view.
     _vector_index: int = PrivateAttr(default=0)
-    _retry: int = PrivateAttr(default=0)
+    _step_retry: int = PrivateAttr(default=0)
 
 
 class StepView(BaseModel):
@@ -356,7 +357,7 @@ def _measurements_for_step(
     """Build MeasurementViews for one step from its measurement rows.
 
     ``inputs``/``outputs`` are already role-split dicts on each row
-    (bare names, values coerced from VARCHAR by ``RunStore.get_measurements``).
+    (bare names, with their saved types, from ``RunStore.get_measurements``).
     """
     return [_measurement_view(row) for row in step_rows]
 
@@ -383,10 +384,8 @@ def _measurement_view(row: dict[str, Any]) -> MeasurementView:
         inputs=row.get("inputs") or {},
         outputs=row.get("outputs") or {},
     )
-    # A test that is not swept has no vector: its attempts are the step's.
-    vector_index = row.get("vector_index")
-    view._vector_index = vector_index or 0
-    view._retry = row.get("step_retry" if vector_index is None else "vector_retry") or 0
+    view._vector_index = row.get("vector_index") or 0
+    view._step_retry = row.get("step_retry") or 0
     return view
 
 

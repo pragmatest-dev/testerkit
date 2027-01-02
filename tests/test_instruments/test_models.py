@@ -21,7 +21,7 @@ class TestInstrumentInfo:
         """InstrumentInfo with any field is truthy."""
         assert InstrumentInfo(manufacturer="Keithley")
         assert InstrumentInfo(model="2400")
-        assert InstrumentInfo(serial="ABC123")
+        assert InstrumentInfo(serial_number="ABC123")
         assert InstrumentInfo(firmware="1.0")
 
     def test_full_info(self):
@@ -29,12 +29,12 @@ class TestInstrumentInfo:
         info = InstrumentInfo(
             manufacturer="Keithley",
             model="2400",
-            serial="ABC123",
+            serial_number="ABC123",
             firmware="A02",
         )
         assert info.manufacturer == "Keithley"
         assert info.model == "2400"
-        assert info.serial == "ABC123"
+        assert info.serial_number == "ABC123"
         assert info.firmware == "A02"
 
     def test_matches_exact(self):
@@ -42,13 +42,13 @@ class TestInstrumentInfo:
         actual = InstrumentInfo(
             manufacturer="Keithley",
             model="2400",
-            serial="ABC123",
+            serial_number="ABC123",
             firmware="A02",
         )
         expected = InstrumentInfo(
             manufacturer="Keithley",
             model="2400",
-            serial="ABC123",
+            serial_number="ABC123",
             firmware="A02",
         )
         matches, mismatches = actual.matches(expected)
@@ -60,34 +60,34 @@ class TestInstrumentInfo:
         actual = InstrumentInfo(
             manufacturer="Keithley",
             model="2400",
-            serial="ABC123",
+            serial_number="ABC123",
             firmware="A02",
         )
-        expected = InstrumentInfo(serial="ABC123")
+        expected = InstrumentInfo(serial_number="ABC123")
         matches, mismatches = actual.matches(expected)
         assert matches
         assert mismatches == []
 
     def test_matches_mismatch(self):
         """Mismatch returns False with description."""
-        actual = InstrumentInfo(serial="ABC123")
-        expected = InstrumentInfo(serial="XYZ789")
+        actual = InstrumentInfo(serial_number="ABC123")
+        expected = InstrumentInfo(serial_number="XYZ789")
         matches, mismatches = actual.matches(expected)
         assert not matches
         assert len(mismatches) == 1
-        assert "serial" in mismatches[0]
+        assert "serial_number" in mismatches[0]
 
     def test_matches_multiple_mismatches(self):
         """Multiple mismatches all reported."""
         actual = InstrumentInfo(
             manufacturer="Keithley",
             model="2400",
-            serial="ABC123",
+            serial_number="ABC123",
         )
         expected = InstrumentInfo(
             manufacturer="Agilent",
             model="34401A",
-            serial="ABC123",
+            serial_number="ABC123",
         )
         matches, mismatches = actual.matches(expected)
         assert not matches
@@ -185,7 +185,7 @@ class TestInstrumentRecord:
         record = InstrumentRecord(
             role="dmm",
             resource_name="GPIB::16::INSTR",
-            info=InstrumentInfo(manufacturer="Keithley", model="2000", serial="ABC123"),
+            info=InstrumentInfo(manufacturer="Keithley", model="2000", serial_number="ABC123"),
             calibration=CalibrationInfo(
                 due=date(2025, 6, 15),
                 last=date(2024, 6, 15),
@@ -197,7 +197,7 @@ class TestInstrumentRecord:
         assert d["role"] == "dmm"
         assert "instrument_id" not in d
         assert d["info"]["manufacturer"] == "Keithley"
-        assert d["info"]["serial"] == "ABC123"
+        assert d["info"]["serial_number"] == "ABC123"
         assert d["calibration"]["due"] == date(2025, 6, 15)
         assert d["calibration"]["certificate"] == "CAL-2024-001"
 

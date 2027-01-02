@@ -53,7 +53,7 @@ PRESET_LABELS: dict[str, str] = {
     "stations": "Stations",
 }
 GROUP_BY_LABELS: dict[str, str] = {
-    "station": "Station",
+    "station": "Hostname and station definition",
     "part": "Part",
     "outcome": "Outcome",
     "phase": "Phase",
@@ -163,7 +163,9 @@ def preset_availability(
             f"Needs three varying inputs (an X, a panel and a colour); {len(varying)} vary."
         )
     if station_count < 2:
-        reasons["stations"] = "Only one station recorded this measurement in the window."
+        reasons["stations"] = (
+            "Only one hostname and station definition recorded this measurement in the window."
+        )
     if set_count == 0:
         reasons["trend"] = "No input sets in the window."
     return reasons
@@ -240,18 +242,37 @@ class Cell:
         )
 
 
-# The column each Group by value reads, on cells, day rows and raw rows alike.
+# The column each Group by value reads, on cells, day rows and raw rows alike. ``station`` reads
+# two: the hostname and the station definition.
 GROUP_COLUMNS: dict[str, str] = {
-    "station": "station_hostname",
     "part": "uut_part_number",
     "outcome": "measurement_outcome",
     "phase": "test_phase",
 }
 
 
+_STATION_SEPARATOR = " · "
+
+
+def station_group(row: Any) -> str:
+    """The station group of a row: its hostname, then its station definition when it has one."""
+    named = (row.station_hostname, row.station_definition)
+    return _STATION_SEPARATOR.join(v for v in named if v) or NO_VALUE
+
+
+def station_group_columns(group: str) -> dict[str, str]:
+    """The two columns a station group names; a group without a definition names only the
+    hostname."""
+    hostname, _, definition = group.partition(_STATION_SEPARATOR)
+    columns = {"station_hostname": hostname, "station_definition": definition}
+    return {column: value for column, value in columns.items() if value}
+
+
 def _group_value(row: Any, group_by: str | None) -> str | None:
     if group_by is None:
         return None
+    if group_by == "station":
+        return station_group(row)
     return getattr(row, GROUP_COLUMNS[group_by]) or NO_VALUE
 
 
@@ -278,10 +299,7 @@ def rows_of_group(rows: Iterable[Any], group_by: str | None, group: str | None) 
     column is null (or empty), so a cell's drill-down never takes in another group's rows."""
     if group_by is None or group is None:
         return list(rows)
-    column = GROUP_COLUMNS[group_by]
-    if group == NO_VALUE:
-        return [r for r in rows if not getattr(r, column)]
-    return [r for r in rows if getattr(r, column) == group]
+    return [r for r in rows if _group_value(r, group_by) == group]
 
 
 def keep_outcomes(rows: Iterable[Any], outcomes: Sequence[str]) -> list[Any]:
@@ -481,7 +499,8 @@ def cell_limit_prompt(
         return Prompt(
             "Too many cells to draw",
             f"{cell_count:,} cells match; the chart draws at most {CELL_LIMIT:,}. "
-            "Narrow by one of the inputs below, or by part, station or window.",
+            "Narrow by one of the inputs below, or by part, hostname, station definition "
+            "or window.",
             narrow_by_options(sets_in_view, selection, varying),
         )
     return None
@@ -568,7 +587,8 @@ class ExploreState:
     characteristic: str | None = None
     uut_pin: str | None = None
     part: str = ""
-    station: str = ""
+    station_hostname: str = ""
+    station_definition: str = ""
     phases: list[str] = field(default_factory=list)
     since: str = ""
     until: str = ""
@@ -589,7 +609,8 @@ _SCALARS = {
     "characteristic": "characteristic",
     "pin": "uut_pin",
     "part": "part",
-    "station": "station",
+    "station_hostname": "station_hostname",
+    "station_definition": "station_definition",
     "since": "since",
     "until": "until",
     "preset": "preset",
@@ -627,6 +648,8 @@ def state_from_query(query: dict[str, list[str]]) -> ExploreState:
         values = query.get(key) or []
         if values:
             setattr(state, attr, values[0])
+    if not state.station_hostname:  # the hostname's name in older links
+        state.station_hostname = (query.get("station") or [""])[0]
     state.phases = list(query.get("phase") or [])
     state.outcomes = list(query.get("outcome") or [])
     state.include_retried = (query.get("retried") or [""])[0] in ("1", "true")

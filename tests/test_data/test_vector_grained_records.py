@@ -466,7 +466,7 @@ def test_scenario_5_retry_mode1(tmp_path):
                 step_name="test_v",
                 step_index=0,
                 step_path="test_v",
-                retry=retry,
+                step_retry=retry,
             )
         )
         acc.on_event(
@@ -476,7 +476,7 @@ def test_scenario_5_retry_mode1(tmp_path):
                 step_name="test_v",
                 step_index=0,
                 step_path="test_v",
-                retry=retry,
+                step_retry=retry,
                 outcome=outcome,
             )
         )
@@ -520,7 +520,7 @@ def test_scenario_5_retry_mode2(tmp_path):
                 step_index=0,
                 step_path="test_sweep",
                 vector_index=0,
-                retry=retry,
+                vector_retry=retry,
             )
         )
         acc.on_event(
@@ -531,7 +531,7 @@ def test_scenario_5_retry_mode2(tmp_path):
                 step_index=0,
                 step_path="test_sweep",
                 vector_index=0,
-                retry=retry,
+                vector_retry=retry,
                 outcome=outcome,
             )
         )
@@ -584,7 +584,7 @@ def test_scenario_5_retry_mode2_per_vector_ordinal(tmp_path):
                 step_index=0,
                 step_path="test_sweep",
                 vector_index=vi,
-                retry=retry,
+                vector_retry=retry,
                 occurred_at=ts,
             )
         )
@@ -596,7 +596,7 @@ def test_scenario_5_retry_mode2_per_vector_ordinal(tmp_path):
                 step_index=0,
                 step_path="test_sweep",
                 vector_index=vi,
-                retry=retry,
+                vector_retry=retry,
                 outcome=outcome,
             )
         )

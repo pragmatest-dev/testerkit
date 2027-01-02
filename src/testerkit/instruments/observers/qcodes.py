@@ -49,17 +49,3 @@ class QCodesObserver(DescriptorObserver):
             if kind in (ChannelKind.read, ChannelKind.control):
                 self.emit.read(f"{self.role}.{name}", value, method=name)
         return value
-
-    def on_call(
-        self,
-        name: str,
-        args: tuple[Any, ...],
-        kwargs: dict[str, Any],
-        result: Any,
-    ) -> None:
-        if self._should_skip(name):
-            return
-        if name == "snapshot":
-            self.emit.configure("snapshot", kwargs)
-            return
-        self._fallback_call(name, args, kwargs, result)

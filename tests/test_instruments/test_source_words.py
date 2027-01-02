@@ -118,7 +118,7 @@ def test_a_mocked_role_follows_the_same_rule_and_has_no_calibration(project, mon
     assert (pinned["identity_source"], pinned["cal_source"]) == ("config", "none")
 
 
-def test_the_declared_event_carries_the_words(project):
+def test_the_run_start_event_carries_the_words(project):
     from types import SimpleNamespace
 
     from testerkit.execution.instrument_events import emit_instrument_events
@@ -129,7 +129,7 @@ def test_the_declared_event_carries_the_words(project):
         role="dmm", resource_name="X", definition="acme_m1", serial_number="S"
     )
 
-    emit_instrument_events(scope, log, {"dmm": record})  # type: ignore[arg-type]
+    emit_instrument_events(scope, log, {"dmm": record}, {"dmm"})  # type: ignore[arg-type]
 
     (declared,) = log.events
     assert (declared.identity_source, declared.cal_source) == ("config", "none")

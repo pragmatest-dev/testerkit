@@ -8,6 +8,7 @@ Code:
 - src/testerkit/data/schemas.py
 Decisions: Y71, Y157, Y304
 Claims:
+- "### Run files": src/testerkit/data/_index_epoch.py, runs_scan_roots; src/testerkit/cli/forward_cmd.py, _forward_runs_once; src/testerkit/data/retention.py, _why_kept; Y411
 - the data formats: src/testerkit/data/schema_versions.py at the tags v0.6.0 and v0.7.0
 - the notice: src/testerkit/analysis/runs_query.py, RefusedRunFiles.notice_lines
 - retired settings: src/testerkit/models/station.py, _reject_keys

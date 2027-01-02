@@ -33,7 +33,7 @@ class _StepEvent(BaseModel):
     step_path: str = ""
     step_target: str | None = None
     vector_outer_index: int | None = None
-    retry: int = 0
+    step_retry: int = 0
 
     @property
     def step(self) -> tuple[str, str | None]:
@@ -42,7 +42,7 @@ class _StepEvent(BaseModel):
 
     @property
     def execution(self) -> _Execution:
-        return (*self.step, self.vector_outer_index, self.retry)
+        return (*self.step, self.vector_outer_index, self.step_retry)
 
 
 def _occurred(event: dict[str, Any]) -> datetime:
@@ -156,7 +156,7 @@ def launch_status(launch_id: str, *, data_dir: Path | None = None) -> RunStatus 
     when no run belongs to that launch.
 
     A launch is its session, and every site's run carries the launch id as its session id (the
-    stored runs the live page's sites table shows), so this survives a server restart.
+    stored runs the run page's sites show), so this survives a server restart.
     ``running`` while any site's run is running, ``ended`` once all have ended; then the
     outcome is the most severe site outcome (the ladder of :func:`escalate_outcome`) and the
     message a short per-site summary such as ``3 sites: 2 passed, 1 failed``.

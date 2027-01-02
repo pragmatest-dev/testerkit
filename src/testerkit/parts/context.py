@@ -3,51 +3,37 @@
 The PartContext bridges part specifications and test execution by:
 1. Loading and holding the part spec
 2. Providing limit derivation from characteristics
-3. Tracking channel/pin mapping for measurement traceability
 """
 
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from testerkit.models.enums import Comparator
 from testerkit.models.part import PartCharacteristic, PartDefinition
 from testerkit.models.test_config import Limit
 
-if TYPE_CHECKING:
-    from testerkit.models.test_config import FixtureDefinition
-
 
 class PartContext:
     """Context for spec-driven testing.
 
-    Holds part spec and provides methods to derive limits and track
-    channel traceability through the test execution.
+    Holds part spec and provides methods to derive limits.
 
     Example usage:
         spec = PartContext.from_file("parts/power_board.yaml")
 
         # Get limit for a characteristic at specific conditions
         limit = spec.get_limit("output_voltage", temperature=25, load=0.1)
-
-        # Get pin info for traceability
-        pin_info = spec.get_pin_info("output_voltage")
     """
 
-    def __init__(
-        self,
-        part: PartDefinition,
-        fixture: FixtureDefinition | None = None,
-    ):
+    def __init__(self, part: PartDefinition):
         """Initialize spec context.
 
         Args:
             part: Loaded Part specification.
-            fixture: Optional fixture config for channel routing.
         """
         self.part = part
-        self.fixture = fixture
 
         # Build lookup cache: pin -> [char_ids]
         self._char_by_pin: dict[str, list[str]] = {}
@@ -72,16 +58,12 @@ class PartContext:
         return pins
 
     @classmethod
-    def from_file(
-        cls,
-        spec_path: str | Path,
-        fixture: FixtureDefinition | None = None,
-    ) -> PartContext:
+    def from_file(cls, spec_path: str | Path) -> PartContext:
         """Load spec context from YAML file."""
         from testerkit.store import load_part
 
         part = load_part(Path(spec_path))
-        return cls(part, fixture)
+        return cls(part)
 
     def get_limit(
         self,
@@ -136,44 +118,6 @@ class PartContext:
             char_id=char_id,
             part_id=self.part.id,
         )
-
-    def get_pin_info(self, char_id: str) -> dict[str, Any]:
-        """Get pin information for a characteristic.
-
-        Returns info useful for measurement traceability.
-        """
-        char = self.part.characteristics.get(char_id)
-        if char is None:
-            return {}
-
-        all_pins = self._get_char_pins(char)
-
-        result: dict[str, Any] = {
-            "pin": char.pin or (all_pins[0] if all_pins else None),
-            "pins": all_pins,
-            "uut_pin": None,
-            "net": char.net,
-            "fixture_connection": None,
-            "instrument_channel": None,
-        }
-
-        if all_pins:
-            primary_pin_id = all_pins[0]
-            pin = self.part.pins.get(primary_pin_id)
-            if pin:
-                result["uut_pin"] = pin.designator
-                if pin.net is not None:
-                    result["net"] = pin.net
-
-                if self.fixture:
-                    connection = self.fixture.connection_for_pin(
-                        primary_pin_id, char.function, pin.net
-                    )
-                    if connection is not None:
-                        result["fixture_connection"] = connection.name
-                        result["instrument_channel"] = connection.instrument_channel
-
-        return result
 
     def get_all_characteristics_for_pin(self, pin_id: str) -> list[str]:
         """Get all characteristic IDs that reference a pin."""

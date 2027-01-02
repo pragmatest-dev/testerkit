@@ -11,7 +11,6 @@ runner-agnostic pieces every runner needs:
   ``require_limits`` (else it records unjudged and warns once per name)
 * :func:`_compute_outcome` — pure function that returns the verify
   outcome for a value against a resolved limit
-* :class:`_LimitsMapping` — read-only ``name → Limit`` view
 * :class:`VerifyFn` / :data:`LimitsFn` — type signatures consumers can
   annotate against without importing the runner adapter
 
@@ -66,8 +65,8 @@ class VerifyFn(Protocol):
     ``verify("overshoot", overshoot(wf), Limit(...))`` to judge the
     scalar metric. The artifact is queryable via
     ``FieldRef.output("scope.cap")`` in a ``parametric`` or
-    ``histogram`` call (EAV join on role + name) — by data presence,
-    not a flat ``out_<name>`` column (design doc §7).
+    ``histogram`` call (EAV join on role + name), by data presence,
+    not a column of its own (design doc §7).
     """
 
     def __call__(
@@ -339,41 +338,6 @@ def _compute_outcome(value: float | None, limit: Limit) -> Outcome:
     if value is None:
         return Outcome.ERRORED
     return Outcome.PASSED if value in limit else Outcome.FAILED
-
-
-class _LimitsMapping(Mapping[str, Limit]):
-    """Read-only ``name → Limit`` view for the active test.
-
-    ``limits[name]`` returns the resolved :class:`Limit` for ``name``,
-    walking the same band-match-with-sibling-catch-all logic as
-    ``logger.measure`` so ad-hoc assertions like
-    ``assert v in limits["vout"]`` see the same band the measurement
-    would. Raises ``KeyError`` when nothing is configured for ``name``,
-    or when the resolved policy can't produce a Limit (characterization
-    mode — record-only, no pass/fail check).
-    """
-
-    def __init__(self, configs: dict[str, Any]):
-        self._configs = configs
-
-    def __getitem__(self, key: str) -> Limit:
-        from testerkit.execution._state import get_active_characteristic
-        from testerkit.execution.sidecar import resolve_limit
-
-        cfg = self._configs[key]
-        resolved = resolve_limit(cfg, test_char=get_active_characteristic(), name=key)
-        if resolved is None:
-            raise KeyError(key)
-        return resolved
-
-    def __iter__(self):
-        return iter(self._configs)
-
-    def __len__(self) -> int:
-        return len(self._configs)
-
-    def __contains__(self, key: object) -> bool:
-        return key in self._configs
 
 
 def _warn_unknown_unit(verb: str, name: str, unit: str | None, *, limited: bool) -> None:

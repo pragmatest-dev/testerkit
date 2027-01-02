@@ -2,7 +2,7 @@
 
 ``context.run`` / ``context.station`` / ``context.part`` are the
 read-only ambient roll-up tests use without taking ``logger`` /
-``station_config`` / ``part`` as fixture arguments. Each
+``station`` / ``part`` as fixture arguments. Each
 delegates to a ContextVar getter in :mod:`testerkit.execution._state`.
 
 UUT identity intentionally lives at ``context.run.uut`` — a top-level

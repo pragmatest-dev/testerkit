@@ -35,7 +35,13 @@ _T0 = datetime(2026, 3, 2, 12, 0, tzinfo=UTC)
 _Run = tuple[str, int, str, str | None, str]
 
 
-def _ingest(runs: list[_Run], *, station: str = "bench-yr", part: str | None = None) -> str:
+def _ingest(
+    runs: list[_Run],
+    *,
+    station: str = "bench-yr",
+    part: str | None = None,
+    bench: str | None = "STA-RM-1",
+) -> str:
     """A new part (or ``part``) holding ``runs``, each on its day after 2026-03-02 (a later entry
     of the same day runs later)."""
     part = part or f"PN-YR-{uuid4().hex[:8]}"
@@ -47,6 +53,7 @@ def _ingest(runs: list[_Run], *, station: str = "bench-yr", part: str | None = N
                 [_Meas(value=1.0, outcome=outcome, records=outcome != "errored")],
                 part=part,
                 station=station,
+                bench=bench,
                 serial=serial,
                 sequence_id=sequence_id,
                 phase=phase,

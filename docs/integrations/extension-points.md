@@ -20,7 +20,7 @@ class LoadBoxDiscovery(InstrumentDiscovery):
         return ["loadbox://192.168.1.120"]
 
     def get_info(self, resource_name: str) -> InstrumentInfo | None:
-        return InstrumentInfo(manufacturer="Acme", model="LB-4", serial="LB4-0012")
+        return InstrumentInfo(manufacturer="Acme", model="LB-4", serial_number="LB4-0012")
 ```
 
 `discover` returns the addresses that answer, and `get_info` the identity behind one of them, or `None`. Here both are fixed values, so nothing is contacted. In yours, ask the instrument, and only for its identity: a scan can run while the instrument is in use.
@@ -56,33 +56,7 @@ For a [test fixture](../fixtures/fixtures.md) that can identify itself, for exam
 testerkit discover --protocol loadbox
 ```
 
-If the plugin's `discover` or `get_info` raises an error, the scan says `No instruments found`.
-
-## Driver libraries
-
-TesterKit [records the calls](../stations/recorded-calls.md) a test makes to a driver. What it records from a driver library, such as PyMeasure, is decided by an observer. You can replace the observer of a library that TesterKit [recognises](../reference/driver-libraries.md):
-
-```python
-# bench_tools/observers.py
-from testerkit.instruments.observer import DriverObserver
-
-
-class SpectrometerObserver(DriverObserver):
-    driver_libraries = ["seabreeze"]
-
-    def on_call(self, name, args, kwargs, result) -> None:
-        if name == "intensities":
-            self.emit.read(f"{self.role}.spectrum", result, method=name)
-```
-
-```toml
-[project.entry-points."testerkit.observers"]
-seabreeze = "bench_tools.observers:SpectrometerObserver"
-```
-
-`on_call` runs after each method call, with its result. `emit.read` saves a reading in a [channel](../data/channels.md), here `spectrometer.spectrum` for an instrument named `spectrometer`. Without this observer, `intensities()` is not recorded, because the name doesn't start like a reading.
-
-**A library that TesterKit doesn't recognise can't have an observer of its own.** For one, and for your own drivers, give the methods [names that are recorded](../stations/recorded-calls.md#recorded-calls), such as `read_spectrum`.
+If the plugin's `discover` raises an `ImportError`, the scan says `Not searched.` and the error's text, so name the missing package and the command that installs it there. If `get_info` raises one, the scan lists what was found as `could not identify`, then says `Not identified.` and the text. After another error in either, it says `No instruments found`.
 
 ## Stored objects
 
@@ -137,6 +111,5 @@ A template named `default` replaces the built-in report. An unknown name ends in
 ## Related pages
 
 - [Find instruments](../stations/find-instruments.md): the scan and its built-in backends.
-- [Recorded driver calls](../stations/recorded-calls.md): what is saved without an observer of yours.
 - [Reports](../analysis/reports.md): make a report of a run.
 - [Custom pages](../operator-ui/custom-pages.md): a page with live readings.

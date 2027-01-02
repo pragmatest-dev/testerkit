@@ -52,7 +52,7 @@ def _step_start(acc, sid, rid, sr, inputs=None):
             step_name=_SP,
             step_index=0,
             step_path=_SP,
-            retry=sr,
+            step_retry=sr,
             inputs=inputs or {},
         )
     )
@@ -66,7 +66,7 @@ def _step_end(acc, sid, rid, sr, outcome="passed", inputs=None):
             step_name=_SP,
             step_index=0,
             step_path=_SP,
-            retry=sr,
+            step_retry=sr,
             outcome=outcome,
             inputs=inputs or {},
         )
@@ -83,7 +83,7 @@ def _measure(acc, sid, rid, *, sr, value, outcome):
             step_path=_SP,
             vector_index=0,
             step_retry=sr,
-            retry=0,
+            vector_retry=0,
             measurement_name="m",
             value=value,
             outcome=outcome,
@@ -181,8 +181,8 @@ def test_configure_input_end_overrides_start_at_finalize():
 
     step_rows = acc.snapshot_step_rows()
     attrs = step_rows[0]["inputs_map"]
-    assert attrs.get("vin") == "5.0"
-    assert attrs.get("extra") == "9.0"  # honored from the End snapshot
+    assert attrs.get("vin") == 5.0
+    assert attrs.get("extra") == 9.0  # honored from the End snapshot
 
 
 def test_inputs_use_start_while_in_flight():
@@ -192,5 +192,5 @@ def test_inputs_use_start_while_in_flight():
 
     step_rows = acc.snapshot_step_rows()
     attrs = step_rows[0]["inputs_map"]
-    assert attrs.get("vin") == "5.0"
+    assert attrs.get("vin") == 5.0
     assert "extra" not in attrs

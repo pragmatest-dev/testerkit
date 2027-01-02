@@ -13,7 +13,6 @@ from testerkit.store import dump_yaml
 from testerkit.ui.editor.values import count_text
 from testerkit.ui.pages.designer.graph import build_graph_option
 from testerkit.ui.pages.designer.matching import (
-    auto_suggest_connections,
     get_compatible_channels_for_pin,
 )
 from testerkit.ui.pages.designer.properties import (
@@ -246,11 +245,6 @@ def _rebuild_status(state: DesignerState, container, rebuild) -> None:
         ui.checkbox("Hide Unused", value=state.hide_disconnected).bind_value(
             state, "hide_disconnected"
         ).on_value_change(lambda: rebuild()).classes("text-sm")
-        ui.button(
-            "Auto-Match",
-            icon="auto_fix_high",
-            on_click=lambda: _auto_match(state, rebuild),
-        ).classes("testerkit-button").props("flat dense")
         ui.button(
             "Clear All",
             icon="clear_all",
@@ -493,32 +487,6 @@ def _on_part_change(part_id, state, rebuild) -> None:
 
         rebuild()
         ui.notify(f"Loaded {part.name} ({len(state.uut_pins)} pins)", type="info")
-
-
-def _auto_match(state, rebuild) -> None:
-    """Auto-suggest connections for unconnected pins."""
-    suggestions = auto_suggest_connections(
-        state.uut_pins,
-        state.char_by_pin,
-        state.part,
-        state.instruments,
-        state.connections,
-    )
-    if not suggestions:
-        ui.notify("No automatic matches found", type="info")
-        return
-
-    for s in suggestions:
-        state.add_connection(
-            s["point_name"],
-            s["uut_pin"],
-            s["instrument"],
-            s["channel"],
-            s.get("net"),
-            s.get("terminal"),
-        )
-    rebuild()
-    ui.notify(f"Auto-matched {len(suggestions)} connections", type="positive")
 
 
 def _clear_all(state, rebuild) -> None:

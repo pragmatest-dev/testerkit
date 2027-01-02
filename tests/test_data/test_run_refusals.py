@@ -9,6 +9,7 @@ from pathlib import Path
 import duckdb
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 from testerkit.data._run_refusals import (
     AUTO_MAX_ATTEMPTS,
@@ -34,7 +35,7 @@ def test_truncated_file_is_damaged() -> None:
     failure = classify_failure(pa.ArrowInvalid("Parquet magic bytes not found in footer"))
 
     assert failure.kind is FailureKind.DAMAGED
-    assert failure.reason is RefusalReason.UNREADABLE
+    assert failure.reason is RefusalReason.DAMAGED_FILE
     assert not failure.in_moment_retry and not failure.auto_retry
 
 
@@ -46,7 +47,7 @@ def test_permission_error_is_access_denied_and_retried() -> None:
     failure = classify_failure(PermissionError(errno.EACCES, "Permission denied"))
 
     assert failure.kind is FailureKind.ACCESS_DENIED
-    assert failure.reason is RefusalReason.NOT_STORED
+    assert failure.reason is RefusalReason.OTHER
     assert failure.in_moment_retry and failure.auto_retry
     assert "permission denied" in failure.message and "Permission denied" in failure.message
 
@@ -66,7 +67,7 @@ def test_antivirus_and_invalid_names_are_never_retried() -> None:
         failure = classify_failure(_win_error(code))
 
         assert failure.kind is FailureKind.BLOCKED
-        assert failure.reason is RefusalReason.NOT_STORED
+        assert failure.reason is RefusalReason.OTHER
         assert not failure.in_moment_retry and not failure.auto_retry
 
 
@@ -121,7 +122,7 @@ def test_a_file_with_damaged_row_groups_is_damaged_whichever_duckdb_error_names_
         failure = classify_failure(exc, path)
 
         assert failure.kind is FailureKind.DAMAGED
-        assert failure.reason is RefusalReason.UNREADABLE
+        assert failure.reason is RefusalReason.DAMAGED_FILE
         assert not failure.in_moment_retry and not failure.auto_retry
 
 
@@ -134,7 +135,7 @@ def test_a_failure_writing_the_index_is_not_filed_as_the_files_fault(tmp_path: P
     failure = classify_failure(exc, here)
 
     assert failure.kind is FailureKind.STORE_FAULT
-    assert failure.reason is RefusalReason.NOT_STORED
+    assert failure.reason is RefusalReason.OTHER
     assert "file unavailable" not in failure.message and "damaged" not in failure.message
     assert not failure.in_moment_retry and not failure.auto_retry
 
@@ -143,7 +144,7 @@ def test_a_store_fault_is_recorded_once_and_never_retried() -> None:
     failure = classify_failure(duckdb.BinderException("Binder Error: no such column"))
 
     assert failure.kind is FailureKind.STORE_FAULT
-    assert failure.reason is RefusalReason.NOT_STORED
+    assert failure.reason is RefusalReason.OTHER
     assert not failure.in_moment_retry and not failure.auto_retry
     assert failure.message.startswith("BinderException: ")
 
@@ -234,3 +235,14 @@ def test_identity_is_read_from_the_runs_own_row(tmp_path: Path) -> None:
     assert identity.project_name == "demo"
     assert identity.station_name == "bench-1"
     assert identity.started_at == started
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        OSError(errno.ENOSPC, "No space left on device"),
+        duckdb.IOException("Could not write file: No space left on device"),
+    ],
+)
+def test_a_full_disk_is_named_in_plain_words(exc: Exception) -> None:
+    assert classify_failure(exc).message.startswith("the disk is full: ")

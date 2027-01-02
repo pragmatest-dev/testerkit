@@ -11,6 +11,7 @@ import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from contextvars import ContextVar
+from pathlib import PureWindowsPath
 from typing import Any, Literal, Self
 
 from pydantic import (
@@ -30,6 +31,7 @@ from testerkit.config_errors import (
     ConfigError,
     EmptyRoute,
     ImpossibleValue,
+    raise_all,
     refuse_old_durations,
 )
 from testerkit.models.bounds import COMPARATOR_CHECKS, check_bound_sides
@@ -585,13 +587,13 @@ def _reject_old_fixture_keys(data: Any, replacements: dict[str, str]) -> None:
     """Raise a ``ConfigError`` naming the new key for each retired key in *data*."""
     if not isinstance(data, dict):
         return
-    for old, new in replacements.items():
-        if old in data:
-            raise ConfigError(
-                field=old,
-                problem=f"`{old}` is no longer a key here",
-                fix=f"use {new}",
-            )
+    raise_all(
+        [
+            ConfigError(field=old, problem=f"`{old}` is no longer a key here", fix=f"use {new}")
+            for old, new in replacements.items()
+            if old in data
+        ]
+    )
 
 
 def _reject_connection_names(connections: Any, where: str) -> None:
@@ -1130,7 +1132,9 @@ class FixtureDefinition(BaseModel):
             raise ConfigError(
                 field=f"fixture {self.id!r}",
                 problem=f"pin `{pin_id}` is served by more than one connection ({names})",
-                fix="add `function:` to the connections so each pin and function has one, "
+                fix=_ONE_FEEDS_THE_PIN
+                if exact
+                else "add `function:` to the connections so each pin and function has one, "
                 "or give the characteristic a `function:`",
             )
         return candidates[0] if candidates else None
@@ -1156,7 +1160,9 @@ class FixtureDefinition(BaseModel):
                         f"connections `{seen[slot]}` and `{key}` both wire pin `{pin}` with "
                         f"{function}{where}"
                     ),
-                    fix="add `function:` to tell them apart (for example dc_voltage and "
+                    fix=_ONE_FEEDS_THE_PIN
+                    if connection.function
+                    else "add `function:` to tell them apart (for example dc_voltage and "
                     "ac_voltage), or delete one",
                 )
             seen[slot] = key
@@ -1172,6 +1178,13 @@ class FixtureDefinition(BaseModel):
         return len(self.sites) > 1
 
 
+# The advice for two connections that wire one pin with the same function.
+_ONE_FEEDS_THE_PIN = (
+    "if one of them only feeds the pin, leave out its `function:`; the connection with "
+    "`function:` is the one that measures. Otherwise delete one"
+)
+
+
 def _check_text(message: Any) -> None:
     """A prompt without text can never be answered rightly (Y262)."""
     if message is None or (isinstance(message, str) and not message.strip()):
@@ -1179,6 +1192,23 @@ def _check_text(message: Any) -> None:
             field="message",
             problem="the prompt has no text",
             fix="write what the operator is asked under `message:`",
+        )
+
+
+def _check_image(image: Any) -> None:
+    """A prompt's picture is named by a path inside the project."""
+    if not isinstance(image, str) or not image.strip():
+        raise ConfigError(
+            field="image",
+            problem="`image:` has no path",
+            fix="name a picture in the project, such as images/connect_j3.png",
+        )
+    written = PureWindowsPath(image)  # reads both kinds of slash, and a drive
+    if written.drive or written.root or ".." in written.parts:
+        raise ConfigError(
+            field="image",
+            problem=f"the picture {image!r} is outside the project",
+            fix="give a path from the project's folder, such as images/connect_j3.png",
         )
 
 
@@ -1274,6 +1304,13 @@ class PromptConfig(BaseModel):
     unit: UnitSymbol | None = Field(
         default=None, description="Unit of the number that the operator enters."
     )
+    image: str | None = Field(
+        default=None,
+        description=(
+            "Picture shown with the question: a file in the project, as a path from the "
+            "project's folder, such as `images/connect_j3.png`."
+        ),
+    )
     limit: MeasurementLimitConfig | None = Field(
         default=None,
         description=(
@@ -1290,6 +1327,8 @@ class PromptConfig(BaseModel):
         if isinstance(data, dict):
             _check_text(data.get("message"))
             _check_choices(data.get("choices"))
+            if data.get("image") is not None:
+                _check_image(data["image"])
             if data.get("prompt_type") == "input":
                 raise ConfigError(
                     field="prompt_type",

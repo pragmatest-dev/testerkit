@@ -89,6 +89,7 @@ tdms = ["npTDMS>=1.0"]
 mdf4 = ["asammdf>=8.0"]
 grafana = [
     "buenavista>=0.5.0",
+    "python-dateutil>=2.9.0",  # buenavista imports it without asking for it
     "duckdb>=2.0.1",
 ]
 # Empty since psutil became a dependency; `testerkit[benchmark]` still installs.
@@ -227,7 +228,9 @@ target-version = "py311"
 extend-exclude = ["tests/fixtures/vscode_python"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP"]
+# TC004: a type imported only for the type checker, in an annotation that Python before 3.14
+# reads at import: the module doesn't load there.
+select = ["E", "F", "I", "UP", "TC004"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -11,22 +11,28 @@ from typing import Any
 from nicegui import run, ui
 
 from testerkit.ui.shared.components import (
+    TableSort,
     data_table,
     format_datetime,
     page_header,
     page_layout,
+    push_url_state,
     render_no_data_card,
+    sort_from_url,
+    sort_url_params,
 )
 from testerkit.ui.shared.layout import create_layout
-from testerkit.ui.shared.services import count_uuts, uuts_from_runs
+from testerkit.ui.shared.services import UUT_SORTS, count_uuts, uuts_from_runs
 
 _DEFAULT_RPP = 50
 
 
-def _fetch_page(page: int, rpp: int) -> tuple[list[dict[str, Any]], int]:
-    """One page of UUT rows (newest-tested first) and the total UUT count."""
+def _fetch_page(
+    page: int, rpp: int, sort: TableSort | None = None
+) -> tuple[list[dict[str, Any]], int]:
+    """One page of UUT rows (newest-tested first unless sorted) and the total UUT count."""
     per_page = rpp if rpp > 0 else _DEFAULT_RPP
-    rows = uuts_from_runs(limit=per_page, offset=(page - 1) * per_page)
+    rows = uuts_from_runs(limit=per_page, offset=(page - 1) * per_page, sort=sort)
     return [
         {
             "serial": r.serial,
@@ -42,12 +48,13 @@ def _fetch_page(page: int, rpp: int) -> tuple[list[dict[str, Any]], int]:
 
 
 @ui.page("/uuts")
-async def uuts_page():
+async def uuts_page(sort: str = "", dir: str = ""):  # noqa: A002 — the URL's name
     """UUTs list — one row per distinct ``uut_serial_number`` in run history."""
     create_layout("UUTs")
 
     # Blocking queries run off the event loop (as the Results page does).
-    rows, total = await run.io_bound(_fetch_page, 1, _DEFAULT_RPP)
+    order = sort_from_url(sort, dir, UUT_SORTS)
+    rows, total = await run.io_bound(_fetch_page, 1, _DEFAULT_RPP, order)
 
     with page_layout():
         page_header("UUTs", icon="memory", badge=f"{total} observed")
@@ -106,4 +113,6 @@ async def uuts_page():
             time_columns=["last_run"],
             total_rows=total,
             fetch_page=_fetch_page,
+            sort=order,
+            on_sort=lambda s: push_url_state("/uuts", sort_url_params(s)),
         ).props('data-testid="uuts-table"')

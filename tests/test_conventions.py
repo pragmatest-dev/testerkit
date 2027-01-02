@@ -264,7 +264,6 @@ def test_no_channel_registry_file():
 # reads bytes through the BlobBackend, so the backend swap (req 6) holds.
 _FILES_BLOB_GLOB_ALLOWED = {
     "src/testerkit/data/files/_backend.py",
-    "src/testerkit/data/files/catalog.py",
 }
 
 
@@ -486,7 +485,7 @@ def test_shared_folder_tests_do_not_glob_run_files():
         pytest.fail("Look the run file up in the index, do not glob the folder:\n" + msg)
 
 
-_SUBSCRIPTION_BOUNDS = {"replay", "event_type", "role", "session_id", "run_id", "since"}
+_SUBSCRIPTION_BOUNDS = {"replay", "event_type", "instrument_role", "session_id", "run_id", "since"}
 
 
 def test_ui_event_subscriptions_are_bounded():
@@ -494,7 +493,7 @@ def test_ui_event_subscriptions_are_bounded():
 
     ``on_event`` / ``ui_subscribe`` default to ``replay="matching"``: with no
     filter that replays the whole events table into the UI process. A UI call
-    must pass ``replay=`` or at least one filter (event_type, role, session_id,
+    must pass ``replay=`` or at least one filter (event_type, instrument_role, session_id,
     run_id, since).
     """
     import ast
@@ -569,7 +568,6 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "data/_duckdb_daemon.py": "events index builder",
     "data/_runs_duckdb_daemon.py": "runs index builder",
     "data/channels/index.py": "channels index builder",
-    "data/files/catalog.py": "files catalog builder",
     "data/_index_epoch.py": "scan-watermark folder lookup for the builders",
     "data/_run_refusals.py": "runs index builder: one refused file, by path, for its identity",
     "data/_ipc_writer.py": "reads one WAL segment by path",
@@ -578,7 +576,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "data/run_store.py": "reads one run file by path from the index",
     "data/read_models.py": "reads one run file by path",
     "data/event_log.py": "reads back this writer's own segment by path",
-    "data/channels/store.py": "reads back this process's own closed segments by path",
+    "data/_append_file.py": "looks for a file's next number, by name",
     "data/_event_reader.py": "tails one session's event file by path",
     "data/schema_migrate.py": "reads one file by path",
     "sbom.py": "reads one run file by path",
@@ -618,6 +616,56 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
 _LISTING_CALLS = {"glob", "rglob", "iterdir", "listdir", "scandir"}
 _PARQUET_READS = {"read_table", "ParquetFile", "read_metadata", "read_schema"}
 _IPC_READS = {"open_stream", "open_file"}
+
+
+_STORE_FOLDERS = frozenset({"runs", "events", "channels", "files"})
+# Who may type a folder name, and why.
+_FOLDER_NAME_ALLOWED = {
+    "data/data_dir.py": "the helpers that name the folders",
+    "data/_index_epoch.py": "the old folder runs/runs of TesterKit 0.7",
+}
+
+
+def _typed_folder_names(tree) -> list[int]:
+    """The lines that build a path from a store folder name typed by hand: ``x / "runs"``,
+    ``x.joinpath("runs")``, ``os.path.join(x, "runs")``, ``Path(x, "runs")``."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            parts = [node.left, node.right]
+        elif isinstance(node, ast.Call):
+            func = node.func
+            name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            if name not in {"joinpath", "join", "Path"}:
+                continue
+            if name == "join" and ast.unparse(func) != "os.path.join":
+                continue
+            parts = node.args
+        else:
+            continue
+        if any(isinstance(p, ast.Constant) and p.value in _STORE_FOLDERS for p in parts):
+            found.append(node.lineno)
+    return found
+
+
+def test_store_folder_names_are_typed_in_one_place():
+    src = _REPO_ROOT / "src" / "testerkit"
+    typed = [
+        f"{path.relative_to(src).as_posix()}:{line}"
+        for path in src.rglob("*.py")
+        if path.relative_to(src).as_posix() not in _FOLDER_NAME_ALLOWED
+        for line in _typed_folder_names(ast.parse(path.read_text()))
+    ]
+    assert not typed, (
+        "Use runs_folder, events_folder, channels_folder or files_folder of "
+        "testerkit.data.data_dir: " + ", ".join(typed)
+    )
+
+
+def test_the_folder_name_check_flags_each_way_of_building_a_path():
+    source = 'a / "runs"\nb.joinpath("events")\nos.path.join(c, "files")\nPath(d, "channels")\n'
+    assert _typed_folder_names(ast.parse(source)) == [1, 2, 3, 4]
+    assert _typed_folder_names(ast.parse('rows["runs"]\n", ".join(["runs"])\n')) == []
 
 
 def _file_access_calls(tree) -> list[tuple[int, str]]:

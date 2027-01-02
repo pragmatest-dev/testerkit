@@ -38,7 +38,7 @@ def _run(run_id: str, rehearsal: bool = False) -> RunSummary:
         ({"station_name": "Power bench"}, "Power bench"),
         ({"station_serial_number": "BENCH-1"}, "bench · BENCH-1"),
         ({}, "bench"),
-        ({"station_definition": ""}, "lab-pc"),
+        ({"station_definition": ""}, ""),  # no station: the hostname never stands in
     ],
 )
 def test_a_station_is_its_name_and_serial_number(known: dict[str, str], said: str) -> None:

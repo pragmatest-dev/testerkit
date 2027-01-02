@@ -41,7 +41,7 @@ occurred_at               event_type            session_id                      
 
 The table has only the main fields. `--json` prints them all, such as a measurement's name and value.
 
-A filter for an event type that doesn't exist is an error that names the closest one, not an empty list. This is so in the command, the agent tool, the HTTP API, the UI and Python. For a type that was removed in 0.8.0, the error says what to use, or that nothing ever wrote it. In the UI, the error stands in place of the table. The types are in the [Events reference](../reference/event-types.md).
+A filter for an event type that doesn't exist is an error that names the closest one, not an empty list. This is so in the command, the agent tool, the HTTP API and the UI. In Python, `EventStore.events` gives an empty list with a warning, such as `No event type named "run.startd".`, once for a name; an old name is an error. For a type that was removed in 0.8.0, the error says what to use, or that nothing ever wrote it. In the UI, the error stands in place of the table. The types are in the [Events reference](../reference/event-types.md).
 
 ## Agent tool
 
@@ -54,7 +54,7 @@ An AI agent [connected to TesterKit](../ai-agents/connect-an-agent.md) reads eve
 }
 ```
 
-The answer has the matching events under `events` and their number under `count`. Without a `limit`, it has the latest 100. If `count` is 100, set a higher `limit`.
+The answer has the events under `events` and the number that match under `total`. Without a `limit`, it has the latest 100. When there are older ones, the answer has a `next_cursor`: the same call with it as `cursor` reads them.
 
 The [HTTP API](../reference/http-api.md) has the same filters at `/api/events`.
 

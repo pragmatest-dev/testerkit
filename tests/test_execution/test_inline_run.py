@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 
 import pytest
@@ -11,8 +10,9 @@ from testerkit.analysis.runs_query import RunsQuery
 from testerkit.api.models import InlineSequence
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.execution.inline import write_inline_files
+from testerkit.execution.run_config import config_hash
 from testerkit.models.project import ProfileConfig
-from testerkit.models.run_config import RunConfigManifest
+from testerkit.store import parse_file_map
 from tests.polling import wait_until
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI, TEST_RAIL
@@ -60,18 +60,13 @@ def test_inline_bodies_run_with_no_station_part_fixture_or_instrument_files(
     assert not list(project.rglob("*.yaml"))
     assert not (project / "sequences").exists() and not (project / "profiles").exists()
 
-    files = list((resolve_data_dir() / "files").glob(f"*/{run_id}/run_config*.json"))
-    (manifest_file,) = [f for f in files if not f.name.endswith(".meta.json")]
-    manifest = RunConfigManifest.model_validate(json.loads(manifest_file.read_text()))
-    assert {(s.kind, s.name, s.source, s.path) for s in manifest.sections} == {
-        ("sequence", "inline", "inline", None),
-        ("profile", "inline", "inline", None),
+    (file,) = (resolve_data_dir() / "files").glob(f"*/{run_id}/run_config*.yaml")
+    text = file.read_bytes().decode("utf-8")
+    assert set(parse_file_map(text)) == {
+        "sequences/_inline/inline.yaml",
+        "profiles/_inline/inline.yaml",
     }
-    assert manifest.derived_from_run_id is None
-    for section in manifest.sections:
-        stored = resolve_data_dir() / "files" / "_sections" / section.content_hash[:2]
-        assert (stored / f"{section.content_hash}.json").is_file()
 
     row = wait_until(lambda: RunsQuery().get(run_id), timeout=60, what="the run row")
     assert (row.sequence_id, row.profile_id) == ("inline", "inline")
-    assert row.config_hash == manifest.config_hash()
+    assert row.config_hash == config_hash(parse_file_map(text))

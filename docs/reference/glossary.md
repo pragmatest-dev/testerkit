@@ -75,7 +75,6 @@ What each word means in TesterKit, and the page that explains it.
 | Prompt | a question or an instruction that a test run shows to the operator | [Prompts](../tests/prompts.md) |
 | pytest fixture | a function that prepares what a test needs, for example a connected multimeter | [Fixtures](../fixtures/fixtures.md) |
 | Reading | a value that was measured, before or after it is saved as a measurement | [Measurements](../tests/measurements.md) |
-| Recorded driver call | a reading or a setting that TesterKit saves by itself when a test calls the driver | [Recorded driver calls](../stations/recorded-calls.md) |
 | Refused run | a saved run that TesterKit can't add to its lists, for example because its file is damaged | [Refused runs](../data/refused-runs.md) |
 | Rehearsal | a run that is held to all the policies of a phase, but doesn't count | [Rehearsals](../profiles/rehearsals.md) |
 | Required input | a value your project asks for when a run starts, such as a work order | [Required inputs](../runs/required-inputs.md) |
@@ -86,7 +85,7 @@ What each word means in TesterKit, and the page that explains it.
 | Role | the name a test uses for an instrument on the bench, such as `dmm` | [Roles](../stations/roles.md) |
 | Route | the path through a switch that connects an instrument to a pin | [Routes](../fixtures/routes.md) |
 | Run | the results of testing one unit once | [Runs](../runs/runs.md) |
-| Run configuration | a file that names the files and settings a run was made with | [Run configuration](../data/run-configuration.md) |
+| Run configuration | a file that holds the text of the configuration files a run used | [Run configuration](../data/run-configuration.md) |
 | Sample | one saved value of a channel | [Channels](../data/channels.md) |
 | Sequence | an ordered list of steps for one test run, written in a YAML file | [Sequences](../sequences/sequences.md) |
 | Session | the period from when a program starts using TesterKit until it finishes, such as one start of `pytest` | [Sessions](../data/sessions.md) |

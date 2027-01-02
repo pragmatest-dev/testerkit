@@ -35,7 +35,7 @@ from testerkit.data._sql_helpers import (
     sql_escape,
 )
 from testerkit.data.backends._row_helpers import _decode_io_maps
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import resolve_data_dir, runs_folder
 from testerkit.data.measurement_projection import identity_target_expr
 from testerkit.data.read_models import station_day_expr
 from testerkit.data.run_ids import in_run, resolve_run_id
@@ -241,7 +241,7 @@ class StepNode(BaseModel):
 
     A node's identity is its step-summary row (``vector_index IS NULL``);
     its ``vectors`` are that step's own vector rows (``vector_index``
-    0..N — a swept step's condition points, or a single row for a plain
+    0..N — a swept step's vectors, or a single row for a plain
     step), never siblings/children in the tree.
     """
 
@@ -271,7 +271,7 @@ class StepsQuery:
 
     def __init__(self, *, _data_dir: Path | str | None = None) -> None:
         data_dir = resolve_data_dir(_data_dir)
-        self._runs_dir = data_dir / "runs"
+        self._runs_dir = runs_folder(data_dir)
         self._runs_dir.mkdir(parents=True, exist_ok=True)
 
         location = runs_duckdb_manager.acquire(self._runs_dir)
@@ -299,7 +299,7 @@ class StepsQuery:
     def _rows_from(self, sql: str) -> list[StepRow]:
         """Run ``sql`` and hydrate each dict row into a :class:`StepRow`.
 
-        Shared by the logical-step (``steps``) and condition-point
+        Shared by the logical-step (``steps``) and vector
         (``vectors``) reads — both surfaces share the row shape. ``sql``
         is expected to select from the table aliased ``s`` plus
         ``_step_io_joins`` (``inputs_map``/``outputs_map``).
@@ -321,7 +321,7 @@ class StepsQuery:
         """Return the LOGICAL step rows for a run, ordered by ``step_index``.
 
         Logical steps only (``vector_index IS NULL``) — a swept step is
-        ONE row here; its condition points live in ``vectors`` (see
+        ONE row here; its vectors live in ``vectors`` (see
         :meth:`list_vectors_for_run`) and are nested onto the step by
         :meth:`tree_for_run`. Each row carries the step's own
         ``inputs``/``outputs``.
@@ -344,7 +344,7 @@ class StepsQuery:
             {ended_clause}
             {_section_clause(step_section)}
             -- Logical-step grain: no vector dimension to order on (a step's own
-            -- vector_index is NULL). Its condition points are ordered in
+            -- vector_index is NULL). Its vectors are ordered in
             -- list_vectors_for_run, which adds vector_outer_index, vector_index.
             ORDER BY s.step_index, s.step_retry, s.vector_outer_index
         """)
@@ -356,7 +356,7 @@ class StepsQuery:
         include_incomplete: bool = False,
         step_section: str | list[str] | None = None,
     ) -> list[StepRow]:
-        """Return the condition-point (vector) rows for a run.
+        """Return the vector rows for a run.
 
         The sub-grain companion to :meth:`list_for_run`: one row per
         sweep variant / in-body iteration (``vector_index`` 0..N), each
@@ -385,6 +385,7 @@ class StepsQuery:
         test_phase: str | list[str] | None = None,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         uut_lot_number: str | list[str] | None = None,
@@ -419,6 +420,7 @@ class StepsQuery:
             test_phase=test_phase,
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             since=since,
             until=until,
             uut_lot_number=uut_lot_number,
@@ -454,6 +456,7 @@ class StepsQuery:
         test_phase: str | list[str] | None = None,
         uut_part_number: str | list[str] | None = None,
         station_hostname: str | list[str] | None = None,
+        station_definition: str | list[str] | None = None,
         since: str | None = None,
         until: str | None = None,
         uut_lot_number: str | list[str] | None = None,
@@ -466,6 +469,7 @@ class StepsQuery:
             test_phase=test_phase,
             uut_part_number=uut_part_number,
             station_hostname=station_hostname,
+            station_definition=station_definition,
             since=since,
             until=until,
             uut_lot_number=uut_lot_number,
@@ -489,6 +493,7 @@ class StepsQuery:
         test_phase: str | list[str] | None,
         uut_part_number: str | list[str] | None,
         station_hostname: str | list[str] | None,
+        station_definition: str | list[str] | None,
         since: str | None,
         until: str | None,
         uut_lot_number: str | list[str] | None,
@@ -497,14 +502,13 @@ class StepsQuery:
     ) -> list[str]:
         """The ``WHERE`` clauses that pick the steps of a Pareto."""
         run_filters = ["runs.ended_at IS NOT NULL"]
-        # Operator-facing filters — see
-        # feedback_operator_facing_identifiers.md (universal rule:
-        # match against ``station_hostname``, never ``station_definition``).
+        # The station's computer and its station file, each by its own column.
         run_filters.extend(
             multi_filter_clauses(
                 {
                     "runs.uut_part_number": uut_part_number,
                     "runs.station_hostname": station_hostname,
+                    "runs.station_definition": station_definition,
                     "runs.uut_lot_number": uut_lot_number,
                     "runs.profile_id": profile_id,
                     sequence_expr("runs.sequence_id"): sequence_id,
@@ -522,6 +526,7 @@ class StepsQuery:
                 self._query_dicts,
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
+                station_definition=station_definition,
                 since=since,
                 until=until,
                 uut_lot_number=uut_lot_number,
@@ -576,7 +581,7 @@ class StepsQuery:
         matches ``step_index``.
 
         A logical step is one node (from the ``steps`` grain); its
-        condition points (from the ``vectors`` grain — ``vector_index``
+        vectors (from the ``vectors`` grain — ``vector_index``
         0..N, sharing the step's ``step_path``) are attached onto
         ``node.vectors`` rather than becoming siblings/children (which would
         show a swept step as N+1 same-named nodes). A step record is keyed by
@@ -617,7 +622,7 @@ class StepsQuery:
                 # A top-level step, or an orphan whose parent path never appeared: a root,
                 # so it isn't lost.
                 roots.append(node)
-        # Nest condition points under their step node, matched on the full
+        # Nest vectors under their step node, matched on the full
         # step-execution key (a vector's ``vector_outer_index`` routes it to
         # the right per-outer method record).
         for vec_row in self.list_vectors_for_run(run_id, include_incomplete=include_incomplete):

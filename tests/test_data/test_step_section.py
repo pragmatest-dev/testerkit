@@ -439,8 +439,8 @@ def test_a_retried_prompt_step_keeps_its_section() -> None:
         "step_section": "setup",
     }
     for retry in (0, 1):
-        acc2.on_event(StepStarted(**step, retry=retry))
-        acc2.on_event(StepEnded(**step, retry=retry, outcome="passed"))
+        acc2.on_event(StepStarted(**step, step_retry=retry))
+        acc2.on_event(StepEnded(**step, step_retry=retry, outcome="passed"))
     acc2.on_event(RunEnded(session_id=session_id, run_id=run_id, outcome="passed", occurred_at=_T0))
     rows = [r for r in acc2.snapshot_step_rows() if r["step_path"] == "ask"]
     assert {r["step_retry"] for r in rows} == {0, 1}

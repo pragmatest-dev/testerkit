@@ -585,7 +585,7 @@ def _build_swept_run_table() -> tuple[pa.Table, str]:
             step_index=0,
             step_path="power/sweep",
             vector_index=0,
-            retry=0,
+            vector_retry=0,
             inputs={"vin": 2.0},
         ),
         MeasurementRecorded(
@@ -596,7 +596,7 @@ def _build_swept_run_table() -> tuple[pa.Table, str]:
             step_index=0,
             step_path="power/sweep",
             vector_index=0,
-            retry=0,
+            vector_retry=0,
             measurement_name="vout",
             value=2.01,
             unit="V",
@@ -612,7 +612,7 @@ def _build_swept_run_table() -> tuple[pa.Table, str]:
             step_index=0,
             step_path="power/sweep",
             vector_index=0,
-            retry=0,
+            vector_retry=0,
             outcome="passed",
             inputs={"vin": 2.0},
         ),
@@ -624,7 +624,7 @@ def _build_swept_run_table() -> tuple[pa.Table, str]:
             step_index=0,
             step_path="power/sweep",
             vector_index=1,
-            retry=0,
+            vector_retry=0,
             inputs={"vin": 3.0},
         ),
         MeasurementRecorded(
@@ -635,7 +635,7 @@ def _build_swept_run_table() -> tuple[pa.Table, str]:
             step_index=0,
             step_path="power/sweep",
             vector_index=1,
-            retry=0,
+            vector_retry=0,
             measurement_name="vout",
             value=3.02,
             unit="V",
@@ -651,7 +651,7 @@ def _build_swept_run_table() -> tuple[pa.Table, str]:
             step_index=0,
             step_path="power/sweep",
             vector_index=1,
-            retry=0,
+            vector_retry=0,
             outcome="failed",
             inputs={"vin": 3.0},
         ),
@@ -711,7 +711,7 @@ def test_vectors_projection_matches_real_derive_output() -> None:
     assert v1["outcome"] == "failed"
     assert v1["measurement_count"] == 1
 
-    # Two distinct condition-point rows — the load_regulation-shape assertion
+    # Two distinct vector rows — the load_regulation-shape assertion
     # (docs/36 P1b done-when): a swept step's variants come through as
     # DISTINCT rows, not collapsed into one.
     assert v0["started_at"] != v1["started_at"]
@@ -844,7 +844,7 @@ def test_steps_and_vectors_projection_matches_daemon_materialized(tmp_path: Path
                 step_index=0,
                 step_path="power/sweep",
                 vector_index=vec,
-                retry=0,
+                vector_retry=0,
                 inputs={"vin": vin},
             )
         )
@@ -857,7 +857,7 @@ def test_steps_and_vectors_projection_matches_daemon_materialized(tmp_path: Path
                 step_index=0,
                 step_path="power/sweep",
                 vector_index=vec,
-                retry=0,
+                vector_retry=0,
                 measurement_name="vout",
                 value=2.0 + vec,
                 unit="V",
@@ -873,7 +873,7 @@ def test_steps_and_vectors_projection_matches_daemon_materialized(tmp_path: Path
                 step_index=0,
                 step_path="power/sweep",
                 vector_index=vec,
-                retry=0,
+                vector_retry=0,
                 outcome="passed",
                 inputs={"vin": vin},
             )

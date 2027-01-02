@@ -88,11 +88,6 @@ class VisaObserver(DriverObserver):
                 stem, is_query = parse_scpi(str(args[0]))
                 if is_query:
                     self.emit.read(f"{self.role}.{stem}", result, method=name)
-                else:
-                    # Value is the second arg or rest of SCPI string
-                    parts = str(args[0]).strip().split(None, 1)
-                    value = args[1] if len(args) > 1 else (parts[1] if len(parts) > 1 else None)
-                    self.emit.set(f"{self.role}.{stem}", value, attr=stem)
             return
 
         if name in _RAW_READ_METHODS:

@@ -13,7 +13,7 @@ Usage::
 
     store = EventStore()          # resolves storage location automatically
     store.emit(some_event)        # write + notify in-process subscribers
-    store.events(role="dmm")     # query
+    store.events(instrument_role="dmm")  # query
     unsub = store.on_event(cb)   # catch-up subscription
     unsub()                       # stop receiving
     store.close()
@@ -35,8 +35,9 @@ from uuid import UUID
 import pyarrow as pa
 import pyarrow.flight as flight
 
-from testerkit.config_errors import warn
+from testerkit.config_errors import frames_to_caller, show_warning, warn
 from testerkit.data import duckdb_manager
+from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
 from testerkit.data._duckdb_flight_server import FlightPutStream
 from testerkit.data._event_filters import event_matches_role
 from testerkit.data._event_json import read_event_json, write_event_json
@@ -47,9 +48,9 @@ from testerkit.data._flight_query import (
     call_options,
 )
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import events_folder, resolve_data_dir
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import KEEPS_RUN_OPEN, EventBase
+from testerkit.data.events import KEEPS_RUN_OPEN, SAVE_RETRIED, EventBase
 from testerkit.data.index_wait import (
     SCREEN,
     IndexNotReadyError,
@@ -57,11 +58,23 @@ from testerkit.data.index_wait import (
     set_policy,
     using,
 )
-from testerkit.data.models import ensure_utc
-from testerkit.data.old_names import check_event_type
+from testerkit.data.models import as_time, ensure_utc
+from testerkit.data.old_names import check_event_type, is_unknown_event_type
 from testerkit.execution.step_timeout import held_step_timeout
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 logger = logging.getLogger(__name__)
+
+
+# Narrow projection — the typed payload columns exist purely to push down WHERE filters;
+# their values are duplicates of fields inside ``json``, and parsing JSON reconstitutes the
+# full event. ``SELECT *`` would ship every typed column back over Flight (mostly NULL) and
+# inflate row size. Envelope-only keeps the network payload constant regardless of how many
+# typed columns we add later.
+_PROJECTION = (
+    "id, event_type, event_number, occurred_at, received_at, "
+    "session_id, run_id, writer_key, event_offset, json"
+)
 
 
 def _parse_event_row(row: dict[str, Any]) -> dict[str, Any]:
@@ -154,21 +167,21 @@ class _Watcher:
 class _Subscription:
     """Internal subscription record."""
 
-    __slots__ = ("callback", "event_type", "role", "run_id", "session_id", "since")
+    __slots__ = ("callback", "event_type", "instrument_role", "run_id", "session_id", "since")
 
     def __init__(
         self,
         callback: Callable[[dict], None],
         *,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
         session_id: UUID | None = None,
         run_id: UUID | None = None,
         since: datetime | None = None,
     ) -> None:
         self.callback = callback
         self.event_type = event_type
-        self.role = role
+        self.instrument_role = instrument_role
         self.session_id = session_id
         self.run_id = run_id
         self.since = since
@@ -176,7 +189,7 @@ class _Subscription:
     def matches(self, evt: dict) -> bool:
         if self.event_type and evt.get("event_type") != self.event_type:
             return False
-        if self.role and not event_matches_role(evt, self.role):
+        if self.instrument_role and not event_matches_role(evt, self.instrument_role):
             return False
         if self.session_id and evt.get("session_id") != str(self.session_id):
             return False
@@ -185,6 +198,9 @@ class _Subscription:
         if self.since and _is_before(evt, self.since):
             return False
         return True
+
+
+_said_unknown_types: set[str] = set()  # each name is said once in a process
 
 
 class EventStore:
@@ -213,7 +229,7 @@ class EventStore:
 
     def __init__(self, *, _data_dir: Path | str | None = None, _start_daemon: bool = True) -> None:
         self._data_dir = resolve_data_dir(_data_dir)
-        self._events_dir = self._data_dir / "events"
+        self._events_dir = events_folder(self._data_dir)
         self._events_dir.mkdir(parents=True, exist_ok=True)
 
         # Start daemon and get gRPC location for Flight queries. The runs daemon passes
@@ -293,12 +309,21 @@ class EventStore:
 
         True when it has read every one of them.
         """
+        return bool(self._ingest(paths)["read"])
+
+    def files_not_taken(self, paths: list[Path]) -> list[Path]:
+        """:meth:`ingest_files`, giving the files whose events the index still does not hold:
+        those it could not read."""
+        return [Path(p) for p in self._ingest(paths)["unread"]]
+
+    def _ingest(self, paths: list[Path]) -> dict:
         body = json_mod.dumps([str(p) for p in paths]).encode()
-        return bool(json_mod.loads(self._flight.action(INGEST_FILES_ACTION, body))["read"])
+        return json_mod.loads(self._flight.action(INGEST_FILES_ACTION, body))
 
     def index_built(self) -> bool:
         """Whether the events index is built, without waiting for it. It stays true while a
-        running service only reads new files.
+        running service only reads new files. A service that starts again is not built until it
+        has read the files written while none ran.
 
         Until then a query waits for it.
         """
@@ -321,6 +346,9 @@ class EventStore:
         """
         try:
             self._put_stream.write(batch)
+        except TesterKitUpdatedError as exc:
+            # Logged, not a warning: a project with ``filterwarnings = error`` keeps its run.
+            logger.warning("%s", exc)
         except Exception as exc:
             # Non-fatal: data is in IPC file, daemon will rebuild on restart
             warn(f"Flight put failed (non-fatal): {exc}", stacklevel=2)
@@ -427,14 +455,15 @@ class EventStore:
 
     # -- Read path -----------------------------------------------------------
 
+    @renamed_keywords({"role": "instrument_role"})
     def events(
         self,
         *,
         session_id: UUID | None = None,
         run_id: UUID | None = None,
         event_type: str | None = None,
-        role: str | None = None,
-        since: datetime | None = None,
+        instrument_role: str | None = None,
+        since: datetime | str | None = None,
         until: str | None = None,
         until_event_number: int | None = None,
         limit: int | None = None,
@@ -456,23 +485,142 @@ class EventStore:
         large IPC histories — without it, even a "show me the
         latest 100 events" page pulls millions of rows.
 
-        ``limit`` is applied to the **most recent** rows (the SQL
-        sorts ``received_at DESC`` under the limit, then re-sorts
-        ASC for the caller). ``None`` returns all matching rows.
+        ``limit`` is applied to the rows that arrived last, by their
+        event number, oldest first in the answer. ``None`` returns all
+        matching rows.
+
+        ``since`` takes a ``datetime`` or text such as ``"2026-12-24"``; without an
+        offset the time is UTC.
+
+        An empty answer for a name that no event type has gives a warning.
+
+        Raises:
+            ConfigError: *event_type* is an old name of an event type, or a removed one.
+            ValueError: ``since`` is text that is not a date or a time.
+        """
+        unknown = is_unknown_event_type(event_type)
+        if not unknown:
+            check_event_type(event_type)
+        since = as_time(since, "since")
+        if flush:
+            self._flush_buffered()
+        conditions = self._conditions(
+            session_id=session_id,
+            run_id=run_id,
+            event_type=event_type,
+            instrument_role=instrument_role,
+            since=since,
+            until=until,
+            until_event_number=until_event_number,
+            run_id_prefix=run_id_prefix,
+            session_id_prefix=session_id_prefix,
+        )
+        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+
+        # Latest-N pushdown: SQL sorts by event_number DESC under the
+        # LIMIT, then re-sorts ASC in the outer SELECT. Without this,
+        # "show me the last 100 events" pulls every event over Flight.
+        if limit is not None and limit > 0:
+            rows = self._latest_rows(_PROJECTION, conditions, int(limit))
+        else:
+            sql = f"""
+                SELECT {_PROJECTION}
+                FROM events
+                {where}
+                ORDER BY received_at ASC, event_number ASC
+            """
+            rows = self._flight_query(sql)
+
+        if unknown and not rows and event_type not in _said_unknown_types:
+            _said_unknown_types.add(str(event_type))
+            show_warning(f'No event type named "{event_type}".', stacklevel=frames_to_caller())
+        return [_parse_event_row(row) for row in rows]
+
+    def _page(
+        self,
+        *,
+        limit: int,
+        before: int | None = None,
+        session_id: UUID | None = None,
+        event_type: str | None = None,
+        instrument_role: str | None = None,
+        since: datetime | None = None,
+        until: str | None = None,
+    ) -> tuple[list[dict], int | None]:
+        """The newest ``limit`` matching events, oldest first, or with ``before`` the newest
+        ones that arrived before that event number. The second value is the number that the
+        next page is before, or ``None`` when there is no older event. A ``limit`` below 1
+        gives nothing.
 
         Raises:
             ConfigError: *event_type* is an old name, or no event type.
         """
         check_event_type(event_type)
-        # Flush any buffered events to IPC + Flight before querying
-        # (on_flush callback pushes batches to Flight automatically)
-        if flush:
-            for log in list(self._event_logs.values()):
-                log.flush()
-            try:
-                self._put_stream.drain()
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("put-stream drain failed (non-fatal): %s", exc)
+        self._flush_buffered()
+        if limit < 1:
+            return [], None
+        conditions = self._conditions(
+            session_id=session_id,
+            event_type=event_type,
+            instrument_role=instrument_role,
+            since=since,
+            until=until,
+        )
+        if before is not None:
+            conditions.append(f"event_number < {int(before)}")
+        rows = self._latest_rows(_PROJECTION, conditions, limit + 1, newest=before)
+        older = None
+        if len(rows) > limit:
+            rows = rows[-limit:]
+            older = int(rows[0]["event_number"])
+        return [_parse_event_row(row) for row in rows], older
+
+    def _count(
+        self,
+        *,
+        session_id: UUID | None = None,
+        event_type: str | None = None,
+        instrument_role: str | None = None,
+        since: datetime | None = None,
+        until: str | None = None,
+    ) -> int:
+        """How many events match the filters of :meth:`_page`."""
+        check_event_type(event_type)
+        self._flush_buffered()
+        conditions = self._conditions(
+            session_id=session_id,
+            event_type=event_type,
+            instrument_role=instrument_role,
+            since=since,
+            until=until,
+        )
+        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+        rows = self._flight_query(f"SELECT COUNT(*) AS n FROM events{where}")
+        return int(rows[0]["n"]) if rows else 0
+
+    def _flush_buffered(self) -> None:
+        """Flush this process's buffered events to IPC + Flight before a query."""
+        for log in list(self._event_logs.values()):
+            log.flush()
+        try:
+            self._put_stream.drain()
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("put-stream drain failed (non-fatal): %s", exc)
+
+    def _conditions(
+        self,
+        *,
+        session_id: UUID | None = None,
+        run_id: UUID | None = None,
+        event_type: str | None = None,
+        instrument_role: str | None = None,
+        since: datetime | None = None,
+        until: str | None = None,
+        until_event_number: int | None = None,
+        run_id_prefix: str | None = None,
+        session_id_prefix: str | None = None,
+    ) -> list[str]:
+        """The SQL conditions of the filters of an events query."""
         # Build SQL via f-string — safe because inputs are typed:
         # session_id is UUID (validated by caller), event_type is a known
         # enum string, since is a datetime. sql_escape guards against quotes.
@@ -494,47 +642,14 @@ class EventStore:
             conditions.append(f"received_at <= '{_sql_escape(until)}'")
         if until_event_number is not None:
             conditions.append(f"event_number <= {int(until_event_number)}")
-        if role:
-            # Mirrors :func:`event_matches_role` in SQL: ``role``,
-            # ``instrument_role``, and the ``channel_id`` prefix all
-            # qualify. All three columns are promoted typed columns
-            # so the daemon plans an index/columnar scan on each
-            # branch — no per-row Python parse.
-            r = _sql_escape(role)
-            conditions.append(
-                f"(role = '{r}' OR instrument_role = '{r}' OR channel_id LIKE '{r}.%')"
-            )
-        where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
-
-        # Narrow projection — the typed payload columns exist purely
-        # to push down WHERE filters; their values are duplicates of
-        # fields inside ``json``, and parsing JSON reconstitutes the
-        # full event. ``SELECT *`` would ship every typed column
-        # back over Flight (mostly NULL) and inflate row size by 22
-        # extra strings. Envelope-only keeps the network payload
-        # constant regardless of how many typed columns we add later.
-        projection = (
-            "id, event_type, event_number, occurred_at, received_at, "
-            "session_id, run_id, writer_key, event_offset, json"
-        )
-
-        # Latest-N pushdown: SQL sorts received_at DESC under the
-        # LIMIT (cheap with the index on received_at), then re-sorts
-        # ASC in the outer SELECT so the caller still sees
-        # chronological order. Without this, "show me the last 100
-        # events" pulls every event over Flight.
-        if limit is not None and limit > 0:
-            rows = self._latest_rows(projection, conditions, int(limit))
-        else:
-            sql = f"""
-                SELECT {projection}
-                FROM events
-                {where}
-                ORDER BY received_at ASC, event_number ASC
-            """
-            rows = self._flight_query(sql)
-
-        return [_parse_event_row(row) for row in rows]
+        if instrument_role:
+            # Mirrors :func:`event_matches_role` in SQL: ``instrument_role``
+            # and the ``channel_id`` prefix both qualify. Both are promoted
+            # typed columns, so the daemon plans an index/columnar scan on
+            # each branch — no per-row Python parse.
+            r = _sql_escape(instrument_role)
+            conditions.append(f"(instrument_role = '{r}' OR channel_id LIKE '{r}.%')")
+        return conditions
 
     def open_prompt_events(
         self, *, session_id: UUID | None = None, run_id: UUID | None = None
@@ -561,16 +676,59 @@ class EventStore:
         """)
         return [_parse_event_row(row) for row in rows]
 
-    def _latest_rows(self, projection: str, conditions: list[str], limit: int) -> list[dict]:
+    def _file_stream_events(
+        self, *, session_id: str | None = None, run_id: str | None = None
+    ) -> list[dict]:
+        """The ``file.started`` / ``file.ended`` events of one session and/or run, each with
+        ``session_ended``. With neither given: those of sessions that have not ended, and
+        the ``file.started`` of each stream that never got a ``file.ended``. That answer
+        stays small, but the query reads every stream event to find it. A pure reader:
+        this process's buffered events are not flushed first.
+        """
+        conditions = ["event_type IN ('file.started', 'file.ended')"]
+        if session_id:
+            conditions.append(f"session_id = '{_sql_escape(session_id)}'")
+        if run_id:
+            conditions.append(f"run_id = '{_sql_escape(run_id)}'")
+        ended = "coalesce(session_id IN (SELECT session_id FROM sealed_sessions), false)"
+        if not (session_id or run_id):
+            conditions.append(
+                f"(NOT {ended} OR (event_type = 'file.started' AND NOT EXISTS "
+                "(SELECT 1 FROM events AS closed WHERE closed.event_type = 'file.ended' "
+                "AND closed.file_id = events.file_id)))"
+            )
+        rows = self._flight_query(f"""
+            SELECT {_PROJECTION}, {ended} AS session_ended
+            FROM events
+            WHERE {" AND ".join(conditions)}
+            ORDER BY received_at ASC, event_number ASC
+        """)
+        return [{**_parse_event_row(row), "session_ended": row["session_ended"]} for row in rows]
+
+    def _ended_file_ids(self, file_ids: list[str]) -> set[str]:
+        """Which of ``file_ids`` have a ``file.ended``. A pure reader."""
+        found: set[str] = set()
+        for i in range(0, len(file_ids), 200):
+            ids = ", ".join(f"'{_sql_escape(f)}'" for f in file_ids[i : i + 200])
+            rows = self._flight_query(
+                f"SELECT file_id FROM events WHERE event_type = 'file.ended' AND file_id IN ({ids})"
+            )
+            found.update(row["file_id"] for row in rows)
+        return found
+
+    def _latest_rows(
+        self, projection: str, conditions: list[str], limit: int, *, newest: int | None = None
+    ) -> list[dict]:
         """The ``limit`` most recent rows matching ``conditions``, oldest first.
 
         ``event_number`` grows with every insert, so the newest rows sit in the top of its
         range: look at the last ``limit * 4`` numbers first and widen (x8) only while that
         window holds fewer than ``limit`` matches. The cost follows the window the answer
-        lives in, not the size of the log.
+        lives in, not the size of the log. ``newest`` starts the window at that number.
         """
-        top = self._flight_query("SELECT max(event_number) AS n FROM events")
-        newest = int(top[0]["n"]) if top and top[0]["n"] is not None else 0
+        if newest is None:
+            top = self._flight_query("SELECT max(event_number) AS n FROM events")
+            newest = int(top[0]["n"]) if top and top[0]["n"] is not None else 0
         span = max(limit * 4, 2000)
         while True:
             floor = newest - span
@@ -581,10 +739,10 @@ class EventStore:
                     SELECT {projection}
                     FROM events
                     {where}
-                    ORDER BY received_at DESC, event_number DESC
+                    ORDER BY event_number DESC
                     LIMIT {limit}
                 )
-                ORDER BY received_at ASC, event_number ASC
+                ORDER BY event_number ASC
             """)
             if len(rows) >= limit or floor <= 0:
                 return rows
@@ -594,7 +752,7 @@ class EventStore:
         self,
         *,
         session_id: UUID | None = None,
-        since: datetime | None = None,
+        since: datetime | str | None = None,
         limit: int | None = None,
     ) -> list[dict]:
         """List known sessions with metadata from SessionStarted events.
@@ -606,6 +764,21 @@ class EventStore:
         return self.events(
             event_type="session.started", session_id=session_id, since=since, limit=limit
         )
+
+    def _unsaved_runs(self) -> list[dict]:
+        """``run_id``, ``session_id`` and ``files`` (the ``file://`` links of its events) of
+        each run that started and has no saved run file, for ``data prune``. Only these are
+        read, not the events: a run can have very many."""
+        self._flush_buffered()
+        return self._flight_query("""
+            SELECT run_id, session_id,
+                   list_distinct(flatten(list(
+                       regexp_extract_all(json, 'file://[^"\\\\]+')
+                   ) FILTER (WHERE contains(json, 'file://')))) AS files
+            FROM events
+            WHERE run_id IN (SELECT run_id FROM unmaterialized_runs)
+            GROUP BY run_id, session_id
+        """)
 
     def events_for_unmaterialized_runs(
         self,
@@ -671,7 +844,7 @@ class EventStore:
             if e.get("event_type") == "run.materialized" and e.get("materializer") in KEEPS_RUN_OPEN
         }
         return [
-            {**e, "retry": True} if e.get("run_id") in retried else e
+            {**e, SAVE_RETRIED: True} if e.get("run_id") in retried else e
             for e in events
             if e.get("event_type") != "run.materialized" or e.get("materializer") in KEEPS_RUN_OPEN
         ]
@@ -685,15 +858,16 @@ class EventStore:
             logger.debug("events service did not say whether its index is built: %s", exc)
             return False
 
+    @renamed_keywords({"role": "instrument_role"})
     def on_event(
         self,
         callback: Callable[[dict], None],
         *,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
         session_id: UUID | None = None,
         run_id: UUID | None = None,
-        since: datetime | None = None,
+        since: datetime | str | None = None,
         replay: str = "matching",
     ) -> Callable[[], None]:
         """Catch-up subscription.
@@ -703,7 +877,7 @@ class EventStore:
         ``replay`` controls the catch-up strategy:
 
         * ``"matching"`` (default) — replay every event matching the
-          ``event_type`` / ``role`` / ``session_id`` / ``since`` filters.
+          ``event_type`` / ``instrument_role`` / ``session_id`` / ``since`` filters.
         * ``"unmaterialized_runs"`` — replay events for runs with
           ``RunStarted`` but no ``RunMaterialized``. The materializer's
           replay set: every run still tracked in-memory because its
@@ -722,6 +896,7 @@ class EventStore:
         Returns an unsubscribe callable. A call that has begun may still end after it.
         """
         check_event_type(event_type)
+        since = as_time(since, "since")
         # Capture the watcher's cursor BEFORE running replay. The cursor
         # is a monotonic ``event_number`` (insert-order sequence stamped
         # by the events daemon's ``nextval('event_seq')`` under the
@@ -783,7 +958,7 @@ class EventStore:
         sub = _Subscription(
             callback if whole else live,
             event_type=event_type,
-            role=role,
+            instrument_role=instrument_role,
             session_id=session_id,
             run_id=run_id,
             since=since,
@@ -820,7 +995,7 @@ class EventStore:
                             session_id=session_id,
                             run_id=run_id,
                             event_type=event_type,
-                            role=role,
+                            instrument_role=instrument_role,
                             since=since,
                             until_event_number=replay_until_event_number,
                         )
@@ -961,6 +1136,9 @@ class EventStore:
                 logger.debug("Event subscription dropped (will reconnect): %s", exc)
                 try:
                     location = self._acquire(self._events_dir)
+                except TesterKitUpdatedError as updated:
+                    logger.warning("%s", updated)
+                    break  # asking again cannot work until this program is restarted
                 except Exception as racq:  # noqa: BLE001 — keep old location, retry
                     logger.debug("Re-acquire events service failed: %s", racq)
                 self._watcher_stop.wait(timeout=backoff)

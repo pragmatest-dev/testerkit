@@ -8,6 +8,7 @@ run with several sites that starts its site processes, say who gave each value t
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from typing import Literal
 
 from pydantic import TypeAdapter
@@ -21,6 +22,17 @@ SourceWord = Literal[
 VALUE_SOURCES_ENV = "_TESTERKIT_VALUE_SOURCES"
 
 _SOURCES = TypeAdapter(dict[str, SourceWord])
+
+
+def given_source(carried: Mapping[str, SourceWord], *names: str) -> SourceWord:
+    """Who gave a value that arrived as an option or a variable: what *carried* says for the
+    first of *names* it has, else ``config`` in a CI job, else ``operator``."""
+    for name in names:
+        if name in carried:
+            return carried[name]
+    from testerkit.prompts.core import in_ci  # cycle: prompts reads the run's state, which reads us
+
+    return "config" if in_ci() else "operator"
 
 
 def encode_value_sources(sources: dict[str, SourceWord]) -> str:

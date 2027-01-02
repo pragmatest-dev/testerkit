@@ -63,3 +63,35 @@ both. Pages keep their layout. *Why (owner):* did not "love the flatness of the 
 the framework "to feel precise, professional, intentional, clean"; chose this from three directions shown on the real
 pages. Rejected: a white page ruled with heavy black lines, and black on pure grey with raised tabs. Measurements:
 `docs/_internal/explorations/ui-theme.md`. Changes the colours of Y298, not its rule that they live in one file.
+
+**Y406 – The operator UI has a light and dark switch (2026-12-30).** Device, Light or Dark, as the last line of the
+sidebar; it starts on Light, and the browser remembers the choice. *Why:* a bench and a desk differ and there is no
+login, so the choice belongs to the browser, not the project; starting on Light leaves a user's own page with fixed
+colours as it was. Rejected: starting on Device, which would turn such a page dark after an update, and a place in the
+top bar, for a control that is used rarely.
+
+**Y419 – A run's page shows which inputs each reading was taken with (2026-12-31).** On a wide screen the
+Measurements table has an Inputs column, only when the run has inputs; on a phone the inputs stay beside the
+measurement's name. The line shows only the inputs that differ between the readings of that step, with a
+retry first (`retry 1, vin=4.5 V, load=1.0 A`); long text ends in "…" and no line gets taller. All inputs
+show on hover, and on a phone on the second line after a tap. Readings saved on the step and on its vectors
+look the same. In the Steps table the Vector column shows the number of vectors of the step, and nothing for a
+step without any. *Why:* the readings of a test with several vectors could not be told apart.
+
+**Y435 – A sequence made from picked steps gets a copy of the limits, retry, timeout, on fail and on error
+that applied to them (2026-12-31).** *Why:* nothing is judged or repeated differently, and one undo takes it
+back. *Not built yet: #190.*
+
+**Y436 – A profile's changes to the steps of a called sequence are edited on the profile's tab, after 0.8.0
+(2026-12-31).** A click on the call opens it: its steps appear below and are edited like the others, and the
+change is saved in the profile. On the sequence's own tab the call stays closed. *Why:* those steps belong to
+a shared file. *Not built yet: #443.*
+
+**Y449 – The browser UI shows the project's git branch and says when it changed under unsaved edits (2027-01-01).**
+The branch name stands in the top bar of every page, also on a phone; a project without git shows nothing. It is only
+shown: switching stays in the terminal or VS Code. When the branch changes while a tab has unsaved edits, the edits
+are kept, the name turns amber and the editor names both branches. There is no extra question: the save window that
+comes anyway says on which branch the edits were started, and its button names the one that is written to. Open lists
+of config files follow the files. *Why:* `testerkit serve` works on the files of a clone whose branch can be switched
+under it, and edits started on one branch were saved on another without a word. Rejected: only the branch name, which
+leaves it to the user to notice the switch.

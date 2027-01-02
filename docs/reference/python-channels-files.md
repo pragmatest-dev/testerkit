@@ -75,7 +75,7 @@ Adds several samples at once. Each is a pair of the value and the time the instr
 
 `channels.stream(name: str, *, namespace: str | None = None, instrument_role: str = '', instrument_channel: str = '', uut_pin: str = '') → ContextManager[sink]`
 
-For a `with` block that adds many samples. The object it gives has `write(sample)`, `close()`, `channel_id` and `uri`. Samples are saved in groups, and the end of the block saves the rest. A write after that raises `RuntimeError`.
+For a `with` block that adds many samples. The object it gives has `write(sample)`, `close()`, `channel_id` and `uri`. Samples are saved in groups, and the end of the block saves the rest. If the session ends first, it saves the rest. A write after that raises `RuntimeError`, and so do `channels.write` and `channels.declare` once the session has ended. A group that can't be saved, such as one of text and numbers mixed, raises at the next `write` or at the end of the block.
 
 ## Channel reads
 
@@ -92,9 +92,9 @@ ValueError: unknown channel kind 'float'; one of: number, bool, text, array, rec
 
 ### `channels.query`
 
-`channels.query(name: str, *, namespace: str | None = None, session_id: str | None = None, start: datetime | None = None, end: datetime | None = None, last_n: int | None = None, max_points: int | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site: str | None = None, kind: str | None = None) → pa.Table`
+`channels.query(name: str, *, namespace: str | None = None, session_id: str | None = None, start: datetime | str | None = None, end: datetime | str | None = None, last_n: int | None = None, max_points: int | None = None, instrument_role: str | None = None, instrument_channel: str | None = None, uut_pin: str | None = None, site_index: int | Literal[""] | None = None, kind: str | None = None) → pa.Table`
 
-Returns saved samples as an [Arrow table](https://arrow.apache.org/docs/python/generated/pyarrow.Table.html) with the columns `received_at`, `sampled_at`, `value`, `driver_method`, `session_id` and `sample_interval_seconds`. A channel that doesn't exist gives an empty table.
+Returns saved samples as an [Arrow table](https://arrow.apache.org/docs/python/generated/pyarrow.Table.html) with the columns `received_at`, `sampled_at`, `value`, `driver_method`, `session_id` and `sample_interval_seconds`. A channel that doesn't exist gives an empty table and a warning, `No channel named "v_rial".`, once for each name. `start` and `end` take a `datetime` or text such as `"2026-12-24"` or `"2026-12-24T13:30:00"`; without an offset the time is UTC.
 
 | Parameter | Meaning |
 |---|---|

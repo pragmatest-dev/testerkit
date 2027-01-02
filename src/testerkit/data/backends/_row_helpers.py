@@ -127,27 +127,21 @@ _MEASUREMENT_SCALAR_FIELDS: frozenset[str] = frozenset(
 
 
 def _decode_io_map(map_value: dict | list | None) -> dict[str, Any]:
-    """Decode one query-time ``inputs_map``/``outputs_map`` VARCHAR map into a dict.
+    """Decode one query-time ``inputs_map``/``outputs_map`` into a ``{name: value}`` dict.
 
-    Shared by :meth:`RunStore.get_measurements` and
-    :meth:`StepsQuery._rows_from` / ``list_for_session``. Each call site
-    receives the map as either a plain ``dict`` (DuckDB Arrow conversion) or
-    a list of ``(key, value)`` tuples. ``None`` keys or values are skipped.
-    VARCHAR values are coerced: ``"true"``/``"false"`` → ``bool``; numeric
-    strings → ``float``.
-
-    Replaces the old merged, ``in_``/``out_``-prefixed ``dynamic_attrs`` MAP
-    decode (projection-normalization, 0.3.1) — callers now get one map per
-    role (no prefix, no split) and call this once per map.
+    Each entry holds the saved ``value_type`` and ``value_*`` fields, so a value comes back
+    with the type it was recorded with. The map is a ``dict`` or a list of ``(name, entry)``
+    pairs.
     """
     out: dict[str, Any] = {}
     if not map_value:
         return out
     pairs = map_value.items() if isinstance(map_value, dict) else map_value
-    for k, v in pairs:
-        if k is None or v is None:
+    for name, entry in pairs:
+        if name is None or entry is None:
             continue
-        out[k] = _coerce_io_map_value(v)
+        value = _io_value(entry)
+        out[name] = _as_utc(value) if isinstance(value, datetime) else value
     return out
 
 
@@ -157,27 +151,6 @@ def _decode_io_maps(
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Decode a ``(inputs_map, outputs_map)`` pair into ``(inputs, outputs)`` dicts."""
     return _decode_io_map(inputs_map), _decode_io_map(outputs_map)
-
-
-def _coerce_io_map_value(v: Any) -> Any:
-    """Coerce an inputs_map/outputs_map VARCHAR value to its native Python type."""
-    if not isinstance(v, str):
-        return v
-    if v == "true":
-        return True
-    if v == "false":
-        return False
-    try:
-        number = float(v)
-        # A float rounds a whole number beyond 2**53, so that one stays an exact int.
-        # Only a text that the int gives back: "0012..." is a serial number, not that number.
-        if abs(number) >= 2**53 and v.removeprefix("-").isdigit():
-            whole = int(v)
-            if abs(whole) > 2**53 and str(whole) == v:
-                return whole
-    except ValueError:
-        return v
-    return number
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -198,36 +171,41 @@ def _io_entry(
 
     ``observation_kind`` routes the value to exactly one ``value_*`` field;
     the others stay ``None``. ``unit`` carries the optional engineering unit;
-    ``uut_pin`` carries the pin this observation belongs to (or None = all pins);
+    ``uut_pin`` carries the pin this output belongs to (or None = all pins);
     ``source_method`` is how the value was captured (``code`` unless stated).
     """
-    value_type = observation_kind(value)
+    value_type, field, stored = typed_value(value)
     entry: dict[str, Any] = dict.fromkeys(IO_FIELDS)
     entry["name"] = name
     entry["value_type"] = value_type
     entry["unit"] = unit
     entry["uut_pin"] = uut_pin
     entry["source_method"] = source_method or DEFAULT_SOURCE_METHOD
+    entry[field] = stored
+    return entry
+
+
+def typed_value(value: Any) -> tuple[str, str, Any]:
+    """The ``value_type`` of ``value``, the ``value_*`` field that holds it, and what the field
+    holds."""
+    value_type = observation_kind(value)
     if value_type == "bool":
-        entry["value_bool"] = bool(value)
-    elif value_type == "int":
+        return value_type, "value_bool", bool(value)
+    if value_type == "int":
         number = int(value)
         # One that the 64-bit column can't hold is written as its digits (Y342).
         if fits_int64(number):
-            entry["value_int"] = number
-        else:
-            entry["value_str"] = str(number)
-    elif value_type == "float":
-        entry["value_float"] = float(value)
-    elif value_type == "datetime":
-        entry["value_datetime"] = _as_utc(value)
-    elif value_type in ("str", "uri"):
-        entry["value_str"] = str(value)
-    elif is_json_kind(value_type):
-        entry["value_json"] = dumps_numbers(value, default=str)
-    else:  # other:*
-        entry["value_str"] = repr(value)
-    return entry
+            return value_type, "value_int", number
+        return value_type, "value_str", str(number)
+    if value_type == "float":
+        return value_type, "value_float", float(value)
+    if value_type == "datetime":
+        return value_type, "value_datetime", _as_utc(value)
+    if value_type in ("str", "uri"):
+        return value_type, "value_str", str(value)
+    if is_json_kind(value_type):
+        return value_type, "value_json", dumps_numbers(value, default=str)
+    return value_type, "value_str", repr(value)  # other:*
 
 
 def encode_io_structs(
@@ -376,8 +354,9 @@ class RunParquetRow(BaseModel):
     # from ``station_definition``.
     machine_id: str | None = None
 
-    # SHA-256 of the run's config manifest.
+    # SHA-256 of the run's run_config.yaml.
     config_hash: str | None = None
+    run_config_uri: str | None = None
 
     # Fixture
     fixture_definition: str | None = None
@@ -472,7 +451,7 @@ class RunParquetRow(BaseModel):
     def _check_grain_invariant(self) -> RunParquetRow:
         """Enforce the grain law: ``vector_index IS NULL`` ⟺ the logical step.
 
-        A ``vector`` row is a real condition point and ALWAYS carries a concrete
+        A ``vector`` row is a real vector and ALWAYS carries a concrete
         ``vector_index`` (0..N); ``run`` and ``step`` rows are the ambient /
         logical grain and carry NULL. ``measurement`` rows mirror their carrier
         (NULL = ambient, 0..N = vector-scope) and are unconstrained. This makes
@@ -565,6 +544,7 @@ def build_run_metadata(test_run: TestRun) -> dict[str, Any]:
         # Machine
         "machine_id": test_run.machine_id,
         "config_hash": test_run.config_hash,
+        "run_config_uri": test_run.run_config_uri,
         # Fixture
         "fixture_definition": test_run.fixture_definition,
         # Test context
@@ -632,7 +612,7 @@ def run_context_from_run_started(
             "part_definition": None,
             "part_name": None,
             "part_revision": None,
-            "station_definition": "unknown",
+            "station_definition": None,
             "station_name": None,
             "station_location": None,
             "station_hostname": None,
@@ -643,6 +623,7 @@ def run_context_from_run_started(
             "station_timezone": None,
             "machine_id": None,
             "config_hash": None,
+            "run_config_uri": None,
             "fixture_definition": None,
             "fixture_serial_number": None,
             "fixture_manufacturer": None,
@@ -685,6 +666,7 @@ def run_context_from_run_started(
             "station_timezone": run_started.station_timezone,
             "machine_id": run_started.machine_id,
             "config_hash": run_started.config_hash,
+            "run_config_uri": run_started.run_config_uri,
             "fixture_definition": run_started.fixture_definition,
             "fixture_serial_number": run_started.fixture_serial_number,
             "fixture_manufacturer": run_started.fixture_manufacturer,
@@ -763,7 +745,7 @@ def build_input_columns(vector: TestVector) -> dict[str, Any]:
     """
     cols: dict[str, Any] = {}
 
-    for param, value in vector.params.items():
+    for param, value in vector.inputs.items():
         if param.startswith("_"):
             continue
         cols[param] = value
@@ -825,12 +807,12 @@ def build_output_columns(
     vector: TestVector,
     ref_saver: Callable[[str, str, Any], str] | None = None,
 ) -> dict[str, Any]:
-    """Build outputs dict from vector observations.
+    """Build outputs dict from vector outputs.
 
     Keys are unprefixed (e.g. ``"temperature"``); the result is encoded as
     the ``outputs`` IO struct list by ``to_flat_dict()``.
 
-    By the time this runs, observations already contain URIs (from
+    By the time this runs, outputs already contain URIs (from
     Context.observe() writing to ChannelStore) or inline scalars.
 
     Routing:
@@ -840,7 +822,7 @@ def build_output_columns(
     """
     cols: dict[str, Any] = {}
 
-    for key, value in vector.observations.items():
+    for key, value in vector.outputs.items():
         if key.startswith("_"):
             continue
 
@@ -866,7 +848,7 @@ def build_output_columns(
 
 
 def save_ref_to_dir(ref_dir: Path, vector_id: str, key: str, value: Any) -> str:
-    """Save observation data to a _ref/ directory and return the reference path.
+    """Save output data to a _ref/ directory and return the reference path.
 
     Both materialization paths use this helper to save out-of-row
     artifacts alongside the parquet (the ``_ref/`` sibling directory

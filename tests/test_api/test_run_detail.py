@@ -37,6 +37,7 @@ from testerkit.data.run_store import RunStore
 # response or here.
 _RUN_LEFT_OUT = {  # in `GET /api/runs`, except `duration_seconds` and where the run is stored
     *("config_hash", "duration_seconds", "env_fingerprint", "file_path", "fixture_manufacturer"),
+    "run_config_uri",
     *("fixture_model", "fixture_serial_number", "git_branch", "git_commit", "git_remote"),
     *("machine_id", "num_measurements", "num_steps", "operator_id", "operator_name"),
     *("part_name", "part_revision", "project_name", "python_version", "site_index", "site_name"),

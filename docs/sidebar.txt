@@ -104,7 +104,7 @@ Stations and instruments
   stations/roles: Roles
   stations/drivers: Drivers
     stations/bring-a-driver: Bring a driver
-    stations/recorded-calls: Recorded driver calls
+    stations/recorded-calls: What is recorded
   stations/addresses: Addresses
     stations/find-instruments: Find instruments
   stations/identity-checks: Identity checks
@@ -162,7 +162,6 @@ Operator UI
   operator-ui/operator-guide: Operator guide
   operator-ui/dashboard: Dashboard
   operator-ui/launch: Launch
-  operator-ui/live: Live run
   operator-ui/results: Results
   operator-ui/run-page: Run page
   operator-ui/metrics: Metrics
@@ -309,7 +308,6 @@ Reference
     reference/python-client: Results client
     reference/python-queries: Query API
     reference/python-harness: Test harness
-    reference/driver-libraries: Driver libraries
   + HTTP and MCP
     reference/http-api: HTTP API
     reference/mcp-tools: MCP tools

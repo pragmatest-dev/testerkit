@@ -80,7 +80,13 @@ def test_validate_returns_the_cli_json_report(project: str) -> None:
 
     assert ok == {
         "files": [
-            {"file": "instruments/d1.yaml", "status": "passed", "errors": [], "warnings": []}
+            {
+                "file": "instruments/d1.yaml",
+                "status": "passed",
+                "errors": [],
+                "warnings": [],
+                "notes": [],
+            }
         ],
         "passed": 1,
         "failed": 0,
@@ -332,3 +338,58 @@ def test_http_validate_returns_the_warnings(project: str, monkeypatch: pytest.Mo
     )
 
     assert reply.json()["files"][0]["warnings"] == warnings
+
+
+def test_validate_over_mcp_and_http_lists_every_problem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    files = {
+        "testerkit.yaml": "name: d\n",
+        # Two equal wrong values, and a role that the profile's station lacks.
+        "stations/sa.yaml": "instruments:\n  dmm: {type: dmm, resource_name: X, "
+        "driver: unittest.mock.MagicMock}\n",
+        "stations/sb.yaml": "colour: 1\nshade: 2\ninstruments:\n  psu: {type: psu, "
+        "resource_name: X, driver: unittest.mock.MagicMock}\n",
+        "tests/test_x.py": "def test_a(dmm):\n    pass\n",
+        "sequences/q.yaml": "steps:\n  - name: a\n    test: tests/test_x.py::test_a\n"
+        "    roles: {dmm: dmm}\n",
+        "profiles/p.yaml": "sequence: q\nstations: [sb]\non_fail: maybe\non_error: maybe\n",
+    }
+    # The server starts on a good project; the files are written under it.
+    (tmp_path / "testerkit.yaml").write_text(files.pop("testerkit.yaml"))
+    monkeypatch.chdir(tmp_path)
+    app = FastAPI()
+    app.include_router(create_api_router())
+    for rel, text in files.items():
+        path = tmp_path / rel
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(text)
+
+    over_mcp = mcp_tools.testerkit_tool(action="validate", project=str(tmp_path))
+    over_http = TestClient(app).get("/api/validate", params={"project": str(tmp_path)}).json()
+
+    assert over_http == over_mcp
+    said = "\n".join(line for f in over_mcp["files"] for line in f.get("errors", []))
+    for expected in ("colour", "shade", "on_fail", "on_error"):
+        assert expected in said, said
+
+
+def test_validate_over_mcp_lists_every_problem_of_the_project_file(tmp_path: Path) -> None:
+    (tmp_path / "testerkit.yaml").write_text("name: d\ndimensions: [a]\nrunner: pytest\n")
+
+    report = mcp_tools.testerkit_tool(action="validate", project=str(tmp_path))
+
+    (only,) = report["files"]
+    assert len(only["errors"]) == 2
+    assert report["not_checked"] == "fix testerkit.yaml first; other files were not checked"
+
+
+@pytest.mark.parametrize("name", ["test", "instrument", "instrument_yaml", "capabilities"])
+def test_no_template_names_a_driver_base_class(name: str) -> None:
+    """The driver base classes are internal (Y425)."""
+    template = mcp_tools.read_template(f"template:{name}")
+    assert template is not None
+    assert "testerkit.instruments" not in template["content"]
+    assert "VisaInstrument" not in template["content"]
+    if name == "instrument":
+        compile(template["content"].replace("{class_name}", "Driver"), name, "exec")

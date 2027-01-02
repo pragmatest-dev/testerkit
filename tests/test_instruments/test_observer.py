@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from testerkit.data.channels.store import ChannelStore
-from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
+from testerkit.data.events import ChannelStarted
 from testerkit.data.models import Waveform
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 
@@ -74,31 +74,6 @@ class TestInstrumentEventBuilderRead:
         assert len(log.events) == 2
         assert all(isinstance(e, ChannelStarted) for e in log.events)
         assert {e.channel_id for e in log.events} == {"dmm.voltage", "dmm.current"}
-
-
-class TestInstrumentEventBuilderSet:
-    def test_emits_instrument_set(self):
-        emitter, log = _make_emitter()
-        emitter.set("dmm.voltage", 5.0, attr="voltage")
-
-        assert len(log.events) == 1
-        event = log.events[0]
-        assert isinstance(event, InstrumentSet)
-        assert event.channel_id == "dmm.voltage"
-        assert event.value == 5.0
-        assert event.attribute == "voltage"
-
-
-class TestInstrumentEventBuilderConfigure:
-    def test_emits_instrument_configure(self):
-        emitter, log = _make_emitter()
-        emitter.configure("configure_range", {"auto": True})
-
-        assert len(log.events) == 1
-        event = log.events[0]
-        assert isinstance(event, InstrumentConfigured)
-        assert event.method == "configure_range"
-        assert event.parameters == {"auto": True}
 
 
 class TestInstrumentEventBuilderChannelStore:

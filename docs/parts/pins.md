@@ -86,7 +86,7 @@ fixtures/buck_3v3_bench.yaml: fixture 'buck_3v3_bench' connection 'vout_measure'
 | `ground` | the return |
 | `reference` | a voltage reference |
 
-A run doesn't use the type. The [System designer](../operator-ui/designer.md), the page for drawing a fixture's wiring, does: it connects `ground` pins to the low terminals of the instruments, and treats the other types alike.
+A run doesn't use the type, and neither does the [System designer](../operator-ui/designer.md), the page for drawing a fixture's wiring: you connect each pin yourself, a `ground` pin too.
 
 ## Pins in results
 
@@ -101,7 +101,7 @@ A reading taken in a loop over connections, or with [`connection=`](../fixtures/
 "instrument_channel": "1"
 ```
 
-Both examples use mock instruments. Without a loop, `uut_pin` is empty, with one exception: a reading named after a characteristic, such as `verify("rail_3v3", ...)`, gets the designator of its pin, `TP2`, instead of the name. A search for `TP_VOUT` then misses it.
+Both examples use mock instruments. Without a loop or `connection=`, `uut_pin` is empty, also when the reading has the name of a characteristic, such as `verify("rail_3v3", ...)`.
 
 [Traceability](../data/traceability.md) explains the other fields.
 

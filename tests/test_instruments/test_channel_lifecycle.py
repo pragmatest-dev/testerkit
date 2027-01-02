@@ -49,6 +49,7 @@ from testerkit.models.test_config import FixtureConnection
 class CollectingLog(EventLog):
     def __init__(self) -> None:
         self.emitted: list[Any] = []
+        self._writer_key = str(uuid4())
 
     def emit(self, event: Any) -> None:
         self.emitted.append(event)
@@ -369,7 +370,9 @@ def test_a_row_read_at_two_pins_links_every_wiring(session) -> None:
     try:
         _read_at(emit, "TP1", 3.3)
         _read_at(emit, "TP2", 3.4)
-        assert ctx._observations["dmm.v"] == make_channel_uri("dmm.v", str(session_id))
+        assert ctx._observations["dmm.v"] == make_channel_uri(
+            "dmm.v", str(session_id), writer_key=store.writer_key
+        )
     finally:
         reset_current_context(token)
     store.close()
@@ -387,7 +390,7 @@ def test_a_row_read_at_two_pins_of_one_site_links_that_site_only(tmp_path: Path)
         _read_at(emit, "TP1", 3.3)
         _read_at(emit, "TP2", 3.4)
         assert ctx._observations["dmm.v"] == make_channel_uri(
-            "dmm.v", str(session_id), site_index=1
+            "dmm.v", str(session_id), site_index=1, writer_key=store.writer_key
         )
     finally:
         reset_current_context(token)

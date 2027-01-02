@@ -22,12 +22,12 @@ from testerkit.cli import main
 from testerkit.data._run_refusals import RefusalReason
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.refused_runs import (
+    RecoverOutcome,
+    RecoverResult,
+    RecoverRun,
     RefusedRunsReport,
-    TryAddingAgainOutcome,
-    TryAddingAgainResult,
-    TryAddingAgainRun,
+    recover_refused_runs,
     refused_runs_report,
-    try_adding_refused_runs_again,
 )
 from testerkit.data.run_store import RunStore
 from tests.test_api.test_input_set_endpoints import _call_registered_tool
@@ -82,19 +82,19 @@ def test_a_damaged_file_is_listed_with_who_it_is_and_why(damaged: Damaged) -> No
     report = refused_runs_report()
 
     (run,) = _mine(report, damaged)
-    assert run.reason.value == "unreadable" and run.reason_label == "Damaged file"
+    assert run.reason.value == "damaged_file" and run.reason_label == "Damaged file"
     assert run.run_id == damaged.run_id8
     assert run.file == f"test-refused-runs/{damaged.path.name}"
-    assert report.summary.unreadable >= 1
+    assert report.summary.damaged_file >= 1
     assert "file_path" not in run.model_dump(mode="json")
 
 
 def test_trying_again_leaves_a_still_damaged_file_listed(damaged: Damaged) -> None:
-    result = try_adding_refused_runs_again()
+    result = recover_refused_runs()
 
     mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
-    assert [r.outcome for r in mine] == [TryAddingAgainOutcome.STILL_NOT_ADDED]
-    assert mine[0].reason is not None and mine[0].reason.value == "unreadable"
+    assert [r.outcome for r in mine] == [RecoverOutcome.STILL_MISSING]
+    assert mine[0].reason is not None and mine[0].reason.value == "damaged_file"
     assert damaged.path.exists()  # never deletes
     assert _mine(refused_runs_report(), damaged)
 
@@ -103,23 +103,23 @@ def test_a_file_that_was_fixed_is_added_on_trying_again(damaged: Damaged, tmp_pa
     good, _ = _synthetic_run(tmp_path, [_Meas(name="vout", value=3.3)], serial=damaged.serial)
     shutil.copy(good, damaged.path)
 
-    result = try_adding_refused_runs_again()
+    result = recover_refused_runs()
 
     mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
-    assert [r.outcome for r in mine] == [TryAddingAgainOutcome.ADDED]
-    assert result.added >= 1
+    assert [r.outcome for r in mine] == [RecoverOutcome.RECOVERED]
+    assert result.recovered >= 1
     assert not _mine(refused_runs_report(), damaged)
 
 
 def test_a_deleted_file_leaves_the_list_when_tried_again(damaged: Damaged) -> None:
     damaged.path.unlink()
 
-    result = try_adding_refused_runs_again()
+    result = recover_refused_runs()
 
     mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
     # Tests running in parallel share this index; another one's try-again may have cleared
     # the entry first, in which case this call has nothing left to report for it.
-    assert [r.outcome for r in mine] in ([], [TryAddingAgainOutcome.NO_LONGER_ON_DISK])
+    assert [r.outcome for r in mine] in ([], [RecoverOutcome.NO_LONGER_ON_DISK])
     assert not _mine(refused_runs_report(), damaged)
 
 
@@ -150,12 +150,10 @@ def test_mcp_lists_refused_runs_exactly_as_http_does(client: TestClient, damaged
 
 
 def test_http_try_adding_again(client: TestClient, damaged: Damaged) -> None:
-    result = TryAddingAgainResult.model_validate(
-        client.post("/api/runs/refused/try-adding-again").json()
-    )
+    result = RecoverResult.model_validate(client.post("/api/runs/refused/recover").json())
 
     mine = [r for r in result.runs if r.uut_serial_number == damaged.serial]
-    assert [r.outcome for r in mine] == [TryAddingAgainOutcome.STILL_NOT_ADDED]
+    assert [r.outcome for r in mine] == [RecoverOutcome.STILL_MISSING]
     assert damaged.path.exists()
 
 
@@ -179,45 +177,67 @@ def test_runs_refused_json_has_the_rows_and_no_paths(damaged: Damaged) -> None:
 
     result = CliRunner().invoke(main, ["runs", "--refused", "--json"])
 
-    rows = json.loads(result.output)
+    rows = json.loads(result.output)["runs"]
     mine = [r for r in rows if r["uut_serial_number"] == damaged.serial]
-    assert len(mine) == 1 and mine[0]["reason"] == "unreadable"
+    assert len(mine) == 1 and mine[0]["reason"] == "damaged_file"
     assert "file_path" not in mine[0]
 
 
-def test_runs_add_again_tries_again_and_says_what_happened(damaged: Damaged) -> None:
-    result = CliRunner().invoke(main, ["runs", "add-again"])
+def test_runs_recover_tries_again_and_says_what_happened(damaged: Damaged) -> None:
+    result = CliRunner().invoke(main, ["runs", "recover"])
 
     assert result.exit_code == 0, result.output
     line = next(ln for ln in result.output.splitlines() if damaged.serial in ln)
     assert "still not shown" in line
-    assert "added" in result.output.splitlines()[-1]
+    assert "now listed" in result.output.splitlines()[-1]
 
 
-def test_runs_add_again_names_the_cause_in_words_not_the_reason_code(
+def test_runs_recover_names_the_cause_in_words_not_the_reason_code(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    result = TryAddingAgainResult(
-        still_not_added=1,
+    result = RecoverResult(
+        still_missing=1,
         runs=[
-            TryAddingAgainRun(
+            RecoverRun(
                 uut_serial_number="SN-X",
                 file="d/f.parquet",
-                outcome=TryAddingAgainOutcome.STILL_NOT_ADDED,
-                reason=RefusalReason.NOT_STORED,
+                outcome=RecoverOutcome.STILL_MISSING,
+                reason=RefusalReason.OTHER,
                 error="in use by another program: locked",
             )
         ],
     )
-    monkeypatch.setattr(
-        "testerkit.data.refused_runs.try_adding_refused_runs_again", lambda **_kw: result
-    )
+    monkeypatch.setattr("testerkit.data.refused_runs.recover_refused_runs", lambda **_kw: result)
 
-    out = CliRunner().invoke(main, ["runs", "add-again"]).output
+    out = CliRunner().invoke(main, ["runs", "recover"]).output
 
     line = next(ln for ln in out.splitlines() if "SN-X" in ln)
     assert line.endswith("still not shown: in use by another program: locked")
-    assert "not_stored" not in out and "`" not in out
+    assert "`" not in out
+
+
+def test_runs_recover_counts_a_run_missing_only_its_end_apart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = RecoverResult(
+        end_not_saved=1,
+        runs=[
+            RecoverRun(
+                uut_serial_number="SN-E",
+                file="",
+                outcome=RecoverOutcome.END_NOT_SAVED,
+                error="Its real end could not be saved: the disk is full",
+            )
+        ],
+    )
+    monkeypatch.setattr("testerkit.data.refused_runs.recover_refused_runs", lambda **_kw: result)
+
+    out = CliRunner().invoke(main, ["runs", "recover"]).output
+
+    assert "SN-E: end not saved: Its real end" in out and "still not shown:" not in out
+    assert out.splitlines()[-1] == (
+        "0 now listed, 0 still not shown, 1 end not saved, 0 no longer on disk."
+    )
 
 
 @pytest.mark.parametrize("option", [["--limit", "5"], ["--since", "7d"], ["--until", "1d"]])
@@ -228,18 +248,18 @@ def test_runs_refused_rejects_the_options_it_does_not_honour(option: list[str]) 
     assert f"{option[0]} does not apply" in result.output
 
 
-def test_runs_add_again_uses_the_data_dir_given_to_runs(
+def test_runs_recover_uses_the_data_dir_given_to_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[str] = []
 
-    def fake(*, data_dir: Path | str | None = None) -> TryAddingAgainResult:
+    def fake(*, data_dir: Path | str | None = None) -> RecoverResult:
         seen.append(str(data_dir))
-        return TryAddingAgainResult()
+        return RecoverResult()
 
-    monkeypatch.setattr("testerkit.data.refused_runs.try_adding_refused_runs_again", fake)
+    monkeypatch.setattr("testerkit.data.refused_runs.recover_refused_runs", fake)
 
-    result = CliRunner().invoke(main, ["runs", "--data-dir", str(tmp_path), "add-again"])
+    result = CliRunner().invoke(main, ["runs", "--data-dir", str(tmp_path), "recover"])
 
     assert result.exit_code == 0, result.output
     assert seen == [str(tmp_path.resolve())] or seen == [str(tmp_path)]

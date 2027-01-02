@@ -102,7 +102,7 @@ SBOM written to sbom.json
 
 The list holds the packages that were installed when the run started, not when you run this command. For a run without `packages.json` the command says `No package list was saved with this run.`, writes no file and ends with exit code 1.
 
-[Pruning old files](manage-data.md#pruning) deletes `packages.json` even if you keep the run. To keep the list, create the SBOM first.
+[Pruning old files](manage-data.md#pruning) keeps `packages.json` as long as you keep the run.
 
 ## Related pages
 

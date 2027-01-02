@@ -239,7 +239,9 @@ def test_an_unwired_stream_link_still_matches_exactly(tmp_path: Path) -> None:
     store.write("v", 5.0, instrument_role="dmm")
     link = store.write("v", 7.0)
     store.close()
-    assert link.endswith("&instrument_role=&instrument_channel=&uut_pin=")
+    assert link.endswith(
+        f"&instrument_role=&instrument_channel=&uut_pin=&writer_key={store.writer_key[:8]}"
+    )
     reader = ChannelStore(tmp_path, uuid4(), index=True)
     reader.open()
     try:

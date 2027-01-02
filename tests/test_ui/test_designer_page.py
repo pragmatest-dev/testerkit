@@ -123,10 +123,8 @@ def _button(user, text: str) -> ui.button:
 async def test_wiring_changes_write_no_file(project: Path) -> None:
     before = _files(project)
     async with user_simulation(main_file=_MAIN) as user:
-        await user.open("/designer?part=board&station=alpha")
+        await user.open("/designer?part=board&station=alpha&fixture=board")
         await user.should_see("Nothing on this page is saved", retries=50)
-        _press(_button(user, "Auto-Match"))
-        await user.should_see("Auto-matched", retries=50)
         _press(_button(user, "Clear All"))
         await user.should_see("All connections cleared", retries=50)
     assert _files(project) == before

@@ -36,6 +36,7 @@ import re
 import time
 from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager, nullcontext, suppress
+from contextvars import ContextVar
 from io import StringIO
 from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar
@@ -47,7 +48,13 @@ from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.representer import RoundTripRepresenter
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString
 
-from testerkit.config_errors import ConfigError, ImpossibleValue, did_you_mean, warn
+from testerkit.config_errors import (
+    ConfigError,
+    ImpossibleValue,
+    did_you_mean,
+    raise_all,
+    warn,
+)
 from testerkit.models.asset import (
     Asset,
     AssetKind,
@@ -156,11 +163,12 @@ def _validate_with_filename_id(model_cls: type[_M], data: dict[str, Any], path: 
     _require_mapping(data, path)
     if "id" in data:
         raise id_key_error(path.stem, path)
+    given = {"id": path.stem} | data
     try:
         with project_root_for(path):
-            return model_cls.model_validate({"id": path.stem} | data)
+            return model_cls.model_validate(given)
     except ValidationError as exc:
-        raise config_error_from_validation(exc, path) from exc
+        raise config_error_from_validation(exc, path, given) from exc
 
 
 __all__ = [
@@ -266,6 +274,7 @@ __all__ = [
     "id_key_error",
     "merged_definition_files",
     "kind_yaml_files",
+    "reading_saved_config",
     "check_instrument_types",
     # A file's own text (testerkit.editing)
     "pending_texts",
@@ -459,6 +468,20 @@ def _is_skipped(inside: tuple[str, ...]) -> bool:
     return inside[-1].startswith("_")
 
 
+# Set while the files of a saved run configuration are read, which do use the reserved folders.
+_SAVED_CONFIG: ContextVar[bool] = ContextVar("testerkit_saved_config", default=False)
+
+
+@contextmanager
+def reading_saved_config() -> Iterator[None]:
+    """Read definitions from a project rebuilt from a run's ``run_config.yaml``."""
+    token = _SAVED_CONFIG.set(True)
+    try:
+        yield
+    finally:
+        _SAVED_CONFIG.reset(token)
+
+
 def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
     """Iterate the definition files below one kind folder, sorted, subfolders included.
 
@@ -477,7 +500,15 @@ def kind_yaml_files(kind_dir: Path) -> Iterator[Path]:
             ),
         )
     for yaml_file in pending.rglob(kind_dir, "*.yaml"):
-        if not _is_skipped(yaml_file.relative_to(kind_dir).parts):
+        inside = yaml_file.relative_to(kind_dir).parts
+        reserved = next((name for name in ("_inline", "_outside") if name in inside[:-1]), None)
+        if reserved and not _SAVED_CONFIG.get():
+            raise ConfigError(
+                file=yaml_file,
+                problem=f"the folder name `{reserved}` is reserved",
+                fix="move the file, or rename the folder",
+            )
+        if not _is_skipped(inside):
             yield yaml_file
 
 
@@ -595,18 +626,24 @@ def load_strict(loader: Callable[[Path], _L], path: Path) -> _L:
     except ConfigError:
         raise
     except ValidationError as exc:
-        raise config_error_from_validation(exc, path) from exc
+        try:
+            data = read_yaml(path)
+        except _YAML_LOAD_ERRORS:
+            data = None
+        raise config_error_from_validation(exc, path, data) from exc
     except _YAML_LOAD_ERRORS as exc:
         raise ConfigError(problem=str(exc), file=path) from exc
 
 
 def _validate_yaml_file(model_cls: type[_M], path: Path) -> _M:
     """Read *path* and validate it as *model_cls*; a schema or syntax error is a ``ConfigError``."""
+    data: object = None
     try:
         with project_root_for(path):
-            return model_cls.model_validate(read_yaml(path))
+            data = read_yaml(path)
+            return model_cls.model_validate(data)
     except ValidationError as exc:
-        raise config_error_from_validation(exc, path) from exc
+        raise config_error_from_validation(exc, path, data) from exc
     except yaml.YAMLError as exc:
         raise ConfigError(problem=str(exc), file=path) from exc
 
@@ -957,7 +994,10 @@ def load_station(path: Path) -> StationDefinition:
         _fill_role_types(data, path)
         return _validate_with_filename_id(StationDefinition, data, path)
     except ConfigError as exc:
-        raise _blame_base_file(path, exc, "stations", _STATION_KEYED_MAPS) from exc
+        blamed = _blame_base_file(path, exc, "stations", _STATION_KEYED_MAPS)
+        if blamed is exc:
+            raise
+        raise blamed from exc
 
 
 def _check_role_definitions(data: dict[str, Any], path: Path, folder_name: str) -> None:
@@ -1008,6 +1048,17 @@ def _fill_role_types(data: dict[str, Any], path: Path) -> None:
 
 
 def _blame_base_file(path: Path, exc: _E, folder_name: str, keyed_maps: tuple[str, ...]) -> _E:
+    """:func:`_blame_one` for *exc* and for every other problem it carries."""
+    found = _blame_one(path, exc, folder_name, keyed_maps)
+    also, listed = (
+        tuple(_blame_one(path, e, folder_name, keyed_maps) for e in kept)
+        for kept in (exc.also, exc.listed)
+    )
+    found.also, found.listed = also, listed
+    return found
+
+
+def _blame_one(path: Path, exc: _E, folder_name: str, keyed_maps: tuple[str, ...]) -> _E:
     """Re-point *exc* from the variant *path* to the nearest file in its chain that holds the field.
 
     The merged data is validated, so a mistake inherited from a base file surfaces against
@@ -1861,6 +1912,7 @@ def check_part_pins(part: PartDefinition, path: Path) -> None:
     list (Y233). A part that lists no pins at all is not checked."""
     if not part.pins:
         return
+    found: list[ConfigError] = []
     for name, characteristic in part.characteristics.items():
         for pin in characteristic.resolved_pins:
             if pin in part.pins:
@@ -1875,7 +1927,8 @@ def check_part_pins(part: PartDefinition, path: Path) -> None:
                 problem=f"pin {pin!r} is not under the part's `pins:`",
                 fix=f"{suggestion}write one of the part's pins ({listed}), or add it under `pins:`",
             )
-            raise _blame_base_file(path, error, "parts", _PART_KEYED_MAPS)
+            found.append(_blame_base_file(path, error, "parts", _PART_KEYED_MAPS))
+    raise_all(found)
 
 
 def part_base_chain(path: Path, *, files: list[Path] | None = None) -> list[str]:
@@ -3639,6 +3692,51 @@ def _represent_text(self: RoundTripRepresenter, value: str) -> Any:
 
 
 _Representer.add_representer(str, _represent_text)
+
+
+class _FileMapDumper(yaml.SafeDumper):
+    """Writes each file's text as a block where YAML can hold it exactly, else quoted."""
+
+
+# Line breaks that a block would read back as ``\n``; only a double-quoted text keeps them.
+_OTHER_BREAKS = ("\x85", "\u2028", "\u2029")
+
+
+def _file_text_style(dumper: yaml.SafeDumper, value: str) -> yaml.ScalarNode:
+    if any(mark in value for mark in _OTHER_BREAKS):
+        style = '"'
+    else:
+        style = "|" if "\n" in value else None
+    return dumper.represent_scalar("tag:yaml.org,2002:str", value, style=style)
+
+
+_FileMapDumper.add_representer(str, _file_text_style)
+
+
+def dump_file_map(files: Mapping[str, str]) -> str:
+    """The text of ``run_config.yaml``: each project path, in order, with that file's text."""
+    if not files:
+        return "{}\n"
+    return yaml.dump(
+        dict(sorted(files.items())), Dumper=_FileMapDumper, allow_unicode=True, width=1000
+    )
+
+
+def parse_file_map(text: str) -> dict[str, str]:
+    """The files a ``run_config.yaml`` holds, by project path.
+
+    Raises:
+        ValueError: it is not a map of paths to texts.
+    """
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise ValueError("not YAML") from exc
+    if not isinstance(data, dict) or not all(
+        isinstance(k, str) and isinstance(v, str) for k, v in data.items()
+    ):
+        raise ValueError("not a map of paths to file texts")
+    return data
 
 
 def dump_yaml(

@@ -295,7 +295,7 @@ def test_a_rebuild_in_several_groups_removes_rows_an_earlier_group_indexed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One file for each group, and both file orders: in one the end's file is read last."""
-    monkeypatch.setattr(daemon, "_GROUP_FILES", 1)
+    monkeypatch.setattr(daemon._index_epoch, "GROUP_FILES", 1)
     rows = [
         _Row(id="early", writer="100", offset=0, at=10),
         _Row(id="after", writer="100", offset=1, at=40),

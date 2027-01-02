@@ -1,15 +1,20 @@
 """Channel store — streaming Arrow IPC with live subscriptions.
 
 Producers write directly via write(). Stores data in per-channel Arrow IPC
-files with flexible per-channel schemas inferred from the first write.
+files, one growing file per stream and writer, with flexible per-channel schemas
+inferred from the first write.
 Supports live in-process subscriptions via on_channel().
 """
 
 from __future__ import annotations
 
-import itertools
+import bisect
+import contextlib
+import logging
+import numbers
 import socket
 import threading
+import time
 import weakref
 from collections.abc import Callable, Hashable, Iterator, Sequence
 from contextlib import contextmanager
@@ -19,14 +24,23 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from testerkit.data.event_log import EventLog
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.flight as flight
 import pyarrow.ipc as ipc
+from filelock import Timeout
 
 from testerkit.config_errors import warn
+from testerkit.data._append_file import (
+    AppendWriter,
+    _process_header,
+    open_exclusive,
+    read_append,
+    utc_today,
+)
+from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
 from testerkit.data._ipc_writer import BufferedIPCWriter
 from testerkit.data._push_relay import PushRelay
 from testerkit.data.channels import flight_manager
@@ -38,6 +52,7 @@ from testerkit.data.channels.models import (
     SCALAR_SCHEMA,
     SEGMENT_NOTIFY_KEY,
     SEGMENT_PATH_COLUMN,
+    WRITER_KEY_METADATA,
     ChannelDescriptor,
     ChannelKind,
     ChannelSample,
@@ -60,14 +75,19 @@ from testerkit.data.channels.models import (
     stream_key,
 )
 from testerkit.data.channels.window import m4_table
+from testerkit.data.data_dir import channels_folder
 from testerkit.data.events import ChannelCheckpointed, ChannelEnded, ChannelStarted
 from testerkit.data.models import Waveform
-from testerkit.data.ref import classify_value, stream_uri
+from testerkit.data.ref import classify_value, parse_channel_uri, stream_uri
 from testerkit.env_vars import read_yes_or_no
 from testerkit.execution.step_timeout import held_step_timeout
 from testerkit.models.data_options import ChannelOptions
 from testerkit.utils.renamed_keywords import renamed_keywords
 
+logger = logging.getLogger(__name__)
+
+# After a failed push, the service is looked up again this often at most.
+_FLIGHT_LOOKUP_INTERVAL_S = 5.0
 _WRITE_ERRORS = (OSError, pa.ArrowException)  # type: ignore[attr-defined]
 _OLD_WRITE_KEYWORDS = {
     "resource": "instrument_resource_name",
@@ -98,9 +118,12 @@ def _instead_of_a_channel(value: Any) -> str:
 class _ChannelWriter(BufferedIPCWriter):
     """Manages streaming IPC output for a single channel.
 
-    Extends ``BufferedIPCWriter`` with segment rotation: after each flush
-    the current IPC file is closed (making it readable) and the next flush
-    writes to a new segment file.
+    Its files are ``{date}/{stem}_{n}.arrow``, append files (see
+    :mod:`testerkit.data._append_file`): each flush adds batches to one growing file, which
+    readers read as far as it is written. A file ends, with its end marker, when the writer
+    closes, before the first write after the UTC date changes, and when the values change
+    type or gain a field. After a write that failed it is left without the marker. A file is
+    created exclusively: a taken name takes the next ``n``, so no file is ever overwritten.
     """
 
     def __init__(
@@ -108,27 +131,32 @@ class _ChannelWriter(BufferedIPCWriter):
         channel_id: str,
         value_type: str,
         schema: pa.Schema,
-        path: Path,
+        channels_dir: Path,
+        stem: str,
         flush_threshold: int = 100,
         flush_interval: float = 1.0,
-        on_segment_closed: Callable[[Path], None] | None = None,
+        on_file_changed: Callable[[Path], None] | None = None,
     ) -> None:
         super().__init__(
-            path=path,
+            path=channels_dir,
             schema=schema,
             flush_threshold=flush_threshold,
             flush_interval=flush_interval,
         )
         self.channel_id = channel_id
         self.value_type = value_type
-        self._on_segment_closed = on_segment_closed
-        # Template: /dir/channel_id_session.arrow → segments append _NNN
-        self._path_template = path
+        self._on_file_changed = on_file_changed
+        self._channels_dir = channels_dir
+        # One writer's files of one stream: ``{name}[~{wiring}]_{session8}-{writer8}``.
+        self._stem = stem
         self._segment = 0
+        # UTC date dir — disk is canonical UTC; only UIs localize.
+        self._date = utc_today()
         self._closed_paths: list[Path] = []
+        self._file_has_batch = False
         # Channels buffer whole RecordBatches (the columnar write core builds
-        # them) and flush+rotate once buffered rows reach the threshold — so
-        # per-sample writes accumulate into one segment instead of one file each,
+        # them) and write them once buffered rows reach the threshold — so
+        # per-sample writes accumulate into one write instead of one each,
         # while staying queryable in memory before the flush (the analogue of the
         # base's per-row dict buffer, which channels no longer use).
         self._pending_batches: list[pa.RecordBatch] = []
@@ -138,21 +166,38 @@ class _ChannelWriter(BufferedIPCWriter):
 
     @property
     def path(self) -> Path:
-        """Current segment path."""
-        if self._segment == 0:
-            return self._path_template
-        stem = self._path_template.stem
-        return self._path_template.with_name(f"{stem}_{self._segment:03d}.arrow")
+        """The current file, or the next one to be written once it ended."""
+        return self._channels_dir / self._date / f"{self._stem}_{self._segment}.arrow"
 
     @property
     def all_paths(self) -> list[Path]:
-        """All closed segment paths (readable by ipc.open_stream)."""
-        return list(self._closed_paths)
+        """Every file this writer started: the ones it left and the open one."""
+        return [*self._closed_paths, *([self.path] if self._writer is not None else [])]
+
+    def _ensure_writer(self) -> ipc.RecordBatchStreamWriter | AppendWriter:
+        if self._closed:
+            raise ValueError(f"the writer for {self.path} is closed")
+        today = utc_today()
+        if today > self._date:  # never back: a clock set back keeps the newest folder
+            self._end_segment()
+            self._date = today
+        if self._writer is None:
+            metadata = {**(self._schema.metadata or {}), **_process_header()}
+            schema = self._schema.with_metadata(metadata)
+            while self._writer is None:
+                try:
+                    self._writer = open_exclusive(self.path, schema)
+                    self._file_has_batch = False
+                except FileExistsError:
+                    if not self.path.exists():
+                        raise  # not the file's name: a file where the folder should be
+                    self._segment += 1  # taken: asking again for it would never end
+        return self._writer
 
     def append_batch(self, batch: pa.RecordBatch) -> pa.RecordBatch:
-        """Buffer a columnar batch; flush + rotate once buffered rows reach the
-        threshold (or the idle timer fires). Overrides the base's immediate write
-        so small blocks coalesce into segment-sized files instead of one each."""
+        """Buffer a columnar batch; write once buffered rows reach the threshold
+        (or the idle timer fires). Overrides the base's immediate write so small
+        blocks coalesce into one write instead of one each."""
         with self._lock:
             if self._closed:
                 self._warn_dropped(batch.num_rows)
@@ -168,18 +213,47 @@ class _ChannelWriter(BufferedIPCWriter):
         return batch
 
     def _flush_pending(self) -> None:
-        """Write buffered batches as one segment, then rotate. Caller holds lock."""
+        """Add the buffered batches to the file. Caller holds lock.
+
+        A write that fails leaves the file as it is, without its end marker: a part of the
+        batch can be in it. The batches not written stay buffered, and go into the next
+        file."""
         if not self._pending_batches:
             return
         self._cancel_timer()
+        # One batch for each flush: it is in the file whole, or still buffered.
+        combined = pa.Table.from_batches(self._pending_batches).combine_chunks().to_batches()
+        self._pending_batches = combined or self._pending_batches[-1:]
         writer = self._ensure_writer()
-        for b in self._pending_batches:
-            writer.write_batch(b)
-        self._row_count += self._pending_rows
         flushed = self._pending_batches[-1]
-        self._pending_batches = []
-        self._pending_rows = 0
+        while self._pending_batches:
+            batch = self._pending_batches[0]
+            try:
+                writer.write_batch(batch)
+            except BaseException:
+                self._leave_file()
+                raise
+            self._file_has_batch = True
+            del self._pending_batches[0]
+            self._pending_rows -= batch.num_rows
+            self._row_count += batch.num_rows
         self._on_flush(flushed)
+
+    def _leave_file(self) -> None:
+        """Release the file without ending it (lock held). A file no batch reached is removed
+        and keeps its number: on a full disk each try would leave another empty one."""
+        writer, self._writer = self._writer, None
+        if isinstance(writer, AppendWriter):
+            with contextlib.suppress(*_WRITE_ERRORS):
+                writer.abandon()
+        if not self._file_has_batch:
+            # A reader that holds the file (Windows) stops the delete: the next open then
+            # finds the name taken and takes the next number.
+            with contextlib.suppress(OSError):
+                self.path.unlink(missing_ok=True)
+            return
+        self._closed_paths.append(self.path)
+        self._segment += 1
 
     def can_take(self, value_type: str) -> bool:
         """Whether values of ``value_type`` can follow: the same type, or floats after
@@ -189,10 +263,11 @@ class _ChannelWriter(BufferedIPCWriter):
         )
 
     def continue_as(self, schema: pa.Schema, value_type: str) -> None:
-        """Close the current segment and write the next ones with ``schema``. The closed
-        segments keep the type they were written with."""
+        """End the current file and write the next ones with ``schema``. The ended
+        files keep the type they were written with."""
         with self._lock:
             self._flush_pending()
+            self._end_segment()
             self._schema = schema
             self.value_type = value_type
 
@@ -202,38 +277,56 @@ class _ChannelWriter(BufferedIPCWriter):
             self._timer = None
             self._flush_pending()
 
-    def pending_table(self) -> pa.Table | None:
-        """Buffered-but-unflushed rows as one table — for mid-session query."""
+    def read_tables(self) -> list[pa.Table]:
+        """What this writer holds: its files, then the batches not written yet. The lock is
+        held only to note which files there are, how far the open one is written and what is
+        buffered, so a long read holds up no write; what is written meanwhile is left out."""
         with self._lock:
-            if not self._pending_batches:
-                return None
-            return pa.Table.from_batches(self._pending_batches)
+            ends: list[tuple[Path, int | None]] = [(path, None) for path in self._closed_paths]
+            if self._writer is not None:
+                with contextlib.suppress(OSError):
+                    ends.append((self.path, self.path.stat().st_size))
+            pending = list(self._pending_batches)
+        tables: list[pa.Table] = []
+        for path, end in ends:
+            try:
+                found = read_append(path)
+            except OSError:
+                continue
+            if found is None:
+                continue
+            batches = found.batches
+            if end is not None:
+                batches = batches[: bisect.bisect_right(found.offsets, end)]
+            tables.append(pa.Table.from_batches(batches, schema=found.schema))
+        if pending:
+            tables.append(pa.Table.from_batches(pending))
+        return tables
 
     def close(self) -> int:
-        """Flush pending batches, then close the open segment."""
+        """Flush pending batches, then end the open file."""
         with self._lock:
             self._cancel_timer()
             self._flush_pending()
             self._closed = True
-        if self._writer is not None:
-            try:
-                self._writer.close()
-            except _WRITE_ERRORS as exc:
-                warn(f"Failed to close IPC writer: {exc}", stacklevel=2)
-            self._writer = None
+            self._end_segment()
         return self._row_count
 
     def _on_flush(self, batch: pa.RecordBatch) -> None:
-        """Rotate: close this segment so it's readable, open next on demand."""
-        del batch  # rotation logic doesn't read the batch — only the parent's signature requires it
-        if self._writer is not None:
-            closed = self.path
-            self._closed_paths.append(closed)
-            self._writer.close()
-            self._writer = None
+        """The file grew: say so."""
+        del batch  # only the parent's signature requires it
+        if self._on_file_changed is not None:
+            self._on_file_changed(self.path)
+
+    def _end_segment(self) -> None:
+        """End the current file with its end marker; the next write opens the next one
+        (lock held)."""
+        path = self.path
+        if self._close_stream():
+            self._closed_paths.append(path)
             self._segment += 1
-            if self._on_segment_closed is not None:
-                self._on_segment_closed(closed)
+            if self._on_file_changed is not None:
+                self._on_file_changed(path)
 
 
 def _fit_floats(ints: pa.Array) -> bool:
@@ -264,6 +357,21 @@ def _finalize_channel_store(push_relay: PushRelay) -> None:
         push_relay.close()
     except Exception:  # noqa: BLE001 — best-effort finalizer
         pass
+
+
+def also_saying(exc: Exception, sentence: str) -> Exception:
+    """An error of the kind of *exc* whose message goes on with *sentence*."""
+    message = f"{str(exc).rstrip('.')}. {sentence}"
+    try:
+        return type(exc)(message)
+    except Exception:  # noqa: BLE001 - a kind that is not made from one message
+        return RuntimeError(message)
+
+
+def _not_saved(samples: int, channel_id: str) -> str:
+    """What an error says of samples that were refused."""
+    count = "1 sample" if samples == 1 else f"{samples} samples"
+    return f"{count} of '{channel_id}' {'was' if samples == 1 else 'were'} not saved"
 
 
 class ChannelStore:
@@ -297,7 +405,7 @@ class ChannelStore:
         # (containing ``runs/``, ``channels/``, ``events/`` …); the
         # store owns its ``channels/`` subdir. Mirrors RunStore /
         # StepsQuery / MeasurementsQuery / EventStore.
-        self._channels_dir = data_dir / "channels"
+        self._channels_dir = channels_folder(data_dir)
         self._session_id = session_id
         # The store runs in the producer process, so its own host IS the channel's
         # host — resolve it here rather than depending on a station config (which
@@ -307,6 +415,10 @@ class ChannelStore:
         # other session. Every stream this store writes carries it as part of its identity:
         # a stream is its producer (session + site) plus its signal (Y218 (104)).
         self._site_index = site_index
+        # One process is one writer of its session: the id of its event log, or its own
+        # without a log. It is in every file name, sample and link the store writes, and
+        # each writer counts its own sample offsets.
+        self._writer_key = event_log.writer_key if event_log else str(uuid4())
         # Producer-local data options (testerkit.yaml ``channels:``). An explicit
         # ``flush_threshold`` overrides ``options.writer_flush_threshold`` — the
         # one knob with a direct shortcut, since it's the dominant test lever.
@@ -324,7 +436,12 @@ class ChannelStore:
         # one counter per stream mirrors EventStore's per-writer event_offset;
         # next() on itertools.count is atomic under the GIL, so concurrent writes
         # to one stream get distinct values.
-        self._channel_seq: dict[StreamKey, itertools.count] = {}
+        # The offset of each stream's next sample.
+        self._channel_seq: dict[StreamKey, int] = {}
+        # Samples that an open ``channels.stream`` sink still holds: they have no offset yet.
+        self._waiting: dict[StreamKey, int] = {}
+        # Guards the two counts above. Nothing else is called while it is held.
+        self._offsets_lock = threading.Lock()
         self._write_locks: dict[StreamKey, threading.RLock] = {}
         self._subscribers: dict[str, list[Callable[[ChannelSample], None]]] = {}
         self._global_subscribers: list[Callable[[ChannelSample], None]] = []
@@ -368,6 +485,9 @@ class ChannelStore:
         # interactive bringup).
         self._channel_run_ids: dict[StreamKey, UUID | None] = {}
         self._closed = False
+        # The open ``channels.stream`` sinks: they hold samples that ``close`` saves first.
+        self._sinks: weakref.WeakSet[Any] = weakref.WeakSet()
+        self._next_flight_lookup = 0.0
         # Lazy daemon spin: the store object is cheap, but ``open()`` (Flight
         # serve + push thread) is the ~per-session cost. A session that writes
         # zero channels must spin no daemon, so ``open()`` is deferred to the
@@ -391,6 +511,11 @@ class ChannelStore:
         self._async_push = not read_yes_or_no("TESTERKIT_CHANNELS_SYNC_PUSH")
         self._push_relay: PushRelay | None = None
         self._finalizer: weakref.finalize | None = None
+
+    @property
+    def writer_key(self) -> str:
+        """The id of this writer (one producing process)."""
+        return self._writer_key
 
     def open(self, *, scan: bool = True) -> None:
         if self._opened:
@@ -501,31 +626,31 @@ class ChannelStore:
             {
                 b"testerkit.channel_descriptor": self._registry[key].metadata_bytes(),
                 b"schema_version": CHANNEL_SCHEMA_VERSION.encode(),
+                WRITER_KEY_METADATA: self._writer_key.encode(),
             }
         )
         if writer is not None:
             writer.continue_as(schema, value_type)
             return writer
         session_short = str(self._session_id)[:8]
-        # UTC date dir — disk is canonical UTC; only UIs localize.
-        today = datetime.now(UTC).date().isoformat()
         tag = key.tag
         wiring_part = f"~{tag}" if tag else ""
-        path = self._channels_dir / today / f"{channel_id}{wiring_part}_{session_short}.arrow"
+        stem = f"{channel_id}{wiring_part}_{session_short}-{self._writer_key[:8]}"
         writer = _ChannelWriter(
             channel_id,
             value_type,
             schema,
-            path,
+            self._channels_dir,
+            stem,
             self._flush_threshold,
             self._options.writer_flush_interval_seconds,
-            on_segment_closed=self._announce_segment,
+            on_file_changed=self._announce_file,
         )
         self._writers[key] = writer
         return writer
 
-    def _announce_segment(self, path: Path) -> None:
-        """The writer's notify: tell the daemon a segment just closed so it indexes it
+    def _announce_file(self, path: Path) -> None:
+        """The writer's notify: tell the daemon a file grew or ended so it indexes it
         at once (and drops the live copies of its samples). Best-effort — a lost
         notify is caught by the daemon's watermark scan."""
         if self._flight_location is None:
@@ -641,7 +766,7 @@ class ChannelStore:
             ChannelCheckpointed(
                 session_id=self._session_id,
                 run_id=run_id,
-                uri=stream_uri(key, str(self._session_id), offset),
+                uri=self.link(key, offset),
                 sample_offset=offset,
             )
         )
@@ -678,6 +803,7 @@ class ChannelStore:
             )
         key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site_index)
         with self._storing(key) as started:
+            self.refuse_if_closed(channel_id, None)
             self._register(
                 channel_id,
                 unit=unit,
@@ -796,12 +922,65 @@ class ChannelStore:
         Raises:
             TypeError: ``resource`` was passed (use ``instrument_resource_name``).
         """
+        return self._write_many(
+            channel_id,
+            samples,
+            unit=unit,
+            sample_interval_seconds=sample_interval_seconds,
+            driver_method=driver_method,
+            instrument_role=instrument_role,
+            instrument_resource_name=instrument_resource_name,
+            attributes=attributes,
+            run_id=run_id,
+            instrument_channel=instrument_channel,
+            uut_pin=uut_pin,
+        )
+
+    def write_waiting(self, key: StreamKey, samples: Sequence[Any], run_id: UUID | None) -> None:
+        """Write what a sink held for the stream *key*, counted with :meth:`add_waiting`."""
+        waiting = [len(samples)]
+        try:
+            self._write_many(
+                key.channel_id,
+                samples,
+                run_id=run_id,
+                instrument_role=key.instrument_role,
+                instrument_channel=key.instrument_channel,
+                uut_pin=key.uut_pin,
+                waiting=waiting,
+            )
+        except Exception as exc:
+            if not waiting[0]:
+                raise
+            lost = _not_saved(waiting[0], key.channel_id)
+            if lost in str(exc):  # the closed store's own words
+                raise
+            raise also_saying(exc, f"{lost}.") from exc
+        finally:
+            if waiting[0]:  # refused: these samples get no offset
+                self.add_waiting(key, -waiting[0])
+
+    def _write_many(  # noqa: PLR0913
+        self,
+        channel_id: str,
+        samples: Sequence[Any],
+        *,
+        unit: str | None = None,
+        sample_interval_seconds: float | None = None,
+        driver_method: str = "",
+        instrument_role: str = "",
+        instrument_resource_name: str = "",
+        attributes: dict[str, Any] | None = None,
+        run_id: UUID | None = None,
+        instrument_channel: str = "",
+        uut_pin: str = "",
+        waiting: list[int] | None = None,
+    ) -> str:
         if not samples:
-            return stream_uri(
+            return self.link(
                 stream_key(
                     channel_id, instrument_role, instrument_channel, uut_pin, self._site_index
-                ),
-                str(self._session_id),
+                )
             )
 
         # Accept bare values ``[v, ...]`` OR ``(value, sampled_at)`` pairs. Decide
@@ -825,6 +1004,7 @@ class ChannelStore:
             channel_id,
             values=values,
             sampled_ats=sampled_ats,
+            waiting=waiting,
             driver_method=driver_method,
             unit=unit,
             sample_interval_seconds=sample_interval_seconds,
@@ -855,6 +1035,7 @@ class ChannelStore:
         run_id: UUID | None = None,
         instrument_channel: str = "",
         uut_pin: str = "",
+        waiting: list[int] | None = None,
     ) -> str:
         """Append a block of 1+ samples to the durable segment, then best-effort
         publish — the ONE body behind ``write`` / ``write_many`` / the stream sink.
@@ -872,11 +1053,10 @@ class ChannelStore:
         index actually consumes them — never on the common capture path.
         """
         if not values:
-            return stream_uri(
+            return self.link(
                 stream_key(
                     channel_id, instrument_role, instrument_channel, uut_pin, self._site_index
-                ),
-                str(self._session_id),
+                )
             )
         if "/" in channel_id or "\\" in channel_id or ".." in channel_id or "~" in channel_id:
             raise ValueError(
@@ -889,6 +1069,8 @@ class ChannelStore:
                 f"Channel {channel_id}: value type {type(first).__name__} is not numeric. "
                 + _instead_of_a_channel(first)
             )
+
+        self.refuse_if_closed(channel_id, len(values))  # before it opens anything
 
         # Lazy daemon spin: the first real append opens the store (Flight serve +
         # push thread). Idempotent — a no-op for an already-open store.
@@ -910,7 +1092,7 @@ class ChannelStore:
 
         if isinstance(first, (bool, int, float, str)):
             # ---- Scalar fast path: columnar, no per-row objects ----
-            with self._storing(stream) as started:
+            with self._storing(stream, n) as started:
                 writer = self._writers.get(stream)
                 try:
                     kind = _leaf_kind(values)
@@ -943,7 +1125,7 @@ class ChannelStore:
                     uut_pin=uut_pin,
                 )
                 writer = self._ensure_writer(key, schema, value_type)
-                offsets = self._take_offsets(key, n)
+                offsets = self._take_offsets(key, n, waiting)
                 received = pa.array([now] * n, type=pa.timestamp("us", tz="UTC"))
                 sampled_col = pa.array(sampled, type=pa.timestamp("us", tz="UTC"))
                 # Durable segment FIRST — typed columns, one pa.array each.
@@ -979,6 +1161,7 @@ class ChannelStore:
                         "sample_offset": pa.array(offsets, type=pa.int64()),
                         "wiring": pa.array([key.tag] * n, type=pa.utf8()),
                         "site_index": pa.array([key.site_index] * n, type=pa.int64()),
+                        "writer_key": pa.array([self._writer_key] * n, type=pa.utf8()),
                     },
                     schema=sample_schema(),
                 )
@@ -996,6 +1179,7 @@ class ChannelStore:
                         sample_offset=offsets[i],
                         wiring=key.tag,
                         site_index=key.site_index,
+                        writer_key=self._writer_key,
                     )
                     for i in range(n)
                 ]
@@ -1004,13 +1188,13 @@ class ChannelStore:
             )
             self._publish(key, wire, samples)
             self._maybe_checkpoint(key, offsets[-1], run_id)
-            return stream_uri(key, sid, offsets[0] if n == 1 else None)
+            return self.link(key, offsets[0] if n == 1 else None)
 
         # ---- Array / struct / dict: per-row build (the envelope needs it) ----
         rows: list[dict] = []
         samples = []
         value_types: list[str] = []
-        with self._storing(stream) as started:
+        with self._storing(stream, n) as started:
             writer = self._writers.get(stream)
             try:
                 for i, value in enumerate(values):
@@ -1103,13 +1287,14 @@ class ChannelStore:
                 uut_pin=uut_pin,
             )
             writer = self._ensure_writer(key, schema, value_type)
-            offsets = self._take_offsets(key, n)
+            offsets = self._take_offsets(key, n, waiting)
             for row, offset in zip(rows, offsets, strict=True):
                 row["sample_offset"] = offset
             for sample, offset in zip(samples, offsets, strict=True):
                 sample.sample_offset = offset
                 sample.wiring = key.tag
                 sample.site_index = key.site_index
+                sample.writer_key = self._writer_key
             writer.append_batch(
                 pa.record_batch(
                     # A field that a record left out is empty.
@@ -1126,10 +1311,10 @@ class ChannelStore:
         self._maybe_checkpoint(key, offsets[-1], run_id)
         # sample_offset pins single-sample writes (write/observe) to their one row;
         # the batch verb (write_many, N>1) stays un-pinned — that's the deferred range case.
-        return stream_uri(key, sid, offsets[0] if n == 1 else None)
+        return self.link(key, offsets[0] if n == 1 else None)
 
     @contextmanager
-    def _storing(self, key: StreamKey) -> Iterator[list[ChannelStarted]]:
+    def _storing(self, key: StreamKey, samples: int = 0) -> Iterator[list[ChannelStarted]]:
         """One thread at a time per stream, from choosing a write's type until its rows are
         with the writer: a second thread, such as a sink's timer, must not change the type
         in between.
@@ -1140,12 +1325,35 @@ class ChannelStore:
         started: list[ChannelStarted] = []
         try:
             with held_step_timeout(), self._write_locks.setdefault(key, threading.RLock()):
+                if samples:  # inside the lock: ``close`` takes it to end the stream's file
+                    self.refuse_if_closed(key.channel_id, samples)
                 yield started
         finally:
             if self._event_log is not None:
                 for event in started:
                     self._event_log.emit(event)
                     self._last_spine_emit = datetime.now(UTC)
+
+    def refuse_if_closed(self, channel_id: str, samples: int | None) -> None:
+        """Raise ``RuntimeError`` on a closed store. *samples* is what a write brought,
+        ``None`` for a declare."""
+        if self._closed:
+            lost = (
+                f"'{channel_id}' was not declared"
+                if samples is None
+                else _not_saved(samples, channel_id)
+            )
+            raise RuntimeError(
+                f"The channel store of session {str(self._session_id)[:8]} is closed: {lost}."
+            )
+
+    def add_sink(self, sink: Any) -> None:
+        """Have :meth:`close` save what *sink* holds."""
+        self._sinks.add(sink)
+
+    def remove_sink(self, sink: Any) -> None:
+        """Forget a sink that has closed."""
+        self._sinks.discard(sink)
 
     @staticmethod
     def _widened(writer: _ChannelWriter | None, value_type: str) -> str:
@@ -1163,15 +1371,57 @@ class ChannelStore:
             return _with_float_value(writer.schema)
         return writer.schema
 
-    def _take_offsets(self, key: StreamKey, n: int) -> list[int]:
+    def _take_offsets(self, key: StreamKey, n: int, waiting: list[int] | None = None) -> list[int]:
         """One contiguous block of ``n`` sample offsets for the stream ``key``.
 
         Taken only after every check that can refuse the write (identity,
         type, writer), so a refused write never leaves a hole in the
-        channel's offsets. next() is atomic, single producer thread.
+        channel's offsets. Called with the stream's write lock held. *waiting*
+        counts the samples of a sink, which stop waiting here.
         """
-        counter = self._channel_seq.setdefault(key, itertools.count())
-        return list(itertools.islice(counter, n))
+        with self._offsets_lock:
+            first = self._channel_seq.get(key, 0)
+            self._channel_seq[key] = first + n
+            if waiting:
+                self._waiting[key] -= waiting[0]
+                waiting[0] = 0
+        return list(range(first, first + n))
+
+    def add_waiting(self, key: StreamKey, n: int) -> None:
+        """Count *n* samples that a sink holds for the stream *key* in :meth:`next_offsets`."""
+        with self._offsets_lock:
+            self._waiting[key] = self._waiting.get(key, 0) + n
+
+    def next_offsets(self) -> dict[StreamKey, int]:
+        """The offset that the next sample of each stream will get, counting the samples
+        that an open sink has not written yet."""
+        with self._offsets_lock:
+            offsets = dict(self._channel_seq)
+            for key, waiting in self._waiting.items():
+                offsets[key] = offsets.get(key, 0) + waiting
+        return offsets
+
+    def stream_of(self, uri: str) -> StreamKey | None:
+        """The stream of this store that *uri* links to, or ``None``: another session's or
+        writer's link, or a name this store did not write."""
+        ticket = parse_channel_uri(uri)
+        for key in self.next_offsets():
+            if self.link(key, ticket.sample_offset) == uri:
+                return key
+        return None
+
+    def link(
+        self, key: StreamKey, sample_offset: int | None = None, sample_count: int | None = None
+    ) -> str:
+        """The ``channel://`` link to what this writer stored on the stream *key*: all of
+        it, or ``sample_count`` samples (one without it) from ``sample_offset``."""
+        return stream_uri(
+            key,
+            str(self._session_id),
+            sample_offset,
+            sample_count,
+            writer_key=self._writer_key,
+        )
 
     def _publish(
         self,
@@ -1219,12 +1469,11 @@ class ChannelStore:
         array.
         """
         # Legacy waveform tuple: ([items], dt)
-        if isinstance(value, (list, tuple)) and len(value) >= 1:
-            first = value[0]
-            if isinstance(first, (list, tuple)):
-                items = list(first)
-                dt = float(value[1]) if len(value) > 1 else 0.0
-                return {"value": items, "sample_interval_seconds": dt}
+        # Any other list of lists is the data itself.
+        if isinstance(value, (list, tuple)) and len(value) == 2:
+            first, dt = value
+            if isinstance(first, (list, tuple)) and isinstance(dt, numbers.Real):
+                return {"value": list(first), "sample_interval_seconds": float(dt)}
 
         # numpy array → list
         tolist = getattr(value, "tolist", None)
@@ -1438,9 +1687,11 @@ class ChannelStore:
         last_n: int | None = None,
         max_points: int | None = None,
         sample_offset: int | None = None,
+        sample_count: int | None = None,
         wiring: WiringFilter | None = None,
         keep_wiring: bool = False,
         kind: str | None = None,
+        writer_key: str | None = None,
     ) -> pa.Table:
         """Query channel data, merging flushed files + in-memory buffer.
 
@@ -1461,11 +1712,16 @@ class ChannelStore:
                 matching stream (used by materialization to follow a single-sample
                 link, in-process and through the service client). NOT exposed on the
                 public ``channels.query`` verb.
+            sample_count: With ``sample_offset``, that many rows from it on (a link that
+                covers what a test recorded).
             wiring: Which of the name's streams to read (``None`` = all of them);
                 see :class:`WiringFilter`. Several matching streams are merged in
                 time order.
-            keep_wiring: Keep each row's ``wiring`` tag column (indexed service
-                only; the live/history seam keys by it).
+            keep_wiring: Keep each row's ``wiring`` tag and ``writer_key`` columns
+                (indexed service only; the live/history seam keys by them).
+            writer_key: Read only what one writer (one producing process) stored,
+                named by the first 8 characters of its id (``""`` is the data TesterKit 0.7
+                wrote); ``None`` reads every writer.
             kind: Read only the samples of the sessions that wrote this kind
                 (see :class:`ChannelKind`); ``None`` reads every kind.
         """
@@ -1479,16 +1735,20 @@ class ChannelStore:
                 last_n=last_n,
                 max_points=max_points,
                 sample_offset=sample_offset,
+                sample_count=sample_count,
                 wiring=wiring,
                 keep_wiring=keep_wiring,
                 kind=chosen,
+                writer_key=writer_key,
             )
 
         session_short = session_id[:8] if session_id else None
         wiring = wiring or WiringFilter()
+        # An unindexed store holds only its own writer's samples.
+        own = writer_key is None or writer_key[:8] == self._writer_key[:8]
 
         def _matches(key: StreamKey) -> bool:
-            if key.channel_id != channel_id or not wiring.matches(key):
+            if not own or key.channel_id != channel_id or not wiring.matches(key):
                 return False
             desc = self._registry.get(key)
             return chosen is None or (desc is not None and desc.kind is chosen)
@@ -1501,22 +1761,13 @@ class ChannelStore:
 
         tables: list[pa.Table] = []
 
-        # Closed segment files from the active writers (already readable)
+        # What the active writers hold: their files and the batches not written yet.
         # Skip if filtering to a different session
         writer_session = str(self._session_id)[:8] if writers else None
         include_writer = writers and (session_short is None or session_short == writer_session)
         if include_writer:
             for writer in writers:
-                for seg_path in writer.all_paths:
-                    try:
-                        seg_reader = ipc.open_stream(pa.OSFile(str(seg_path), "rb"))
-                        tables.append(seg_reader.read_all())
-                    except (pa.ArrowInvalid, OSError):
-                        pass
-                # Buffered-but-unflushed batches (read-after-write before the flush)
-                pending = writer.pending_table()
-                if pending is not None:
-                    tables.append(pending)
+                tables.extend(writer.read_tables())
 
         # History from other sessions is the derived index's to serve (the channels
         # daemon); an unindexed store answers only for what this process wrote.
@@ -1527,12 +1778,14 @@ class ChannelStore:
                 matched_streams += 1
                 for seg_path in own_paths:
                     try:
-                        file_table = ipc.open_stream(pa.OSFile(str(seg_path), "rb")).read_all()
-                        tables.append(file_table)
-                        if schema is None:
-                            schema = file_table.schema
-                    except (pa.ArrowInvalid, OSError):
-                        pass
+                        found = read_append(seg_path)
+                    except OSError:
+                        continue
+                    if found is None:
+                        continue
+                    tables.append(found.table())
+                    if schema is None:
+                        schema = found.schema
 
         if not tables:
             # Fallback schema for empty results
@@ -1564,8 +1817,11 @@ class ChannelStore:
         # Pin to a single sample_offset (internal ticket follow). sample_offset is
         # per-sample within (session, stream); the wiring and session filters above scoped it.
         if sample_offset is not None and "sample_offset" in result.column_names:
+            wanted = range(
+                sample_offset, sample_offset + (1 if sample_count is None else sample_count)
+            )
             result = result.filter(
-                [o == sample_offset for o in result.column("sample_offset").to_pylist()]
+                [o in wanted for o in result.column("sample_offset").to_pylist()]
             )
 
         # Limit to last N
@@ -1585,6 +1841,13 @@ class ChannelStore:
             return self._index.query_registry()
         cols = ChannelIndex._REGISTRY_COLUMNS.split(",")
         return pa.table({c.strip(): [] for c in cols})
+
+    def stream_writers(self, channel_id: str, session_id: str | None = None) -> pa.Table:
+        """The writers of a name, per session and wiring (empty off the indexed
+        service; see :meth:`ChannelIndex.stream_writers`)."""
+        if self._index is not None:
+            return self._index.stream_writers(channel_id, session_id)
+        return pa.table({"session_id": [], "wiring": [], "writer_key": []})
 
     def sql(self, statement: str) -> pa.Table:
         """Run a read-only SQL statement over the service's index (see
@@ -1608,7 +1871,7 @@ class ChannelStore:
         batch = stamp_wiring(batch, wiring, key.site_index)
         self._notify_batch(channel_id, batch)
 
-        # Keep the registry row's last_updated fresh for a live (low-rate) channel
+        # Keep the registry row's last_updated_at fresh for a live (low-rate) channel
         # whose single segment hasn't closed yet for the scan to pick up. The row
         # was established by do_put's absorb_descriptor; one host per session, so
         # (channel, session) keys the bump.
@@ -1652,11 +1915,17 @@ class ChannelStore:
         On ``close()``, the ref is released.  The daemon exits after an
         idle timeout once all refs are gone.
         """
-        location = flight_manager.acquire(
-            self._channels_dir,
-            self._flight_host,
-            self._flight_port,
-        )
+        try:
+            location = flight_manager.acquire(
+                self._channels_dir,
+                self._flight_host,
+                self._flight_port,
+            )
+        except TesterKitUpdatedError as exc:
+            # A run that is going keeps saving its samples: they are in the segment files.
+            # Logged, not a warning: a project with ``filterwarnings = error`` keeps its run.
+            logger.warning("Live channels are off. %s", exc)
+            return
         self._flight_location = location
 
     def _flight_release(self) -> None:
@@ -1700,7 +1969,7 @@ class ChannelStore:
             # the sample immediately — the stream stays open, not closed.
             writer.write_batch(batch)
         except (OSError, RuntimeError, pa.ArrowException) as exc:
-            warn(f"Channel Flight push failed (non-fatal): {exc}", stacklevel=2)
+            logger.warning("Channel Flight push failed (non-fatal): %s", exc)
             self._reset_flight()
 
     def _push_flush(self, key: StreamKey, items: list[tuple[str, pa.RecordBatch]]) -> None:
@@ -1729,6 +1998,23 @@ class ChannelStore:
                 pass
         self._flight_writers.clear()
         self._flight_client = None
+        # A service that was started again has another address. The lookup can wait on the
+        # service's lock, so it runs on a thread of its own, never on the writing one.
+        if not self._closed and time.monotonic() >= self._next_flight_lookup:
+            self._next_flight_lookup = time.monotonic() + _FLIGHT_LOOKUP_INTERVAL_S
+            threading.Thread(
+                target=self._look_up_flight, name="channel-service-lookup", daemon=True
+            ).start()
+
+    def _look_up_flight(self) -> None:
+        """Take the address of the running service, if there is one. Starts none."""
+        manager = flight_manager.FlightDaemonManager(
+            self._channels_dir, self._flight_host, self._flight_port
+        )
+        try:
+            self._flight_location = manager.acquire_running("channels")
+        except (OSError, RuntimeError, TesterKitUpdatedError, Timeout) as exc:
+            logger.debug("No channels service to push to yet: %s", exc)
 
     @property
     def options(self) -> ChannelOptions:
@@ -1771,7 +2057,7 @@ class ChannelStore:
         return self._closed
 
     def close(self) -> None:
-        """Flush all writers, write channel registry, close.
+        """Save what the open sinks hold, flush all writers, write channel registry, close.
 
         Position 2 (item 4b): emits one :class:`ChannelEnded`
         (``reason="session_ended"``) per channel that received at least
@@ -1781,6 +2067,16 @@ class ChannelStore:
         """
         if self._finalizer is not None:
             self._finalizer.detach()
+        # The sinks first: what one holds can be the first samples of a channel.
+        if not self._closed:
+            for sink in list(self._sinks):
+                try:
+                    sink.close()
+                except Exception as exc:  # noqa: BLE001 - the rest is still to be saved
+                    warn(
+                        f"ChannelStore failed to write '{sink.channel_id}': {exc}",
+                        stacklevel=2,
+                    )
         # Position 2: emit ChannelEnded for every channel touched in
         # this session — before tearing down Flight / writers so the
         # event log captures the lifecycle marker while the event log
@@ -1798,16 +2094,21 @@ class ChannelStore:
                 )
         self._closed = True
 
-        # Close the segment writers first: each final segment announces itself to the
+        # Close the segment writers first: each file that ends announces itself to the
         # daemon (the notify) while the relay and Flight client are still up.
-        for writer in self._writers.values():
-            try:
-                writer.close()
-            except _WRITE_ERRORS as exc:
-                warn(
-                    f"ChannelStore failed to write '{writer.channel_id}': {exc}",
-                    stacklevel=2,
-                )
+        # Under the stream's lock: a write that is under way ends first.
+        for key, lock in list(self._write_locks.items()):
+            with lock:
+                writer = self._writers.get(key)
+                if writer is None:
+                    continue
+                try:
+                    writer.close()
+                except _WRITE_ERRORS as exc:
+                    warn(
+                        f"ChannelStore failed to write '{writer.channel_id}': {exc}",
+                        stacklevel=2,
+                    )
 
         # Stop the async pusher (if any) and let it drain before tearing down
         # the Flight writers it uses.

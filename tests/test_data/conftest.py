@@ -128,8 +128,8 @@ def realistic_test_run() -> TestRun:
                     TestVector(
                         index=0,
                         retry=0,
-                        params={"vin": 5.0, "load": 100.0},
-                        observations={"temp_ambient": 24.8},
+                        inputs={"vin": 5.0, "load": 100.0},
+                        outputs={"temp_ambient": 24.8},
                         outcome=Outcome.PASSED,
                         started_at=datetime(2026, 3, 4, 10, 0, 0, tzinfo=UTC),
                         ended_at=datetime(2026, 3, 4, 10, 0, 30, tzinfo=UTC),
@@ -179,8 +179,8 @@ def realistic_test_run() -> TestRun:
                     TestVector(
                         index=1,
                         retry=0,
-                        params={"vin": 12.0, "load": 200.0},
-                        observations={"temp_ambient": 25.1},
+                        inputs={"vin": 12.0, "load": 200.0},
+                        outputs={"temp_ambient": 25.1},
                         outcome=Outcome.PASSED,
                         started_at=datetime(2026, 3, 4, 10, 0, 30, tzinfo=UTC),
                         ended_at=datetime(2026, 3, 4, 10, 1, 0, tzinfo=UTC),
@@ -218,7 +218,7 @@ def realistic_test_run() -> TestRun:
                     TestVector(
                         index=0,
                         retry=0,
-                        params={"vin": 5.0},
+                        inputs={"vin": 5.0},
                         outcome=Outcome.FAILED,
                         started_at=datetime(2026, 3, 4, 10, 1, 0, tzinfo=UTC),
                         ended_at=datetime(2026, 3, 4, 10, 2, 0, tzinfo=UTC),
@@ -367,7 +367,7 @@ def _replay_events(
                         step_index=step_idx,
                         step_path=step.step_path,
                         vector_index=vector.index,
-                        retry=vector.retry,
+                        vector_retry=vector.retry,
                         measurement_name=meas.name,
                         value=meas.value,
                         unit=meas.unit,
@@ -382,8 +382,8 @@ def _replay_events(
                         instrument_role=meas.instrument_role,
                         instrument_channel=meas.instrument_channel,
                         fixture_connection=meas.fixture_connection,
-                        inputs=vector.params,
-                        outputs=vector.observations,
+                        inputs=vector.inputs,
+                        outputs=vector.outputs,
                     )
                 )
 

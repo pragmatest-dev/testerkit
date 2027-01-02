@@ -45,7 +45,7 @@ def _acc(run_id: UUID, session_id: UUID) -> EventAccumulator:
             InstrumentConnected(
                 session_id=session_id,
                 run_id=run_id,
-                role=role,
+                instrument_role=role,
                 definition=f"{role}-def",
                 resource_name=resource,
             )
@@ -59,7 +59,7 @@ def _step(acc: EventAccumulator, session_id: UUID, run_id: UUID, name: str, role
         InstrumentReserved(
             session_id=session_id,
             run_id=run_id,
-            role=role,
+            instrument_role=role,
             resource_name="x",
             waited_seconds=0.0,
             step_index=1,

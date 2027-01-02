@@ -10,12 +10,17 @@ import importlib
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pyarrow.parquet as pq
 import pytest
 from click.testing import CliRunner
 
 from testerkit.cli import data_cmd, main
+from testerkit.data.channels.store import ChannelStore
+from testerkit.data.event_log import EventLog
+from testerkit.data.events import SessionStarted
+from testerkit.data.retention import KEPT_EVENTS_BEING_WRITTEN, KEPT_HALF_WRITTEN
 from tests.test_data.real_run import write_run
 
 _SID = "abcdef1234567890"  # the session id real_run writes under; short = abcdef12
@@ -175,3 +180,27 @@ def test_help_does_not_claim_promote_can_be_re_run() -> None:
     result = CliRunner().invoke(main, ["data", "promote", "--help"])
     assert "Idempotent" not in result.output
     assert "Re-running" not in result.output
+
+
+def test_a_file_that_is_still_written_stays_in_the_project(project: Path, tmp_path: Path) -> None:
+    channels = ChannelStore(project / "data", uuid4(), flush_threshold=1)
+    channels.open()
+    channels.write("done", 1.0)
+    channels.close()
+    channels = ChannelStore(project / "data", uuid4(), flush_threshold=1)
+    channels.open()
+    channels.write("growing", 1.0)
+    events = EventLog(project / "data" / "events", uuid4())
+    events.emit(SessionStarted(session_id=events.session_id))
+    events.flush()
+
+    result = _promote()
+    channels.close()
+    events.close()
+
+    assert result.exit_code == 0, result.output
+    assert f": {KEPT_HALF_WRITTEN}" in result.output
+    assert f": {KEPT_EVENTS_BEING_WRITTEN}" in result.output
+    copied = sorted((tmp_path / "global").glob("channels/*/*.arrow"))
+    assert [p.name.split("_")[0] for p in copied] == ["done"]
+    assert list((tmp_path / "global").glob("events/*/*.arrow")) == []

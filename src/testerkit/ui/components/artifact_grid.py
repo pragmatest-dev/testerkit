@@ -22,7 +22,7 @@ from testerkit.api._mime import sniff_mime
 from testerkit.data.channels.window import m4_table
 from testerkit.data.files import get_filestore
 from testerkit.data.ref import parse_channel_uri
-from testerkit.data.step_names import with_files
+from testerkit.data.step_names import retry_words, with_files
 from testerkit.ui.components.artifact_viewer import (
     artifact_url,
     list_artifacts,
@@ -72,14 +72,12 @@ def captures_by_step(rows: list[StepRow]) -> SavedGroups:
     :func:`files_by_step`. A link to a whole channel is not one capture."""
     return _by_step(
         rows,
-        lambda uri: (
-            uri.startswith("channel://") and parse_channel_uri(uri).sample_offset is not None
-        ),
+        lambda uri: (uri.startswith("channel://") and parse_channel_uri(uri).one_sample),
     )
 
 
 class SavedBy(NamedTuple):
-    """The step execution and condition point that saved a file or took a measurement."""
+    """The step execution and vector that saved a file or took a measurement."""
 
     step: str
     step_retry: int
@@ -122,8 +120,8 @@ def step_labels(rows: list[StepRow]) -> dict[SavedBy, str]:
         label = names[key.step, key.target]
         if key.vector is not None and len(vectors[key.step, key.target]) > 1:
             label += f" ({format_values(s.inputs) or f'vector {key.vector}'})"
-        if retry := key.step_retry + key.vector_retry:
-            label += f", retry {retry}"
+        if retry := retry_words(key.step_retry, key.vector_retry):
+            label += f", {retry}"
         labels[key] = label
     return labels
 
@@ -269,7 +267,7 @@ def _file_sparkline(payload: bytes) -> str:
 def _channel_sparkline(run_id: str, uri: str) -> str:
     """The curve of the one capture *uri* names; empty for a whole channel, which is never
     read for a preview, and for a sample that is not a capture."""
-    if parse_channel_uri(uri).sample_offset is None:
+    if not parse_channel_uri(uri).one_sample:
         return ""
     table = load_artifact_ref(run_id, uri)
     if not isinstance(table, pa.Table) or table.num_rows != 1 or "value" not in table.column_names:

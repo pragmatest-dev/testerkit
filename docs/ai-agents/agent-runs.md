@@ -51,7 +51,7 @@ A saved value says who or what it came from. This covers the answers to prompts,
 | `config` | A `params:` or `sweeps:` of a sequence or a profile gave it, or a CI job gave it with an option or a variable. TesterKit knows a CI job by the variable `CI` |
 | `reported` | The hardware reported it, through its driver |
 
-For a serial number or part number that a person gave, the run says `entered` in [`uut_identity_source`](../data/traceability.md#unit). It says `entered` too when an assistant answered a prompt for the number: `agent` and `agent_relayed` are only for a number that the assistant sent when it started the run.
+A serial number or part number is saved in [`uut_identity_source`](../data/traceability.md#unit), with these words.
 
 The difference between the two words for an assistant is whether you named this very value, or said yes to it:
 

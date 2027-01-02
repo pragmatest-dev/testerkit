@@ -21,4 +21,8 @@ in the row of its first attempt ever for its part, phase and sequence, and its l
 whenever they ran; a run that a person stopped is not an attempt. Retest rate = units with more than one attempt / units
 with their first attempt in the row. *Sources read:* TofuPilot and WATS (Y246, Y249); Embedded Artistry has a
 narrower rate, units that failed and then passed unchanged / all units. *Decides #133; that time loss counts runs
-without a reading follows Y229. Y244, Y246 and Y249 are built on `build/yield-by-sequence`, not in `dev` yet.*
+without a reading follows Y229.*
+
+**Y420 – Grafana's "First-Pass Yield Over Time" shows the real first-pass yield (2026-12-31):** the first run
+of each unit that has a verdict, as `testerkit metrics yield` counts it. The changelog says that the line on
+existing dashboards changes. *Why:* one name then has one meaning everywhere (Y229).

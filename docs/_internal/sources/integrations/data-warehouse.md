@@ -8,6 +8,7 @@ Decisions: point 18 (the file format stays documented)
 Claims:
 - file name and folder: data/backends/parquet.py, ParquetBackend.save_test_run
 - columns: data/schemas.py
+- the old folder `data/runs/runs`: src/testerkit/data/_index_epoch.py, runs_scan_roots
 - version 0.2: data/schema_versions.py, CURRENT_SCHEMA_VERSION
 - added columns within a version: src/testerkit/data/schemas.py, ADDITIVE_RUN_COLUMNS
 Runs (one project, simulated instruments):

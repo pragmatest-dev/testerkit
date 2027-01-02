@@ -47,6 +47,7 @@ class OpenPrompt(BaseModel):
     agent_answers_allowed: bool = False  # whether an agent's own answer is accepted
     suggestions: list[str] | None = None  # a text or number prompt's recent values, newest first
     opened_at: datetime | None = None
+    image: str | None = None  # the picture shown with the question, as a ``file://`` address
 
 
 def answer_problem(
@@ -155,6 +156,7 @@ class OpenPrompts:
             agent_answers_allowed=bool(evt.get("agent_answers_allowed")),
             suggestions=evt.get("suggestions"),
             opened_at=evt.get("occurred_at"),
+            image=evt.get("image"),
         )
 
     def _drop(self, matches: Callable[[OpenPrompt], bool]) -> None:

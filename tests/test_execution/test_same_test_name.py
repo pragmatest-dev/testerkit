@@ -125,7 +125,9 @@ def _the_input_set_reads_take_a_row_of_one_test(part: str, *targets: str | None)
         rows = query.measurement_identities(uut_part_number=part)
         assert {r.step_target for r in rows} == set(targets)
         for row, value in zip(sorted(rows, key=lambda r: r.step_target or ""), (9.0, 3.3)):
-            identity = row.model_dump(exclude={"uut_part_number", "station_hostname"})
+            identity = row.model_dump(
+                exclude={"uut_part_number", "station_hostname", "station_definition"}
+            )
             window = {**identity, "since": date(2000, 1, 1), "uut_part_number": part}
             request = InputSetCellsRequest(**window)
             cells = query.input_set_cells(request)
@@ -168,7 +170,7 @@ def test_the_csv_and_json_exports_say_which_file_a_reading_is_from(
         rows = list(reader)
     # Last of the fixed columns, so the others keep their names and places.
     assert columns[columns.index("run_rehearsal") + 1] == "step_target"
-    assert columns.index("step_target") == 23
+    assert columns.index("step_target") == 24
     assert {(row["step_target"], float(row["value"])) for row in rows} == {(a, 9.0), (b, 3.3)}
 
     (json_file,) = tmp_path.glob("*.json")

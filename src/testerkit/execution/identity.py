@@ -3,20 +3,21 @@
 A unit's identity comes from, in order: what the unit's own driver reports, a flag or
 environment value, a prompt. The reported value wins when nothing else was given; a value
 given as well must match it or the run stops. ``uut_identity_source`` records the result:
-``reported`` (the unit said it), ``entered`` (flag, environment, scan or prompt),
-``config`` (copied from the part file because the unit said nothing), or, for a value that an
-agent's launch sent, ``agent`` or ``agent_relayed`` instead of ``entered``.
+``reported`` (the unit said it), ``config`` (copied from the part file because the unit said
+nothing, or given in a CI job), ``operator`` (a person: flag, environment, scan or prompt), or
+``agent`` or ``agent_relayed`` for a value from an AI assistant.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Literal
+from typing import Any, cast
 
 from pydantic import BaseModel
 
 from testerkit.config_errors import ConfigError, warn
 from testerkit.execution.phase_policy import PolicyInForce
+from testerkit.execution.value_sources import SourceWord
 from testerkit.instruments.lifecycle import (
     get_instrument_info,
     load_and_connect,
@@ -28,8 +29,7 @@ from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
 from testerkit.models.test_config import FixtureDefinition
 from testerkit.parts.loader import load_part_driver
-
-IdentitySource = Literal["reported", "entered", "config", "agent", "agent_relayed"]
+from testerkit.prompts.core import answered_by
 
 
 class ReportedIdentity(BaseModel):
@@ -130,7 +130,7 @@ class SerialChoice(BaseModel):
     """The unit serial a run uses and how it was obtained (``None`` when nobody knows it)."""
 
     serial: str | None = None
-    source: IdentitySource | None = None
+    source: SourceWord | None = None
 
 
 def resolve_serial(
@@ -139,12 +139,14 @@ def resolve_serial(
     reported: str | None,
     required: PolicyInForce | None,
     prompt: Callable[[], str | None],
+    given_source: SourceWord = "operator",
     flag: str = "--uut-serial-number",
     env_var: str | None = "TESTERKIT_UUT_SERIAL_NUMBER",
 ) -> SerialChoice:
     """Decide the unit serial: reported, else given, else prompted when the phase requires it.
 
-    *given* is a flag, environment or scan value.
+    *given* is a flag, environment or scan value, and *given_source* who or what gave it. A
+    prompt's answer is its answerer's.
     A reported serial needs no prompt; one given as well must match it. When nothing is
     known and *required* (the in-force ``require_uut_serial_number``) is set, *prompt* is asked;
     an empty answer stops the run naming the requirement.
@@ -158,7 +160,7 @@ def resolve_serial(
             )
         return SerialChoice(serial=reported, source="reported")
     if given:
-        return SerialChoice(serial=given, source="entered")
+        return SerialChoice(serial=given, source=given_source)
     if required is None:
         return SerialChoice()
     answered = (prompt() or "").strip()
@@ -169,7 +171,7 @@ def resolve_serial(
             fix=f"pass {flag} <serial>{f' or set {env_var}' if env_var else ''}, or set "
             "`require_uut_serial_number: false` under the phase in testerkit.yaml",
         )
-    return SerialChoice(serial=answered, source="entered")
+    return SerialChoice(serial=answered, source=cast(SourceWord, answered_by()))
 
 
 def connect_fixture_driver(fixture: FixtureDefinition, *, mocked: bool) -> Any | None:
@@ -200,7 +202,7 @@ def connect_fixture_driver(fixture: FixtureDefinition, *, mocked: bool) -> Any |
 def read_fixture_reported_serial(driver: Any) -> str | None:
     """The serial a connected fixture driver reports, or ``None`` when it reports none."""
     info, clear = get_instrument_info(driver)  # a serial from an unclear identity can be a port
-    return info.serial if info is not None and clear else None
+    return info.serial_number if info is not None and clear else None
 
 
 def _fixture_record(fixture: FixtureDefinition) -> InstrumentRecord:

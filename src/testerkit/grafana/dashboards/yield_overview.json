@@ -1,7 +1,7 @@
 {
   "uid": "testerkit-yield-overview",
   "title": "Yield Overview",
-  "description": "First-pass yield, pass/fail volume, and overall yield metrics",
+  "description": "Pass rate, first-pass yield and pass/fail volume",
   "tags": ["testerkit"],
   "timezone": "browser",
   "refresh": "30s",
@@ -13,7 +13,7 @@
         "type": "query",
         "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
         "query": "SELECT DISTINCT phase FROM runs WHERE phase IS NOT NULL ORDER BY phase",
-        "includeAll": true, "allValue": "%",
+        "includeAll": true, "allValue": "'%'",
         "current": { "text": "All", "value": "$__all" },
         "multi": true
       },
@@ -22,16 +22,17 @@
         "type": "query",
         "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
         "query": "SELECT DISTINCT part_definition FROM runs WHERE part_definition IS NOT NULL ORDER BY part_definition",
-        "includeAll": true, "allValue": "%",
+        "includeAll": true, "allValue": "'%'",
         "current": { "text": "All", "value": "$__all" },
         "multi": true
       },
       {
         "name": "station",
+        "label": "Station definition",
         "type": "query",
         "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
         "query": "SELECT DISTINCT station_definition FROM runs WHERE station_definition IS NOT NULL ORDER BY station_definition",
-        "includeAll": true, "allValue": "%",
+        "includeAll": true, "allValue": "'%'",
         "current": { "text": "All", "value": "$__all" },
         "multi": true
       }
@@ -40,13 +41,13 @@
   "panels": [
     {
       "id": 1,
-      "title": "Overall Yield",
+      "title": "Pass Rate",
       "type": "gauge",
       "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT round(100.0 * count(*) FILTER (WHERE outcome = 'passed') / count(*), 1) AS yield_pct FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' AND (phase LIKE '${phase}' OR '${phase}' = '%') AND run_rehearsal IS NOT TRUE AND (part_definition LIKE '${part}' OR '${part}' = '%') AND (station_definition LIKE '${station}' OR '${station}' = '%')",
+          "rawSql": "SELECT round(100.0 * count(*) FILTER (WHERE outcome = 'passed') / nullif(count(*) FILTER (WHERE outcome IN ('passed', 'failed', 'errored')), 0), 1) AS pass_rate_pct FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${phase:sqlstring}) OR phase IN (${phase:sqlstring})) AND run_rehearsal IS NOT TRUE AND ('%' IN (${part:sqlstring}) OR part_definition IN (${part:sqlstring})) AND ('%' IN (${station:sqlstring}) OR station_definition IN (${station:sqlstring}))",
           "format": "table"
         }
       ],
@@ -69,7 +70,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT count(*) AS total FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' AND (phase LIKE '${phase}' OR '${phase}' = '%') AND run_rehearsal IS NOT TRUE AND (part_definition LIKE '${part}' OR '${part}' = '%') AND (station_definition LIKE '${station}' OR '${station}' = '%')",
+          "rawSql": "SELECT count(*) AS total FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${phase:sqlstring}) OR phase IN (${phase:sqlstring})) AND run_rehearsal IS NOT TRUE AND ('%' IN (${part:sqlstring}) OR part_definition IN (${part:sqlstring})) AND ('%' IN (${station:sqlstring}) OR station_definition IN (${station:sqlstring}))",
           "format": "table"
         }
       ]
@@ -82,7 +83,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT count(*) AS passed FROM runs WHERE outcome = 'passed' AND started_at BETWEEN '${__from:date}' AND '${__to:date}' AND (phase LIKE '${phase}' OR '${phase}' = '%') AND run_rehearsal IS NOT TRUE AND (part_definition LIKE '${part}' OR '${part}' = '%') AND (station_definition LIKE '${station}' OR '${station}' = '%')",
+          "rawSql": "SELECT count(*) AS passed FROM runs WHERE outcome = 'passed' AND started_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${phase:sqlstring}) OR phase IN (${phase:sqlstring})) AND run_rehearsal IS NOT TRUE AND ('%' IN (${part:sqlstring}) OR part_definition IN (${part:sqlstring})) AND ('%' IN (${station:sqlstring}) OR station_definition IN (${station:sqlstring}))",
           "format": "table"
         }
       ],
@@ -96,7 +97,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT count(*) AS failed FROM runs WHERE outcome = 'failed' AND started_at BETWEEN '${__from:date}' AND '${__to:date}' AND (phase LIKE '${phase}' OR '${phase}' = '%') AND run_rehearsal IS NOT TRUE AND (part_definition LIKE '${part}' OR '${part}' = '%') AND (station_definition LIKE '${station}' OR '${station}' = '%')",
+          "rawSql": "SELECT count(*) AS failed FROM runs WHERE outcome = 'failed' AND started_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${phase:sqlstring}) OR phase IN (${phase:sqlstring})) AND run_rehearsal IS NOT TRUE AND ('%' IN (${part:sqlstring}) OR part_definition IN (${part:sqlstring})) AND ('%' IN (${station:sqlstring}) OR station_definition IN (${station:sqlstring}))",
           "format": "table"
         }
       ],
@@ -110,7 +111,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT count(*) AS errors FROM runs WHERE outcome = 'errored' AND started_at BETWEEN '${__from:date}' AND '${__to:date}' AND (phase LIKE '${phase}' OR '${phase}' = '%') AND run_rehearsal IS NOT TRUE AND (part_definition LIKE '${part}' OR '${part}' = '%') AND (station_definition LIKE '${station}' OR '${station}' = '%')",
+          "rawSql": "SELECT count(*) AS errors FROM runs WHERE outcome = 'errored' AND started_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${phase:sqlstring}) OR phase IN (${phase:sqlstring})) AND run_rehearsal IS NOT TRUE AND ('%' IN (${part:sqlstring}) OR part_definition IN (${part:sqlstring})) AND ('%' IN (${station:sqlstring}) OR station_definition IN (${station:sqlstring}))",
           "format": "table"
         }
       ],
@@ -120,11 +121,12 @@
       "id": 9,
       "title": "Outcome Breakdown",
       "type": "piechart",
+      "options": { "reduceOptions": { "values": true, "calcs": ["lastNotNull"], "fields": "" } },
       "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT outcome, count(*) AS cnt FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' AND (phase LIKE '${phase}' OR '${phase}' = '%') AND run_rehearsal IS NOT TRUE AND (part_definition LIKE '${part}' OR '${part}' = '%') AND (station_definition LIKE '${station}' OR '${station}' = '%') GROUP BY outcome",
+          "rawSql": "SELECT outcome, count(*) AS cnt FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${phase:sqlstring}) OR phase IN (${phase:sqlstring})) AND run_rehearsal IS NOT TRUE AND ('%' IN (${part:sqlstring}) OR part_definition IN (${part:sqlstring})) AND ('%' IN (${station:sqlstring}) OR station_definition IN (${station:sqlstring})) GROUP BY outcome",
           "format": "table"
         }
       ],
@@ -144,7 +146,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT date_trunc('hour', started_at) AS time, round(100.0 * count(*) FILTER (WHERE outcome = 'passed') / count(*), 1) AS fpy FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' AND (phase LIKE '${phase}' OR '${phase}' = '%') AND run_rehearsal IS NOT TRUE AND (part_definition LIKE '${part}' OR '${part}' = '%') AND (station_definition LIKE '${station}' OR '${station}' = '%') GROUP BY 1 ORDER BY 1",
+          "rawSql": "SELECT time, round(100.0 * count(*) FILTER (WHERE first_good) / count(*), 1) AS fpy FROM (SELECT date_trunc('hour', started_at) AS time, part_number, unit, bool_and(outcome = 'passed') AS first_good FROM (SELECT started_at, outcome, station_definition, part_number, coalesce(nullif(uut_serial_number, ''), CAST(run_id AS VARCHAR)) AS unit, row_number() OVER (PARTITION BY part_number, coalesce(nullif(uut_serial_number, ''), CAST(run_id AS VARCHAR)), phase, nullif(sequence_id, '') ORDER BY started_at, run_id) AS attempt FROM runs WHERE outcome IN ('passed', 'failed', 'errored') AND run_rehearsal IS NOT TRUE AND ('%' IN (${phase:sqlstring}) OR phase IN (${phase:sqlstring})) AND ('%' IN (${part:sqlstring}) OR part_definition IN (${part:sqlstring}))) AS attempts WHERE attempt = 1 AND started_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${station:sqlstring}) OR station_definition IN (${station:sqlstring})) GROUP BY 1, 2, 3) AS units GROUP BY 1 ORDER BY 1",
           "format": "table"
         }
       ],
@@ -158,7 +160,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT date_trunc('hour', started_at) AS time, count(*) FILTER (WHERE outcome = 'passed') AS pass, count(*) FILTER (WHERE outcome = 'failed') AS fail, count(*) FILTER (WHERE outcome = 'errored') AS error FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' AND (phase LIKE '${phase}' OR '${phase}' = '%') AND run_rehearsal IS NOT TRUE AND (part_definition LIKE '${part}' OR '${part}' = '%') AND (station_definition LIKE '${station}' OR '${station}' = '%') GROUP BY 1 ORDER BY 1",
+          "rawSql": "SELECT date_trunc('hour', started_at) AS time, count(*) FILTER (WHERE outcome = 'passed') AS pass, count(*) FILTER (WHERE outcome = 'failed') AS fail, count(*) FILTER (WHERE outcome = 'errored') AS error FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${phase:sqlstring}) OR phase IN (${phase:sqlstring})) AND run_rehearsal IS NOT TRUE AND ('%' IN (${part:sqlstring}) OR part_definition IN (${part:sqlstring})) AND ('%' IN (${station:sqlstring}) OR station_definition IN (${station:sqlstring})) GROUP BY 1 ORDER BY 1",
           "format": "table"
         }
       ],
@@ -179,7 +181,7 @@
       "datasource": { "type": "grafana-postgresql-datasource", "uid": "${DS_TESTERKIT}" },
       "targets": [
         {
-          "rawSql": "SELECT run_id, session_id, started_at, outcome, uut_serial_number, station_definition, num_measurements FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' ORDER BY started_at DESC LIMIT 50",
+          "rawSql": "SELECT run_id, session_id, started_at, outcome, uut_serial_number, station_definition, num_measurements FROM runs WHERE started_at BETWEEN '${__from:date}' AND '${__to:date}' AND ('%' IN (${phase:sqlstring}) OR phase IN (${phase:sqlstring})) AND ('%' IN (${part:sqlstring}) OR part_definition IN (${part:sqlstring})) AND ('%' IN (${station:sqlstring}) OR station_definition IN (${station:sqlstring})) ORDER BY started_at DESC LIMIT 50",
           "format": "table"
         }
       ]

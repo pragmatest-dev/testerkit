@@ -230,14 +230,24 @@ def parse_channel_kind(kind: str | None) -> ChannelKind | None:
 
 
 SEGMENT_STEM_RE = re.compile(
-    r"^(?P<name>[^~]+)(?:~(?P<wiring>[0-9a-f]{8}))?_(?P<session>[0-9a-f]{8})(?:_(?P<seq>\d+))?$"
+    r"^(?P<name>[^~]+)(?:~(?P<wiring>[0-9a-f]{8}))?_(?P<session>[0-9a-f]{8})"
+    r"(?:-(?P<writer>[0-9a-f]{8}))?(?:_(?P<seq>\d+))?$"
 )
-"""A channel segment file stem: ``{name}[~{wiring}]_{session8}[_{seq}]``."""
+"""A channel segment file stem: ``{name}[~{wiring}]_{session8}[-{writer8}][_{seq}]``.
+
+``writer8`` is the start of the writer's id; TesterKit 0.7 files have none. ``seq`` is not
+padded, so files of one writer are ordered by the number, never by the name."""
+
+WRITER_KEY_METADATA = b"testerkit.writer_key"
+"""Arrow schema metadata key of a channel file: the full id of the writer that wrote it."""
 
 
 def segment_stream_stem(m: re.Match[str]) -> str:
-    """The stream part of a segment stem: ``{name}[~{wiring}]_{session8}``."""
-    return m["name"] + (f"~{m['wiring']}" if m["wiring"] else "") + f"_{m['session']}"
+    """One writer's files of a stream, as the stem without its number:
+    ``{name}[~{wiring}]_{session8}[-{writer8}]``."""
+    wiring = f"~{m['wiring']}" if m["wiring"] else ""
+    writer = f"-{m['writer']}" if m["writer"] else ""
+    return f"{m['name']}{wiring}_{m['session']}{writer}"
 
 
 class SubscribePolicy(StrEnum):
@@ -342,7 +352,7 @@ class SessionStream(NamedTuple):
     session_id: str
     stream: StreamKey
     kind: ChannelKind | None
-    last_updated: datetime
+    last_updated_at: datetime
 
 
 class ChannelRecent(BaseModel):
@@ -351,7 +361,7 @@ class ChannelRecent(BaseModel):
 
     latest: Annotated[Any, SPELLED] = None
     samples: Annotated[list[Any], SPELLED] = Field(default_factory=list)
-    last_updated: str | None = None
+    last_updated_at: str | None = None
 
 
 class ChannelWithRecent(ChannelDescriptor):
@@ -432,11 +442,14 @@ class ChannelSample(RefusesOldNames):
     session_id: str | None = None
     sample_offset: int = -1
     """Monotonic write position of the sample's stream (a channel name plus its
-    wiring) within its session, stamped by the producer; each stream counts from 0.
-    Carried identically into the live batch and the durable segment so a
-    history-to-live stitch can dedup on (session_id, wiring, sample_offset)
+    wiring) within its session, stamped by the producer; each writer counts each
+    stream from 0. Carried identically into the live batch and the durable segment so a
+    history-to-live stitch can dedup on (session_id, wiring, writer_key, sample_offset)
     without timestamp ties. ``-1`` means unstamped. Internal ordering
     cursor — never a verb parameter."""
+    writer_key: str = ""
+    """The full id of the writer that produced the sample, read from the live batch's
+    ``writer_key`` column (``""`` = data written by TesterKit 0.7)."""
     wiring: str = ""
     """The wiring tag (:attr:`StreamKey.tag`, ``""`` = unwired) of the sample's stream,
     read from the live batch's ``wiring`` column. A consumer of several streams of one
@@ -882,12 +895,15 @@ def sample_schema() -> pa.Schema:
             pa.field("session_id", pa.utf8()),
             pa.field("sample_offset", pa.int64()),
             # The stream's wiring tag (``wiring_tag``; "" = unwired) — which of the
-            # name's streams the row belongs to. Each stream counts its own
-            # ``sample_offset``, so (session_id, wiring, sample_offset) identifies a row.
+            # name's streams the row belongs to. Each writer counts its own ``sample_offset``
+            # on each stream, so (session_id, wiring, writer_key, sample_offset)
+            # identifies a row.
             pa.field("wiring", pa.utf8()),
             # The producing site of a multi-site launch ("" = none), so a reader can select
             # by site without resolving the tag (Y218 (106)). Null outside a site.
             pa.field("site_index", pa.int64()),
+            # The full id of the writer (one producing process) of the row.
+            pa.field("writer_key", pa.utf8()),
         ]
     )
 
@@ -915,6 +931,7 @@ def samples_to_batch(
             "sample_offset": [s.sample_offset for s in samples],
             "wiring": [wiring] * len(samples),
             "site_index": [site_index] * len(samples),
+            "writer_key": [s.writer_key for s in samples],
         },
         schema=sample_schema(),
     )
@@ -939,6 +956,7 @@ def sample_to_batch(
             "sample_offset": [sample.sample_offset],
             "wiring": [wiring],
             "site_index": [site_index],
+            "writer_key": [sample.writer_key],
         },
         schema=sample_schema(),
     )
@@ -1013,6 +1031,10 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
 
     site_index = batch.column("site_index")[i].as_py() if "site_index" in columns else None
 
+    writer_key = ""
+    if "writer_key" in columns:
+        writer_key = batch.column("writer_key")[i].as_py() or ""
+
     return ChannelSample(
         channel_id=batch.column("channel_id")[i].as_py(),
         received_at=batch.column("received_at")[i].as_py(),
@@ -1025,4 +1047,5 @@ def batch_row_to_sample(batch: pa.RecordBatch, i: int) -> ChannelSample:
         sample_offset=sample_offset,
         wiring=wiring,
         site_index=site_index,
+        writer_key=writer_key,
     )

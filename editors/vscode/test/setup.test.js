@@ -142,3 +142,14 @@ test('what someone chose for the Testing view stays', async () => {
   await showTests({ uri: { fsPath: root } });
   assert.deepEqual(state.settings, { pytestArgs: ['bench'], pytestEnabled: true });
 });
+
+test('every text that names the TesterKit the extension needs names the same one', () => {
+  for (const [file, before, after] of [
+    ['package.json', 'extension, which needs ', ' or newer'],
+    ['README.md', 'older than ', ''],
+    ['../../docs/integrations/vs-code.md', 'extension needs TesterKit ', ' or later'],
+  ]) {
+    const text = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    assert.ok(text.includes(before + NEEDS + after), `${file} does not say "${before}${NEEDS}${after}"`);
+  }
+});

@@ -88,7 +88,7 @@ def require_driver_class(
 
 
 def has_something_to_open(driver: str | None, resource_name: str | None) -> bool:
-    """Whether a role that is not simulated has a driver or an address to open."""
+    """Whether a role that is not a mock has a driver or an address to open."""
     return bool(driver or resource_name)
 
 
@@ -183,8 +183,9 @@ def verify_instrument_identity(
     mismatches: list[str] = []
     if expected.model and actual.model and not _same(expected.model, actual.model):
         mismatches.append(f"model: expected {expected.model!r}, found {actual.model!r}")
-    if expected.serial and actual.serial and not _same(expected.serial, actual.serial):
-        mismatches.append(f"serial number: expected {expected.serial!r}, found {actual.serial!r}")
+    declared, found = expected.serial_number, actual.serial_number
+    if declared and found and not _same(declared, found):
+        mismatches.append(f"serial number: expected {declared!r}, found {found!r}")
     if mismatches:
         raise IdentityMismatch(
             identity_mismatch_message(role, mismatches, resource_name), mismatches
@@ -224,11 +225,11 @@ def get_instrument_info(inst: Any) -> tuple[InstrumentInfo | None, bool]:
     that IEEE 488.2 defines. Anything else with a manufacturer is only recorded. An error means
     that the instrument reports nothing; this never raises.
     """
-    names = ("manufacturer", "model", "serial", "firmware")
+    names = ("manufacturer", "model", "firmware")
     fields = {name: _identity_text(inst, name) for name in names}
-    if fields["serial"] == "0":
-        fields["serial"] = None  # as in an *IDN? reply
-    if fields["manufacturer"] and (fields["model"] or fields["serial"]):
+    serial = _identity_text(inst, "serial")
+    fields["serial_number"] = None if serial == "0" else serial  # "0" as in an *IDN? reply
+    if fields["manufacturer"] and (fields["model"] or fields["serial_number"]):
         return InstrumentInfo.model_validate(fields), bool(fields["model"])
     from testerkit.instruments.discovery import is_standard_idn, parse_idn
 
@@ -241,7 +242,7 @@ def get_instrument_info(inst: Any) -> tuple[InstrumentInfo | None, bool]:
     if not isinstance(reply, str) or reply.count(",") < 2:
         return None, False
     info = parse_idn(reply)
-    if not (info.manufacturer and (info.model or info.serial)):
+    if not (info.manufacturer and (info.model or info.serial_number)):
         return None, False
     return info, is_standard_idn(reply) and bool(info.model)
 
@@ -299,7 +300,7 @@ def load_and_connect(
         if record.info:
             inst.manufacturer = record.info.manufacturer
             inst.model = record.info.model
-            inst.serial = record.info.serial
+            inst.serial = record.info.serial_number
             inst.firmware = record.info.firmware
         return inst
 
@@ -356,18 +357,27 @@ def check_identity(
 
         compared = InstrumentInfo(
             model=expected.model if counts(expected.model, actual_info.model) else None,
-            serial=expected.serial if counts(expected.serial, actual_info.serial) else None,
+            serial_number=(
+                expected.serial_number
+                if counts(expected.serial_number, actual_info.serial_number)
+                else None
+            ),
         )
         unclear = [
             f"{label} {reported!r}"
             for label, declared, reported, checked in (
                 ("model", expected.model, actual_info.model, compared.model),
-                ("serial number", expected.serial, actual_info.serial, compared.serial),
+                (
+                    "serial number",
+                    expected.serial_number,
+                    actual_info.serial_number,
+                    compared.serial_number,
+                ),
             )
             if declared and reported and not checked
         ]
-        if expected.serial and not compared.serial:
-            actual_info.serial = None  # it can be a port: the declared one stands
+        if expected.serial_number and not compared.serial_number:
+            actual_info.serial_number = None  # it can be a port: the declared one stands
         record.info = actual_info
         record.identity_reported = True
         verify_instrument_identity(role, actual_info, compared, record.resource_name)
@@ -375,7 +385,7 @@ def check_identity(
         label
         for label, declared, checked in (
             ("model", expected.model, compared.model),
-            ("serial number", expected.serial, compared.serial),
+            ("serial number", expected.serial_number, compared.serial_number),
         )
         if declared and not checked
     ]

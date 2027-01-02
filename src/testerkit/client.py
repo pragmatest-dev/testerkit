@@ -17,8 +17,8 @@ Basic usage:
 
     # Add a test step with measurements
     with run.step("measure_5v_rail") as step:
-        step.measure("rail_voltage", 5.02, unit="V", low=4.75, high=5.25)
-        step.measure("rail_current", 0.150, unit="A", high=0.5)
+        step.verify("rail_voltage", 5.02, unit="V", low=4.75, high=5.25)
+        step.verify("rail_current", 0.150, unit="A", high=0.5)
 
     # Finish and save
     run.finish()
@@ -34,7 +34,7 @@ For parametrized tests (multiple vectors per step):
 The client automatically:
 - Generates UUIDs for runs, steps, vectors
 - Timestamps all events
-- Evaluates limits and sets outcomes
+- Judges ``verify`` against its limits; ``measure`` records without judging
 - Saves to Parquet via the configured backend
 """
 
@@ -61,6 +61,7 @@ from testerkit.data.models import (
     escalate_outcome,
 )
 from testerkit.data.run_store import announce_run_file
+from testerkit.execution._git import get_git_info, get_project_name
 from testerkit.execution.limits import check_limit_can_judge, refused_by_model
 from testerkit.execution.phase_policy import DEVELOPMENT, unlisted_phase_line
 from testerkit.execution.verify import exception_outcome, stated_reason
@@ -92,11 +93,10 @@ def _build_measurement(
 ) -> tuple[Measurement, ConfigError | None]:
     """Build a Measurement and evaluate its outcome.
 
-    Shared by step-scope (``StepBuilder.measure``) and vector-scope
-    (``VectorBuilder.measure``) so both record identical limit/outcome
-    semantics: judged against limits when any are set (``ERRORED`` with no value; nothing is
-    raised, as for a missed limit), else ``DONE``
-    ("ran, no judgment" — matches ``logger.measure``).
+    Shared by ``verify`` and ``measure`` of the step and vector builders so all record
+    identical limit/outcome semantics: judged against limits when any are set (``ERRORED``
+    with no value; nothing is raised, as for a missed limit), else ``DONE`` ("ran, no
+    judgment" — matches ``logger.measure``).
 
     A limit that cannot judge (Y230) gives an ``ERRORED`` reading without it, and the error
     for the caller to raise once the reading is recorded.
@@ -105,7 +105,7 @@ def _build_measurement(
     code = comparator or Comparator.GELE
     stated = any(v is not None for v in (low, high, nominal)) or code != Comparator.GELE
     if stated and code in list(Comparator):  # an unknown one raises from check_limit
-        what = f"the limit of measure({name!r}, ...)"
+        what = f"the limit of verify({name!r}, ...)"
         try:
             limit = Limit(
                 low=_to_float(low),
@@ -141,6 +141,19 @@ def _build_measurement(
     return m, None
 
 
+def _refuse_limit(name: str, builder: str, keywords: dict[str, Any]) -> None:
+    """``measure`` records without judging: a limit is an error that names ``verify``."""
+    unknown = sorted(set(keywords) - {"low", "high", "nominal", "comparator", "limit"})
+    if unknown:
+        raise TypeError(f"measure() got an unexpected keyword argument {unknown[0]!r}")
+    stated = [key for key, value in keywords.items() if value is not None]
+    if stated:
+        raise TypeError(
+            f"measure({name!r}, ...) records without judging and takes no "
+            f"{', '.join(stated)}; use {builder}.verify({name!r}, ...) to judge the value."
+        )
+
+
 def _record_exception(record: TestStep | TestVector, error: BaseException) -> None:
     """Put the exception that left a step or vector on it, as a pytest run does. A
     ``SystemExit`` terminates it like Ctrl-C, as in a ``connect`` block."""
@@ -164,10 +177,10 @@ class VectorBuilder:
         self._vector = TestVector(
             test_step_id=step._test_step.id,
             index=index,
-            params=params,
+            inputs=params,
         )
 
-    def measure(
+    def verify(
         self,
         name: str,
         value: float | int | None,
@@ -179,7 +192,7 @@ class VectorBuilder:
         comparator: str = "GELE",
         spec_ref: str | None = None,
     ) -> Measurement:
-        """Record a measurement with optional limit checking.
+        """Judge a value against its limit and record it. The program goes on when it fails.
 
         Args:
             name: Measurement name (e.g., "rail_voltage")
@@ -212,6 +225,44 @@ class VectorBuilder:
         self._vector.outcome = escalate_outcome(self._vector.outcome, m.outcome)
         if refused is not None:
             raise refused
+        return m
+
+    def measure(
+        self,
+        name: str,
+        value: float | int | None,
+        *,
+        unit: str | None = None,
+        spec_ref: str | None = None,
+        **limit: Any,
+    ) -> Measurement:
+        """Record a vector measurement without judging it: its outcome is ``done``.
+
+        Args:
+            name: Measurement name
+            value: Measured value
+            unit: Unit of measurement
+            spec_ref: Specification reference
+
+        Returns:
+            The created Measurement object.
+
+        Raises:
+            TypeError: a limit was passed (use :meth:`verify`).
+        """
+        _refuse_limit(name, "vector", limit)
+        m, _ = _build_measurement(
+            name,
+            value,
+            unit=unit,
+            low=None,
+            high=None,
+            nominal=None,
+            comparator="GELE",
+            spec_ref=spec_ref,
+        )
+        self._vector.measurements.append(m)
+        self._vector.outcome = escalate_outcome(self._vector.outcome, m.outcome)
         return m
 
     def fail(self, message: str | None = None) -> None:
@@ -275,7 +326,7 @@ class StepBuilder:
         self._test_step.vectors.append(builder._finish())
         self._test_step.outcome = escalate_outcome(self._test_step.outcome, builder._vector.outcome)
 
-    def measure(
+    def verify(
         self,
         name: str,
         value: float | int | None,
@@ -287,7 +338,9 @@ class StepBuilder:
         comparator: str = "GELE",
         spec_ref: str | None = None,
     ) -> Measurement:
-        """Record a step-scope measurement.
+        """Judge a value against its limit and record it on the step.
+
+        The program goes on when it fails.
 
         For a non-swept step the measurement rides the step itself — matching
         the reshaped grain, where vectors exist only for sweeps and inner
@@ -324,6 +377,44 @@ class StepBuilder:
         self._test_step.outcome = escalate_outcome(self._test_step.outcome, m.outcome)
         if refused is not None:
             raise refused
+        return m
+
+    def measure(
+        self,
+        name: str,
+        value: float | int | None,
+        *,
+        unit: str | None = None,
+        spec_ref: str | None = None,
+        **limit: Any,
+    ) -> Measurement:
+        """Record a step-scope measurement without judging it: its outcome is ``done``.
+
+        Args:
+            name: Measurement name
+            value: Measured value
+            unit: Unit of measurement
+            spec_ref: Specification reference
+
+        Returns:
+            The created Measurement object.
+
+        Raises:
+            TypeError: a limit was passed (use :meth:`verify`).
+        """
+        _refuse_limit(name, "step", limit)
+        m, _ = _build_measurement(
+            name,
+            value,
+            unit=unit,
+            low=None,
+            high=None,
+            nominal=None,
+            comparator="GELE",
+            spec_ref=spec_ref,
+        )
+        self._test_step.measurements.append(m)
+        self._test_step.outcome = escalate_outcome(self._test_step.outcome, m.outcome)
         return m
 
     def fail(self, message: str | None = None) -> None:
@@ -381,6 +472,7 @@ class RunBuilder:
         self._client = client
         test_phase = test_phase or DEVELOPMENT
         _warn_on_unknown_phase(test_phase)
+        git = get_git_info()
         self._test_run = TestRun(
             uut=UUT(
                 uut_serial_number=uut_serial_number.strip(),  # only spaces is no serial
@@ -391,6 +483,12 @@ class RunBuilder:
             station_definition=station_definition,
             operator_id=operator_id,
             test_phase=test_phase,
+            # As a pytest run records them (``RunScope``): of the project and repository
+            # this script runs in.
+            project_name=get_project_name(),
+            git_commit=git.commit,
+            git_branch=git.branch,
+            git_remote=git.remote,
         )
         self._open_steps: list[StepBuilder] = []
 
@@ -405,7 +503,7 @@ class RunBuilder:
 
         Example:
             with run.step("measure_voltages", "Signal all power rails") as step:
-                step.measure("5v_rail", 5.02, unit="V", low=4.75, high=5.25)
+                step.verify("5v_rail", 5.02, unit="V", low=4.75, high=5.25)
         """
         builder = StepBuilder(self, name, description)
         self._open_steps.append(builder)
@@ -488,7 +586,7 @@ class TesterKitClient:
         )
 
         with run.step("voltage_check") as step:
-            step.measure("vcc", 3.31, unit="V", low=3.0, high=3.6)
+            step.verify("vcc", 3.31, unit="V", low=3.0, high=3.6)
 
         run.finish()
     """

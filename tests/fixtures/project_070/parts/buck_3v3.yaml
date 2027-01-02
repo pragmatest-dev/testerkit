@@ -1,0 +1,47 @@
+part_number: DEMO-BUCK-3V3
+name: Demo 3.3 V Buck Converter
+revision: A
+description: 5 V to 3.3 V buck converter, 500 mA max.
+
+# Pins exposed by the UUT. Each has a designator (PCB label)
+# and a net the fixture can route.
+pins:
+  TP_VIN:
+    designator: TP1
+    net: VIN_5V
+    type: power
+  TP_VOUT:
+    designator: TP2
+    net: VOUT_3V3
+    type: signal
+  TP_GND:
+    designator: TP3
+    net: GND
+    type: ground
+
+# Characteristics are named specs. Tests reference them by id; limits
+# derive from the declared value plus a tolerance.
+characteristics:
+  input_voltage:
+    function: dc_voltage
+    direction: input
+    unit: V
+    pin: TP_VIN
+    bands:
+      - value: 5.0
+
+  rail_3v3:
+    function: dc_voltage
+    direction: output
+    unit: V
+    pin: TP_VOUT
+    bands:
+      - value: 3.3
+
+  idle_current:
+    function: dc_current
+    direction: input
+    unit: A
+    pin: TP_VIN
+    bands:
+      - value: 0.05

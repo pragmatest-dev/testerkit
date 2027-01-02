@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dis
+import functools
 import os
 import sys
 from collections.abc import Callable, Collection, Generator, Iterator, Mapping
@@ -15,10 +16,9 @@ import pytest
 
 from testerkit.config_errors import ConfigError
 from testerkit.data.measurement_text import conditions_text
-from testerkit.data.models import TestVector
+from testerkit.data.models import TestRun, TestVector
 from testerkit.execution import lifeline
 from testerkit.execution._state import (
-    get_active_limits,
     get_active_profile_name,
     get_channel_store,
     get_collected_items,
@@ -30,9 +30,11 @@ from testerkit.execution._state import (
     get_session_inputs,
     push_current_context,
     push_current_vector,
+    push_in_test,
     push_limit_failures,
     reset_current_context,
     reset_current_vector,
+    reset_in_test,
     reset_limit_failures,
     set_active_instruments,
     set_active_part_context,
@@ -40,6 +42,7 @@ from testerkit.execution._state import (
     set_active_vector_params,
     set_current_run_scope,
     set_instrument_pool,
+    set_mock_refusal,
 )
 from testerkit.execution.accessors import InstrumentAccessor
 from testerkit.execution.connections import ConnectionIterator
@@ -49,6 +52,7 @@ from testerkit.execution.instrument_events import emit_instrument_events
 from testerkit.execution.metadata import build_run_metadata
 from testerkit.execution.profiles import record_required_inputs
 from testerkit.execution.run_config import (
+    config_hash,
     fixture_at_site,
     write_package_list,
     write_run_config,
@@ -68,7 +72,6 @@ from testerkit.instruments.pool import InstrumentPool, served_roles
 from testerkit.instruments.route_manager import RouteManager
 from testerkit.models.instrument import InstrumentRecord
 from testerkit.models.part import PartDefinition
-from testerkit.models.run_config import RunConfigManifest
 from testerkit.models.station import StationDefinition
 from testerkit.models.test_config import FixtureDefinition, PromptConfig
 from testerkit.parts.context import PartContext
@@ -176,7 +179,11 @@ from testerkit.pytest_plugin.pytest_internals import skip_reason_of
 # without exposing them via ``__all__`` (they are framework internals,
 # named with leading ``_``).
 from testerkit.pytest_plugin.run_config import build_run_config
-from testerkit.pytest_plugin.run_instruments import RunRoles, build_instrument_records
+from testerkit.pytest_plugin.run_instruments import (
+    RunRoles,
+    build_instrument_records,
+    refuse_mocked_role,
+)
 
 # A run another process started over a pipe (``testerkit serve``, the MCP server, an
 # orchestrator) takes that pipe off its standard input here, before pytest's capture starts.
@@ -256,7 +263,7 @@ def _build_run_metadata(config: pytest.Config, get: Callable[[str], Any]) -> dic
     identity = config.stash.get(UNIT_IDENTITY_KEY, UnitIdentity())
     return build_run_metadata(
         uut_reported=identity.reported,
-        uut_serial_entered=identity.serial_entered,
+        uut_serial_source=identity.serial_source,
         value_sources=config.stash.get(VALUE_SOURCES_KEY, {}),
         uut_serial=config.getoption("--uut-serial-number"),
         uut_part_number=config.getoption("--uut-part-number"),
@@ -280,16 +287,13 @@ def _build_run_metadata(config: pytest.Config, get: Callable[[str], Any]) -> dic
     )
 
 
-def _build_run_config(
-    config: pytest.Config, get: Callable[[str], Any], data_dir: Path
-) -> RunConfigManifest:
-    """The manifest of the config this run used (station, part, fixture and the instrument
+def _build_run_config(config: pytest.Config, get: Callable[[str], Any]) -> dict[str, str]:
+    """The configuration files this run used (station, part, fixture and the instrument
     definitions its roles name come from the same session fixtures the metadata reads)."""
     records = get("instrument_records") or {}
     return build_run_config(
         config,
         project_dir=_run_folder(config),
-        data_dir=data_dir,
         station_config=get("station_config"),
         fixture_config=get("fixture_config"),
         part=get("part"),
@@ -333,6 +337,7 @@ def _emit_run_start_events(run_scope: RunScope, connected: Collection[str] = ())
             station_timezone=run_scope.test_run.station_timezone,
             machine_id=run_scope.test_run.machine_id,
             config_hash=run_scope.test_run.config_hash,
+            run_config_uri=run_scope.test_run.run_config_uri,
             uut_serial_number=run_scope.test_run.uut.uut_serial_number,
             uut_part_number=run_scope.test_run.uut.uut_part_number,
             uut_revision=run_scope.test_run.uut.uut_revision,
@@ -423,8 +428,9 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
         with _config_errors_as_usage():
             data_dir = str(resolve_data_dir())
         meta["data_dir"] = data_dir
-    manifest = _build_run_config(session.config, get, Path(data_dir))
-    meta["config_hash"] = manifest.config_hash()
+    with _config_errors_as_usage():
+        run_config = _build_run_config(session.config, get)  # checked at collection
+    meta["config_hash"] = config_hash(run_config)
 
     # Session_id is minted by _open_session_for_pytest at sessionstart and stashed.
     # Fall back to env/uuid4 for collect-only / headless paths where no session opened.
@@ -463,13 +469,16 @@ def _open_run(session: pytest.Session, get: Callable[[str], Any]) -> RunScope:
     if scope is not None:
         run_scope.event_log = scope.event_log
         run_id = run_scope.test_run.run_id
-        write_run_config(manifest, run_id=run_id, session_id=session_id, data_dir=Path(data_dir))
+        run_scope.test_run.run_config_uri = write_run_config(
+            run_config, run_id=run_id, session_id=session_id, data_dir=Path(data_dir)
+        )
         write_package_list(run_id=run_id, session_id=session_id, data_dir=Path(data_dir))
         run_pool = session.config.stash.get(RUN_POOL_KEY, None)
         _emit_run_start_events(run_scope, run_pool.active.keys() if run_pool else ())
         saved_warnings.run_warnings_of(session.config).start(run_scope)
 
     set_current_run_scope(run_scope)
+    set_mock_refusal(functools.partial(refuse_mocked_role, session.config))
     return run_scope
 
 
@@ -529,7 +538,7 @@ def open_skipped_run(session: pytest.Session) -> None:
     values: dict[str, Any] = {
         "station_config": station,
         "fixture_config": fixture,
-        "part": _part_for(config, fixture),
+        "part": _part_for(config),
         "instrument_records": _instrument_records_for(config, station, _mocks_active(config)),
     }
     run_scope = _open_run(session, values.__getitem__)
@@ -555,6 +564,7 @@ def close_skipped_run(session: pytest.Session) -> None:
         _close_run(run_scope)
         run_scope.finalize()
         set_current_run_scope(None)
+        set_mock_refusal(None)
     finally:
         _release_pool(session.config.stash.get(RUN_POOL_KEY, None))
 
@@ -570,11 +580,11 @@ def _run_instruments(request, _run_scope) -> Generator[InstrumentPool | None, No
 
 
 def _emit_instrument_events(
-    run_scope: RunScope, event_log: Any, connected: Collection[str] = ()
+    run_scope: RunScope, event_log: Any, connected: Collection[str]
 ) -> None:
     """Pytest adapter — read ContextVar records, delegate to runner-neutral emitter.
 
-    The roles connected before step 1 are reported ``connected`` (Y174 (28a)).
+    Only the roles connected before step 1 are reported (Y443).
     """
     emit_instrument_events(run_scope, event_log, get_instrument_records(), connected)
 
@@ -606,13 +616,13 @@ def part(_testerkit_part) -> PartDefinition | None:
     4. ``None`` — bringup tier without a part YAML.
 
     Exposes the part's identity, pins, and characteristics. For derived
-    limits use the ``limits`` fixture or ``context.get_limit(name)``; for
+    limits use the ``limits`` fixture; for
     everything else the test can reach, use the ``context`` fixture.
 
     Usage in tests:
         def test_voltage(part, context, dmm):
             assert part.part_number == "DEMO-BUCK-3V3"
-            limit = context.get_limit("output_voltage", temperature=25)
+            limit = context.limits["output_voltage"]
 
     Returns:
         :class:`PartDefinition`, or ``None`` if no part YAML is loaded.
@@ -621,16 +631,14 @@ def part(_testerkit_part) -> PartDefinition | None:
 
 
 @pytest.fixture(scope="session")
-def _testerkit_part(request, _testerkit_fixture_config) -> PartDefinition | None:
-    return _part_for(request.config, _testerkit_fixture_config)
+def _testerkit_part(request) -> PartDefinition | None:
+    return _part_for(request.config)
 
 
-def _part_for(
-    config: pytest.Config, fixture_config: FixtureDefinition | None
-) -> PartDefinition | None:
+def _part_for(config: pytest.Config) -> PartDefinition | None:
     """The active part (see the ``part`` fixture), published to the part-context ContextVar."""
     choice = select_part(config)
-    ctx = PartContext.from_file(choice[0], fixture_config) if choice else None
+    ctx = PartContext.from_file(choice[0]) if choice else None
 
     # The PartContext stays the internal derivation engine (limit resolution
     # reaches it via the active-part-context ContextVar); the fixture exposes
@@ -643,8 +651,9 @@ def _part_for(
 def mock_instruments(_testerkit_mock_instruments) -> bool:
     """Return whether to use mock instruments instead of real hardware.
 
-    A run with mocks on starts only in ``development``; ``--test-phase development`` runs a
-    profile of another phase with them.
+    A run with mocks on starts only in a phase with ``require_real_hardware: false``, as
+    ``development`` is by default; ``--test-phase development`` runs a profile of another phase
+    with them.
     """
     return _testerkit_mock_instruments
 
@@ -655,17 +664,17 @@ def _testerkit_mock_instruments(request) -> bool:
 
 
 @pytest.fixture(scope="session")
-def station_config(_testerkit_station_config) -> StationDefinition | None:
-    """Load station configuration resolved from ``--station-definition``.
-
-    Also publishes the result to the active-station ContextVar so
-    ``context.station`` can read it without taking the fixture as an
-    argument.
-
-    Returns:
-        StationDefinition model, or None if not specified.
-    """
+def station(_testerkit_station_config) -> StationDefinition | None:
+    """``context.station``: the station of ``--station-definition``, or ``None``."""
     return _testerkit_station_config
+
+
+@pytest.fixture(scope="session")
+def station_config() -> None:
+    """Renamed: use ``station``."""
+    raise pytest.UsageError(
+        "`station_config` was renamed; take `station`, the same as `context.station`"
+    )
 
 
 @pytest.fixture(scope="session")
@@ -674,7 +683,7 @@ def _testerkit_station_config(request) -> StationDefinition | None:
 
 
 def _station_config_for(pytest_config: pytest.Config) -> StationDefinition | None:
-    """The run's station (see the ``station_config`` fixture), published to its ContextVar."""
+    """The run's station (see the ``station`` fixture), published to its ContextVar."""
     from testerkit.execution._state import set_active_station_config
 
     config = _load_run_station(pytest_config)
@@ -682,24 +691,22 @@ def _station_config_for(pytest_config: pytest.Config) -> StationDefinition | Non
     return config
 
 
-@pytest.fixture(scope="session")
-def fixture_config(_testerkit_fixture_config) -> FixtureDefinition | None:
-    """Load fixture configuration resolved from ``--fixture-definition``.
+@pytest.fixture(scope="session", name="fixture")
+def _test_fixture(_testerkit_fixture_config) -> FixtureDefinition | None:
+    """``context.fixture``: the project's test fixture, or ``None``.
 
-    Flattens ``sites[site_index]`` into a flat ``connections`` dict
-    using the RESOLVED site_index (``get_current_site_index()`` — fed
-    by either a worker's ``_TESTERKIT_SITE_INDEX`` env var or a
-    single-process ``--site`` flag; see
-    ``hooks._resolve_and_install_site``, which runs in
-    ``pytest_sessionstart`` and so always installs the ContextVar
-    before this session-scoped fixture is first resolved). So a
-    single-process ``--site 2`` run wires ``sites[2]`` exactly like a
-    worker child does.
-
-    Returns:
-        FixtureDefinition instance, or None if not specified.
+    It is the one of ``--fixture-definition``, or the one the run picks. ``sites[site_index]``
+    is flattened into ``connections``, so ``--site 2`` wires ``sites[2]`` as a worker does.
     """
     return _testerkit_fixture_config
+
+
+@pytest.fixture(scope="session")
+def fixture_config() -> None:
+    """Renamed: use ``fixture``."""
+    raise pytest.UsageError(
+        "`fixture_config` was renamed; take `fixture`, the same as `context.fixture`"
+    )
 
 
 @pytest.fixture(scope="session")
@@ -708,16 +715,17 @@ def _testerkit_fixture_config(request) -> FixtureDefinition | None:
 
 
 def _fixture_config_for(config: pytest.Config) -> FixtureDefinition | None:
-    """The chosen fixture flattened to this site (see the ``fixture_config`` fixture)."""
-    fc = _load_chosen_fixture(config)
-    if fc is None:
-        return None
+    """The chosen fixture flattened to this site (see the ``fixture`` fixture), published to
+    its ContextVar."""
+    from testerkit.execution._state import set_active_fixture_definition
 
-    if fc.sites:
+    fc = _load_chosen_fixture(config)
+    if fc is not None and fc.sites:
         from testerkit.execution._state import get_current_site_index
 
         fc = fixture_at_site(fc, get_current_site_index())
 
+    set_active_fixture_definition(fc)
     return fc
 
 
@@ -861,7 +869,7 @@ def _route_manager(
         return
 
     yield rm
-    rm.deactivate_all()
+    rm.open_all()
 
 
 @pytest.fixture
@@ -881,7 +889,7 @@ def routes(request) -> Generator[RouteManager | None, None, None]:
     rm = _safe_get_session_fixture(request, "_route_manager")
     yield rm
     if rm is not None:
-        rm.deactivate_all()
+        rm.open_all()
 
 
 @pytest.fixture(scope="session")
@@ -889,7 +897,7 @@ def pins(request, _testerkit_fixture_config, _route_manager) -> PinAccessor:
     """The connections of UUT pins.
 
     ``pins["VOUT"]`` is the connection at that pin, with its ``instrument`` and
-    ``instrument_channel``. A switch route closes at the instrument's first use.
+    ``instrument_channel``. A routed one is used inside ``with routes.for_pin("VOUT"):``.
 
         def test_output(pins, verify):
             vout = pins["VOUT"]
@@ -942,6 +950,36 @@ def context(_testerkit_context: Context) -> Context:
 
 
 @pytest.fixture(scope="session")
+def inputs(_testerkit_context: Context) -> Mapping[str, Any]:
+    """``context.inputs``: the inputs of the current step or vector, read-only."""
+    return _testerkit_context.inputs
+
+
+@pytest.fixture(scope="session")
+def outputs(_testerkit_context: Context) -> Mapping[str, Any]:
+    """``context.outputs``: what ``observe`` saved in the current step or vector, read-only."""
+    return _testerkit_context.outputs
+
+
+@pytest.fixture(scope="session")
+def configure(_testerkit_context: Context) -> Callable[..., None]:
+    """``context.configure``: ``configure(name, value[, unit=, level=])`` saves an input."""
+
+    def _configure(
+        key: str, value: Any, *, unit: str | None = None, level: str | None = None
+    ) -> None:
+        _testerkit_context.configure(key, value, unit=unit, level=level)
+
+    return _configure
+
+
+@pytest.fixture(scope="session")
+def run(_testerkit_context: Context) -> TestRun | None:
+    """``context.run``: the current run."""
+    return _testerkit_context.run
+
+
+@pytest.fixture(scope="session")
 def _testerkit_context(_run_scope: RunScope | None) -> Context:
     if _run_scope is None:
         return _ScopedContext(Context())
@@ -984,11 +1022,13 @@ def _test_context(_run_scope: RunScope | None) -> Generator[Context, None, None]
             session_id=_run_scope._session_id,
         )
     token = push_current_context(ctx)
+    in_test_token = push_in_test(True)
     try:
         # The ContextVar holds the plain base; the ``context`` fixture is a scope-aware view
         # so context.* follows into a vectors-loop iteration (like measure()).
         yield ctx
     finally:
+        reset_in_test(in_test_token)
         reset_current_context(token)
 
 
@@ -1010,7 +1050,7 @@ def stream(_testerkit_context: Context) -> Callable[..., str]:
     Example::
 
         def test_iv_curve(stream, observe, psu, dmm):
-            observe("iv_curve.i", "channel://iv_curve.i")   # vector association
+            observe("iv_curve.i", recording)   # a channels.stream sink: linked to this vector
             for v in [0.0, 0.5, 1.0, 1.5, 2.0]:
                 psu.set_voltage(v)
                 stream("iv_curve.i", dmm.read_current())
@@ -1041,7 +1081,7 @@ def observe(_testerkit_context: Context) -> Callable[..., None]:
         ``observe("temperature", 23.5, unit="degC")`` — scalar with unit
         ``observe("room", 23.5, level="run")`` — on the run record
 
-    ``unit=`` stamps the engineering unit on the vector's ``observation_units``
+    ``unit=`` stamps the engineering unit on the vector's ``output_units``
     (projected to the outputs IO entry); for a channel-routed value it also sets
     the channel descriptor's unit (immutable per session), and is omitted to
     inherit the channel's existing unit.
@@ -1114,19 +1154,16 @@ def measure() -> MeasureFn:
     return build_measure_callable()
 
 
-@pytest.fixture
-def limits() -> LimitsFn:
-    """Read-only ``name → Limit`` mapping for the active test.
+@pytest.fixture(scope="session")
+def limits(_testerkit_context: Context) -> LimitsFn:
+    """``context.limits``: each limit as ``verify`` would use it now, by measurement name.
 
-    Resolves from the same chain ``verify`` uses. ``limits[name]``
-    raises ``KeyError`` when no limit is configured for ``name`` —
-    honest for ad-hoc pythonic assertions::
+    ``limits[name]`` raises ``KeyError`` for a name without a limit, ``limits.get(name)``
+    gives ``None``::
 
         assert v in limits["vout"]
     """
-    from testerkit.execution.verify import _LimitsMapping
-
-    return _LimitsMapping(dict(get_active_limits()))
+    return _testerkit_context.limits
 
 
 def _left_by_statement(frame: FrameType) -> bool:
@@ -1214,7 +1251,7 @@ class _VectorIterator:
         first = 0
         if run_scope is not None:
             first = run_scope.first_vector_index("loop", self._whole)
-            run_scope.announce_configured_over(self._ctx.configured_params)
+            run_scope.announce_configured_over(self._ctx._configured_params)
         for position, vec in enumerate(self._matrix):
             # The place in the whole sweep: a left-out vector keeps its number.
             i = first + vec.get("_index", position)
@@ -1229,13 +1266,13 @@ class _VectorIterator:
 
             # A per-iteration child keeps step-scope configure() on the base
             # unpolluted and stops params bleeding across iterations.
-            child_ctx = self._ctx.child()
+            child_ctx = self._ctx._child()
             child_ctx._set_given_params(params, {n: "config" for n in params if n in self._yaml})
             if prev_snapshot is not None:
                 child_ctx._prev = prev_snapshot
 
             snapshot = Context(channel_store=self._ctx._channel_store)
-            snapshot._params = dict(child_ctx.params)
+            snapshot._params = child_ctx._inputs()
             prev_snapshot = snapshot
 
             ctx_token = push_current_context(child_ctx)
@@ -1249,8 +1286,8 @@ class _VectorIterator:
             if step is not None:
                 new_vector = TestVector(
                     index=i,
-                    params={**dict(step.inputs), **dict(params)},
-                    param_source_methods=child_ctx.param_source_methods,
+                    inputs={**dict(step.inputs), **dict(params)},
+                    input_source_methods=child_ctx._merged_param_source_methods,
                 )
                 step.vectors.append(new_vector)
                 token = push_current_vector(new_vector)
@@ -1361,6 +1398,14 @@ def vectors(request: pytest.FixtureRequest) -> Iterator[_VectorIterator]:
             )
 
 
+def _prompt_marker(key: str) -> str:
+    """The marker that declares the prompt *key*, as a test writes it."""
+    entry = '{"message": "..."}'
+    if key.isidentifier():
+        return f"@pytest.mark.testerkit_prompts({key}={entry})"
+    return f"@pytest.mark.testerkit_prompts(**{{{key!r}: {entry}}})"
+
+
 @pytest.fixture
 def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
     """Operator prompt fixture.
@@ -1411,7 +1456,8 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
             if not merged:
                 raise pytest.UsageError(
                     f"prompt() called with no key but no testerkit_prompts "
-                    f"markers are in scope for {request.node.nodeid}"
+                    f"markers are in scope for {request.node.nodeid}. Write one above the test:\n"
+                    f"{_prompt_marker('name')}"
                 )
             if len(merged) > 1:
                 raise pytest.UsageError(
@@ -1425,7 +1471,8 @@ def prompt(request: pytest.FixtureRequest) -> Callable[..., Any]:
                 known = sorted(merged) or "none"
                 raise pytest.UsageError(
                     f"prompt({key!r}): no such key in testerkit_prompts markers "
-                    f"for {request.node.nodeid}; known keys: {known}"
+                    f"for {request.node.nodeid}; known keys: {known}. "
+                    f"To ask it, write above the test:\n{_prompt_marker(key)}"
                 )
             entry = merged[key]
         name = key or next(iter(merged))

@@ -82,7 +82,7 @@ def _run_with_vector(
                     TestVector(
                         outcome=Outcome.PASSED,
                         measurements=measurements or [],
-                        observations=observations or {},
+                        outputs=observations or {},
                     )
                 ],
             )
@@ -203,12 +203,12 @@ class TestKindStabilityOffline:
                         TestVector(
                             index=0,
                             outcome=Outcome.PASSED,
-                            observations={"voltage": 3.31},  # scalar:float
+                            outputs={"voltage": 3.31},  # scalar:float
                         ),
                         TestVector(
                             index=1,
                             outcome=Outcome.PASSED,
-                            observations={"voltage": [1, 2, 3]},  # list
+                            outputs={"voltage": [1, 2, 3]},  # list
                         ),
                     ],
                 )
@@ -237,12 +237,12 @@ class TestKindStabilityOffline:
                         TestVector(
                             index=0,
                             outcome=Outcome.PASSED,
-                            observations={"voltage": 3.31},
+                            outputs={"voltage": 3.31},
                         ),
                         TestVector(
                             index=1,
                             outcome=Outcome.PASSED,
-                            observations={"voltage": 3.32},
+                            outputs={"voltage": 3.32},
                         ),
                     ],
                 )

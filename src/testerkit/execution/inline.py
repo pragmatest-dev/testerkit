@@ -14,13 +14,16 @@ import shutil
 from pathlib import Path
 
 from testerkit.config_errors import ConfigError
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import files_folder, resolve_data_dir
 from testerkit.models.project import ProfileConfig
 from testerkit.models.sequence import CODE_STEPS, SequenceConfig, SequenceLimit, SequenceStepConfig
 from testerkit.store import dump_yaml, load_profile, load_sequence, sparse_dump
 
 #: The name an inline sequence and an inline profile run under (their file's stem).
 INLINE_NAME = "inline"
+
+#: The folder that holds the inline files in a run's saved configuration; reserved in projects.
+INLINE_FOLDER = "_inline"
 
 #: Internal carriers of the run-scoped files' paths; not user-facing, not CLI flags.
 INLINE_SEQUENCE_ENV = "_TESTERKIT_INLINE_SEQUENCE"
@@ -29,7 +32,7 @@ INLINE_PROFILE_ENV = "_TESTERKIT_INLINE_PROFILE"
 
 def inline_dir(run_id: str, data_dir: Path | None = None) -> Path:
     """The run-scoped folder of a run's inline files: ``<data_dir>/files/_inline/<run_id>``."""
-    return resolve_data_dir(data_dir) / "files" / "_inline" / run_id
+    return files_folder(resolve_data_dir(data_dir)) / INLINE_FOLDER / run_id
 
 
 def check_inline_sequence(sequence: SequenceConfig) -> None:
@@ -156,7 +159,7 @@ def load_inline_bodies() -> tuple[SequenceConfig | None, ProfileConfig | None]:
 
 
 def _write(path: Path, model: SequenceConfig | ProfileConfig) -> str:
-    """Write a body readable only by the launching user: it holds any secret unredacted."""
+    """Write a body readable only by the launching user: it may hold a secret."""
     path.parent.mkdir(mode=0o700, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as file:
@@ -165,7 +168,7 @@ def _write(path: Path, model: SequenceConfig | ProfileConfig) -> str:
 
 
 def remove_inline_files(run_id: str, data_dir: Path) -> None:
-    """Delete a run's inline files; the run's config manifest keeps the redacted bodies."""
+    """Delete a run's inline files; the run's saved configuration keeps their texts."""
     shutil.rmtree(inline_dir(run_id, data_dir), ignore_errors=True)
 
 

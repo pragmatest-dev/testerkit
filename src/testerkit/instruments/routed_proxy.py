@@ -1,37 +1,29 @@
-"""Transparent routing proxy for the ``pins[]`` access pattern.
+"""The instrument of a connection that has a route through a switch.
 
-Wraps an instrument so that the first attribute access triggers
-route activation via the RouteManager. Subsequent accesses pass
-through directly. Deactivation happens at test teardown via
-``RouteManager.deactivate_all()``.
+It never moves a relay. Before each call reaches the instrument it asks the RouteManager
+whether the connection's route is closed, which ``routes`` does, and refuses otherwise.
 """
 
 from __future__ import annotations
 
+import functools
+import inspect
 from typing import Any
+
+_METHODS = (staticmethod, classmethod)
 
 
 class RoutedProxy:
-    """Lazy-activating proxy that routes signals before instrument use.
-
-    When ``pins["VOUT"]`` returns a RoutedProxy, the first method call
-    (e.g., ``.measure_voltage()``) activates the switch route. All
-    subsequent calls on the same proxy pass through without re-routing.
-
-    For shared instruments, the instrument may not be connected at proxy
-    creation time. Use ``resolver`` to lazily resolve the instrument
-    from the route manager's shared live instruments.
+    """An instrument that is called only while its connection's route is closed.
 
     Args:
         instrument: The real instrument instance to proxy (or None for shared).
-        point_name: Fixture point name for route activation.
-        route_manager: RouteManager that handles activation/deactivation.
+        point_name: Fixture connection name of the route.
+        route_manager: RouteManager that says whether the route is closed.
         resolver: Optional callable that returns the instrument instance.
-            Used for shared instruments where the driver is connected
-            on-demand during route activation.
     """
 
-    __slots__ = ("_instrument", "_resolver", "_point_name", "_route_manager", "_activated")
+    __slots__ = ("_instrument", "_resolver", "_point_name", "_route_manager")
 
     def __init__(
         self,
@@ -44,30 +36,22 @@ class RoutedProxy:
         object.__setattr__(self, "_resolver", resolver)
         object.__setattr__(self, "_point_name", point_name)
         object.__setattr__(self, "_route_manager", route_manager)
-        object.__setattr__(self, "_activated", False)
 
     def _resolve(self) -> Any:
-        """Return the instrument, using resolver if set.
-
-        Uses ``object.__getattribute__`` to bypass ``__getattr__`` which
-        would trigger route activation — necessary with ``__slots__``.
-        """
+        """Return the instrument, using resolver if set."""
         resolver = object.__getattribute__(self, "_resolver")
         if resolver is not None:
             return resolver()
         return object.__getattribute__(self, "_instrument")
 
-    def __getattr__(self, name: str) -> Any:
-        if not object.__getattribute__(self, "_activated"):
-            rm = object.__getattribute__(self, "_route_manager")
-            if rm is None:
-                pn = object.__getattribute__(self, "_point_name")
-                raise ValueError(
-                    f"RoutedProxy for '{pn}' has no route_manager — cannot activate route"
-                )
-            pn = object.__getattribute__(self, "_point_name")
-            rm.activate(pn)
-            object.__setattr__(self, "_activated", True)
+    def _require_closed(self) -> None:
+        rm = object.__getattribute__(self, "_route_manager")
+        pn = object.__getattribute__(self, "_point_name")
+        if rm is None:
+            raise ValueError(f"RoutedProxy for '{pn}' has no route_manager — cannot check route")
+        rm.require_closed(pn)
+
+    def _instrument_or_raise(self) -> Any:
         resolved = self._resolve()
         if resolved is None:
             pn = object.__getattribute__(self, "_point_name")
@@ -75,14 +59,57 @@ class RoutedProxy:
                 f"RoutedProxy for '{pn}' could not resolve instrument — "
                 f"shared instrument may not be connected"
             )
-        return getattr(resolved, name)
+        return resolved
+
+    def __getattr__(self, name: str) -> Any:
+        resolved = self._instrument_or_raise()
+        # Looking up a plain method does nothing to the instrument, and it may be kept and
+        # called later. Anything else, a property above all, can talk to it at the lookup.
+        harmless = _lookup_is_harmless(resolved, name)
+        if not harmless:
+            self._require_closed()
+        attr = getattr(resolved, name)
+        if not inspect.isroutine(attr):
+            if harmless:
+                self._require_closed()
+            return attr
+
+        @functools.wraps(attr)
+        def call(*args: Any, **kwargs: Any) -> Any:
+            self._require_closed()
+            return attr(*args, **kwargs)
+
+        return call
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        resolved = self._instrument_or_raise()
+        self._require_closed()
+        setattr(resolved, name, value)
 
     def __repr__(self) -> str:
         pn = object.__getattribute__(self, "_point_name")
-        activated = object.__getattribute__(self, "_activated")
-        state = "active" if activated else "pending"
         try:
             inst = self._resolve()
         except (AttributeError, TypeError, RuntimeError, ValueError):
             inst = "<unresolved>"
-        return f"<RoutedProxy({pn}, {state}) → {inst!r}>"
+        return f"<RoutedProxy({pn}) → {inst!r}>"
+
+
+def _lookup_is_harmless(instrument: Any, name: str) -> bool:
+    """True when looking *name* up reaches no instrument: a plain method of the driver under
+    TesterKit's own wrappers, or anything of a mock."""
+    from testerkit.instruments.proxy import InstrumentProxy  # cycle
+    from testerkit.instruments.switch import SwitchGuard
+
+    if type(instrument) is SwitchGuard:
+        instrument = instrument._switch
+    if type(instrument) is InstrumentProxy:
+        signatures = object.__getattribute__(instrument, "_signatures")
+        driver = object.__getattribute__(instrument, "_driver")
+        if inspect.getattr_static(driver, "_testerkit_stand_in", False):
+            return True
+        instrument = signatures or driver
+    if inspect.getattr_static(instrument, "_testerkit_stand_in", False):
+        return True
+    found = inspect.getattr_static(instrument, name, None)
+    return inspect.isroutine(found) or isinstance(found, _METHODS)

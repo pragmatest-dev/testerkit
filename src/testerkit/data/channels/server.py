@@ -56,6 +56,8 @@ _PING_VERB = "__ping__"
 # ``__sql__:<statement>`` — a read-only SQL statement over the index, for the Grafana
 # pgwire server (the same way the events and runs daemons answer SQL tickets).
 SQL_VERB_PREFIX = "__sql__:"
+# ``__writers__:{channel_id}[?session_id=...]`` — who wrote the name, per session and wiring.
+WRITERS_VERB_PREFIX = "__writers__:"
 
 
 def _channel_descriptors_table(store: ChannelStore) -> pa.Table:
@@ -78,6 +80,9 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
             return store.query_registry()
         if payload == _CHANNELS_VERB:
             return _channel_descriptors_table(store)
+        if payload.startswith(WRITERS_VERB_PREFIX):
+            name, _, query_str = payload[len(WRITERS_VERB_PREFIX) :].partition("?")
+            return store.stream_writers(name, parse_qs(query_str).get("session_id", [None])[0])
         if payload.startswith(SQL_VERB_PREFIX):
             return store.sql(payload[len(SQL_VERB_PREFIX) :])
         channel_id, _, query_str = payload.partition("?")
@@ -89,12 +94,16 @@ def _make_query_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
             kwargs["session_id"] = params["session_id"][0]
         if params.get("keep_wiring") == ["1"]:
             kwargs["keep_wiring"] = True
+        if "writer_key" in params:
+            kwargs["writer_key"] = params["writer_key"][0]
         if "max_points" in params:
             kwargs["max_points"] = int(params["max_points"][0])
         if "last_n" in params:
             kwargs["last_n"] = int(params["last_n"][0])
         if "sample_offset" in params:
             kwargs["sample_offset"] = int(params["sample_offset"][0])
+        if "sample_count" in params:
+            kwargs["sample_count"] = int(params["sample_count"][0])
         if "start" in params:
             kwargs["start"] = ensure_utc(datetime.fromisoformat(params["start"][0]))
         if "end" in params:
@@ -133,7 +142,7 @@ def _make_put_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
         if table.num_rows == 0:
             return None
         if SEGMENT_PATH_COLUMN in table.column_names:
-            # The writer's notify: segment(s) just closed — index them now.
+            # The writer's notify: a file grew or ended — index what is new.
             if store._index is not None:
                 for path in table.column(SEGMENT_PATH_COLUMN).to_pylist():
                     store._index.ingest_segment(path)

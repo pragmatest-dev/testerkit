@@ -126,3 +126,13 @@ def test_replacing_an_incompatible_daemon_is_logged_not_warned(
             manager.acquire()
     assert killed == [os.getpid()]
     assert "Restarting RunsDuckDBManager service" in caplog.text
+
+
+def test_a_channels_daemon_that_does_not_read_our_queries_is_replaced(tmp_path: Path) -> None:
+    # Two checkouts of one version and schema: the older daemon ignores `sample_count`.
+    manager = FlightDaemonManager(tmp_path)
+    current = manager._daemon_identity()
+    before = {k: v for k, v in current.items() if k != "query_format"}
+    assert manager._can_reuse(before) is False
+    # A daemon that reads more is shared.
+    assert manager._can_reuse({**current, "query_format": current["query_format"] + 1}) is True

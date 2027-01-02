@@ -154,25 +154,19 @@ For a `with` block: reserves at the start and releases at the end, also after an
 
 Saves a number, text, list of numbers or [`Waveform`](../tests/waveforms.md) in a [channel](../data/channels.md) and returns its address. `sample_interval_seconds` is the seconds between the values of a list. These raise `ValueError`: `sample_interval_seconds` with a waveform, which carries its own `dt`, a `unit` that differs from the waveform's own, and bytes, images and other files, which [`files.write`](python-channels-files.md) saves.
 
-Readings of your driver are saved without it: see [Recorded driver calls](../stations/recorded-calls.md). `verify` and `measure` don't work here, because there is no run.
-
-### `station.configure`
-
-`station.configure(role: str, method: str, **parameters: Any) → None`
-
-Saves an event that says you did something with an instrument, under a name you choose. It doesn't call the driver. Before `start` it saves nothing.
+A call to your driver saves nothing: see [What is recorded](../stations/recorded-calls.md). `verify` and `measure` don't work here, because there is no run.
 
 ## Events
 
 ### `station.events`
 
-`station.events(*, event_type: str | None = None, role: str | None = None) → list[dict]`
+`station.events(*, event_type: str | None = None, instrument_role: str | None = None) → list[dict]`
 
 The [events](../data/events.md) of this session, oldest first, as dictionaries. `event_type` is, for example, `channel.started`. After `stop`, the list is empty.
 
 ### `station.on_event`
 
-`station.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, role: str | None = None, since: datetime | None = None) → Callable[[], None]`
+`station.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, instrument_role: str | None = None, since: datetime | None = None) → Callable[[], None]`
 
 Calls `callback` with the session's past events and with each new one. New events can arrive before the past ones, so sort by time if the order matters. `since` leaves out older ones. Returns a function that ends the subscription. Two calls can run at the same time, in different threads. Events saved in the moment before the call can be missing. Before `start` or after `stop` it raises `RuntimeError`: `Station not started`.
 

@@ -5,12 +5,14 @@ produces them (``POST /ingest/live/channels``). Channels are streaming data: the
 is the channels daemon's batch fan-out (``ChannelClient.on_channel_batch("*")``), whose
 batches follow :func:`testerkit.data.channels.models.sample_schema` — including its
 ``wiring`` and ``site_index`` columns, which name each row's stream: the outbox keys replay and gap
-tracking by (channel, session, wiring) because each stream counts its own ``sample_offset``,
-and every wire document carries the same ``wiring`` (8-hex tag, ``""`` unwired) and ``site_index``
-(null outside a multi-site launch) the local batch carries (Y218 (90), (104), (124)). Three
+tracking by (channel, session, wiring, writer_key) because each writer counts its own
+``sample_offset`` on each stream, and every wire document carries the same ``wiring`` (8-hex tag,
+``""`` unwired), ``site_index`` (null outside a multi-site launch) and ``writer_key`` (``""`` for
+samples that name no writer) the local batch carries (Y218 (90), (104), (124)). Three
 lists:
 
-* ``channels`` — one descriptor per stream ``(channel_id, session_id, wiring)``: the local
+* ``channels`` — one descriptor per stream and writer
+  ``(channel_id, session_id, wiring, writer_key)``: the local
   registry columns (``value_type``, ``unit``, ``hostname``, ``instrument_role``,
   ``instrument_resource_name``, ``instrument_channel``, ``uut_pin``, ``site_index``), the stream's
   ``wiring`` tag and the channel's ``attributes``. Sent when a stream is first seen or changes.
@@ -44,11 +46,11 @@ from pydantic import (
     model_validator,
 )
 
-from testerkit.data._catalog_keys import SAMPLE_WIRING_COL
+from testerkit.data._catalog_keys import SAMPLE_WIRING_COL, SAMPLE_WRITER_COL
 from testerkit.data.channels.models import site_label_of, wiring_tag
 from testerkit.data.models import refuse_old_value_type
 
-LIVE_CHANNELS_WIRE_VERSION = 3
+LIVE_CHANNELS_WIRE_VERSION = 4
 """``v`` in every body; bumped only by a breaking wire change."""
 
 LIVE_CHANNELS_PATH = "/ingest/live/channels"
@@ -73,11 +75,11 @@ the commas between columns."""
 _CHUNK_OVERHEAD_BYTES = 256
 """Upper bound of a chunk's fixed encoded cost: field names, ``lo`` / ``hi``, brackets."""
 
-StreamId = tuple[str, str, str]
-"""``(channel_id, session_id, wiring)`` — one stream's key. Each stream (a name plus its
-wiring) counts its own ``sample_offset``, and the fan-out batch names the stream in its
-``wiring`` column (Y218 (90)), so descriptors, replay and gap tracking all key by stream, and
-every wire document carries the ``wiring`` that completes it."""
+StreamId = tuple[str, str, str, str]
+"""``(channel_id, session_id, wiring, writer_key)`` — one writer's samples of one stream. Each
+writer counts its own ``sample_offset`` on each stream (a name plus its wiring), and the fan-out
+batch names both in its ``wiring`` and ``writer_key`` columns (Y218 (90)), so replay and gap
+tracking key by the four, and every wire document carries them."""
 
 
 class LiveChannelDescriptor(BaseModel):
@@ -91,6 +93,9 @@ class LiveChannelDescriptor(BaseModel):
     """The stream's wiring tag (8 hex, ``""`` = unwired), as the local live batch's ``wiring``."""
     site_index: int | None = None
     """The number of the producing site of a multi-site launch (null = none)."""
+    writer_key: str = ""
+    """The full id of the writer (one producing process), as the local live batch's
+    ``writer_key``."""
     value_type: str
     unit: str | None = None
     hostname: str
@@ -107,7 +112,10 @@ class LiveChannelDescriptor(BaseModel):
         return value_type
 
     @property
-    def key(self) -> StreamId:
+    def key(self) -> tuple[str, str, str]:
+        """The stream it describes. The registry has one descriptor per stream and session,
+        which every writer of it shares; :class:`ChannelsOutbox` sends it once per writer,
+        with that writer's ``writer_key``."""
         return (self.channel_id, self.session_id, self.wiring)
 
 
@@ -120,6 +128,7 @@ class LiveChannelChunk(BaseModel):
     session_id: str = Field(min_length=1)
     wiring: str = ""
     site_index: int | None = None
+    writer_key: str = ""
     lo: int = Field(ge=0)
     hi: int
     sample_offset: list[int]
@@ -160,6 +169,7 @@ class LiveChannelGap(BaseModel):
     session_id: str = Field(min_length=1)
     wiring: str = ""
     site_index: int | None = None
+    writer_key: str = ""
     lo: int = Field(ge=0)
     hi: int
 
@@ -248,10 +258,11 @@ class _Chunk:
         "unit",
         "value",
         "wiring",
+        "writer_key",
     )
 
     def __init__(self, stream: StreamId, site_index: int | None) -> None:
-        self.channel_id, self.session_id, self.wiring = stream
+        self.channel_id, self.session_id, self.wiring, self.writer_key = stream
         self.site_index = site_index
         self.data_bytes = 0
         self.nbytes = _CHUNK_OVERHEAD_BYTES + len(json.dumps([*stream, site_index]))
@@ -294,6 +305,7 @@ class _Chunk:
             session_id=self.session_id,
             wiring=self.wiring,
             site_index=self.site_index,
+            writer_key=self.writer_key,
             lo=self.sample_offset[0],
             hi=self.sample_offset[-1],
             sample_offset=self.sample_offset,
@@ -322,8 +334,8 @@ def _row_bytes(value: str, driver_method: str, unit: str | None) -> int:
 class ChannelsOutbox:
     """Everything owed to the server, in arrival order.
 
-    :meth:`add_batch` folds a fan-out batch in. Consecutive samples of one stream
-    (channel, session, wiring) coalesce into one chunk up to ``chunk_max_bytes`` — what
+    :meth:`add_batch` folds a fan-out batch in. Consecutive samples of one stream and writer
+    (channel, session, wiring, writer_key) coalesce into one chunk up to ``chunk_max_bytes`` — what
     makes a send that was in flight cheap to catch up after. An offset jump is a gap. Memory is
     bounded: past ``max_buffer_bytes`` of held sample data a new sample is not kept and its
     offset becomes a gap (the durable upload still carries it).
@@ -359,22 +371,26 @@ class ChannelsOutbox:
         return self._buffered
 
     def add_batch(
-        self, batch: pa.RecordBatch, descriptors: Mapping[StreamId, LiveChannelDescriptor]
-    ) -> set[StreamId]:
+        self,
+        batch: pa.RecordBatch,
+        descriptors: Mapping[tuple[str, str, str], LiveChannelDescriptor],
+    ) -> set[tuple[str, str, str]]:
         """Fold one ``sample_schema`` batch in.
 
         ``descriptors`` maps each stream (channel, session, wiring) to its descriptor. A
-        batch row's stream is its ``wiring`` column (absent means the unwired stream);
-        descriptors, replay and gap tracking all key by it, so two streams of one name stay
-        two. When some stream in the batch has no descriptor, NOTHING is added and the missing
-        streams are returned (the caller refreshes its descriptors and offers the batch again);
-        otherwise returns an empty set. A descriptor is queued ahead of a stream's first chunk,
-        and again whenever it differs from the one last queued. Rows without a ``session_id`` or a
+        batch row's stream is its ``wiring`` column (absent means the unwired stream) and its
+        writer the ``writer_key`` column; replay and gap tracking key by both, so two streams
+        of one name stay two, and so do two writers of one stream. When some stream in the
+        batch has no descriptor, NOTHING is added and the missing streams are returned (the
+        caller refreshes its descriptors and offers the batch again); otherwise returns an
+        empty set. A descriptor is queued ahead of a writer's first chunk of a stream, and
+        again whenever it differs from the one last queued. Rows without a ``session_id`` or a
         stamped ``sample_offset`` are skipped and counted.
         """
         cols = {name: batch.column(name).to_pylist() for name in batch.schema.names}
         channel_ids, session_ids = cols["channel_id"], cols["session_id"]
         wirings = cols.get(SAMPLE_WIRING_COL) or [""] * batch.num_rows
+        writers = cols.get(SAMPLE_WRITER_COL) or [""] * batch.num_rows
         offsets, values, received = cols["sample_offset"], cols["value"], cols["received_at"]
         missing = {
             (cid, sid, wiring or "")
@@ -399,9 +415,9 @@ class ChannelsOutbox:
             ):
                 self.invalid += 1
                 continue
-            stream = (channel_ids[i], key_session, wirings[i] or "")
-            descriptor = descriptors[stream]
-            self._announce(descriptor)
+            stream = (channel_ids[i], key_session, wirings[i] or "", writers[i] or "")
+            descriptor = descriptors[stream[:3]]
+            self._announce(stream, descriptor)
             self._add_row(
                 stream,
                 descriptor.site_index,
@@ -415,9 +431,10 @@ class ChannelsOutbox:
             )
         return set()
 
-    def _announce(self, descriptor: LiveChannelDescriptor) -> None:
-        if self._announced.get(descriptor.key) != descriptor:
-            self._announced[descriptor.key] = descriptor
+    def _announce(self, key: StreamId, descriptor: LiveChannelDescriptor) -> None:
+        descriptor = descriptor.model_copy(update={"writer_key": key[3]})
+        if self._announced.get(key) != descriptor:
+            self._announced[key] = descriptor
             self._items.append(descriptor)
 
     def _add_row(  # noqa: PLR0913
@@ -467,22 +484,29 @@ class ChannelsOutbox:
             tail.hi = hi
             return
         gap = LiveChannelGap(
-            channel_id=key[0], session_id=key[1], wiring=key[2], site_index=site_index, lo=lo, hi=hi
+            channel_id=key[0],
+            session_id=key[1],
+            wiring=key[2],
+            writer_key=key[3],
+            site_index=site_index,
+            lo=lo,
+            hi=hi,
         )
         self._items.append(gap)
         self._tail[key] = gap
 
     def clear(self) -> None:
         """Drop the pending samples. The offsets they covered are owed again, so the next
-        sample of each stream (channel, session, wiring) reports them as a gap; descriptors are
+        sample of each stream and writer reports them as a gap; descriptors are
         re-announced."""
         for item in self._items:
             if isinstance(item, _Chunk):
-                key, lo = (item.channel_id, item.session_id, item.wiring), item.sample_offset[0]
+                lo = item.sample_offset[0]
             elif isinstance(item, LiveChannelGap):
-                key, lo = (item.channel_id, item.session_id, item.wiring), item.lo
+                lo = item.lo
             else:
                 continue
+            key = (item.channel_id, item.session_id, item.wiring, item.writer_key)
             self._expected[key] = min(self._expected.get(key, lo), lo)
         self._items = []
         self._tail = {}

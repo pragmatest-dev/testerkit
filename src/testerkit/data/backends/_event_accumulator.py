@@ -53,17 +53,13 @@ def _safe_str(value: Any) -> str | None:
 
 def _pack_io_maps(
     inputs: dict[str, Any], outputs: dict[str, Any]
-) -> tuple[dict[str, str | None], dict[str, str | None]]:
-    """Render inputs/outputs IO dicts into two unprefixed VARCHAR maps.
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The live rows' two maps of name to value, copied from the accumulator's own.
 
-    Replaces the old merged, ``in_``/``out_``-prefixed ``dynamic_attrs`` MAP
-    (projection-normalization, 0.3.1) — the dict IS the role, so no prefix is
-    needed to tell them apart.
+    The dict is the role, so no prefix is needed to tell them apart. The values are typed
+    when the rows are written (``_runs_duckdb_daemon.insert_live_rows``).
     """
-    return (
-        {k: _safe_str(v) for k, v in inputs.items()},
-        {k: _safe_str(v) for k, v in outputs.items()},
-    )
+    return dict(inputs), dict(outputs)
 
 
 def worst_outcome(raws: Iterable[str], fallback: str | None) -> str | None:
@@ -96,22 +92,22 @@ def _step_key(node: Node, event: Any) -> tuple[Node, int, int | None]:
     the ENCLOSING class-level iteration this step ran under — NULL at top
     level, 0..N for methods nested under a swept class.
     """
-    return (node, getattr(event, "retry", 0) or 0, getattr(event, "vector_outer_index", None))
+    return (node, event.step_retry or 0, event.vector_outer_index)
 
 
 def _vector_key(node: Node, event: Any) -> tuple[Node, int | None, int, int]:
     """Stable accumulator key for a VectorStarted / VectorEnded event.
 
-    Keyed on ``(node, vector_outer_index, vector_index, retry)`` — the
+    Keyed on ``(node, vector_outer_index, vector_index, vector_retry)`` — the
     outer index distinguishes class-level sweep iterations; the inner index
-    distinguishes in-body loop iterations; retry counts re-executions of
+    distinguishes in-body loop iterations; vector_retry counts re-executions of
     the same (outer, inner) point.
     """
     return (
         node,
         getattr(event, "vector_outer_index", None),
         event.vector_index,
-        getattr(event, "retry", 0) or 0,
+        event.vector_retry or 0,
     )
 
 
@@ -161,7 +157,7 @@ def _measurement_event_struct(event: Any) -> dict[str, Any]:
 _INSTRUMENT_EVENT_TEXT_FIELDS: tuple[str, ...] = tuple(
     f
     for f in INSTRUMENT_STRUCT_FIELDS
-    if f in InstrumentConnected.model_fields and f not in {"role", "mocked", "connected"}
+    if f in InstrumentConnected.model_fields and f not in {"instrument_role", "mocked", "connected"}
 )
 
 
@@ -177,17 +173,23 @@ def _empty_instrument_entry(role: str) -> dict[str, Any]:
 def fold_instrument_events(events: Iterable[InstrumentConnected]) -> list[dict[str, Any]]:
     """One ``instruments`` entry per role, folded from InstrumentConnected events.
 
-    Each text field takes its latest non-empty value; ``mocked`` and ``connected``
-    take the latest event's value.
+    Each text field takes its latest non-empty value; ``connected`` takes the latest
+    event's value, and so does ``mocked``, except that a role once connected as a mock stays
+    one: readings of the run may have come from it.
     """
     by_role: dict[str, dict[str, Any]] = {}
+    used_as_mock: set[str] = set()
     for inst in events:
-        entry = by_role.setdefault(inst.role, _empty_instrument_entry(inst.role))
+        entry = by_role.setdefault(
+            inst.instrument_role, _empty_instrument_entry(inst.instrument_role)
+        )
         for field in _INSTRUMENT_EVENT_TEXT_FIELDS:
             value = getattr(inst, field)
             if value is not None and value != "":
                 entry[field] = value
-        entry["mocked"] = inst.mocked
+        if inst.mocked and inst.connected:
+            used_as_mock.add(inst.instrument_role)
+        entry["mocked"] = inst.mocked or inst.instrument_role in used_as_mock
         entry["connected"] = inst.connected
     return list(by_role.values())
 
@@ -260,10 +262,10 @@ class EventAccumulator:
         self._target_at: dict[tuple[str, int], str] = {}
         self._pending_reservations: dict[tuple[int, int], set[str]] = {}
         self._measurement_events: list[Any] = []  # MeasurementRecorded events
-        # ``observe()`` events accumulate here so a vector's observations
+        # ``observe()`` events accumulate here so a vector's outputs
         # can ride on its step/vector record's outputs IO list.
         self._observation_events: list[Any] = []
-        self._run_observations: list[Any] = []  # ``level="run"`` observations
+        self._run_observations: list[Any] = []  # ``level="run"`` outputs
         # Step events keyed by (node, step_retry, vector_outer_index) so
         # each sweep variant — each class-container iteration — AND each rerun
         # (step_retry) gets its own entry. ``step_index`` is unique per
@@ -332,7 +334,7 @@ class EventAccumulator:
         return self._run_ended.outcome if self._run_ended else None
 
     def run_outputs(self) -> RunOutputs:
-        """The run record's outputs: its ``level="run"`` observations, then ``RunEnded``'s own
+        """The run record's outputs: its ``level="run"`` outputs, then ``RunEnded``'s own
         (which win on a name both state)."""
         out = RunOutputs()
         for ev in self._run_observations:
@@ -372,9 +374,9 @@ class EventAccumulator:
                 slot = (event.step_index, event.step_retry or 0)
                 open_key = self._open_steps.get(slot)
                 if open_key is not None:
-                    self._reserved_by_step.setdefault(open_key, set()).add(event.role)
+                    self._reserved_by_step.setdefault(open_key, set()).add(event.instrument_role)
                 else:
-                    self._pending_reservations.setdefault(slot, set()).add(event.role)
+                    self._pending_reservations.setdefault(slot, set()).add(event.instrument_role)
         elif isinstance(event, StepsDiscovered):
             self._collected_items = event.items
             markers: dict[tuple[str, str], str | None] = {}
@@ -407,7 +409,7 @@ class EventAccumulator:
         elif isinstance(event, MeasurementRecorded):
             self._measurement_events.append(event)
         elif isinstance(event, OutputRecorded):
-            # A ``level="run"`` observation belongs to the run record, not the step it was
+            # A ``level="run"`` output belongs to the run record, not the step it was
             # emitted from.
             (self._run_observations if event.level == "run" else self._observation_events).append(
                 event
@@ -465,6 +467,7 @@ class EventAccumulator:
             "station_model": s.station_model,
             "machine_id": s.machine_id,
             "config_hash": s.config_hash,
+            "run_config_uri": s.run_config_uri,
             "station_utc_offset_minutes": s.station_utc_offset_minutes,
             "station_timezone": s.station_timezone,
             "station_location": s.station_location,
@@ -500,7 +503,7 @@ class EventAccumulator:
         """Return BOTH grains as overlay rows for the daemon's steps tables.
 
         Emits the logical-step rows (``vector_index`` NULL) followed by the
-        condition-point rows (``vector_index`` 0..N) — mirroring the at-rest
+        vector rows (``vector_index`` 0..N) — mirroring the at-rest
         ``steps_materialized`` table, which the daemon exposes via the grain-
         split ``steps`` (NULL) and ``vectors`` (0..N) views. Callers that
         want one grain filter on ``vector_index`` (as ``StepsQuery`` does).
@@ -647,7 +650,7 @@ class EventAccumulator:
             ev_voi = getattr(event, "vector_outer_index", None)
             if (node, ev_voi, event.vector_index) in looped:
                 entry = vectors_by_key.get(
-                    (node, ev_voi, event.vector_index, event.retry or 0)
+                    (node, ev_voi, event.vector_index, event.vector_retry or 0)
                 ) or vectors_by_key.get((node, ev_voi, event.vector_index, 0))
                 in_io = (entry.get("inputs") if entry else None) or {}
                 out_io = (entry.get("outputs") if entry else None) or {}
@@ -675,7 +678,7 @@ class EventAccumulator:
 
     def paths_changed_by(self, event: Any) -> set[str] | None:
         """The step paths whose rows ``event`` (already folded in) can change; ``None`` when it
-        can change any row of the run. A run-level observation or a reservation changes no
+        can change any row of the run. A run-level output or a reservation changes no
         step's live rows."""
         if isinstance(event, InstrumentReserved) or (
             isinstance(event, OutputRecorded) and event.level == "run"
@@ -771,11 +774,7 @@ class EventAccumulator:
         return None
 
     def _build_instrument_records(self) -> list[dict[str, Any]]:
-        """One entry per role, folded from the cached InstrumentConnected events.
-
-        Each field takes its latest non-empty value; ``mocked`` and ``connected``
-        take the latest event's value.
-        """
+        """One entry per role, folded from the cached InstrumentConnected events."""
         return fold_instrument_events(self._instruments)
 
     def _reserved_instrument_lookups(
@@ -785,8 +784,8 @@ class EventAccumulator:
         structs_by_role: dict[str, dict[str, Any]] = {}
         for ev in self._reservations:
             structs_by_role.setdefault(
-                ev.role,
-                {**_empty_instrument_entry(ev.role), "resource_name": ev.resource_name},
+                ev.instrument_role,
+                {**_empty_instrument_entry(ev.instrument_role), "resource_name": ev.resource_name},
             )
         for rec in self._build_instrument_records():
             structs_by_role[rec["role"]] = rec
@@ -922,7 +921,7 @@ class EventAccumulator:
             struct = _measurement_event_struct(e)
             if (node, getattr(e, "vector_outer_index", None), e.vector_index) in looped:
                 by_vector.setdefault(
-                    (node, getattr(e, "vector_outer_index", None), e.vector_index, e.retry or 0), []
+                    (node, e.vector_outer_index, e.vector_index, e.vector_retry or 0), []
                 ).append(struct)
         return by_vector
 
@@ -949,7 +948,7 @@ class EventAccumulator:
         # vector_outer_index, vector_index) across the whole run — a step rerun
         # AND an in-body retry both re-execute the point and both count (cause is
         # irrelevant). It is sourced at emit (RunScope.next_vector_occurrence
-        # stamps it onto VectorStarted.retry) and rides the event as ``key[3]``
+        # stamps it onto VectorStarted.vector_retry) and rides the event as ``key[3]``
         # here, so a step rerun's vectors are DISTINCT keys (not fused) and the
         # inflight overlay and materialized parquet — both reading this one
         # builder — agree.
@@ -975,7 +974,7 @@ class EventAccumulator:
             input_source_methods = dict(end.input_source_methods) if end else {}
             output_source_methods = dict(end.output_source_methods) if end else {}
             if start is not None and end is None:
-                # Still running (or cut off): what its readings and observations have
+                # Still running (or cut off): what its readings and outputs have
                 # recorded so far. ``VectorEnded`` carries the whole lists later.
                 recorded = self._recorded_so_far(start, node, vec, retry)
                 inputs = {**inputs, **recorded.inputs}
@@ -1071,7 +1070,7 @@ class EventAccumulator:
             step_outcome=self._step_outcome_of(end),
             vector_index=vec,
             vector_outer_index=getattr(event, "vector_outer_index", None),
-            vector_retry=event.retry,
+            vector_retry=event.vector_retry,
             step_retry=getattr(event, "step_retry", 0) or 0,
             measurement_name=event.measurement_name,
             measured_at=event.measured_at,
@@ -1129,8 +1128,8 @@ class EventAccumulator:
             if (node, getattr(e, "vector_outer_index", None), e.vector_index) not in looped:
                 step_scope_meas.setdefault(key, []).append(_measurement_event_struct(e))
 
-        # Observations per vector key — merged into the step entry's outputs
-        # so the step record carries the vector's observations on its IO list.
+        # Outputs per vector key — merged into the step entry's outputs
+        # so the step record carries the vector's outputs on its IO list.
         obs_by_key: dict[tuple[Node, int | None], dict[str, Any]] = {}
         obs_units_by_key: dict[tuple[Node, int | None], dict[str, str]] = {}
         obs_pins_by_key: dict[tuple[Node, int | None], dict[str, str]] = {}
@@ -1172,11 +1171,11 @@ class EventAccumulator:
                 start,
                 end,
                 len(step_meas),
-                # Observations are keyed by their own vector_index (NULL for an
-                # ambient/step-scope observation). A top-level step's ``vec``
+                # Outputs are keyed by their own vector_index (NULL for an
+                # ambient/step-scope output). A top-level step's ``vec``
                 # (its enclosing vector_outer_index) is NULL too, so match on
                 # ``vec`` directly — coercing to 0 would miss the NULL-keyed
-                # ambient observations (now that observe() stamps NULL ambient).
+                # ambient outputs (now that observe() stamps NULL ambient).
                 obs_by_key.get((node, vec), {}),
                 obs_units_by_key.get((node, vec), {}),
                 obs_pins_by_key.get((node, vec), {}),
@@ -1252,7 +1251,7 @@ class EventAccumulator:
             return (
                 self.node_of(ev) == node
                 and ev.vector_index == vector_index
-                and (retry is None or (ev.retry or 0) == retry)
+                and (retry is None or (ev.vector_retry or 0) == retry)
                 and ev.occurred_at >= start.occurred_at
             )
 
@@ -1308,7 +1307,7 @@ class EventAccumulator:
         output_pins = dict(end.output_pins) if end and getattr(end, "output_pins", None) else {}
         input_source_methods = dict(end.input_source_methods) if end else {}
         output_source_methods = dict(end.output_source_methods) if end else {}
-        # Merge accumulated observations for this vector so the in-flight
+        # Merge accumulated outputs for this vector so the in-flight
         # step row carries the same outputs the materialized step aggregates
         # (StepEnded.outputs already holds them once it arrives merged; this
         # covers the pre-merge / direct-event projection path).

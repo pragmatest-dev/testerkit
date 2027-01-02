@@ -32,12 +32,24 @@ data/files/2026-12-26/<session>/
 ├── burn_log.jsonl
 ├── burn_report.json
 ├── packages.json
-└── run_config.json
+└── run_config.yaml
 ```
 
-`<session>` is the ID of the [session](sessions.md). TesterKit adds two files to each `pytest` run: `run_config.json`, the [run configuration](run-configuration.md), and `packages.json`, the [packages the run used](trace-a-unit.md#environment).
+`<session>` is the ID of the [session](sessions.md). TesterKit adds two files to each `pytest` run: `run_config.yaml`, the [run configuration](run-configuration.md), and `packages.json`, the [packages the run used](trace-a-unit.md#environment).
 
 Beside each file is a second one whose name ends in `.meta.json`. It records the type and the size of the file. [File records](../reference/files-schema.md) lists its fields.
+
+## Files kept once
+
+The picture of a [prompt](../tests/prompts.md#pictures) is the same in every run, so TesterKit keeps one copy in each data folder, named after its contents (its SHA-256). Its ending says what it is: `.png`, `.jpg`, `.gif` or `.webp`.
+
+```text
+data/files/_content/9f86d081…0a08.png
+```
+
+Its link is `file://_content/<name>`, which the prompt's event holds. The same picture saved again adds nothing. It belongs to no session, and [`testerkit forward`](../reference/cli.md#testerkit-forward) sends it once.
+
+[Pruning](manage-data.md#pruning) never deletes it, also when no run uses it any more, or when a run stopped before it asked the question. Only the event names the picture: once [pruning](manage-data.md#pruning) has removed the events of an old run, the run's page no longer lists its pictures, although the files are still there. A save of one that was stopped can leave a part file, which pruning removes after a day.
 
 ## File formats
 

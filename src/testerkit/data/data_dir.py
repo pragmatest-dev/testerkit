@@ -276,6 +276,29 @@ def resolve_data_dir(path: Path | str | None = None) -> Path:
     return project_data_dir(project_folder())
 
 
+# The folders inside a data folder. Their names are written here and nowhere else.
+
+
+def runs_folder(data_dir: Path) -> Path:
+    """The run files and the runs index of *data_dir*."""
+    return data_dir / "runs"
+
+
+def events_folder(data_dir: Path) -> Path:
+    """The event log of *data_dir*."""
+    return data_dir / "events"
+
+
+def channels_folder(data_dir: Path) -> Path:
+    """The channel data of *data_dir*."""
+    return data_dir / "channels"
+
+
+def files_folder(data_dir: Path) -> Path:
+    """The saved files of *data_dir*."""
+    return data_dir / "files"
+
+
 def display_data_dir(path: Path | str) -> str:
     """The data folder as a user names it: relative to the project, never an admin path."""
     resolved = Path(path).resolve()

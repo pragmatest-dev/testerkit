@@ -147,7 +147,7 @@ def test_serial_pin_that_matches_connects(project, monkeypatch):
 
     pool.connect("dmm", record)
 
-    assert _identity_events(log)[0].expected == {"model": "M1", "serial": "SN-0042"}
+    assert _identity_events(log)[0].expected == {"model": "M1", "serial_number": "SN-0042"}
 
 
 def test_nothing_declared_is_recorded_unchecked_without_a_warning(project, monkeypatch):
@@ -186,7 +186,7 @@ def test_a_mismatch_records_what_the_instrument_reported(project, monkeypatch):
 
     (event,) = _identity_events(log)
     assert event.actual["model"] == "OTHER"
-    assert event.actual["serial"] == "SNX"
+    assert event.actual["serial_number"] == "SNX"
 
 
 def test_a_mismatch_disconnects_the_driver_and_leaves_it_out_of_the_pool(project, monkeypatch):

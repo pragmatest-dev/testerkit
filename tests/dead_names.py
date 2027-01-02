@@ -27,6 +27,9 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
         r"|testerkit (?:forward|connect)\b[^\n`]*--(?:timeout|interval)(?![\w-])"
         r"|\bTESTERKIT_(?:LIVE_[A-Z_]*_(?:MS|S)|FORWARD_[A-Z]*_FLUSH_AGE)(?![A-Z_])"
     ),
+    "renamed read of context (now 'inputs' or 'outputs')": re.compile(
+        r"\b(?:get_param|get_observation)\b|\b(?:context|ctx)\.(?:params|observations)\b"
+    ),
     "renamed serial option (now '-serial-number')": re.compile(
         r"--(?:uut|fixture|station)-serials?(?![\w-])"
     ),
@@ -54,8 +57,22 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
         r"|all_steps_selected|fixture_serial_recorded|instruments_in_calibration"
         r"|measurements_linked_to_spec|bands_covered)\b"
     ),
+    "removed 'context.get_limit' and as-written limits (now 'context.limits')": re.compile(
+        r"\b(?:context|ctx)\.get_limit\b|\blimits\.for_characteristic\b|\bLimitsView\b"
+    ),
     "removed command 'service restart' (now 'service stop')": re.compile(
         r"testerkit service restart\b"
+    ),
+    "renamed filter of events (now 'instrument_role')": re.compile(
+        r"testerkit events\b[^\n`]*--role(?![\w-])"
+        r"|\b(?:station|store|event_store)\.(?:events|on_event)\([^)]*(?<!\w)role="
+    ),
+    "renamed field of an instrument's identity (now 'serial_number')": re.compile(
+        r"\bInstrumentInfo\([^)]*(?<!\w)serial="
+    ),
+    "renamed time of a channel (now 'last_updated_at')": re.compile(r"(?<!\w)last_updated\b"),
+    "renamed field of the request of connect (now 'testerkit_version')": re.compile(
+        r"\btk_version\b"
     ),
 }
 
@@ -105,3 +122,15 @@ DEAD_NAMES: dict[str, re.Pattern[str]] = {
         r"\bdialog\.(?:opened|responded|answer_offered)\b|\bdialog_(?:id|type)\b"
     ),
 }
+
+
+#: The lines of the upgrade guide that may say an old name: a table row, which has the new
+#: one beside it, the sample output of ``validate``, and the variable that is no longer read.
+_GUIDE_LINES_WITH_OLD_NAMES = ("|", "testerkit.yaml: dimensions:", "`TESTERKIT_AUTO_CONFIRM` is")
+
+
+def without_guide_lines(text: str) -> str:
+    """The upgrade guide with those lines left empty, so that line numbers stay."""
+    return "\n".join(
+        "" if line.startswith(_GUIDE_LINES_WITH_OLD_NAMES) else line for line in text.split("\n")
+    )

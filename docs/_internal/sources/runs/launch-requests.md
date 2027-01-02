@@ -8,7 +8,7 @@ Code:
 - src/testerkit/mcp/server.py
 - src/testerkit/mcp/tools.py
 - src/testerkit/ui/pages/launch.py
-- src/testerkit/ui/pages/live.py
+- src/testerkit/ui/pages/results/detail.py, src/testerkit/ui/pages/results/live_parts.py
 - src/testerkit/execution/agent_launch.py
 - src/testerkit/data/schemas.py
 Decisions: Y204, Y216
@@ -19,11 +19,11 @@ Claims:
 - the form's fields, always sends the mock box, "(none)": src/testerkit/ui/pages/launch.py, submit_launch; src/testerkit/execution/profiles.py, resolve_default_profile
 - refused at once: src/testerkit/api/runner.py, start and its _check_ functions
 - "its message gives only pytest's exit code": src/testerkit/api/runner.py, _launch_ended_message
-- the reason at the top of the live page: src/testerkit/ui/pages/live.py, live_page; src/testerkit/api/runner.py, refusal
+- the reason on the run's page: src/testerkit/ui/pages/results/live_parts.py, render_launching; src/testerkit/api/runner.py, refusal
 - several sites: src/testerkit/api/run_status.py, status_of_run
 - an unchecked box sends --no-mock-instruments: src/testerkit/ui/pages/launch.py, submit_launch; src/testerkit/api/runner.py, _run_pytest
 - rehearse and site: src/testerkit/pytest_plugin/hooks.py, --rehearse, --site
-- a launch by an AI tool gives no output: src/testerkit/mcp/tools.py, run_status_tool; src/testerkit/ui/pages/live.py ("Its output is where it was started")
+- a launch by an AI tool gives no output: src/testerkit/mcp/tools.py, run_status_tool; src/testerkit/ui/pages/results/live_parts.py, render_launching ("Its output is where it was started")
 Runs (copy of examples/07-profiles, testerkit serve):
 - the pytest and the curl command on the page: both passed; the status on the page, fields left out
 - a misspelled field, an undeclared input, another computer's station, an agent with auto_confirm and real instruments: 422

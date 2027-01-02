@@ -47,7 +47,8 @@ Tools shipped (22 + 1 prompt):
   outcome, attempt and limit set
 - ``testerkit_input_set_days`` — The same cells one station day at a time (a cell's trend)
 - ``testerkit_input_sets`` — The input sets of one measurement: code and full set
-- ``testerkit_measurement_identities`` — Measurement identities seen on each part and station
+- ``testerkit_measurement_identities`` — Measurement identities seen on each part, hostname and
+  station definition
 - ``testerkit_station_day_label`` — The label for the station days of the runs in view
 - ``testerkit_input_set_values`` — Raw rows of one cell
 - ``testerkit_runs`` — Query the runs summary table
@@ -60,13 +61,15 @@ public contract. Renames after 0.1.0 require a deprecated-alias
 window. Pick names deliberately the first time.
 """
 
+import base64
 import inspect
+import json
 from pathlib import Path
-from typing import Annotated, Any, Literal, TypeVar
+from typing import Annotated, Any, Literal, TypeVar, get_args
 
 from fastmcp import FastMCP
 from fastmcp.server.middleware import Middleware, MiddlewareContext
-from mcp.types import CallToolResult, ToolAnnotations
+from mcp.types import CallToolResult, ImageContent, TextContent, ToolAnnotations
 from pydantic import Field, ValidationError
 
 try:
@@ -74,26 +77,41 @@ try:
 except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the submodule
     from fastmcp.tools import ToolResult  # type: ignore[attr-defined, no-redef]
 
-from testerkit.api.models import InlineSequence, PromptAnswerRequest
+from testerkit.api.models import InlineSequence, InputValue, PromptAnswerRequest
 from testerkit.api.params import (
+    ROLE_IS_INSTRUMENT_ROLE,
     SITE_IS_SITE_INDEX,
+    EntityTypeText,
+    GitRemoteFilter,
     HostnameFilter,
+    IncludeIncomplete,
+    InstrumentRoleFilter,
+    InstrumentSerialFilter,
     Limit,
     LotFilter,
+    MetricsActionText,
     MetricsPeriod,
     MetricsPhase,
     MetricsSince,
     MetricsUntil,
     MinSamples,
+    OutcomeFilter,
     PartFilter,
     PhaseFilter,
     ProfileFilter,
+    ProjectActionText,
     ProjectFolder,
+    ProjectNameFilter,
     PromptRun,
     PromptSession,
     Protocols,
     ReadingsOfUnit,
+    RunsAction,
+    RunsActionText,
+    RunsCursor,
+    SchemaTypeText,
     SequenceFilter,
+    SerialFilter,
     StationFilter,
     TopN,
     UuidText,
@@ -101,13 +119,15 @@ from testerkit.api.params import (
 from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
-from testerkit.data.models import Outcome
+from testerkit.data.page_cursor import CursorError
+from testerkit.data.pictures import PICTURE_TYPES, picture_ending
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.mcp.reads import READ_TOOLS
 from testerkit.mcp.tools import (
     definition_problem,
     discover_tool,
     metrics_tool,
+    prompt_picture_bytes,
     prompts_tool,
     run_tool,
     runs_tool,
@@ -167,6 +187,10 @@ def _arguments_problem(tool: str, error: ValidationError) -> dict[str, Any]:
     ]
     if "site" in unknown and tool == "testerkit_channels":
         return problem(400, SITE_IS_SITE_INDEX)
+    if "role" in unknown and tool == "testerkit_events":
+        return problem(400, ROLE_IS_INSTRUMENT_ROLE)
+    if "outcome" in unknown and tool == "testerkit_input_set_values":
+        return problem(400, "`outcome` is now `measurement_outcome`")
     if unknown and not body:
         return problem(400, f"Unknown argument {', '.join(sorted(unknown))} for {tool}")
     fields: list[tuple[tuple[str, ...], str]] = []
@@ -200,6 +224,11 @@ class _DefinitionProblems(Middleware):
             # FastMCP wraps what a tool raised; the definition error is its cause.
             if isinstance(error.__cause__, ConfigError):
                 return _ToolError(structured_content=definition_problem(error.__cause__))
+            if isinstance(error.__cause__, CursorError):
+                refused = RequestNotValidResponse.from_errors(
+                    [], parameter_errors=[("cursor", str(error.__cause__))]
+                )
+                return _ToolError(structured_content=refused.model_dump(mode="json"))
             if isinstance(error.__cause__, AmbiguousRunIdError):
                 refused = RequestNotValidResponse.from_errors(
                     [], parameter_errors=[("run_id", str(error.__cause__))]
@@ -223,6 +252,40 @@ def _marked(result: _R) -> _R | ToolResult:
     if is_problem(result):
         return _ToolError(structured_content=result)
     return spell_non_finite(result)
+
+
+# A chat model reads an image of a few MB at most, base64 adds a third, and every one stays in
+# the assistant's context: 1 MB holds a screen-sized picture.
+_MAX_CHAT_PICTURE_BYTES = 1_000_000
+
+
+def _with_picture(
+    result: dict[str, Any], uri: str, project: str | None
+) -> dict[str, Any] | ToolResult:
+    """*result* with the prompt's picture as image content, so an assistant can show it; a
+    picture that can't be shown, or is too big for that, is named instead."""
+    data = prompt_picture_bytes(uri, project)
+    ending = picture_ending(data) if data else None
+    shown = spell_non_finite(result)
+    picture: TextContent | ImageContent
+    if data is None or ending is None:
+        picture = TextContent(type="text", text=f"The picture {uri} can't be shown.")
+    elif len(data) > _MAX_CHAT_PICTURE_BYTES:
+        picture = TextContent(
+            type="text",
+            text=(
+                f"The picture {uri} is too big to include here ({len(data)} bytes, the limit "
+                f"is {_MAX_CHAT_PICTURE_BYTES}). The operator screens show it."
+            ),
+        )
+    else:
+        picture = ImageContent(
+            type="image", data=base64.b64encode(data).decode(), mimeType=PICTURE_TYPES[ending]
+        )
+    return ToolResult(
+        content=[TextContent(type="text", text=json.dumps(shown)), picture],
+        structured_content=shown,
+    )
 
 
 # Tells an assistant that the tool changes nothing. Whether it asks before a call is its own choice.
@@ -406,20 +469,13 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_project")
     def testerkit_project(
         action: Annotated[
-            str,
-            Field(
-                description=(
-                    "What to do: `init`, `list`, `get`, `save`, `read`, `new`, `validate`, "
-                    "`lookup_enum` or `enum_reference`."
-                )
-            ),
+            ProjectActionText, Field(description="What to do with the project or a file in it.")
         ],
         type: Annotated[
-            str | None,
+            EntityTypeText | None,
             Field(
                 description=(
-                    "Kind of file or entry: `part`, `station`, `sequence`, `profile`, `fixture`, "
-                    "`instrument`, `asset`, `run` or `test`."
+                    "Kind of file or entry; a `run` can't be saved, and a `test` can only be saved."
                 )
             ),
         ] = None,
@@ -569,7 +625,9 @@ def create_mcp_server() -> FastMCP:
         (VISA, NI, serial, and any registered custom protocols).
 
         Returns:
-            List of discovered resources with addresses, identity, and protocol.
+            List of discovered resources with addresses, identity, and protocol. ``problems``
+            names each protocol that could not search (a missing package) and how to install it:
+            no result from such a protocol does not mean no instrument.
         """
         return _marked(discover_tool(protocols))
 
@@ -736,10 +794,11 @@ def create_mcp_server() -> FastMCP:
             ),
         ] = False,
         inputs: Annotated[
-            dict[str, str] | None,
+            dict[str, InputValue] | None,
             Field(
                 description=(
-                    "Answers to the project's `required_inputs`, by name; these are not asked."
+                    "Answers to the project's `required_inputs`, by name, as text or a number; "
+                    "these are not asked."
                 )
             ),
         ] = None,
@@ -786,7 +845,7 @@ def create_mcp_server() -> FastMCP:
         run's content, which is these arguments: `test_path` (what runs), `sequence` and
         `test_profile` (the names of the sequence and profile that apply), `inline_sequence` and
         `inline_profile` (a whole sequence or profile given in the call, shown to the user in full)
-        and `mock_instruments` (simulated or real hardware). Set them explicitly so the user sees
+        and `mock_instruments` (mock or real instruments). Set them explicitly so the user sees
         what will run.
 
         Poll `testerkit_run_status` for progress; read results with `testerkit_runs`.
@@ -885,8 +944,10 @@ def create_mcp_server() -> FastMCP:
                 Each has `id`, `type` (confirm, choice, text, number), `title`, `message`,
                 `step_name`, `choices` (choice), `input_type` (text and number: as `type`),
                 `suggestions` (text and number: the recent values for this prompt, newest
-                first, which you can offer the user), `agent_answers_allowed`.
-            get: One open prompt (`prompt_id`).
+                first, which you can offer the user), `agent_answers_allowed`, `image` (the
+                address of its picture, when it has one).
+            get: One open prompt (`prompt_id`). Its picture comes with it as image content:
+                show it to the user with the question.
             answer: Offer an answer (`prompt_id`): `confirmed=true` for a confirm; `choice`
                 (the index into `choices`) for a choice; `value` (a string) for a text or
                 number prompt; `stopped=true` to stop the run. The reply `{"status":
@@ -908,6 +969,8 @@ def create_mcp_server() -> FastMCP:
             answered_by=answered_by if answered_by in ("agent", "agent_relayed") else "operator",
         )
         result = prompts_tool(action, prompt_id, run_id, session_id, answer, project)
+        if action == "get" and not is_problem(result) and result.get("image"):
+            return _with_picture(result, result["image"], project)
         return _marked(result)
 
     # -------------------------------------------------------------------------
@@ -923,13 +986,8 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_schema", annotations=_READS)
     def schema(
         yaml_type: Annotated[
-            str | None,
-            Field(
-                description=(
-                    "Kind of file, such as `station`, `part`, `sequence` or `project`; left out, "
-                    "the kinds are listed."
-                )
-            ),
+            SchemaTypeText | None,
+            Field(description="Kind of file; left out, the kinds are listed."),
         ] = None,
     ) -> dict[str, Any] | ToolResult:
         """Get JSON Schema for a TesterKit YAML file type.
@@ -972,16 +1030,10 @@ def create_mcp_server() -> FastMCP:
 
     @mcp.tool(name="testerkit_metrics", annotations=_READS)
     def query_metrics(
-        action: Annotated[
-            str,
-            Field(
-                description=(
-                    "What to compute: `yield`, `pareto`, `ppk`, `trend`, `retest` or `time_loss`."
-                )
-            ),
-        ],
+        action: Annotated[MetricsActionText, Field(description="What to compute.")],
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         test_phase: MetricsPhase = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
@@ -998,12 +1050,13 @@ def create_mcp_server() -> FastMCP:
 
         Fast analytics without loading all data into Python. Supports:
         - yield: FPY, final yield, total yield, runs per unit, run counts, duration stats,
-          one row per part, station, phase, sequence and period
+          one row per part, hostname, station definition, phase, sequence and period
         - pareto: Top failure modes by count
         - ppk: Process performance (Ppk/Pp) per step, set of conditions and measurement
         - trend: Yield trend over time
-        - retest: Retested units and retest rate per part, station, phase and period; a unit is
-          in the row of its first run, and a further run of the same sequence is a retest
+        - retest: Retested units and retest rate per part, hostname, station definition, phase and
+          period; a unit is in the row of its first run, and a further run of the same sequence is a
+          retest
         - time_loss: Time lost to failures and errors
         """
         return _marked(
@@ -1011,6 +1064,7 @@ def create_mcp_server() -> FastMCP:
                 action,
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
+                station_definition=station_definition,
                 test_phase=test_phase,
                 since=since,
                 until=until,
@@ -1044,13 +1098,8 @@ def create_mcp_server() -> FastMCP:
     @mcp.tool(name="testerkit_runs", annotations=_READS)
     def query_runs(
         action: Annotated[
-            str,
-            Field(
-                description=(
-                    "What to do: `list` the runs, `get` one, or list the `refused` ones that could "
-                    "not be shown."
-                )
-            ),
+            RunsActionText,
+            Field(description="What to do; `refused` lists the runs that could not be shown."),
         ] = "list",
         run_id: Annotated[
             str | None,
@@ -1058,38 +1107,33 @@ def create_mcp_server() -> FastMCP:
         ] = None,
         limit: Limit = 50,
         project: ProjectFolder = None,
-        uut_serial_number: Annotated[
-            str | None,
-            Field(
-                description=(
-                    "Only runs of this unit. The filters are for `list`; an empty one counts as "
-                    "not given."
-                )
-            ),
-        ] = None,
+        uut_serial_number: SerialFilter = None,
         uut_part_number: PartFilter = None,
         uut_lot_number: LotFilter = None,
         station_definition: StationFilter = None,
         station_hostname: HostnameFilter = None,
         test_phase: PhaseFilter = None,
-        outcome: Annotated[
-            Outcome | None,
-            Field(
-                description=(
-                    "Only runs with this result: `passed`, `failed`, `errored`, `skipped`, "
-                    "`done`, `terminated` or `aborted`."
-                )
-            ),
-        ] = None,
+        outcome: OutcomeFilter = None,
+        profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
+        instrument_role: InstrumentRoleFilter = None,
+        instrument_serial_number: InstrumentSerialFilter = None,
+        project_name: ProjectNameFilter = None,
+        git_remote: GitRemoteFilter = None,
+        since: MetricsSince = None,
+        until: MetricsUntil = None,
+        cursor: RunsCursor = None,
+        include_incomplete: IncludeIncomplete = False,
     ) -> dict[str, Any] | ToolResult:
-        """Query the runs table — denormalized run-level summaries."""
-        if action not in ("list", "get", "refused"):
-            return _marked(
-                problem(
-                    400,
-                    f"Unknown action '{action}'. Valid: ['list', 'get', 'refused']",
-                )
-            )
+        """Query the runs table — denormalized run-level summaries, newest first.
+
+        The filters, `since`, `until` and `cursor` are for `list`; an empty one counts as not
+        given. `get` returns the run with its steps and readings; `include_incomplete` is for
+        it.
+        """
+        if action not in get_args(RunsAction):
+            valid = list(get_args(RunsAction))
+            return _marked(problem(400, f"Unknown action '{action}'. Valid: {valid}"))
         return _marked(
             runs_tool(
                 action=action,  # type: ignore[arg-type]
@@ -1103,6 +1147,16 @@ def create_mcp_server() -> FastMCP:
                 station_hostname=station_hostname,
                 test_phase=test_phase,
                 outcome=outcome,
+                profile_id=profile_id,
+                sequence_id=sequence_id,
+                instrument_role=instrument_role,
+                instrument_serial_number=instrument_serial_number,
+                project_name=project_name,
+                git_remote=git_remote,
+                since=since,
+                until=until,
+                cursor=cursor,
+                include_incomplete=include_incomplete,
             )
         )
 

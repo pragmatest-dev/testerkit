@@ -63,6 +63,7 @@ def test_replication_dunder_all_matches_actual_exports() -> None:
         "chunk_table_by_bytes",
         "events_table_to_parquet_bytes",
         "ingest_replicated",
+        "iter_new_run_artifacts",
         "parse_channel_segment_path",
         "read_channel_file",
         "read_closed_channel_segments",

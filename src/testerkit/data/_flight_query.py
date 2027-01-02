@@ -129,9 +129,10 @@ class FlightQueryClient:
         ticket_prefix: Prefix for SQL tickets (e.g. "events", "runs").
         reacquire: Called on transient failure to get a fresh location.
         label: Human label for warning messages (e.g. "EventStore").
+        store: The index named to a caller who waits for it; ``ticket_prefix`` if not given.
     """
 
-    __slots__ = ("_built_at", "_label", "_location", "_reacquire", "_ticket_prefix")
+    __slots__ = ("_built_at", "_label", "_location", "_reacquire", "_store", "_ticket_prefix")
 
     def __init__(
         self,
@@ -140,10 +141,12 @@ class FlightQueryClient:
         *,
         reacquire: Callable[[], str] | None = None,
         label: str = "FlightQueryClient",
+        store: str | None = None,
     ) -> None:
         self._location = location
         self._built_at: str | None = None  # the location whose index was found built
         self._ticket_prefix = ticket_prefix
+        self._store = store or ticket_prefix
         self._reacquire = reacquire
         self._label = label
 
@@ -203,7 +206,7 @@ class FlightQueryClient:
         """Wait, as the caller's policy says, until the service's index is built."""
         if self._built_at == self._location:
             return
-        if wait_until_built(lambda: read_status(client), self._ticket_prefix):
+        if wait_until_built(lambda: read_status(client), self._store):
             self._built_at = self._location
 
     def index_built(self) -> bool:

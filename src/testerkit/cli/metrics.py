@@ -3,15 +3,28 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import click
 
 from testerkit.analysis.measurement_facets import pareto_buckets
-from testerkit.cli._common import _get_data_dir, add_renamed
+from testerkit.api.params import (
+    HostnameFilter,
+    LotFilter,
+    MetricsPeriod,
+    MetricsPhase,
+    MinSamples,
+    PartFilter,
+    ProfileFilter,
+    ReadingsOfUnit,
+    SequenceFilter,
+    StationFilter,
+    TopN,
+)
+from testerkit.cli._common import _get_data_dir, add_renamed, help_of
 from testerkit.cli._time import resolve_since_until, resolve_until, utc_or_variable
 from testerkit.cli.root import main
 from testerkit.data._json_numbers import spell_non_finite
-from testerkit.data._sql_helpers import NO_SEQUENCE
 from testerkit.data.measurement_text import statistic_text
 from testerkit.data.step_names import with_files
 
@@ -31,7 +44,7 @@ def _renamed(old: str, new: str, note: str = ""):
 def _base_filters(func):
     """Shared filter options for yield and gold commands."""
     func = click.option("--data-dir", default=None, help="Results directory")(func)
-    func = click.option("--test-phase", "phase", default=None, help="Test phase (or 'all')")(func)
+    func = click.option("--test-phase", "phase", default=None, help=help_of(MetricsPhase))(func)
     column = " (the run column name)"
     func = _renamed("--phase", "--test-phase", column)(func)
     func = _renamed("--part", "--uut-part-number", column)(func)
@@ -56,23 +69,18 @@ def _base_filters(func):
             "Same format as --since."
         ),
     )(func)
-    func = click.option("--uut-part-number", "part", default=None, help="Part number")(func)
+    func = click.option("--uut-part-number", "part", default=None, help=help_of(PartFilter))(func)
     func = click.option(
-        "--station-hostname",
-        "station",
-        default=None,
-        help="Station hostname (the station_hostname column)",
+        "--station-hostname", "station", default=None, help=help_of(HostnameFilter)
     )(func)
-    func = click.option("--uut-lot-number", "lot", default=None, help="UUT lot number")(func)
-    func = click.option("--profile-id", "profile", default=None, help="Test profile the run used")(
+    func = click.option(
+        "--station-definition", "definition", default=None, help=help_of(StationFilter)
+    )(func)
+    func = click.option("--uut-lot-number", "lot", default=None, help=help_of(LotFilter))(func)
+    func = click.option("--profile-id", "profile", default=None, help=help_of(ProfileFilter))(func)
+    func = click.option("--sequence-id", "sequence", default=None, help=help_of(SequenceFilter))(
         func
     )
-    func = click.option(
-        "--sequence-id",
-        "sequence",
-        default=None,
-        help=f"Sequence the run ran ('{NO_SEQUENCE}' for runs that have none)",
-    )(func)
     func = click.option(
         "--utc",
         "utc_mode",
@@ -121,6 +129,13 @@ def metrics_group():
 
 add_renamed(metrics_group, "summary", "metrics yield")
 
+_STATION_HEADER = f"{'Hostname':<16} {'Station definition':<18}"
+
+
+def _station_cells(row: Any) -> str:
+    """The hostname and station definition of a row, under ``_STATION_HEADER``."""
+    return f"{str(row.station_hostname):<16} {row.station_definition or '—':<18}"
+
 
 @metrics_group.command("yield")
 @_base_filters
@@ -128,7 +143,7 @@ add_renamed(metrics_group, "summary", "metrics yield")
     "--period",
     type=click.Choice(["day", "week", "month"]),
     default="day",
-    help="Length of time that one row covers.",
+    help=help_of(MetricsPeriod),
 )
 def metrics_yield(
     data_dir,
@@ -137,6 +152,7 @@ def metrics_yield(
     until_date,
     part,
     station,
+    definition,
     lot,
     profile,
     sequence,
@@ -150,6 +166,7 @@ def metrics_yield(
         rows = store.yield_summary(
             uut_part_number=part,
             station_hostname=station,
+            station_definition=definition,
             uut_lot_number=lot,
             profile_id=profile,
             sequence_id=sequence,
@@ -170,11 +187,12 @@ def metrics_yield(
             return
 
         click.echo(
-            f"{'Period':<12} {'Part':<16} {'Station':<16} {'Phase':<12} {'Sequence':<16} "
+            f"{'Period':<12} {'Part number':<16} {_STATION_HEADER} "
+            f"{'Phase':<12} {'Sequence':<16} "
             f"{'Runs':>5} {'Pass':>5} {'Fail':>5} {'FPY':>6} {'Final':>6} {'Total':>6} "
             f"{'Runs/unit':>9} {'No attempt':>10} {'RTY':>6} {'DPMO':>8} {'Avg(s)':>7}"
         )
-        click.echo("-" * 158)
+        click.echo("-" * 177)
 
         def percent(value: float | None) -> str:
             return f"{value * 100:.1f}%" if value is not None else "N/A"
@@ -188,7 +206,8 @@ def metrics_yield(
             avg = f"{avg_d:.1f}" if avg_d is not None else "N/A"
             click.echo(
                 f"{str(r.period):<12} {str(r.uut_part_number):<16} "
-                f"{str(r.station_hostname):<16} {r.test_phase:<12} {r.sequence_id:<16} "
+                f"{_station_cells(r)} "
+                f"{r.test_phase:<12} {r.sequence_id:<16} "
                 f"{r.total_runs:>5} "
                 f"{r.passed:>5} {r.failed:>5} "
                 f"{percent(fpy):>6} {percent(final):>6} {percent(r.total_yield):>6} "
@@ -199,7 +218,8 @@ def metrics_yield(
 
 @metrics_group.command("pareto")
 @_base_filters
-@click.option("--top", "top_n", default=10, help="Number of top failures")
+@_renamed("--top", "--top-n")
+@click.option("--top-n", "top_n", default=10, show_default=True, help=help_of(TopN))
 @click.option(
     "--group-by",
     type=click.Choice(["part", "step", "measurement"]),
@@ -218,6 +238,7 @@ def metrics_pareto(
     until_date,
     part,
     station,
+    definition,
     lot,
     profile,
     sequence,
@@ -239,6 +260,7 @@ def metrics_pareto(
                 test_phase=phase,
                 uut_part_number=part,
                 station_hostname=station,
+                station_definition=definition,
                 uut_lot_number=lot,
                 profile_id=profile,
                 sequence_id=sequence,
@@ -249,6 +271,7 @@ def metrics_pareto(
                 test_phase=phase,
                 uut_part_number=part,
                 station_hostname=station,
+                station_definition=definition,
                 uut_lot_number=lot,
                 profile_id=profile,
                 sequence_id=sequence,
@@ -273,6 +296,7 @@ def metrics_pareto(
                 test_phase=phase,
                 uut_part_number=part,
                 station_hostname=station,
+                station_definition=definition,
                 uut_lot_number=lot,
                 profile_id=profile,
                 sequence_id=sequence,
@@ -284,6 +308,7 @@ def metrics_pareto(
                 test_phase=phase,
                 uut_part_number=part,
                 station_hostname=station,
+                station_definition=definition,
                 uut_lot_number=lot,
                 profile_id=profile,
                 sequence_id=sequence,
@@ -296,13 +321,14 @@ def metrics_pareto(
                 )
         finally:
             store.close()
-        header = "Part (uut_part_number)"
+        header = "Part number"
     else:  # measurement (historical)
         store = _measurements_query(data_dir)
         try:
             raw = store.pareto(
                 uut_part_number=part,
                 station_hostname=station,
+                station_definition=definition,
                 uut_lot_number=lot,
                 profile_id=profile,
                 sequence_id=sequence,
@@ -324,28 +350,29 @@ def metrics_pareto(
         click.echo(json.dumps(spell_non_finite(rows), indent=2, default=str))
         return
 
-    click.echo(f"{'#':<4} {header:<40} {'Failed':>7} {'Total':>7} {'Rate':>7}")
-    click.echo("-" * 70)
-    for i, r in enumerate(rows, 1):
-        label = str(r.get("bucket") or "(none)")
-        if len(label) > 38:
-            label = label[:35] + "..."
+    # A label is never cut: what tells two rows apart is at its end.
+    labels = [str(r.get("bucket") or "(none)") for r in rows]
+    width = max([40, *map(len, labels)])
+    click.echo(f"{'#':<4} {header:<{width}} {'Failed':>7} {'Total':>7} {'Rate':>7}")
+    click.echo("-" * (width + 30))
+    for i, (r, label) in enumerate(zip(rows, labels, strict=True), 1):
         rate = r.get("fail_rate_pct")
         rate_str = f"{rate:>6.1f}%" if rate is not None else "      —"
         click.echo(
-            f"{i:<4} {label:<40} {r.get('failed_count', 0):>7} {r.get('total', 0):>7} {rate_str}"
+            f"{i:<4} {label:<{width}} {r.get('failed_count', 0):>7} "
+            f"{r.get('total', 0):>7} {rate_str}"
         )
 
 
 @metrics_group.command("ppk")
 @_base_filters
-@click.option("--min-samples", default=10, help="Minimum sample count")
+@click.option("--min-samples", default=10, show_default=True, help=help_of(MinSamples))
 @click.option(
     "--readings",
     type=click.Choice(["first", "last", "all"]),
     default="first",
     show_default=True,
-    help="Which readings count when a unit was measured more than once.",
+    help=help_of(ReadingsOfUnit),
 )
 def metrics_ppk(
     data_dir,
@@ -354,6 +381,7 @@ def metrics_ppk(
     until_date,
     part,
     station,
+    definition,
     lot,
     profile,
     sequence,
@@ -368,6 +396,7 @@ def metrics_ppk(
         rows = store.ppk(
             uut_part_number=part,
             station_hostname=station,
+            station_definition=definition,
             uut_lot_number=lot,
             profile_id=profile,
             sequence_id=sequence,
@@ -390,10 +419,10 @@ def metrics_ppk(
 
         click.echo(
             f"{'Measurement':<24} {'Characteristic':<16} {'Pin':<10} {'Unit':<6} "
-            f"{'N':>5} {'Left out':>8} {'Mean':>10} {'Sigma':>10} {'Ppk':>7} {'Pp':>7}  "
-            "Step, conditions"
+            f"{'N':>5} {'Left out':>8} {'Mean':>10} {'Sigma':>10} {'Ppk':>7} {'Pp':>7} "
+            f"{_STATION_HEADER}  Step, conditions"
         )
-        click.echo("-" * 129)
+        click.echo("-" * 165)
         steps = with_files([(r.step_path or "-", r.step_target) for r in rows])
         for r, step in zip(rows, steps, strict=True):
             name = str(r.measurement_name)
@@ -411,8 +440,8 @@ def metrics_ppk(
             click.echo(
                 f"{name:<24} {char:<16} {pin:<10} {unit:<6} {r.n or 0:>5} "
                 f"{r.readings_left_out:>8} {statistic_text(r.mean, 4):>10} "
-                f"{statistic_text(r.sigma, 4):>10} {ppk_val:>7} {pp_val:>7}  "
-                f"{step}, {r.conditions}"
+                f"{statistic_text(r.sigma, 4):>10} {ppk_val:>7} {pp_val:>7} "
+                f"{_station_cells(r)}  {step}, {r.conditions}"
             )
         click.echo(f"Readings of each unit: {readings}.")
 
@@ -423,7 +452,7 @@ def metrics_ppk(
     "--period",
     type=click.Choice(["day", "week", "month"]),
     default="day",
-    help="Length of time that one row covers.",
+    help=help_of(MetricsPeriod),
 )
 def metrics_trend(
     data_dir,
@@ -432,6 +461,7 @@ def metrics_trend(
     until_date,
     part,
     station,
+    definition,
     lot,
     profile,
     sequence,
@@ -445,119 +475,7 @@ def metrics_trend(
         rows = store.trend(
             uut_part_number=part,
             station_hostname=station,
-            uut_lot_number=lot,
-            profile_id=profile,
-            sequence_id=sequence,
-            test_phase=phase,
-            since=since,
-            until=until_date,
-            period=period,
-        )
-
-        if not rows:
-            click.echo("[]" if as_json else "No data found.")
-            return
-
-        if as_json:
-            click.echo(
-                json.dumps(spell_non_finite([r.model_dump() for r in rows]), indent=2, default=str)
-            )
-            return
-
-        click.echo(f"{'Period':<14} {'Sequence':<16} {'Total':>6} {'Passed':>7} {'Yield':>7}")
-        click.echo("-" * 55)
-        for r in rows:
-            click.echo(
-                f"{str(r.period):<14} {r.sequence_id:<16} {r.total:>6} {r.passed:>7} "
-                f"{r.yield_pct or 0:>6.1f}%"
-            )
-
-
-@metrics_group.command("retest")
-@_base_filters
-@click.option(
-    "--period",
-    type=click.Choice(["day", "week", "month"]),
-    default="day",
-    help="Length of time that one row covers.",
-)
-def metrics_retest(
-    data_dir,
-    phase,
-    since,
-    until_date,
-    part,
-    station,
-    lot,
-    profile,
-    sequence,
-    utc_mode,
-    period,
-    as_json,
-):
-    """Retest rates: units run more than once with the same sequence."""
-    since, until_date = _resolve_time_filters(since, until_date, utc_mode)
-    with _measurements_query(data_dir) as store:
-        rows = store.retest(
-            uut_part_number=part,
-            station_hostname=station,
-            uut_lot_number=lot,
-            profile_id=profile,
-            sequence_id=sequence,
-            test_phase=phase,
-            since=since,
-            until=until_date,
-            period=period,
-        )
-
-        if not rows:
-            click.echo("[]" if as_json else "No data found.")
-            return
-
-        if as_json:
-            click.echo(
-                json.dumps(spell_non_finite([r.model_dump() for r in rows]), indent=2, default=str)
-            )
-            return
-
-        click.echo(f"{'Period':<14} {'Units':>8} {'Retested':>9} {'Rate':>7} {'Avg retests':>12}")
-        click.echo("-" * 54)
-        for r in rows:
-            click.echo(
-                f"{str(r.period):<14} {r.total_serials:>8} "
-                f"{r.retested_count:>9} {r.retest_rate or 0:>6.1f}% "
-                f"{r.avg_retries or 0:>12.1f}"
-            )
-
-
-@metrics_group.command("time-loss")
-@_base_filters
-@click.option(
-    "--period",
-    type=click.Choice(["day", "week", "month"]),
-    default="day",
-    help="Length of time that one row covers.",
-)
-def metrics_time_loss(
-    data_dir,
-    phase,
-    since,
-    until_date,
-    part,
-    station,
-    lot,
-    profile,
-    sequence,
-    utc_mode,
-    period,
-    as_json,
-):
-    """Time lost to failures and errors."""
-    since, until_date = _resolve_time_filters(since, until_date, utc_mode)
-    with _measurements_query(data_dir) as store:
-        rows = store.time_loss(
-            uut_part_number=part,
-            station_hostname=station,
+            station_definition=definition,
             uut_lot_number=lot,
             profile_id=profile,
             sequence_id=sequence,
@@ -578,12 +496,137 @@ def metrics_time_loss(
             return
 
         click.echo(
-            f"{'Period':<14} {'Total(s)':>10} {'Pass(s)':>10} {'Fail(s)':>10} {'Error(s)':>10}"
+            f"{'Period':<14} {_STATION_HEADER} {'Sequence':<16} "
+            f"{'Total':>6} {'Passed':>7} {'Yield':>7}"
         )
-        click.echo("-" * 58)
+        click.echo("-" * 91)
         for r in rows:
             click.echo(
-                f"{str(r.period):<14} "
+                f"{str(r.period):<14} {_station_cells(r)} {r.sequence_id:<16} "
+                f"{r.total:>6} {r.passed:>7} "
+                f"{r.yield_pct or 0:>6.1f}%"
+            )
+
+
+@metrics_group.command("retest")
+@_base_filters
+@click.option(
+    "--period",
+    type=click.Choice(["day", "week", "month"]),
+    default="day",
+    help=help_of(MetricsPeriod),
+)
+def metrics_retest(
+    data_dir,
+    phase,
+    since,
+    until_date,
+    part,
+    station,
+    definition,
+    lot,
+    profile,
+    sequence,
+    utc_mode,
+    period,
+    as_json,
+):
+    """Retest rates: units run more than once with the same sequence."""
+    since, until_date = _resolve_time_filters(since, until_date, utc_mode)
+    with _measurements_query(data_dir) as store:
+        rows = store.retest(
+            uut_part_number=part,
+            station_hostname=station,
+            station_definition=definition,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
+            test_phase=phase,
+            since=since,
+            until=until_date,
+            period=period,
+        )
+
+        if not rows:
+            click.echo("[]" if as_json else "No data found.")
+            return
+
+        if as_json:
+            click.echo(
+                json.dumps(spell_non_finite([r.model_dump() for r in rows]), indent=2, default=str)
+            )
+            return
+
+        click.echo(
+            f"{'Period':<14} {_STATION_HEADER} "
+            f"{'Units':>8} {'Retested':>9} {'Rate':>7} {'Avg retests':>12}"
+        )
+        click.echo("-" * 90)
+        for r in rows:
+            click.echo(
+                f"{str(r.period):<14} {_station_cells(r)} {r.total_serials:>8} "
+                f"{r.retested_count:>9} {r.retest_rate or 0:>6.1f}% "
+                f"{r.avg_retries or 0:>12.1f}"
+            )
+
+
+@metrics_group.command("time-loss")
+@_base_filters
+@click.option(
+    "--period",
+    type=click.Choice(["day", "week", "month"]),
+    default="day",
+    help=help_of(MetricsPeriod),
+)
+def metrics_time_loss(
+    data_dir,
+    phase,
+    since,
+    until_date,
+    part,
+    station,
+    definition,
+    lot,
+    profile,
+    sequence,
+    utc_mode,
+    period,
+    as_json,
+):
+    """Time lost to failures and errors."""
+    since, until_date = _resolve_time_filters(since, until_date, utc_mode)
+    with _measurements_query(data_dir) as store:
+        rows = store.time_loss(
+            uut_part_number=part,
+            station_hostname=station,
+            station_definition=definition,
+            uut_lot_number=lot,
+            profile_id=profile,
+            sequence_id=sequence,
+            test_phase=phase,
+            since=since,
+            until=until_date,
+            period=period,
+        )
+
+        if not rows:
+            click.echo("[]" if as_json else "No data found.")
+            return
+
+        if as_json:
+            click.echo(
+                json.dumps(spell_non_finite([r.model_dump() for r in rows]), indent=2, default=str)
+            )
+            return
+
+        click.echo(
+            f"{'Period':<14} {_STATION_HEADER} "
+            f"{'Total(s)':>10} {'Pass(s)':>10} {'Fail(s)':>10} {'Error(s)':>10}"
+        )
+        click.echo("-" * 94)
+        for r in rows:
+            click.echo(
+                f"{str(r.period):<14} {_station_cells(r)} "
                 f"{r.total_time_seconds or 0:>10.1f} "
                 f"{r.pass_time_seconds or 0:>10.1f} "
                 f"{r.fail_time_seconds or 0:>10.1f} "

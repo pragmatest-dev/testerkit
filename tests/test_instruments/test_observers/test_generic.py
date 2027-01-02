@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from testerkit.data.events import ChannelStarted, InstrumentConfigured, InstrumentSet
+from testerkit.data.events import ChannelStarted
 from testerkit.instruments.observer import InstrumentEventBuilder
 from testerkit.instruments.observers.generic import (
     GenericObserver,
@@ -66,33 +66,6 @@ class TestGenericObserverOnCall:
         event = log.events[0]
         assert isinstance(event, ChannelStarted)
         assert event.channel_id == "dmm.dc_voltage"
-
-    def test_set_method(self):
-        obs, log = _make_observer()
-        obs.on_call("set_voltage", (5.0,), {}, None)
-
-        assert len(log.events) == 1
-        event = log.events[0]
-        assert isinstance(event, InstrumentSet)
-        assert event.channel_id == "dmm.voltage"
-        assert event.value == 5.0
-
-    def test_set_method_kwarg(self):
-        obs, log = _make_observer()
-        obs.on_call("set_voltage", (), {"value": 5.0}, None)
-
-        assert len(log.events) == 1
-        assert log.events[0].value == 5.0
-
-    def test_configure_method(self):
-        obs, log = _make_observer()
-        obs.on_call("configure_range", (), {"auto": True}, None)
-
-        assert len(log.events) == 1
-        event = log.events[0]
-        assert isinstance(event, InstrumentConfigured)
-        assert event.method == "configure_range"
-        assert event.parameters == {"auto": True}
 
     def test_unknown_method_is_silent(self):
         obs, log = _make_observer()

@@ -115,7 +115,7 @@ def test_the_launch_carries_live_url_only_while_serve_runs(
     assert asyncio.run(go()).live_url is None
     write_serve_state("0.0.0.0", 8123)
     answer = asyncio.run(go())
-    assert answer.live_url == f"http://127.0.0.1:8123/live/{answer.run_id}"
+    assert answer.live_url == f"http://127.0.0.1:8123/results/{answer.run_id}"
     clear_serve_state()
     assert asyncio.run(go()).live_url is None
     # A file left by a serve that died is ignored.

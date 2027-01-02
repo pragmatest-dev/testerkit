@@ -39,7 +39,7 @@ A question whose answer decides between pass and fail needs a `limit`. Add this 
 
 `nominal` is the answer that passes. Any other choice, such as amber, is saved and the step fails. By default, later steps still run. Without `limit`, the answer is saved and nothing is judged.
 
-`timeout_seconds` limits the wait to two minutes. After that, the run stops and ends as [terminated](prompts.md#waiting). Without it, the prompt waits until someone answers.
+`timeout_seconds` limits the wait to two minutes. After that, the run stops and ends as [terminated](prompts.md#waiting). Without it, the prompt waits until someone answers. To show a photo or drawing with the question, add `image:`, see [Pictures](prompts.md#pictures).
 
 ## In-test prompt
 

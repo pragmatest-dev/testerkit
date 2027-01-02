@@ -56,6 +56,8 @@ def test_retest_period_is_named_with_the_label(capture: _Capture, label: str) ->
     rows = [
         SimpleNamespace(
             period="2026-09-26",
+            station_hostname="bench",
+            station_definition=None,
             total_serials=2,
             retested_count=1,
             retest_rate=50.0,
@@ -72,6 +74,8 @@ def test_time_loss_period_is_named_with_the_label(capture: _Capture, label: str)
     rows = [
         SimpleNamespace(
             period="2026-09-26",
+            station_hostname="bench",
+            station_definition=None,
             total_time_seconds=3.0,
             pass_time_seconds=1.0,
             fail_time_seconds=1.0,
@@ -115,12 +119,14 @@ def test_label_is_read_for_the_filters(monkeypatch: pytest.MonkeyPatch) -> None:
         {
             "uut_part_number": ["PN"],
             "station_hostname": ["bench"],
+            "station_definition": None,
             "since": "2026-09-01",
             "until": "2026-09-30",
         },
         {
             "uut_part_number": ["A", "B"],
             "station_hostname": None,
+            "station_definition": None,
             "since": None,
             "until": None,
         },
@@ -162,6 +168,7 @@ def test_run_level_counts_pass_the_filters_to_every_count(monkeypatch: pytest.Mo
             "test_phase": ["production"],
             "uut_part_number": ["PN"],
             "station_hostname": ["bench"],
+            "station_definition": None,
             "uut_lot_number": ["L1"],
             "profile_id": None,
             "sequence_id": None,

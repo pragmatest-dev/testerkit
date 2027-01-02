@@ -8,13 +8,13 @@ Test one unit from the browser, from the start to the result, and go on to the n
 
 1. Open the address and choose **Launch Test** at the left.
 2. Pick the **Part**, the product you're testing. If there is only one, it is already picked.
-3. Type or scan the serial number into **UUT Serial Number**. UUT means the unit under test.
+3. Type or scan the serial number into **UUT Serial Number**. UUT means the unit under test. If the form shows one field per site, scan each unit's number into the field with its site's name.
 4. Pick the **Profile** you were given. A profile is a named setup of the test. If you leave it empty, the project's default profile is used, which may have other limits.
-5. Look at **Mock Hardware**. If it is checked, the instruments are replaced by [mocks](../stations/mocks.md), objects that return preset values, and **your unit isn't tested**. For a real unit it has to be unchecked.
+5. Look at **Mock instruments**. If it is checked, the instruments are replaced by [mocks](../stations/mocks.md), objects that return preset values, and **your unit isn't tested**. For a real unit it has to be unchecked.
 6. Leave **Run as** on **The profile's phase**, and **Station** as it is, unless you were told to change them. Fill in the other fields you were told to.
 7. Press **Start Test**.
 
-The **Live Run** screen opens and shows the step the test is at.
+The [run page](run-page.md) opens and shows the step the test is at and the readings as they come in.
 
 ## Questions
 
@@ -25,7 +25,7 @@ When the test needs you, it waits and shows a question:
 - For an instruction, do what it says, then press **Confirm**.
 - For a question, pick or type the answer, then press **OK**.
 
-If you closed the question by accident, press **Answer** in the row of your unit. If you left the screen, click the bell at the top right, then **Go →** beside your unit.
+If you closed the question by accident, press **Answer** on the amber line. If you left the screen, click the bell at the top right, then **Go →** beside your unit.
 
 ## Stop
 
@@ -58,12 +58,12 @@ Choose **Launch Test** again, and enter the next serial number. The form starts 
 
 ## Problems
 
-- **The result is ENDED, and no unit is listed.** The test never started. The reason is usually beside **ENDED**. If not, open the **Output** tab: it is near the end, on a line with `ERROR`.
+- **The page says "The launch ended before any site's run started."** The test never started. The card gives the reason. If not, read the output below it: it is near the end, on a line with `ERROR`.
 - **You entered the wrong serial number.** [Stop](#stop) the test and start again. The stopped run stays in the results.
-- **You closed the browser.** The test goes on. Open the address again and click the number of running tests at the top right, such as **1 running**. A click on the test in the list shows its readings, or the question it waits for.
+- **You closed the browser.** The test goes on. Open the address again and click the number of running tests at the top right, such as **1 running**. A click on the test in the list opens its run page.
 
 ## Related pages
 
 - [Launch](launch.md): every field of the form, and how to bookmark it.
-- [Live run](live.md): what the screen shows during a test.
+- [Run page](run-page.md): what the screen shows during a test.
 - [Answer a prompt](../runs/answer-a-prompt.md): the other places where a question can be answered.

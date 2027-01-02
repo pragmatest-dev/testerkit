@@ -23,7 +23,7 @@ Part: DEMO-BUCK-3V3
 
 SN001 was given when the tests were started; `development` is the default phase. The serial number is known only then, and the same test can run on several benches. A test that needs such a fact, for example to write the serial number to the board, reads it from `context`. Other tests leave it out.
 
-`context.configure` saves an input, a condition you set, and `context.observe` an output, another value without a limit. [Inputs and outputs](inputs-and-outputs.md) covers both.
+`context.configure` saves an input, a condition you set, and `context.observe` an output, another value without a limit. `context.inputs` and `context.outputs` read them. [Inputs and outputs](inputs-and-outputs.md) covers both.
 
 ## Active run
 
@@ -51,16 +51,16 @@ import pytest
 @pytest.fixture
 def supply(context, psu):
     """Apply the input voltage of the test, or 5 V."""
-    psu.set_voltage(context.get_param("vin", 5.0))
+    psu.set_voltage(context.inputs.get("vin", 5.0))
     psu.enable_output()
     return psu
 ```
 
-`psu` is the example's power supply. It is a [mock](../stations/mocks.md), an object that takes the place of a driver and returns preset values. `vin`, the input voltage, comes from a [sweep](sweeps.md), which runs a test under several conditions, or from a [parameter](../sequences/parameters.md) in a sequence. When neither sets it, `get_param` gives 5.0, and `None` without the second value. In a test that loops over the sweep itself with `vectors`, the fixture runs before the loop and gets 5.0.
+`psu` is the example's power supply. It is a [mock](../stations/mocks.md), an object that takes the place of a driver and returns preset values. `vin`, the input voltage, comes from a [sweep](sweeps.md), which runs a test under several conditions, or from a [parameter](../sequences/parameters.md) in a sequence. `context.inputs` holds the values that are set, by name. When neither sets `vin`, `context.inputs.get` gives 5.0, and `None` without the second value. `context.inputs["vin"]` is then an error that names it. In a test that loops over the sweep itself with `vectors`, the fixture runs before the loop and gets 5.0.
 
 ## Limits
 
-`context.get_limit` gives the [limit](../limits/limits.md) that `verify`, TesterKit's function for judging a reading, would use for a name. It can help choose the multimeter's range. Here `testerkit_limits`, a [marker](https://docs.pytest.org/en/stable/how-to/mark.html) or label above the test, sets the limit:
+`context.limits` gives, by name, the [limit](../limits/limits.md) that `verify`, TesterKit's function for judging a reading, would use right now. It can help choose the multimeter's range. Here `testerkit_limits`, a [marker](https://docs.pytest.org/en/stable/how-to/mark.html) or label above the test, sets the limit:
 
 ```python
 # tests/test_context.py (addition)
@@ -70,7 +70,7 @@ import pytest
 @pytest.mark.testerkit_limits(v_rail={"low": 3.2, "high": 3.4, "unit": "V"})
 def test_print_limit(context) -> None:
     """Print the limit that verify would use for v_rail."""
-    limit = context.get_limit("v_rail")
+    limit = context.limits["v_rail"]
     print("Limit:", limit.low, "to", limit.high, limit.unit)
 ```
 
@@ -78,9 +78,9 @@ def test_print_limit(context) -> None:
 Limit: 3.2 to 3.4 V
 ```
 
-When the limit has [bands](../limits/bands.md), limits that differ by condition, `get_limit` gives the one for the current condition. If no band fits and the limit has no values outside its bands, the test stops with an error.
+When the limit has [bands](../limits/bands.md), limits that differ by condition, `context.limits` gives the one for the current condition. If no band fits and the limit has no values outside its bands, the test stops with an error.
 
-**A limit written in the `verify` call is not found.** If there is no other, `get_limit` gives `None`.
+**`context.limits` doesn't know what a `verify` call says.** A limit written in the call is not found. With `verify("v_rail", 3310.0, unit="mV")`, the limit above is judged in millivolts, and `context.limits["v_rail"]` still gives 3.2 to 3.4 V. The same goes for `characteristic=`. If there is no other limit, `context.limits["v_rail"]` raises `KeyError` and `context.limits.get("v_rail")` gives `None`. The [`limits` fixture](../reference/pytest-fixtures.md#limits) is the same mapping.
 
 ## Change detection
 
@@ -122,7 +122,25 @@ Reading 2 at 5.5 V
 
 **`changed` doesn't read the instrument.** If the instrument can report the setting, compare that.
 
-**A misspelled name is not an error.** `context.changed("vim")` is true once and then false, so the supply would stay at 5.0 V.
+**A name that was never set has not changed.** `context.changed("vim")` is false, and a warning names the line:
+
+```text
+"vim" is not an input of this test, so changed("vim") can't notice a change.
+For a helper that runs in several tests: if "vim" in context.inputs:
+```
+
+`list(context.inputs)` lists the inputs there are. The run goes on, and the warning is saved with it. It appears once for a name and line in a test, not once for each vector. `context.last` warns the same way when it gets no second value and the name is neither an input nor an [output](inputs-and-outputs.md), but not before one execution has run to its end.
+
+## Fixtures
+
+Each part of `context` that a test reads or calls is also a [fixture](../reference/pytest-fixtures.md) of the same name, and gives the same thing. A test that needs only the inputs can name them:
+
+```python
+def test_rail_setting(inputs, psu):
+    psu.set_voltage(inputs.get("vin", 5.0))
+```
+
+`changed` and `last` are on `context` only.
 
 ## Related pages
 

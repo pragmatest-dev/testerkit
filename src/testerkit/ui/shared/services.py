@@ -3,10 +3,11 @@
 NO direct YAML parsing or Path I/O here — all persistence goes through testerkit.store.
 """
 
+import json
 import logging
 import os
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -30,12 +31,15 @@ from testerkit.data.channels.models import (
     SessionStream,
     WiringFilter,
 )
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import channels_folder, files_folder, resolve_data_dir
 from testerkit.data.event_store import EventStore
+from testerkit.data.files._backend import files_place
+from testerkit.data.files.catalog_manager import list_with_streams
+from testerkit.data.files.models import FileStream, ListingQuery
 from testerkit.data.measurement_text import last_attempts, step_status
 from testerkit.data.models import RunSummary, station_label
 from testerkit.data.ref import LinkNotice
-from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
+from testerkit.data.refused_runs import RecoverResult, recover_refused_runs
 from testerkit.execution.phase_policy import policy_in_force
 from testerkit.execution.profiles import (
     RUN_COLUMN_OPTIONS,
@@ -54,15 +58,19 @@ from testerkit.matching.service import MatchBuckets
 from testerkit.models.asset import Asset, InstrumentAsset, asset_definition, kind_of_asset
 from testerkit.models.config_problem import ConfigProblem, DefinitionScan
 from testerkit.models.part import PartDefinition
-from testerkit.models.project import ProfileEntry, ProjectConfig
+from testerkit.models.project import DEVELOPMENT, ProfileEntry, ProjectConfig
 from testerkit.models.station import StationDefinition
-from testerkit.models.test_config import FixtureDefinition, PromptConfig
+from testerkit.models.test_config import FixtureConnection, FixtureDefinition, PromptConfig
 from testerkit.prompts import PromptUnavailableError
 from testerkit.store import (
     asset_file_stem,
+    check_fixture_fit,
     declared_bases,
     definition_files,
     find_definition_file,
+    fixture_fits_station,
+    fixture_parts_to_check,
+    get_part_paths,
     get_station_paths,
     instrument_definition_chain,
     kind_yaml_files,
@@ -70,11 +78,14 @@ from testerkit.store import (
     list_parts,
     list_sequences,
     load_project_config,
+    load_project_file,
     load_station,
+    part_base_chain,
     scan_assets,
     scan_catalog_entries,
     scan_fixtures,
     scan_stations,
+    station_base_chain,
     station_templates,
 )
 from testerkit.store import (
@@ -138,7 +149,7 @@ def discover_parts(scan: DefinitionScan[PartDefinition] | None = None) -> list[d
                 for key, pin in p.pins.items()
             ],
             "characteristics": {
-                name: char.model_dump(exclude={"resolved_pins"})
+                name: char.model_dump(mode="json", exclude={"resolved_pins"})
                 for name, char in p.characteristics.items()
             },
         }
@@ -258,7 +269,7 @@ def get_compatible_stations_for_part(
     matches = matching_service.find_compatible_stations(part, stations)
     return [
         {
-            "id": m.station_id,
+            "id": m.station_definition,
             "name": m.station_name,
             "location": m.station_name,
             "notes": m.match_result.notes,
@@ -279,7 +290,7 @@ def get_partial_stations_for_part(part_id: str) -> list[dict]:
     partial_matches = matching_service.find_partial_stations(part)
     return [
         {
-            "id": m.station_id,
+            "id": m.station_definition,
             "name": m.station_name,
             "location": m.location,
             "coverage": m.coverage_pct,
@@ -406,6 +417,69 @@ def launch_mock_default(test_profile: str | None, *, no_profile: bool = False) -
     name = resolve_default_profile(test_profile, no_profile, project)
     profile = project.profiles.get(name) if name else None
     return mock_instruments_default(profile, project)
+
+
+def launch_sites(part_id: str, station_id: str, test_profile: str) -> list[tuple[str, str]]:
+    """The sites of the fixture a launch would use, as ``(key, label)``, when it has several.
+
+    The fixture is chosen as a run chooses it (Y96): the profile's, else
+    ``default_fixture``, else the only one that fits the part and the station. *key* is
+    what the launch takes a serial number by.
+    """
+    root = served_project_root()
+    project = load_project_defaults()
+    name = resolve_default_profile(test_profile or None, not test_profile, project)
+    profile = project.profiles.get(name) if name else None
+    fixtures = scan_fixtures(project_root=root).items
+    chosen = (profile.fixture if profile else None) or project.default_fixture
+    if chosen:
+        fitting = [f for f in fixtures if f.id == chosen]
+    else:
+        fitting = _fixtures_that_fit(fixtures, part_id, station_id, root)
+    if len(fitting) != 1 or len(fitting[0].sites or []) < 2:
+        return []
+    return [
+        (site.name or str(index), site_label(site.name, index))
+        for index, site in enumerate(fitting[0].sites or [])
+    ]
+
+
+def _fixtures_that_fit(
+    fixtures: list[FixtureDefinition], part_id: str, station_id: str, root: Path
+) -> list[FixtureDefinition]:
+    """The *fixtures* that fit the part and the station."""
+
+    def path_of(folders: list[Path], value: str) -> Path | None:
+        hits = (find_definition_file(folder, value) for folder in folders)
+        return next((hit for hit in hits if hit is not None), None)
+
+    try:
+        station_path = path_of(get_station_paths(root), station_id) if station_id else None
+        part_path = path_of(get_part_paths(root), part_id) if part_id else None
+        station = load_station(station_path) if station_path else None
+        station_chain = station_base_chain(station_path) if station_path else []
+        part = store_get_part(part_id, project_root=root) if part_path else None
+        part_chain = part_base_chain(part_path) if part_path else []
+    except (OSError, ValueError, yaml.YAMLError):  # the launch reports it
+        return []
+    fitting: list[FixtureDefinition] = []
+    for fixture in fixtures:
+        if fixture.stations is not None and not fixture_fits_station(fixture, station_chain):
+            continue
+        if fixture.parts is not None and not part_chain:
+            continue
+        try:
+            check_fixture_fit(
+                fixture,
+                fixture_parts_to_check(fixture, part, project_root=root),
+                station,
+                part_chain=part_chain or None,
+                project_root=root,
+            )
+        except ConfigError:
+            continue
+        fitting.append(fixture)
+    return fitting
 
 
 class _LaunchFlags:
@@ -624,10 +698,23 @@ def count_uuts() -> int:
     return int(rows[0]["n"]) if rows else 0
 
 
-def uuts_from_runs(limit: int | None = None, offset: int = 0) -> list[UUTRow]:
+# What the UUT list can be sorted by. The page gives a name from here, never SQL.
+UUT_SORTS: dict[str, str] = {
+    "serial": "lower(serial)",
+    "part_number": "lower(NULLIF(part_number, ''))",
+    "lot_number": "lower(NULLIF(lot_number, ''))",
+    "runs": "runs",
+    "last_run": "last_run",
+}
+
+
+def uuts_from_runs(
+    limit: int | None = None, offset: int = 0, *, sort: tuple[str, bool] | None = None
+) -> list[UUTRow]:
     """Distinct UUTs observed in run history, newest-tested first, with per-UUT run counts.
 
-    ``limit`` / ``offset`` page the list in SQL (``None`` = every UUT).
+    ``limit`` / ``offset`` page the list in SQL (``None`` = every UUT). ``sort`` is a
+    :data:`UUT_SORTS` name and whether descending.
 
     Groups by ``uut_serial_number``; the part number and lot number are
     aggregated via ``MAX`` (expected constant per serial — taking ``MAX``
@@ -635,6 +722,10 @@ def uuts_from_runs(limit: int | None = None, offset: int = 0) -> list[UUTRow]:
     key uniquely determines the row).
     """
 
+    order = "last_run DESC NULLS LAST, serial"
+    if sort is not None:
+        direction = "DESC" if sort[1] else "ASC"
+        order = f"{UUT_SORTS[sort[0]]} {direction} NULLS LAST, {order}"
     sql = """
         SELECT
             uut_serial_number AS serial,
@@ -647,8 +738,9 @@ def uuts_from_runs(limit: int | None = None, offset: int = 0) -> list[UUTRow]:
         FROM runs
         WHERE uut_serial_number IS NOT NULL AND uut_serial_number <> ''
         GROUP BY uut_serial_number
-        ORDER BY last_run DESC NULLS LAST, serial
     """
+    # A sort names the columns above inside a function, which needs them one level down.
+    sql = f"SELECT * FROM ({sql}) ORDER BY {order} "
     if limit is not None:
         sql += f"LIMIT {int(limit)} OFFSET {int(offset)}"
     try:
@@ -1253,7 +1345,7 @@ def fixtures_with_provenance(
                 name=fixture.name or "",
                 part=part_label,
                 revision=fixture.revision or "",
-                connections=len(fixture.connections or {}),
+                connections=len(fixture_connections(fixture)),
                 runs=runs,
                 passed=stats.get("passed", 0),
                 failed=stats.get("failed", 0),
@@ -1290,6 +1382,17 @@ def get_fixtures_for_part(part_id: str):
     return [f for f in all_fixtures if part_id in (f.parts or [])]
 
 
+def fixture_connections(fixture: FixtureDefinition) -> dict[str, FixtureConnection]:
+    """Every connection of the fixture; with several sites, as ``<site>/<connection>``."""
+    if not fixture.sites:
+        return dict(fixture.connections)
+    return {
+        f"{site.name or index}/{name}": connection
+        for index, site in enumerate(fixture.sites)
+        for name, connection in fixture.site_connections(index).items()
+    }
+
+
 def get_compatible_stations_for_fixture(fixture_id: str, stations: list[StationDefinition]):
     """The *stations* that have all instruments referenced by a fixture."""
     fixture = load_fixture_config(fixture_id)
@@ -1297,7 +1400,7 @@ def get_compatible_stations_for_fixture(fixture_id: str, stations: list[StationD
         return []
 
     required_instruments = {
-        c.instrument_role for c in fixture.connections.values() if c.instrument_role
+        c.instrument_role for c in fixture_connections(fixture).values() if c.instrument_role
     }
 
     compatible = []
@@ -1334,6 +1437,11 @@ def get_recent_runs(
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    sort: tuple[str, bool] | None = None,
+    serial: str | list[str] | None = None,
+    instrument_role: str | list[str] | None = None,
+    instrument_serial_number: str | list[str] | None = None,
+    project_name: str | list[str] | None = None,
 ) -> list[RunSummary]:
     """Return one page of recent runs as RunSummary rows.
 
@@ -1359,6 +1467,11 @@ def get_recent_runs(
         outcome=outcome,
         since=since,
         until=until,
+        sort=sort,
+        serial=serial,
+        instrument_role=instrument_role,
+        instrument_serial_number=instrument_serial_number,
+        project_name=project_name,
     )
 
 
@@ -1373,6 +1486,10 @@ def count_recent_runs(
     outcome: str | list[str] | None = None,
     since: str | None = None,
     until: str | None = None,
+    serial: str | list[str] | None = None,
+    instrument_role: str | list[str] | None = None,
+    instrument_serial_number: str | list[str] | None = None,
+    project_name: str | list[str] | None = None,
 ) -> int:
     """Total run count under the same filters as ``get_recent_runs``.
 
@@ -1391,6 +1508,10 @@ def count_recent_runs(
             uut_lot_number=lot,
             profile_id=profile,
             outcome=outcome,
+            uut_serial_number=serial,
+            instrument_role=instrument_role,
+            instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
             since=since,
             until=until,
         )
@@ -1410,20 +1531,36 @@ def get_refused_runs() -> list[RefusedRun]:
         return q.refused_runs()
 
 
-def try_refused_runs_again() -> TryAddingAgainResult:
-    """Re-read every refused run file once (the /results "Try adding again" button).
+def recover_runs() -> RecoverResult:
+    """Re-read every refused run file once (the /results "Recover" button).
 
     The same service the HTTP route and the MCP action call.
     """
 
-    return try_adding_refused_runs_again()
+    return recover_refused_runs()
+
+
+def phase_options(
+    found: Iterable[str], asked: Iterable[str] = (), project: ProjectConfig | None = None
+) -> list[str]:
+    """The phases a page offers: ``development``, the project's ``phases:``, then ``found``
+    (the phases in the saved results) and ``asked`` (what the address or file already names),
+    each once.
+
+    Raises:
+        ConfigError: ``testerkit.yaml`` does not load (only without ``project``).
+    """
+    if project is None:
+        project = load_project_file(served_project_root())
+    names = (DEVELOPMENT, *project.phases, *found, *asked)
+    return list(dict.fromkeys(name for name in names if name))
 
 
 def get_runs_filter_options() -> dict[str, list[str]]:
     """Return distinct filter values for the /results filter strip.
 
     Keys: ``test_phase``, ``uut_part_number``, ``station_hostname``,
-    ``uut_lot_number``. Each maps to the sorted distinct values
+    ``uut_lot_number``, ``instrument_role``, ``project_name``. Each maps to its distinct values
     present in the runs table — so the dropdowns only show options
     that have at least one matching run.
 
@@ -1518,10 +1655,42 @@ def get_run_detail(run_id: str):
 
 
 def get_run_vectors(run_id: str) -> list[StepRow]:
-    """The run's vector rows, each with the inputs and outputs of its own condition point; a
+    """The run's vector rows, each with the inputs and outputs of its own vector; a
     step's row holds only the last vector's."""
     with StepsQuery(_data_dir=resolve_data_dir()) as q:
         return q.list_vectors_for_run(run_id, include_incomplete=True)
+
+
+def input_key(row: Mapping[str, Any], name: str) -> tuple:
+    """The vector an input was recorded on, and its name; the same for a reading's row."""
+    vector = row.get("vector_index")
+    return (
+        row.get("step_path") or "",
+        row.get("step_target"),
+        row.get("step_retry") or 0,
+        row.get("vector_outer_index"),
+        vector,
+        None if vector is None else row.get("vector_retry") or 0,
+        name,
+    )
+
+
+def get_run_input_units(run_id: str) -> dict[tuple, str]:
+    """The unit of each input that has one, by :func:`input_key`."""
+    sql = (
+        "SELECT step_path, step_target, step_retry, vector_outer_index, vector_index, "
+        "vector_retry, name, unit FROM inputs "
+        f"WHERE run_id = '{sql_escape(run_id)}' AND unit IS NOT NULL"
+    )
+    with StepsQuery(_data_dir=resolve_data_dir()) as q:
+        rows = q._query_dicts(sql)  # noqa: SLF001 — documented escape hatch
+    return {input_key(r, r["name"]): r["unit"] for r in rows}
+
+
+def get_run_instruments(run_id: str) -> list[dict[str, Any]]:
+    """The instruments the run recorded, also while it is still going."""
+    with RunsQuery(_data_dir=resolve_data_dir()) as rq:
+        return [view.model_dump() for view in rq.instruments(run_id)]
 
 
 def get_launch_runs(run: RunSummary) -> list[RunSummary]:
@@ -1568,7 +1737,7 @@ def get_run_warnings(run_ids: list[str]) -> list[dict[str, Any]]:
 
 
 def warnings_text(count: int) -> str:
-    """How many warnings, as the result and the live page say it."""
+    """How many warnings, as the run's page says it."""
     return f"{count} warning{'' if count == 1 else 's'}"
 
 
@@ -1589,7 +1758,7 @@ def load_artifact_ref(run_id: str, uri: str):
         # Resolve channel refs through the daemon's warm index, not an
         # ephemeral globbing store (req 2). ChannelClient.query matches
         # the channel_store.query() shape load_ref calls.
-        with channel_query_client(backend.data_dir / "channels") as client:
+        with channel_query_client(channels_folder(backend.data_dir)) as client:
             return load_ref(uri, channel_store=client)
     if not uri.removeprefix("file://").startswith(REF_PATH_PREFIX):
         return load_ref(uri)
@@ -1603,12 +1772,12 @@ def resolve_link_notice(uri: str) -> LinkNotice | None:
     """The notice a ``channel://`` link resolves to (it names several streams), or ``None``:
     from the stream list alone, without loading the channel's samples."""
     backend = _results_backend()
-    with channel_query_client(backend.data_dir / "channels") as client:
+    with channel_query_client(channels_folder(backend.data_dir)) as client:
         return link_notice(uri, client)
 
 
 class LaunchSite(BaseModel):
-    """One site of a launch, as the live page's sites table shows it."""
+    """One site of a launch, as the run's page shows it."""
 
     run_id: str
     site: str
@@ -1618,12 +1787,13 @@ class LaunchSite(BaseModel):
     ended_at: datetime | None = None
     outcome: str | None = None
     current_step: str = ""
+    running_step: str = ""  # the step in flight, "" between steps
     steps_done: int = 0
     steps_total: int = 0
 
 
 def get_launch_sites(launch_id: str) -> list[LaunchSite]:
-    """The runs of one launch, one per site, in site order (``/live/<launch id>``).
+    """The runs of one launch, one per site, in site order.
 
     A launch is its session: every site's run carries the launch id as its session id. The
     current step is the one in flight, else the last one that ended; progress counts the
@@ -1637,6 +1807,16 @@ def get_launch_sites(launch_id: str) -> list[LaunchSite]:
     with StepsQuery() as sq:
         steps = sq.list_for_session(launch_id, include_incomplete=True)
     return _launch_sites(runs, steps)
+
+
+def get_runs_of_launches(launch_ids: list[str]) -> list[RunRow]:
+    """Every run of these launches, running ones included; one read for all."""
+    if not launch_ids:
+        return []
+    ids = ", ".join(f"'{sql_escape(i)}'" for i in launch_ids)
+    with RunsQuery() as rq:
+        found = rq._query_dicts(f"SELECT * FROM runs WHERE session_id IN ({ids})")  # noqa: SLF001
+    return [RunRow(**r) for r in found]
 
 
 def get_running_sites(run_ids: list[str]) -> list[LaunchSite]:
@@ -1684,12 +1864,12 @@ def _launch_sites(runs: list[RunRow], steps: list[StepRow]) -> list[LaunchSite]:
                     name=run.station_name,
                     definition=run.station_definition,
                     serial_number=run.station_serial_number,
-                    hostname=run.station_hostname,
                 ),
                 started_at=run.started_at,
                 ended_at=run.ended_at,
                 outcome=run.outcome,
                 current_step=(current.step_name or "") if current else "",
+                running_step=(running.step_name or "") if running else "",
                 steps_done=len(done),
                 steps_total=len(logical),
             )
@@ -1704,19 +1884,6 @@ def get_running_runs() -> list[tuple[str, str]]:
     with RunsQuery() as q:
         rows = q._query_dicts(sql)  # noqa: SLF001 — documented escape hatch
     return [(str(r["run_id"]), str(r["session_id"] or "")) for r in rows]
-
-
-def resolve_launch_id(any_id: str) -> str:
-    """The launch (session) *any_id* belongs to: itself, or the session of the run it names.
-
-    ``/live/<id>`` is the live page of a launch; an operator may arrive with a launch id or
-    with one site's run id (the bell on the Results list links by run).
-    """
-    with RunsQuery() as rq:
-        if rq.list_for_session(any_id, include_incomplete=True):
-            return any_id
-        run = rq.get(any_id)
-    return run.session_id if run is not None and run.session_id else any_id
 
 
 def step_counts(run_ids: list[str]) -> dict[str, int]:
@@ -1756,6 +1923,10 @@ def list_all_runs(
     until: str | None = None,
     serial: str | list[str] | None = None,
     without_part: bool = False,
+    sort: tuple[str, bool] | None = None,
+    instrument_role: str | list[str] | None = None,
+    instrument_serial_number: str | list[str] | None = None,
+    project_name: str | list[str] | None = None,
 ) -> list[RunSummary]:
     """List a page of runs for cross-run views (UUT history etc.).
 
@@ -1783,7 +1954,11 @@ def list_all_runs(
             since=since,
             until=until,
             uut_serial_number=serial,
+            instrument_role=instrument_role,
+            instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
             without_part=without_part,
+            _sort=sort,
         )
     return [_run_row_to_summary(r) for r in rows]
 
@@ -1869,13 +2044,13 @@ def query_events(
     *,
     session_id: str | None = None,
     event_type: str | None = None,
-    role: str | None = None,
+    instrument_role: str | None = None,
     since: str | None = None,
     limit: int = 100,
 ) -> dict[str, Any]:
     """Browse the event log with optional filters.
 
-    Returns ``{"events": [...], "count": int}``. See
+    Returns ``{"events": [...]}``, with ``next_cursor`` when there are older ones. See
     :func:`testerkit.mcp.tools.events_query` for filter semantics.
     """
     from testerkit.mcp.tools import events_query
@@ -1883,9 +2058,10 @@ def query_events(
     return events_query(
         session_id,
         event_type,
-        role,
+        instrument_role,
         since,
         limit,
+        with_total=False,
         data_dir=resolve_data_dir(),
     )
 
@@ -1903,7 +2079,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
 def query_sessions() -> dict[str, Any]:
     """List known sessions (``session.started`` events).
 
-    Returns ``{"sessions": [...], "count": int}``. Each entry is a
+    Returns ``{"sessions": [...]}``, the newest 100. Each entry is a
     SessionStarted event dict — ``session_id``, ``client``,
     ``occurred_at``, ``station_hostname``, ``operator_name``, etc.
     See :func:`format_session_label` for the operator-readable
@@ -1911,7 +2087,7 @@ def query_sessions() -> dict[str, Any]:
     """
     from testerkit.mcp.tools import sessions_query
 
-    return sessions_query(data_dir=resolve_data_dir())
+    return sessions_query(with_total=False, data_dir=resolve_data_dir())
 
 
 def list_channels() -> list[ChannelDescriptor]:
@@ -1941,6 +2117,15 @@ def list_stream_kinds(channel_id: str) -> list[SessionStream]:
     from testerkit.mcp.tools import list_stream_kinds as tool
 
     return tool(channel_id, data_dir=resolve_data_dir())
+
+
+def list_stream_writers(
+    channel_id: str, session_id: str | None = None
+) -> list[tuple[str, str, str]]:
+    """Every ``(session_id, wiring tag, writer_key)`` that stored a sample of the name."""
+    from testerkit.mcp.tools import list_stream_writers as tool
+
+    return tool(channel_id, session_id, data_dir=resolve_data_dir())
 
 
 def query_channel(
@@ -1982,15 +2167,19 @@ def query_channel(
 
 
 def files_dir_exists() -> bool:
-    """Return True if the FileStore on-disk directory exists.
+    """Whether the files folder of this data folder is there to be listed.
 
     Lets the operator UI distinguish "no artifacts written yet"
     (directory exists, empty walk) from "files directory not found"
     (directory missing — possible data wipe, misconfigured data_dir,
     or fresh project that has never written a FileStore artifact).
     The two surfaces want different empty-state copy.
+
+    A configured files backend is not asked: a page must not wait for a share or a
+    server. The files service searches it, and answers with what it found.
     """
-    return (resolve_data_dir() / "files").exists()
+    files_dir = files_folder(resolve_data_dir())
+    return files_place(files_dir) != files_dir.resolve().as_uri() or files_dir.exists()
 
 
 def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
@@ -2003,14 +2192,20 @@ def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
     against a local or remote blob backend. Returns an empty list when
     the files dir doesn't exist yet (nothing has been written).
     """
-    import json
+    return list_files_and_streams(limit=limit)[0]
 
-    from testerkit.data.files.catalog_manager import list_recent
 
-    files_dir = resolve_data_dir() / "files"
-    if not files_dir.exists():
-        return []
-    return [
+def list_files_and_streams(
+    *, limit: int = 200
+) -> tuple[list[dict[str, Any]], list[FileStream] | None]:
+    """The :func:`list_recent_files` descriptors and the streams that are open or were not
+    closed, read from the files service in one answer. The streams are ``None`` when they
+    are not known now."""
+    files_dir = files_folder(resolve_data_dir())
+    if not files_dir_exists():
+        return [], []
+    rows, streams = list_with_streams(files_dir, ListingQuery(limit=limit))
+    entries = [
         {
             "uri": r["uri"],
             "session_id": r["session_id"],
@@ -2021,8 +2216,20 @@ def list_recent_files(*, limit: int = 200) -> list[dict[str, Any]]:
             "created_at": r["created_at"],
             "attributes": json.loads(r["attributes"]) if r["attributes"] else {},
         }
-        for r in list_recent(files_dir, limit)
+        for r in rows
     ]
+    return entries, streams
+
+
+def list_file_streams(
+    *, session_id: str | None = None, run_id: str | None = None
+) -> list[FileStream] | None:
+    """The files that ``files.stream`` wrote or writes in a session or run; ``None`` when
+    they are not known now."""
+    files_dir = files_folder(resolve_data_dir())
+    if not files_dir_exists():
+        return []
+    return list_with_streams(files_dir, ListingQuery(session_id=session_id, run_id=run_id))[1]
 
 
 # -----------------------------------------------------------------------------

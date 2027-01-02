@@ -246,19 +246,17 @@ def test_the_forwarders_readers_read_everything(data_dir: Path) -> None:
     for files in streams.values():
         assert [f.seq for f in files] == list(range(len(files)))
         for file in files:
-            table = read_channel_file(file)
-            assert table is not None and table.num_rows
+            found = read_channel_file(file)
+            assert found is not None
+            table = found.table()
+            assert table.num_rows
             samples += table.num_rows
     assert samples == 3 * (15 + 1 + 1)  # ramp, scope and dmm reading, for each board
 
     records = read_new_file_records(data_dir / "files", set())
     assert len(records) == 9 and all(r.data for r in records)
 
-    artifacts = [
-        artifact
-        for root in (data_dir / "runs", data_dir / "runs" / "runs")
-        for artifact in read_new_run_artifacts(root, set())
-    ]
+    artifacts = read_new_run_artifacts(data_dir / "runs", set())
     assert sorted(a.path.stem.rsplit("_", 1)[1] for a in artifacts) == sorted(_RUNS)
 
 
@@ -291,6 +289,7 @@ def test_values_saved_under_the_old_names_are_all_there(
     assert not {t for t in types if t.startswith(("test.", "fixture."))}
 
 
+@pytest.mark.usefixtures("stop_scratch_project_daemons")
 def test_a_prune_dry_run_keeps_what_the_runs_use(
     data_dir: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -302,8 +301,11 @@ def test_a_prune_dry_run_keeps_what_the_runs_use(
     monkeypatch.setattr(retention, "datetime", _Later)
     (data_dir.parent / "testerkit.yaml").write_text("name: upgrade\ndata_dir: data\n")
     monkeypatch.chdir(data_dir.parent)
-    before = sorted(p for p in data_dir.rglob("*"))
 
+    def saved() -> list[Path]:  # not what the events service, which prune asks, keeps for itself
+        return sorted(p for p in data_dir.rglob("*") if not p.name.startswith("_"))
+
+    before = saved()
     result = CliRunner().invoke(
         main,
         ["data", "prune", "--store", "all", "--older-than", "30d", "--dry-run"]
@@ -321,4 +323,4 @@ def test_a_prune_dry_run_keeps_what_the_runs_use(
     assert removed == {"runs": 4, "files": 3}, result.output
     assert "Kept 1 event folder(s)" in result.output and "has not sent" in result.output
     assert "cannot be read" not in result.output
-    assert sorted(p for p in data_dir.rglob("*")) == before
+    assert saved() == before

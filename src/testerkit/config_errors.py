@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import difflib
+import sys
 import warnings
-from collections.abc import Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
@@ -20,6 +21,10 @@ class ConfigError(ValueError):
     gap_names: frozenset[str] = frozenset()
     #: Whether a profile's layer has said whose the error is.
     judged: bool = False
+    #: Further problems that the same check found, for ``validate`` (:func:`raise_all`).
+    also: tuple[ConfigError, ...] = ()
+    #: Every problem of the load this one stopped, itself included, for ``validate``.
+    listed: tuple[ConfigError, ...] = ()
 
     def __init__(
         self,
@@ -39,9 +44,12 @@ class ConfigError(ValueError):
 
     def relocated(self, *, file: Path | None) -> Self:
         """This error naming *file*, of the same class."""
-        return type(self)(
+        found = type(self)(
             file=file, line=self.line, field=self.field, problem=self.problem, fix=self.fix
         )
+        found.also = tuple(with_file(e, file) if file else e for e in self.also)
+        found.listed = tuple(with_file(e, file) if file else e for e in self.listed)
+        return found
 
     def _render(self) -> str:
         location = ""
@@ -105,6 +113,14 @@ def with_file(exc: ConfigError, file: Path) -> ConfigError:
     return exc.relocated(file=file)
 
 
+def raise_all(found: Sequence[ConfigError]) -> None:
+    """Raise the first of *found*, carrying the others, when there is one."""
+    if found:
+        first, *rest = [one for error in found for one in error.listed or (error, *error.also)]
+        first.also, first.listed = tuple(rest), ()
+        raise first
+
+
 class ConfigWarning(UserWarning):
     """A configuration warning the design names."""
 
@@ -162,6 +178,37 @@ def show_config_warning(text: str) -> None:
     show_warning(text, ConfigWarning, stacklevel=2)
 
 
+def frames_to_caller() -> int:
+    """The ``stacklevel`` that names the first line outside TesterKit, seen from the caller."""
+    frame, level = sys._getframe(1), 1
+    while frame.f_back and frame.f_globals.get("__name__", "").startswith("testerkit."):
+        frame, level = frame.f_back, level + 1
+    return level
+
+
+def warn_unknown_name(
+    name: str,
+    is_not: str,
+    so: str,
+    warned: set[tuple[str, str, int]] | None,
+) -> None:
+    """Warn that a test asked about a value it never set, naming the user's line.
+
+    It never stops the test. *warned* holds what was said already, so that one line says it
+    once for a name, however many vectors run it.
+    """
+    level = frames_to_caller()
+    if warned is not None:
+        frame = sys._getframe(level - 1)
+        said = (name, frame.f_code.co_filename, frame.f_lineno)
+        if said in warned:
+            return
+        warned.add(said)
+    text = f'"{name}" is not {is_not} of this test, so {so}.'
+    text += f'\nFor a helper that runs in several tests: if "{name}" in context.inputs:'
+    show_warning(text, stacklevel=level)
+
+
 def did_you_mean(word: str, choices: Iterable[str], *, cutoff: float = 0.6) -> str | None:
     """Return the closest choice to ``word``, or ``None`` when none is close."""
     matches = difflib.get_close_matches(word, list(choices), n=1, cutoff=cutoff)
@@ -190,6 +237,7 @@ def refuse_old_durations(data: Any, renamed: Mapping[str, tuple[str, float]]) ->
     """
     if not isinstance(data, dict):
         return
+    found: list[ConfigError] = []
     for old, (new, factor) in renamed.items():
         if old not in data:
             continue
@@ -200,4 +248,5 @@ def refuse_old_durations(data: Any, renamed: Mapping[str, tuple[str, float]]) ->
             fix = f"write `{new}: {number}`"
         else:
             fix = f"write `{new}:`, in seconds"
-        raise ConfigError(field=old, problem=f"`{old}:` is now `{new}:`", fix=fix)
+        found.append(ConfigError(field=old, problem=f"`{old}:` is now `{new}:`", fix=fix))
+    raise_all(found)

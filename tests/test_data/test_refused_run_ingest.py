@@ -28,7 +28,7 @@ from testerkit.data._runs_duckdb_daemon import IngestOutcome
 from testerkit.data.schema_versions import KNOWN_SCHEMA_VERSIONS, SchemaStore
 from tests.test_read_models import _Meas, _synthetic_run
 
-NOT_STORED = RefusalReason.NOT_STORED
+NOT_STORED = RefusalReason.OTHER
 _STARTED = datetime(2026, 5, 31, 12, 0, tzinfo=UTC)
 
 
@@ -97,7 +97,7 @@ def test_a_failing_statement_is_recorded_not_the_aborted_transaction(
     row = _ledger(conn, path)
     assert outcome is IngestOutcome.REFUSED
     assert row is not None
-    assert row["status"] == "quarantined" and row["reason"] == "not_stored"
+    assert row["status"] == "quarantined" and row["reason"] == "other"
     assert "table_that_does_not_exist" in str(row["error"])
     assert "aborted" not in str(row["error"]).lower()
     assert row["next_retry_at"] is None  # a TesterKit fault is not retried by itself
@@ -107,7 +107,7 @@ def test_a_failing_statement_is_recorded_not_the_aborted_transaction(
 def test_a_newer_format_file_is_listed_and_adds_no_rows(
     conn: duckdb.DuckDBPyConnection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Not stored half-way, and not turned into a permanent "unreadable" by a later insert."""
+    """Not stored half-way, and not turned into a permanent "damaged file" by a later insert."""
     path = _newer_format_file(tmp_path)
 
     def boom(*_a: object) -> None:
@@ -140,7 +140,7 @@ def test_a_damaged_file_is_recorded_as_damaged_and_identified_by_its_name(
     row = _ledger(conn, path)
     assert outcome is IngestOutcome.REFUSED
     assert row is not None
-    assert row["reason"] == "unreadable"
+    assert row["reason"] == "damaged_file"
     assert (row["run_id"], row["uut_serial_number"]) == ("081a168b", "SN-BAD")
     assert row["next_retry_at"] is None
 
@@ -175,7 +175,7 @@ def test_a_second_file_with_a_stored_run_id_is_refused_and_not_counted_twice(
     row = _ledger(conn, copy)
     assert outcome is IngestOutcome.REFUSED
     assert row is not None
-    assert (row["status"], row["reason"]) == ("quarantined", "not_stored")
+    assert (row["status"], row["reason"]) == ("quarantined", "other")
     assert first.name in str(row["error"]) and copy.name in str(row["error"])
     assert "will not help" not in str(row["error"])
     assert "remove one copy" in str(row["error"]) and "rename" not in str(row["error"])
@@ -264,7 +264,7 @@ def test_a_failed_batch_duplicate_check_is_logged_and_falls_back_to_each_file(
         daemon._ingest_file_batch(conn, entries, collect_run_ids=False)
 
     assert "Duplicate run-id check over 2 files failed" in caplog.text
-    assert (_ledger(conn, copy) or {}).get("reason") == "not_stored"  # still caught as a duplicate
+    assert (_ledger(conn, copy) or {}).get("reason") == "other"  # still caught as a duplicate
     assert (_ledger(conn, other) or {}).get("status") == "ok"
 
 
@@ -300,7 +300,7 @@ def test_a_briefly_unreadable_file_is_queued_then_recorded_after_ten_tries(
     row = _ledger(conn, path)
     assert last is IngestOutcome.REFUSED
     assert row is not None
-    assert (row["reason"], row["attempts"]) == ("not_stored", 0)
+    assert (row["reason"], row["attempts"]) == ("other", 0)
     assert "Permission denied" in str(row["error"])
     assert row["next_retry_at"] is not None  # temporary cause: tried again at start-up
 
@@ -345,7 +345,7 @@ def _park(
     conn: duckdb.DuckDBPyConnection,
     path: Path,
     *,
-    reason: str = "not_stored",
+    reason: str = "other",
     next_retry_at: datetime | None,
     attempts: int = 0,
 ) -> None:
@@ -714,7 +714,7 @@ def test_a_second_copy_in_a_batch_is_refused_once_the_first_is_stored(
 
     assert conn.execute("SELECT file_path FROM runs_materialized").fetchall() == [(str(a),)]
     row = _ledger(conn, b)
-    assert row is not None and row["reason"] == "not_stored"
+    assert row is not None and row["reason"] == "other"
     assert "will not help" not in str(row["error"])
     assert len(ids) == 1
 
@@ -732,7 +732,7 @@ def test_a_copy_refused_as_a_duplicate_is_tried_again_when_the_stored_file_goes(
     lock = threading.Lock()
     daemon._ingest_parquet_files(conn, tmp_path / "runs", lock)
     assert (_ledger(conn, a) or {}).get("status") == "ok"
-    assert (_ledger(conn, b) or {}).get("reason") == "not_stored"
+    assert (_ledger(conn, b) or {}).get("reason") == "other"
 
     a.unlink()
     with pytest.warns(UserWarning, match="gone from disk"):

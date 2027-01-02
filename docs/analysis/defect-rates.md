@@ -26,8 +26,8 @@ These are the ten boards from [Yield](yield.md#example), with 12 runs. Each run 
 
 ```text
 $ testerkit metrics yield --test-phase production
-Period       Part     Runs  Pass  Fail     DPMO
-2026-12-30   PB-100     12     9     2    58824
+Period       Part number Runs  Pass  Fail     DPMO
+2026-12-30   PB-100        12     9     2    58824
 ```
 
 Some columns are left out.

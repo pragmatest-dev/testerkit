@@ -8,13 +8,19 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import UUID
 
 from pydantic import AfterValidator, Field
 from pydantic_core import PydanticCustomError
 
 from testerkit.analysis.measurement_facets import ReadingChoice
+from testerkit.data.channels.models import ChannelKind as SampleKind
+from testerkit.data.events import EVENT_TYPE_NAMES
+from testerkit.data.models import Outcome
+from testerkit.data.page_cursor import NOT_A_CURSOR, read_cursor
+from testerkit.models.enums import Comparator, one_of
+from testerkit.schema_export import SCHEMA_MAP
 
 # The forms the store can compare: Python also reads 20260131, 2026-W05 and 2026-01-31T14.
 _DATE_OR_TIME = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}.*)?")
@@ -44,15 +50,77 @@ def _uuid_text(value: str) -> str:
 
 
 def _file_uri(value: str) -> str:
-    if not value.startswith("file://"):
+    if not value.startswith("file://") or "\0" in value:
         raise PydanticCustomError("file_uri", "Not a file:// URI")
     return value
+
+
+def _cursor_of(kind: str) -> AfterValidator:
+    def check(value: str) -> str:
+        if value:
+            try:
+                read_cursor(kind, value)
+            except ValueError:
+                raise PydanticCustomError("cursor", NOT_A_CURSOR) from None
+        return value
+
+    return AfterValidator(check)
 
 
 IsoTime = Annotated[str, AfterValidator(_iso_time)]
 UuidText = Annotated[str, AfterValidator(_uuid_text)]
 FileUri = Annotated[str, AfterValidator(_file_uri)]
 Period = Literal["day", "week", "month"]
+
+# The fixed value sets. The code that checks a value and the schema that lists the values both
+# read them here.
+PROJECT_ACTIONS = (
+    "init",
+    "list",
+    "get",
+    "save",
+    "read",
+    "new",
+    "validate",
+    "lookup_enum",
+    "enum_reference",
+)
+ENTITY_TYPES = [
+    "station",
+    "part",
+    "sequence",
+    "fixture",
+    "instrument",
+    "asset",
+    "profile",
+    "run",
+]
+# Everything except "run" (read-only test results) can be saved.
+SAVEABLE_TYPES = [
+    "station",
+    "part",
+    "sequence",
+    "fixture",
+    "instrument",
+    "asset",
+    "profile",
+    "test",
+]
+MetricsAction = Literal["yield", "pareto", "ppk", "trend", "retest", "time_loss"]
+RunsAction = Literal["list", "get", "refused"]
+StepsAction = Literal["list", "tree"]
+# What ``open`` opens, and the folder of each in the browser address.
+OPEN_PAGES = {"part": "parts", "station": "stations", "run": "results", "fixture": "fixtures"}
+
+ProjectActionText = Annotated[str, one_of(PROJECT_ACTIONS)]
+EntityTypeText = Annotated[str, one_of(dict.fromkeys([*ENTITY_TYPES, *SAVEABLE_TYPES]))]
+SaveableTypeText = Annotated[str, one_of(SAVEABLE_TYPES)]
+MetricsActionText = Annotated[str, one_of(get_args(MetricsAction))]
+RunsActionText = Annotated[str, one_of(get_args(RunsAction))]
+StepsActionText = Annotated[str, one_of(get_args(StepsAction))]
+SchemaTypeText = Annotated[str, one_of(SCHEMA_MAP)]
+OutcomeText = Annotated[str, one_of(Outcome)]
+ComparatorText = Annotated[str, one_of(Comparator)]
 
 # The parameters that more than one route or tool takes. The description is what the API
 # description, an agent and the reference pages show, so it is written once.
@@ -64,7 +132,7 @@ StationFilter = Annotated[
     Field(description="Only runs on this station definition, by its file name without `.yaml`."),
 ]
 HostnameFilter = Annotated[
-    str | None, Field(description="Only runs on the station with this computer name.")
+    str | None, Field(description="Only runs from the computer with this name.")
 ]
 ProfileFilter = Annotated[str | None, Field(description="Only runs with this test profile.")]
 SequenceFilter = Annotated[
@@ -133,14 +201,31 @@ Hostnames = Annotated[
     str | list[str] | None,
     Field(
         description=(
-            "Only runs on the station with this computer name, or on one in a list; left "
-            "out, every station."
+            "Only runs from the computer with this name, or from one in a list; left out, "
+            "every computer."
         )
     ),
 ]
 IdentityPart = Annotated[str | None, Field(description="Only measurements of this part number.")]
 IdentityHostname = Annotated[
-    str | None, Field(description="Only measurements from the station with this computer name.")
+    str | None, Field(description="Only measurements from the computer with this name.")
+]
+Definitions = Annotated[
+    str | list[str] | None,
+    Field(
+        description=(
+            "Only runs on this station definition, by its file name without `.yaml`, or on "
+            "one in a list; left out, every one."
+        )
+    ),
+]
+IdentityDefinition = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only measurements on this station definition, by its file name without `.yaml`."
+        )
+    ),
 ]
 IncludeIncomplete = Annotated[
     bool,
@@ -165,8 +250,10 @@ EventSession = Annotated[
     UuidText | None, Field(description="Only events of this session, by its full id.")
 ]
 EventType = Annotated[
-    str | None, Field(description="Only events of this type, such as `session.started`.")
+    Annotated[str, one_of(EVENT_TYPE_NAMES)] | None,
+    Field(description="Only events of this type, such as `session.started`."),
 ]
+ROLE_IS_INSTRUMENT_ROLE = "`role` is now `instrument_role`"  # of the events (#466)
 EventRole = Annotated[
     str | None, Field(description="Only events of the instrument with this role.")
 ]
@@ -175,6 +262,15 @@ EventSince = Annotated[
     Field(
         description=(
             "Only events after this time, as an ISO 8601 time. A time without an offset is UTC."
+        )
+    ),
+]
+EventUntil = Annotated[
+    IsoTime | None,
+    Field(
+        description=(
+            "Only events up to this time, itself included, as an ISO 8601 time; a date includes "
+            "that day. A time without an offset, and a date, are UTC."
         )
     ),
 ]
@@ -214,9 +310,19 @@ ChannelSiteIndex = Annotated[
         )
     ),
 ]
-ChannelKind = Annotated[
+ChannelWriter = Annotated[
     str | None,
-    Field(description="Only samples of one kind: `number`, `bool`, `text`, `list` or `dict`."),
+    Field(
+        description=(
+            "Only samples of one writer (one producing process): the first 8 characters of the "
+            "writer id stored in the file, as in each sample's `writer_key`; an empty text "
+            "selects samples TesterKit 0.7 wrote."
+        )
+    ),
+]
+ChannelKind = Annotated[
+    Annotated[str, one_of(SampleKind)] | None,
+    Field(description="Only samples of one kind of value."),
 ]
 FileUriFilter = Annotated[
     str | None, Field(description="Only the file with this `file://` address.")
@@ -226,6 +332,71 @@ FileRun = Annotated[str | None, Field(description="Only files of this run.")]
 Limit = Annotated[
     int, Field(description="How many entries the answer has at most; the newest ones are given.")
 ]
+_CURSOR = (
+    "The `next_cursor` of an earlier answer with the same filters, for the entries that follow "
+    "it; left out, the newest."
+)
+RunsCursor = Annotated[Annotated[str, _cursor_of("runs")] | None, Field(description=_CURSOR)]
+EventsCursor = Annotated[Annotated[str, _cursor_of("events")] | None, Field(description=_CURSOR)]
+SessionsCursor = Annotated[
+    Annotated[str, _cursor_of("sessions")] | None, Field(description=_CURSOR)
+]
+FilesCursor = Annotated[Annotated[str, _cursor_of("files")] | None, Field(description=_CURSOR)]
+_STAR = (
+    "The whole value matches, and `*` stands for any characters: `A-1` is only `A-1`, `A-1*` "
+    "starts with it, `*17` ends with it. Upper and lower case differ."
+)
+SerialFilter = Annotated[
+    str | None,
+    Field(description=f"Only runs of the unit with this serial number. {_STAR}"),
+]
+ProjectNameFilter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs of the project with this name, without regard to capitals: the `name` "
+            "in its `testerkit.yaml`."
+        )
+    ),
+]
+GitRemoteFilter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs of the repository at this address; without `project_name`, only those "
+            "that saved no project name, so runs of named projects are left out. The SSH and "
+            "HTTPS forms of one repository match. With `project_name`, a run that saved no "
+            "address counts by its name."
+        )
+    ),
+]
+InstrumentRoleFilter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs that recorded an instrument under this role, such as `dmm`. With "
+            f"`instrument_serial_number`, both are one instrument. Mocks are left out. {_STAR}"
+        )
+    ),
+]
+InstrumentSerialFilter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs that recorded an instrument with this serial number; mocks are left "
+            f"out. {_STAR}"
+        )
+    ),
+]
+OutcomeFilter = Annotated[
+    Outcome | None,
+    Field(
+        description=(
+            "Only runs with this result: `passed`, `failed`, `errored`, `skipped`, `done`, "
+            "`terminated` or `aborted`."
+        )
+    ),
+]
 PromptId = Annotated[UuidText, Field(description="Id of the prompt.")]
 PromptRun = Annotated[
     UuidText | None, Field(description="Only prompts of this run, by its full id.")
@@ -233,7 +404,7 @@ PromptRun = Annotated[
 PromptSession = Annotated[
     UuidText | None, Field(description="Only prompts of this session, by its full id.")
 ]
-OpenType = Annotated[str, Field(description="What to open: `part`, `station`, `run` or `fixture`.")]
+OpenType = Annotated[str, one_of(OPEN_PAGES), Field(description="What to open.")]
 OpenId = Annotated[
     str, Field(description="Id of the run, or the name of the file without `.yaml`.")
 ]

@@ -10,13 +10,13 @@ client = TesterKitClient()
 run = client.start_run(uut_serial_number="SN001", station_definition="bench_01")
 
 with run.step("rail") as step:
-    step.measure("v_rail", 3.31, unit="V", low=3.2, high=3.4)
+    step.verify("v_rail", 3.31, unit="V", low=3.2, high=3.4)
     step.measure("input_current", 0.042, unit="A")
 
 with run.step("line_regulation") as step:
     for vin, reading in [(4.5, 3.29), (5.5, 3.45)]:
         with step.vector(vin=vin) as vector:
-            vector.measure("v_rail", reading, unit="V", low=3.2, high=3.4)
+            vector.verify("v_rail", reading, unit="V", low=3.2, high=3.4)
 
 saved = run.finish()
 print(saved.outcome)
@@ -78,6 +78,8 @@ One run, by its id or an unambiguous start of it. `None` if there is none.
 
 The measurements of a run, each a dictionary. The keys include `step_name`, `measurement_name`, `measurement_value`, `measurement_unit`, `measurement_outcome`, `limit_low`, `limit_high` and `inputs`, the conditions of its vector.
 
+A value in `inputs` or `outputs` has the type it was saved with: the text `"0012"` stays text, `5` is an `int` and `5.0` is a `float`. The same holds for the steps and vectors of `StepsQuery`. A date and time, a `Decimal` or `None` that a test gives as an input is saved as text, and a tuple as a list.
+
 A run can be read a moment after `finish`. Until then `get_run` returns `None` and `get_measurements` an empty list.
 
 For filters and more data, use the [Query API](python-queries.md).
@@ -112,11 +114,11 @@ Saves what was recorded, with the outcome `aborted` and your message. Steps and 
 
 ## Step builder
 
-### `step.measure`
+### `step.verify`
 
-`step.measure(name: str, value: float | int | None, *, unit: str | None = None, low: float | int | None = None, high: float | int | None = None, nominal: float | int | None = None, comparator: str = 'GELE', spec_ref: str | None = None) → Measurement`
+`step.verify(name: str, value: float | int | None, *, unit: str | None = None, low: float | int | None = None, high: float | int | None = None, nominal: float | int | None = None, comparator: str = 'GELE', spec_ref: str | None = None) → Measurement`
 
-Saves a [measurement](../tests/measurements.md) and returns it. With `low` or `high` the value is judged, and with `nominal` if `comparator` is `EQ` or `NE`. Without a limit the outcome is `done`, or none if the value is `None`. A value outside the limit is saved as `failed` and raises nothing. `None` with a limit is `errored`.
+Judges a value, saves the [measurement](../tests/measurements.md) and returns it. With `low` or `high` the value is judged, and with `nominal` if `comparator` is `EQ` or `NE`. Without a limit the outcome is `done`, or none if the value is `None`. **A value outside the limit is saved as `failed` and raises nothing:** your program goes on, unlike a test, which ends there. `None` with a limit is `errored`.
 
 | Parameter | Meaning |
 |---|---|
@@ -128,11 +130,23 @@ Saves a [measurement](../tests/measurements.md) and returns it. With `low` or `h
 
 An unknown comparator raises `ValueError`: `'ZZ' is not a valid Comparator`.
 
+### `step.measure`
+
+`step.measure(name: str, value: float | int | None, *, unit: str | None = None, spec_ref: str | None = None) → Measurement`
+
+Saves a measurement without judging it, and returns it. The outcome is `done`, or none if the value is `None`.
+
+**A limit here is an error that names `verify`,** and nothing is saved:
+
+```text
+TypeError: measure('v_rail', ...) records without judging and takes no low, high; use step.verify('v_rail', ...) to judge the value.
+```
+
 ### `step.vector`
 
 `step.vector(**params: Any) → ContextManager[VectorBuilder]`
 
-For a `with` block that is one set of conditions, such as `step.vector(vin=4.5)`. It gives a vector builder.
+For a `with` block that is one vector, such as `step.vector(vin=4.5)`. It gives a vector builder.
 
 ### `step.fail`
 
@@ -148,11 +162,17 @@ Makes the step `skipped`, with a message.
 
 ## Vector builder
 
+### `vector.verify`
+
+`vector.verify(name: str, value: float | int | None, *, unit: str | None = None, low: float | int | None = None, high: float | int | None = None, nominal: float | int | None = None, comparator: str = 'GELE', spec_ref: str | None = None) → Measurement`
+
+As `step.verify`, for this vector.
+
 ### `vector.measure`
 
-`vector.measure(name: str, value: float | int | None, *, unit: str | None = None, low: float | int | None = None, high: float | int | None = None, nominal: float | int | None = None, comparator: str = 'GELE', spec_ref: str | None = None) → Measurement`
+`vector.measure(name: str, value: float | int | None, *, unit: str | None = None, spec_ref: str | None = None) → Measurement`
 
-As `step.measure`, for this set of conditions.
+As `step.measure`, for this vector.
 
 ### `vector.fail`
 

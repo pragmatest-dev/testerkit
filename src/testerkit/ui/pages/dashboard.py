@@ -97,9 +97,7 @@ async def dashboard_page():
 def _station_card(station):
     """Render a station card."""
     with ui.card().classes("w-80"):
-        with ui.row().classes("items-start justify-between"):
-            ui.label(station.name or station.id).classes("testerkit-title")
-            ui.badge("Ready", color="positive").props("outline")
+        ui.label(station.name or station.id).classes("testerkit-title")
         ui.label(station.description or "").classes("text-sm text-muted")
         with ui.row().classes("text-xs text-muted gap-4"):
             with ui.row().classes("items-center gap-1"):
@@ -163,7 +161,7 @@ def _getting_started_card():
             with ui.row().classes("items-center gap-2 mt-2"):
                 ui.icon("lightbulb", size="sm").classes("text-warn")
                 ui.label("Or start with a full example:").classes("text-sm text-muted")
-                ui.label("testerkit init --starter").classes("text-sm font-mono text-muted")
+                ui.label("testerkit init NAME --starter").classes("text-sm font-mono text-muted")
 
 
 def _render_recent_runs(runs: list) -> None:
@@ -171,7 +169,7 @@ def _render_recent_runs(runs: list) -> None:
 
     The Outcome cell carries the standard status chip and — when the
     run has pending operator prompts — a ``warn`` bell badge that
-    deep-links straight to ``/live/{run_id}``. Same shape as the
+    deep-links straight to ``/results/{run_id}``. Same shape as the
     main ``/results`` table so the operator sees one visual idiom
     everywhere they look at run outcomes.
     """
@@ -189,6 +187,7 @@ def _render_recent_runs(runs: list) -> None:
                 "style": "white-space: normal; min-width: 7rem",  # a rehearsal wraps on a phone
             },
             {"name": "station", "label": "Station", "field": "station", "align": "left"},
+            {"name": "hostname", "label": "Hostname", "field": "hostname", "align": "left"},
             {"name": "started", "label": "Started", "field": "started_at", "align": "left"},
         ]
         rows = []
@@ -204,6 +203,7 @@ def _render_recent_runs(runs: list) -> None:
                     "full_run_id": run_id,
                     "uut_serial_number": r.uut_serial_number or "",
                     "station": r.station_label,
+                    "hostname": r.station_hostname or "",
                     "started_at": format_datetime(r.started_at),
                     "phase": phase_label(r.test_phase, r.run_rehearsal),
                     "outcome": status,

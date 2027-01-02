@@ -40,7 +40,7 @@ def _events(*attempts: float, output: Any = None, serial: str = "SN1") -> list[A
     ]
     for retry, value in enumerate(attempts):
         events += [
-            StepStarted(**step, step_path="test_rail", retry=retry),
+            StepStarted(**step, step_path="test_rail", step_retry=retry),
             MeasurementRecorded(
                 **step,
                 step_path="test_rail",
@@ -50,7 +50,7 @@ def _events(*attempts: float, output: Any = None, serial: str = "SN1") -> list[A
                 outcome="passed",
                 outputs={} if output is None else {"mode": output},
             ),
-            StepEnded(**step, step_path="test_rail", retry=retry, outcome="passed"),
+            StepEnded(**step, step_path="test_rail", step_retry=retry, outcome="passed"),
         ]
     events.append(RunEnded(**ids, outcome="passed"))
     return events

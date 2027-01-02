@@ -1,8 +1,8 @@
 """PyMeasure/InstrumentKit observer using descriptor introspection.
 
 Builds a channel map at construction time by walking the driver class
-MRO for properties and descriptors. Emits typed events on property
-get/set. Falls back to prefix classification for plain methods.
+MRO for properties and descriptors. Records a property when it
+is read. Falls back to prefix classification for plain methods.
 """
 
 from __future__ import annotations
@@ -94,12 +94,6 @@ class PyMeasureObserver(DriverObserver):
             if kind in (ChannelKind.read, ChannelKind.control):
                 self.emit.read(f"{self.role}.{name}", value, method=name)
         return value
-
-    def on_setattr(self, name: str, value: Any) -> None:
-        if name in self._channel_map:
-            kind = self._channel_map[name]
-            if kind in (ChannelKind.set, ChannelKind.control):
-                self.emit.set(f"{self.role}.{name}", value, attr=name)
 
     def on_call(
         self,

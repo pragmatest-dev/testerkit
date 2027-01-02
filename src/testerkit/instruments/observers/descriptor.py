@@ -1,6 +1,6 @@
 """Base observer for descriptor-based driver libraries.
 
-Provides shared ``on_getattr``/``on_setattr``/``on_call`` for observers
+Provides shared ``on_getattr``/``on_call`` for observers
 that use ``build_channel_map()`` (PyMeasure, Lantz, Motion, Tektronix, QCodes).
 """
 
@@ -38,12 +38,6 @@ class DescriptorObserver(DriverObserver):
             if kind in (ChannelKind.read, ChannelKind.control):
                 self.emit.read(f"{self.role}.{name}", value, method=name)
         return value
-
-    def on_setattr(self, name: str, value: Any) -> None:
-        if name in self._channel_map:
-            kind = self._channel_map[name]
-            if kind in (ChannelKind.set, ChannelKind.control):
-                self.emit.set(f"{self.role}.{name}", value, attr=name)
 
     def on_call(
         self,

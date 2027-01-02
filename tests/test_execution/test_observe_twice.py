@@ -43,7 +43,7 @@ def test_each_vector_is_a_place_and_so_is_the_test_around_them() -> None:
         warnings.simplefilter("error")
         test.observe("t", 0)
         for value in (1, 2):
-            test.child().observe("t", value)
+            test._child().observe("t", value)
     with pytest.warns(UserWarning, match="0 was replaced by 3"):
         test.observe("t", 3)
 

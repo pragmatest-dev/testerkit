@@ -4,14 +4,14 @@ The station editor changes a [station file](../stations/stations.md). Open it at
 
 ## Instruments
 
-There is one card for each role: the instrument, its address, how much of its calibration period has gone, and its channels with the pins that fixtures wire to them. The calibration is that of the asset file with the role's definition and serial number, the one a run takes. A card marked **simulated** has `mock: true`, and a dashed one comes from the station this one builds on. **+ Add an instrument** adds a role named `new_role`.
+There is one card for each role: the instrument, its address, how much of its calibration period has gone, and its channels with the pins that fixtures wire to them. The calibration is that of the asset file with the role's definition and serial number, the one a run takes. A card marked **mock** has `mock: true`, and a dashed one comes from the station this one builds on. **+ Add an instrument** adds a role named `new_role`.
 
 Pick a card to set it up:
 
 | Tab | What you do there |
 |---|---|
-| Settings | The instrument definition, or a type when it isn't in the list; the address, serial number (typed, or picked from the assets) and driver; whether to use it for real or always simulate it. Turning simulation off removes what turning it on copied from the base station. |
-| Simulated readings | What each method answers when a run is simulated, with an optional spread around a number. In a new reading, `true` and `false` are read as such, digits with a leading zero stay text, and a number is a number. |
+| Settings | The instrument definition, or a type when it isn't in the list; the address, serial number (typed, or picked from the assets) and driver; whether to use it for real or always mock it. Turning the mock off removes what turning it on copied from the base station. |
+| Mock readings | What each method answers when the instrument is mocked, with an optional spread around a number. In a new reading, `true` and `false` are read as such, digits with a leading zero stay text, and a number is a number. |
 | Used by | The fixture connections that go through this role. |
 | YAML | The file as it will be saved. |
 

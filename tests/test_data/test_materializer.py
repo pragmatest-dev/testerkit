@@ -95,7 +95,7 @@ class TestMaterializer:
             InstrumentConnected(
                 session_id=session_id,
                 run_id=run_id,
-                role="dmm",
+                instrument_role="dmm",
                 definition="keithley_001",
                 resource_name="GPIB::16",
                 manufacturer="Keithley",

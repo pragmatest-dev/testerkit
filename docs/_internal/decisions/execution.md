@@ -82,6 +82,12 @@ over itself can be marked `skip`, or `skipif` with a true condition: the loop le
 vector as skipped with the reason. Any other mark on such a value is an error before the body starts. *Why:* the same
 line means the same in both kinds of test, and the value may be one that must not be set at the bench.
 
+**Y418 – A test can choose to have its own loop over `vectors` handle retries, `on_fail` and `on_error` for
+each vector, like pytest's loop (2026-12-31).** It is a choice: a plain `for vector in vectors:` stays in the
+test's hands and works as today. How a test asks for it is open. It comes after 0.8.0. *Why:* a sweep behaves
+differently depending on who loops: in the test's own loop a retry repeats the whole loop and one error ends
+it. *Not built yet: #437.*
+
 See also: `on_fail`, `on_error` and `timeout_seconds` in [sequences](sequences.md); mocks and rehearsals
 in [phases](phases.md).
 
@@ -105,3 +111,37 @@ should impact that test". It counts in every Python file in the tests folder: th
 with the `assert` in the test itself. A false one was `failed` already. In a driver it doesn't count: it says
 something about the driver, not the unit, and a step that only records would become `passed`. *Considered:* leave it
 and explain `verify` or `pytest.register_assert_rewrite` on the Outcomes page. *Decides #158.*
+
+**Y410 – A name that was never set has not changed (2026-12-30).** `context.changed` is `False` for a name that no
+swept value, sequence parameter or `configure` set in the test, now or in an earlier vector, and warns;
+`context.last` without a default warns about a name that is neither an input nor an output, once a vector has
+run to its end. The warning is saved with the run, appears once for a name and line in a test and stops nothing.
+*Why:* the first voltage worked and only the later ones were wrong, and nothing said so; a value never set can't
+have changed. *Decides #160.*
+
+**Y414 – A measurement needs a name (2026-12-31).** What a function of `TestHarness` returns or yields is saved
+by name: a dict or named tuple as one judged measurement for each name, a pair or one number as one, and a list,
+tuple or array without names as one output named after the step. The order and the number of the limits never
+decide a name or how values are saved. In a step with limits where only values without names came back, a
+warning says that nothing was checked. *Why:* values returned in another order were saved under the wrong names
+and judged by the wrong limits, without a message. *Decides #434.*
+
+**Y417 – Changing an input after a reading is an error (2026-12-31).** `context.configure` that changes or adds
+an input after a reading in the same place stops the test. The place is one vector, or the step outside a loop.
+`verify`, `measure` and `observe` are readings; what TesterKit saves by itself from an instrument call is not.
+*Why:* the reading was saved with inputs that were not there when it was taken, without a message. No config can
+cause it: it is in the test's own code, so whoever writes the test sees it. Starting a new vector instead is
+#438, after 0.8.0. *Decides #125.*
+
+**Y446 – What a fixture observes is no reading (2027-01-01).** An `observe` in a fixture, such as noting the
+firmware version, leaves the test free to set its inputs. *Why:* the note is taken before the test has set
+anything. *Changes Y417.*
+
+**Y441 – `verify` judges, `measure` only records, everywhere (2026-12-31),** in a test, the results client and
+`TestHarness`. A limit given to `measure` is an error that names `verify`. *Why:* the same line was `done` in a
+test and `failed` in the client, so a bad unit could be saved as `done`. *Decides #446.*
+
+**Y415 – `testerkit init` does not hide pytest's warning about a test that returns a value (2026-12-31).** It
+no longer writes the `filterwarnings` line for `PytestReturnNotNoneWarning`. Existing projects keep the line
+until they delete it, and the upgrade page says so. *Why:* a returned value is neither saved nor checked, and
+the warning says so.

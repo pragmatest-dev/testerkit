@@ -574,6 +574,7 @@ _EMPTY_CELLS = ("", "-", "–", "—")
 # note, as in "(25 °C)") and these words.
 _HEADING_NUMBER = re.compile(r"[-+−]?\d[\d.]*(\s*(°\s*[CF]|deg[CF])\b)?")
 _HEADING_APART = re.compile(r"[\s,;:()\[\]/|=@*†‡¹²³]+")
+_HEADING_APART_UNIT = re.compile(r"[\s,;:()\[\]|=@*†‡¹²³]+")  # the same, without the slash
 _HEADING_FILLER = re.compile(
     r"(min(imum)?|max(imum)?|typ(ical)?|nom(inal)?|mid(dle)?|low(er)?|high(er)?|"
     r"value|limit|note|at|ta|tj)?\.?",
@@ -618,7 +619,11 @@ def _columns(cells: list[str]) -> dict[str, int]:
 
 def _words(text: str) -> list[str]:
     """What a heading says that is no number, column word or note."""
-    parts = _HEADING_APART.split(_HEADING_NUMBER.sub(" ", text))
+    parts: list[str] = []
+    for token in _HEADING_APART_UNIT.split(_HEADING_NUMBER.sub(" ", text)):
+        # A unit with a slash, such as ``%/V``, is one word.
+        whole = "/" in token and _is_unit(token)
+        parts += [token] if whole else _HEADING_APART.split(token)
     return [part for part in parts if not _HEADING_FILLER.fullmatch(part)]
 
 

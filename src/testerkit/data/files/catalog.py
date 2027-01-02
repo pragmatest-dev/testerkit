@@ -18,7 +18,7 @@ import hashlib
 import json
 import logging
 from contextlib import AbstractContextManager, nullcontext
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -26,9 +26,19 @@ import duckdb
 import pyarrow as pa
 
 from testerkit.data import _index_epoch
+from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME
 from testerkit.data._daemon_lifecycle import _installed_version
 from testerkit.data._json_numbers import spell_floats
-from testerkit.data.files.models import FileArtifactMetadata
+from testerkit.data._sql_helpers import sql_escape
+from testerkit.data.files._backend import (
+    SIDECAR_SUFFIX,
+    BlobBackend,
+    StoredFile,
+    files_place,
+    open_files_place,
+    place_id,
+)
+from testerkit.data.files.models import FileArtifactMetadata, ListingQuery
 from testerkit.data.index_wait import IndexBuild
 from testerkit.data.schema_dispatch import (
     _ADAPTERS,
@@ -44,7 +54,6 @@ from testerkit.data.schema_versions import (
 
 logger = logging.getLogger(__name__)
 
-_SIDECAR_SUFFIX = ".meta.json"
 _SCAN_BATCH = 500
 
 CATALOG_DDL = """
@@ -132,6 +141,105 @@ FRAME_ARROW_SCHEMA = pa.schema(
         ("payload", pa.binary()),
     ]
 )
+
+
+# The listing a client reads: catalog rows, and rows for the streams of ``files.stream``
+# (those have a ``file_id``).
+LISTING_DB = "file_listing"
+
+LISTING_ARROW_SCHEMA = pa.schema(
+    [*CATALOG_ARROW_SCHEMA, ("file_id", pa.utf8()), ("format", pa.utf8()), ("state", pa.utf8())]
+)
+# Set in the schema metadata of a listing whose streams are not known, as opposed to none.
+STREAMS_UNKNOWN = b"streams_unknown"
+
+
+def listing_table(
+    conn: duckdb.DuckDBPyConnection,
+    query: ListingQuery,
+    events: list[dict[str, Any]] | None,
+    uri_by_file_id: dict[str, str],
+) -> pa.Table:
+    """The newest ``query.limit`` saved files and the streams, read at one moment.
+
+    ``events`` are the ``file.started`` / ``file.ended`` events asked for. A stream is
+    matched to its saved file by address (``file.ended``, or before that what the writer
+    told this service), never by name or time. Without a session or run only the streams
+    that are open or were not closed are given; with one, the done streams are too.
+    ``events`` of ``None`` says that the streams are not known.
+    """
+    rows: list[dict[str, Any]] = []
+    if query.limit:
+        clauses = [
+            f"{column} = '{sql_escape(value)}'"
+            for column, value in (("session_id", query.session_id), ("run_id", query.run_id))
+            if value
+        ]
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        newest = conn.execute(
+            f"SELECT * FROM file_catalog {where} ORDER BY created_at DESC LIMIT ?", [query.limit]
+        )
+        columns = [column[0] for column in newest.description or []]
+        rows = [dict(zip(columns, row, strict=True)) for row in newest.fetchall()]
+
+    unknown = events is None
+    events = events or []
+    ended = {e["file_id"]: e for e in events if e["event_type"] == "file.ended"}
+    started = [e for e in events if e["event_type"] == "file.started"]
+    uris = {
+        e["file_id"]: ended.get(e["file_id"], {}).get("uri") or uri_by_file_id.get(e["file_id"])
+        for e in started
+    }
+    saved = _saved_sizes(conn, [uri for uri in uris.values() if uri])
+
+    scoped = bool(query.session_id or query.run_id)
+    for event in started:
+        file_id = event["file_id"]
+        uri = uris[file_id]
+        end = ended.get(file_id)
+        # A row stops being open here, once its file is in the catalog or it was closed.
+        # One case shows both for up to about a second: the service starts (or restarts)
+        # between a stream's close and its ``file.ended`` reaching the events service, so
+        # it knows no address for the stream. It heals when ``file.ended`` arrives.
+        if end is not None or uri in saved:
+            state = "done"
+            size = saved[uri] if uri in saved else (end or {}).get("size_bytes")
+        else:
+            state = "not closed" if event["session_ended"] else "open"
+            uri, size = None, None
+        if state == "done" and not scoped:
+            continue
+        rows.append(
+            {
+                "uri": uri,
+                "session_id": event["session_id"],
+                "run_id": event.get("run_id"),
+                "name": event.get("name") or "",
+                "size_bytes": size,
+                "created_at": datetime.fromisoformat(event["occurred_at"]),
+                "file_id": file_id,
+                "format": event.get("format") or "",
+                "state": state,
+            }
+        )
+    table = pa.Table.from_pylist(rows, schema=LISTING_ARROW_SCHEMA)
+    return table.replace_schema_metadata({STREAMS_UNKNOWN: b"1"}) if unknown else table
+
+
+def _saved_sizes(
+    conn: duckdb.DuckDBPyConnection, uris: list[str], chunk: int = 200
+) -> dict[str, int | None]:
+    """The size of each of ``uris`` that is in the catalog."""
+    found: dict[str, int | None] = {}
+    for i in range(0, len(uris), chunk):
+        part = uris[i : i + chunk]
+        marks = ",".join("?" * len(part))
+        found.update(
+            conn.execute(
+                f"SELECT uri, size_bytes FROM file_catalog WHERE uri IN ({marks})", part
+            ).fetchall()
+        )
+    return found
 
 
 def ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
@@ -261,7 +369,7 @@ def upsert_rows(conn: duckdb.DuckDBPyConnection, table: pa.Table) -> None:
 def catalog_row(
     *,
     uri: str,
-    session_id: str,
+    session_id: str | None,
     name: str,
     key: str,
     meta: FileArtifactMetadata,
@@ -290,10 +398,13 @@ def catalog_row(
     }
 
 
-def _uri_of(sidecar: Path) -> str:
-    """The catalog uri of a sidecar's blob: ``file://{date}/{session_id}/{name}``."""
-    blob = sidecar.with_name(sidecar.name[: -len(_SIDECAR_SUFFIX)])
-    return f"file://{blob.parent.parent.name}/{blob.parent.name}/{blob.name}"
+def index_fingerprint(files_dir: Path) -> str:
+    """The fingerprint that names the catalog file of *files_dir*: a catalog lists the files
+    of one place, so a configured files backend has a catalog of its own."""
+    place = files_place(files_dir)
+    if place == files_dir.resolve().as_uri():
+        return _projection_fingerprint()
+    return hashlib.sha256(f"{_projection_fingerprint()}\n{place_id(place)}".encode()).hexdigest()
 
 
 def _known_uris(conn: duckdb.DuckDBPyConnection, uris: list[str], chunk: int = 200) -> set[str]:
@@ -314,13 +425,13 @@ def scan_sidecars(
     build: IndexBuild | None = None,
     lock: AbstractContextManager[Any] | None = None,
 ) -> int:
-    """Fold sidecars not yet cataloged into the (persistent) catalog.
+    """Fold stored files not yet cataloged into the (persistent) catalog.
 
-    Layout: ``{files_dir}/{date}/{session_id}/{filename}`` with a
-    ``{filename}.meta.json`` sidecar alongside. **Incremental**: a sidecar
-    whose uri is already in the catalog is skipped, and only the date folders
-    from the scan watermark (one day back) forward are read — every folder once
-    for a fresh/rebuilt catalog. A sidecar dropped into an older folder is picked
+    The files are searched where this data folder keeps them (see :func:`files_place`),
+    laid out ``{date}/{session_id}/{filename}`` with a ``{filename}.meta.json`` sidecar
+    alongside. **Incremental**: a file whose uri is already in the catalog is skipped, and
+    only the date folders from the scan watermark (one day back) forward are read — every
+    folder once for a fresh/rebuilt catalog. A file dropped into an older folder is picked
     up only by the explicit rebuild. Read in batches, so that ``build`` counts them; ``lock``
     is held while ``conn`` is used. Returns the count of newly-ingested rows.
     """
@@ -328,22 +439,29 @@ def scan_sidecars(
     build = build or IndexBuild(built=True)  # nobody waits for this scan
     with lock:
         watermark = _index_epoch.get_scan_watermark(conn)
-    folders, _full = _index_epoch.folders_to_scan(files_dir, watermark)
-    sidecars = [
-        s for folder in folders for s in build.finding(folder.glob(f"*/*{_SIDECAR_SUFFIX}"))
-    ]
-    build.listed(total=len(sidecars))
+    # A watermark says that files were found here before.
+    backend, _missing = open_files_place(files_dir, found_before=watermark is not None)
+    dates = (
+        backend.all_dates()
+        if watermark is None
+        else backend.existing_dates(_index_epoch.recent_dates(watermark))
+    )
+    # The content folder is no date folder and a file in it keeps its age: read on every scan.
+    folders = [*dates, CONTENT_FOLDER]
+    stored = [f for folder in folders for f in build.finding(backend.stored_files(folder))]
+    build.listed(total=len(stored))
     added = 0
-    for start in range(0, len(sidecars), _SCAN_BATCH):
-        batch = sidecars[start : start + _SCAN_BATCH]
+    for start in range(0, len(stored), _SCAN_BATCH):
+        batch = stored[start : start + _SCAN_BATCH]
         with lock:
-            known = _known_uris(conn, [_uri_of(s) for s in batch])
-        rows = _sidecar_rows(list(build.looking(batch)), known)
+            known = _known_uris(conn, [f"{FILE_URI_SCHEME}{f.key}" for f in batch])
+        rows = _sidecar_rows(backend, list(build.looking(batch)), known)
         with lock:
             added += _add_rows(conn, rows)
         build.advance(len(batch))
-    with lock:
-        _index_epoch.bump_after_scan(conn, folders)
+    if dates:  # nothing found says nothing: an empty mount point looks like that
+        with lock:
+            _index_epoch.bump_after_scan(conn, [files_dir / day for day in dates])
     build.done()
     return added
 
@@ -365,34 +483,35 @@ def _add_rows(conn: duckdb.DuckDBPyConnection, rows: list[dict[str, Any]]) -> in
     return sum(_add_rows(conn, [row]) for row in rows)
 
 
-def _sidecar_rows(sidecars: list[Path], known: set[str]) -> list[dict[str, Any]]:
-    """The catalog rows of the *sidecars* whose uri is not *known*."""
+def _sidecar_rows(
+    backend: BlobBackend, stored: list[StoredFile], known: set[str]
+) -> list[dict[str, Any]]:
+    """The catalog rows of the *stored* files whose uri is not *known*."""
     rows: list[dict[str, Any]] = []
-    for sidecar in sidecars:
-        blob = sidecar.with_name(sidecar.name[: -len(_SIDECAR_SUFFIX)])
-        if not blob.exists():
-            continue
-        session_id = blob.parent.name
-        name = blob.name
+    for file in stored:
         # URI carries the full backend key incl. date ({date}/{session_id}/{name}),
         # matching FileStore.write so _resolve_key strips the right key on rescan.
-        uri = f"file://{blob.parent.parent.name}/{session_id}/{name}"
+        uri = f"{FILE_URI_SCHEME}{file.key}"
         if uri in known:
             continue
+        session_id, name = file.session_id, file.name
+        sidecar = f"{backend.root}/{file.key}{SIDECAR_SUFFIX}"
         try:
             # Read the raw dict first so an ABSENT ``schema_version`` is
             # detectable — the Pydantic default would otherwise mask a pre-1.0
             # sidecar (no key) as the current version. Dispatch, then validate.
-            raw = json.loads(sidecar.read_text())
+            data = backend.read_bytes(f"{file.key}{SIDECAR_SUFFIX}")
+            if data is None:
+                raise OSError("cannot be read")
+            raw = json.loads(data)
             adapter = dispatch(SchemaStore.FILES, raw.get("schema_version"))
             meta = adapter(FileArtifactMetadata.model_validate(raw))
-            created_at = datetime.fromtimestamp(blob.stat().st_mtime, tz=UTC)
         except SchemaVersionRefused as exc:
             # Surface it (permanent → warn-once; deferrable → debug), then skip
             # WITHOUT cataloging so a deferrable (newer) sidecar is re-read next
             # scan and a newer daemon ingests it (#43). Presence-only catalog →
             # an absent/pre-1.0 sidecar is re-read too; the warning is deduped.
-            report_schema_refusal(exc, str(sidecar))
+            report_schema_refusal(exc, sidecar)
             continue
         except Exception as exc:  # noqa: BLE001 - one bad sidecar must not stop the scan
             logger.warning("File left out of the catalog, its sidecar %s: %s", sidecar, exc)
@@ -402,9 +521,9 @@ def _sidecar_rows(sidecars: list[Path], known: set[str]) -> list[dict[str, Any]]
                 uri=uri,
                 session_id=session_id,
                 name=name,
-                key=f"{blob.parent.parent.name}/{session_id}/{name}",
+                key=file.key,
                 meta=meta,
-                created_at=created_at,
+                created_at=file.modified_at,
             )
         )
     return rows

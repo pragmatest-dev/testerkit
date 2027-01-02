@@ -9,21 +9,33 @@ watermark on the next start; files in older folders wait for an explicit rebuild
 
 from __future__ import annotations
 
+import os
 import shutil
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 import pyarrow as pa
 import pyarrow.ipc as ipc
+import pytest
 
-from testerkit.data.channels.models import ChannelSample, StreamKey, sample_to_batch
+from testerkit.data.channels.models import (
+    WRITER_KEY_METADATA,
+    ChannelSample,
+    StreamKey,
+    sample_to_batch,
+)
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.channels.window import dedup_on_sample_offset
 
 
 def _live(
-    store: ChannelStore, sid: str, offsets: range, stamps: dict[int, datetime] | None = None
+    store: ChannelStore,
+    sid: str,
+    offsets: range,
+    stamps: dict[int, datetime] | None = None,
+    writer_key: str = "",
 ) -> None:
     """Feed live samples; ``stamps`` gives the ones a segment also holds the same
     ``received_at`` the producer stamped on both copies."""
@@ -34,6 +46,7 @@ def _live(
             value=float(off),
             session_id=sid,
             sample_offset=off,
+            writer_key=writer_key,
         )
         store.ingest_batch(StreamKey("ch"), sample_to_batch(sample))
 
@@ -65,10 +78,12 @@ def test_handover_returns_every_sample_exactly_once(tmp_path: Path) -> None:
 
     index = ChannelStore(tmp_path, uuid4(), index=True)
     index.open()
-    stamps = dict(
-        enumerate(ipc.open_stream(str(segment_copy)).read_all().column("received_at").to_pylist())
-    )
-    _live(index, sid, range(5), stamps)  # five live samples; only 0..2 are in a segment
+    held = ipc.open_stream(str(segment_copy)).read_all()
+    stamps = dict(enumerate(held.column("received_at").to_pylist()))
+    writer = held.schema.metadata[WRITER_KEY_METADATA].decode()
+    _live(
+        index, sid, range(5), stamps, writer
+    )  # the live copies name the same writer  # five live samples; only 0..2 are in a segment
     assert _values(index) == [0.0, 1.0, 2.0, 3.0, 4.0]  # before: all from the overlay
 
     shutil.move(segment_copy, segment)
@@ -78,6 +93,27 @@ def test_handover_returns_every_sample_exactly_once(tmp_path: Path) -> None:
     assert _values(index) == [0.0, 1.0, 2.0, 3.0, 4.0]  # after: each exactly once
     assert _overlay_rows(index) == 2  # 0..2 trimmed, 3..4 still live
     assert _values(index, last_n=4) == [1.0, 2.0, 3.0, 4.0]  # last_n bounded in SQL
+    index.close()
+
+
+def test_trimming_one_writers_rows_keeps_the_other_writers(tmp_path: Path) -> None:
+    sid, segment = _segment(tmp_path, [0.0, 1.0, 2.0])
+    held = ipc.open_stream(str(segment)).read_all()
+    stamps = dict(enumerate(held.column("received_at").to_pylist()))
+    stored = held.schema.metadata[WRITER_KEY_METADATA].decode()
+    shutil.move(segment, segment.with_name("held.arrow"))
+
+    index = ChannelStore(tmp_path, uuid4(), index=True)
+    index.open()
+    # two writers of one session, both at positions 0..2
+    _live(index, sid, range(3), stamps, stored)
+    _live(index, sid, range(3), stamps, str(uuid4()))
+    shutil.move(segment.with_name("held.arrow"), segment)
+    assert index._index is not None
+    index._index.ingest_segment(segment)  # only the first writer's file
+    index._index.trim_live()
+    assert _overlay_rows(index) == 3
+    assert len(_values(index)) == 6
     index.close()
 
 
@@ -105,7 +141,7 @@ def test_a_notify_lost_while_the_daemon_was_down_is_caught_up_on_start(tmp_path:
     again.close()
 
 
-def test_a_file_in_an_older_folder_waits_for_the_explicit_rebuild(tmp_path: Path) -> None:
+def test_an_older_folder_is_read_when_it_was_written_since(tmp_path: Path) -> None:
     index = ChannelStore(tmp_path, uuid4(), index=True)
     index.open()
     index.close()
@@ -114,10 +150,51 @@ def test_a_file_in_an_older_folder_waits_for_the_explicit_rebuild(tmp_path: Path
     old.mkdir(parents=True)
     shutil.move(segment, old / segment.name)  # dropped into a long-past folder
 
+    os.utime(old, (0, 0))  # not written since: the catch-up scan does not read it
+
     again = ChannelStore(tmp_path, uuid4(), index=True)
     again.open()
-    assert again.query("ch").num_rows == 0  # not found by the catch-up scan
+    assert again.query("ch").num_rows == 0
     again.close()
+
+    os.utime(old)  # a session of several days has written into it
+    later = ChannelStore(tmp_path, uuid4(), index=True)
+    later.open()
+    assert _values(later) == [9.0]
+    later.close()
+
+
+def test_a_written_older_folder_is_listed_again_only_when_it_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ChannelStore(tmp_path, uuid4(), index=True)
+    store.open()
+    _, segment = _segment(tmp_path, [9.0])
+    old = tmp_path / "channels" / "2020-01-01"
+    old.mkdir(parents=True)
+    shutil.move(segment, old / segment.name)
+    written = time.time() - 60
+    os.utime(old, (written, written))
+    listed: list[Path] = []
+    real = Path.glob
+
+    def glob(self: Path, pattern: str, **kwargs):
+        listed.append(self)
+        return real(self, pattern, **kwargs)
+
+    monkeypatch.setattr(Path, "glob", glob)
+    assert store._index is not None
+    store._index._scan_disk()
+    store._index._scan_disk()
+    once = listed.count(old)
+    store._index._scan_disk()
+    assert listed.count(old) == once
+
+    os.utime(old)
+    store._index._scan_disk()
+    assert listed.count(old) > once
+    assert _values(store) == [9.0]
+    store.close()
 
 
 def test_two_streams_of_one_name_each_keep_their_own_offsets(tmp_path: Path) -> None:

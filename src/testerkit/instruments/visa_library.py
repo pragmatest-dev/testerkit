@@ -78,6 +78,31 @@ def visa_library_problem() -> str | None:
     return None
 
 
+def hislip_problem() -> str | None:
+    """What to tell the user when pyvisa-py searches without zeroconf, which it needs to find
+    network instruments that use HiSLIP; ``None`` otherwise."""
+    try:
+        import zeroconf  # noqa: F401
+    except ModuleNotFoundError as exc:
+        fix = "pyvisa-py needs the package zeroconf. Install with: pip install zeroconf"
+        why = fix if exc.name == "zeroconf" else f"zeroconf could not be imported: {exc}"
+    except ImportError as exc:
+        why = f"zeroconf could not be imported: {exc}"
+    else:
+        return None
+    import pyvisa
+
+    try:
+        manager = pyvisa.ResourceManager()
+        library = type(manager.visalib).__module__
+        manager.close()
+    except (OSError, ValueError, pyvisa.errors.VisaIOError):
+        return None
+    if not library.startswith("pyvisa_py"):
+        return None
+    return f"Network instruments that use HiSLIP were not searched for: {why}"
+
+
 def query_idn(resource: MessageBasedResource, timeout_ms: int = 2000) -> str:
     """Ask *resource* who it is, as a scan and ``station check`` both do."""
     resource.timeout = timeout_ms

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from nicegui import ui
+from nicegui.testing import User
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.data.channels.models import (
@@ -22,6 +24,7 @@ from testerkit.data.channels.models import (
     batch_row_to_sample,
     samples_to_batch,
 )
+from testerkit.ui.pages.channels import detail
 from testerkit.ui.pages.channels import list as list_page
 from testerkit.ui.pages.channels.detail import (
     _append_live_samples,
@@ -113,6 +116,7 @@ class TestHelpers:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(services, "list_stream_writers", lambda channel_id, session_id: [])
     return tmp_path
 
 
@@ -470,3 +474,316 @@ def test_channel_badge_closes_on_an_end_with_no_start_seen() -> None:
     badge = _Badge()
     _BadgeLifecycle("ch", badge).on_closed({"channel_id": "ch", "occurred_at": "2026-01-01T11:00"})
     assert badge.state == "closed"
+
+
+_W1, _W2 = "1a2b3c4d", "9c1b7e22"
+
+
+def detail_page() -> object:
+    """The page module the entry point ran (it imports it again)."""
+    return sys.modules["testerkit.ui.pages.channels.detail"]
+
+
+def _writer_rows(writer: str, values: list[float]) -> list[dict[str, object]]:
+    return [
+        {**row, "value": value, "writer_key": writer}
+        for row, value in zip(_rows(len(values)), values, strict=True)
+    ]
+
+
+async def _chart_series(user: User) -> list[dict]:
+    await user.should_see(kind=ui.echart, retries=50)
+    (chart,) = user.find(ui.echart).elements
+    return chart.options["series"]
+
+
+@pytest.mark.parametrize("x_mode", ["time", "offset"])
+async def test_each_writer_of_a_session_has_its_own_line(
+    project: Path, monkeypatch: pytest.MonkeyPatch, x_mode: str
+) -> None:
+    """One session, two writers with the same offsets: two lines, the second writer's named."""
+    rows = _writer_rows(_W1, [1.0, 2.0]) + _writer_rows(_W2, [10.0, 20.0])
+    monkeypatch.setattr(services, "list_channels", lambda: [_stream("TP1")])
+    monkeypatch.setattr(
+        services,
+        "query_channel",
+        lambda channel_id, **kw: ChannelQueryResult(channel_id=channel_id, data=rows),
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        monkeypatch.setattr(detail_page(), "lookup_session_label", lambda sid: ("unit 1", True))
+        await user.open(f"/channels/v_sense?x_mode={x_mode}")
+        series = await _chart_series(user)
+    assert [s["name"] for s in series] == [f"unit 1 {_W1}", f"unit 1 {_W2}"]
+    assert [[p[1] for p in s["data"]] for s in series] == [[1.0, 2.0], [10.0, 20.0]]
+
+
+async def test_a_session_with_one_writer_is_one_unnamed_line(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows = _writer_rows(_W1, [1.0, 2.0])
+    monkeypatch.setattr(services, "list_channels", lambda: [_stream("TP1")])
+    monkeypatch.setattr(
+        services,
+        "query_channel",
+        lambda channel_id, **kw: ChannelQueryResult(channel_id=channel_id, data=rows),
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/channels/v_sense")
+        series = await _chart_series(user)
+    (line,) = series
+    assert "name" not in line
+    assert line["data"] == [1.0, 2.0]
+
+
+async def test_a_second_writer_of_one_stream_of_several_has_its_own_line(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(services, "list_channels", lambda: [_stream("TP1"), _stream("TP2")])
+    monkeypatch.setattr(
+        services,
+        "query_channel",
+        lambda channel_id, **kw: ChannelQueryResult(
+            channel_id=channel_id,
+            streams=[
+                ChannelStreamData(
+                    uut_pin="TP1",
+                    instrument_role="dmm",
+                    data=_writer_rows(_W1, [1.0]) + _writer_rows(_W2, [10.0]),
+                ),
+                ChannelStreamData(
+                    uut_pin="TP2", instrument_role="dmm", data=_writer_rows(_W2, [5.0])
+                ),
+            ],
+        ),
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/channels/v_sense?x_mode=offset")
+        series = await _chart_series(user)
+    assert [s["name"] for s in series] == [
+        "v_sense · TP2",
+        f"v_sense · TP1 {_W1}",
+        f"v_sense · TP1 {_W2}",
+    ]
+    assert [[p[1] for p in s["data"]] for s in series] == [[5.0], [1.0], [10.0]]
+
+
+def test_a_live_second_writer_gets_its_own_series_on_a_multi_stream_chart() -> None:
+    chart = _FakeChart({"series": [{"type": "line", "name": f"a {_W1}", "data": []}]})
+    writers = {("aaaa", ""): [_W1, _W2]}
+    for value, writer in ((1.0, _W1), (2.0, _W2), (3.0, _W2), (4.0, _W1)):
+        _append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [_live("aaaa", value).model_copy(update={"writer_key": f"{writer}-0000"})],
+            {"aaaa": 0},
+            {"aaaa": "a"},
+            multi=True,
+            writers=writers,
+        )
+    series = chart.options["series"]
+    assert [s["name"] for s in series] == [f"a {_W1}", f"a {_W2}"]
+    assert [[p[1] for p in s["data"]] for s in series] == [[1.0, 4.0], [2.0, 3.0]]
+
+
+async def test_a_second_writer_that_starts_while_the_page_is_open_gets_its_own_line(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = _stream("TP1")
+    rows = _writer_rows(_W1, [1.0, 2.0])
+    monkeypatch.setattr(services, "list_channels", lambda: [stream])
+    monkeypatch.setattr(
+        services,
+        "query_channel",
+        lambda channel_id, **kw: ChannelQueryResult(channel_id=channel_id, data=list(rows)),
+    )
+    monkeypatch.setattr(
+        services,
+        "list_stream_kinds",
+        lambda channel_id: [
+            SessionStream("s1", stream.stream_key, stream.kind, datetime.now(UTC)),
+        ],
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        monkeypatch.setattr(detail_page(), "lookup_session_label", lambda sid: ("unit 1", True))
+        await user.open("/channels/v_sense")
+        assert len(await _chart_series(user)) == 1
+        rows += _writer_rows(_W2, [10.0])
+        with user:
+            ui_channel_data("v_sense").emit(
+                _live(stream.stream_key.tag, 10.0).model_copy(
+                    update={"session_id": "s1", "writer_key": _W2, "received_at": datetime.now(UTC)}
+                )
+            )
+        series = []
+        for _ in range(50):
+            series = await _chart_series(user)
+            if len(series) == 2:
+                break
+            await asyncio.sleep(0.1)
+    assert [s["name"] for s in series] == [f"unit 1 {_W1}", f"unit 1 {_W2}"]
+
+
+def _wrote(*writers: str) -> list[tuple[str, str, str]]:
+    tag = _stream("TP1").stream_key.tag
+    return [("s1", tag, writer) for writer in writers]
+
+
+@pytest.mark.parametrize(
+    ("x_mode", "history", "sparse"),
+    [
+        ("time", _writer_rows(_W1, [1.0, 2.0]) + _writer_rows(_W2, [10.0]), False),
+        ("offset", _writer_rows(_W1, [1.0, 2.0]) + _writer_rows(_W2, [10.0]), False),
+        # the reduced history holds no sample of the second writer
+        ("time", _writer_rows(_W1, [1.0, 2.0]), True),
+        ("offset", _writer_rows(_W1, [1.0, 2.0]), True),
+    ],
+)
+async def test_live_samples_go_to_their_writers_line_without_a_reload(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    x_mode: str,
+    history: list[dict[str, object]],
+    sparse: bool,
+) -> None:
+    stream = _stream("TP1")
+    reads: list[str] = []
+
+    def _query(channel_id: str, **kw: object) -> ChannelQueryResult:
+        reads.append(channel_id)
+        return ChannelQueryResult(channel_id=channel_id, data=list(history))
+
+    monkeypatch.setattr(services, "list_channels", lambda: [stream])
+    monkeypatch.setattr(services, "query_channel", _query)
+    monkeypatch.setattr(
+        services, "list_stream_writers", lambda channel_id, session_id: _wrote(_W1, _W2)
+    )
+    monkeypatch.setattr(
+        services,
+        "list_stream_kinds",
+        lambda channel_id: [SessionStream("s1", stream.stream_key, stream.kind, datetime.now(UTC))],
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        monkeypatch.setattr(detail_page(), "lookup_session_label", lambda sid: ("unit 1", True))
+        await user.open(f"/channels/v_sense?x_mode={x_mode}")
+        series = await _chart_series(user)
+        assert series[0]["name"] == f"unit 1 {_W1}"
+        assert len(series) == (1 if sparse else 2)
+        with user:
+            for writer, value, offset in ((_W2, 20.0, 7), (_W1, 3.0, 8)):
+                ui_channel_data("v_sense").emit(
+                    _live(stream.stream_key.tag, value, offset).model_copy(
+                        update={
+                            "session_id": "s1",
+                            "writer_key": writer,
+                            "received_at": datetime.now(UTC),
+                        }
+                    )
+                )
+        await asyncio.sleep(0.8)
+        series = await _chart_series(user)
+    assert [s["name"] for s in series] == [f"unit 1 {_W1}", f"unit 1 {_W2}"]
+    assert [p[1] for p in series[0]["data"]] == [1.0, 2.0, 3.0]
+    assert [p[1] for p in series[1]["data"]] == ([20.0] if sparse else [10.0, 20.0])
+    if x_mode == "offset":
+        assert series[1]["data"][-1] == [7, 20.0]
+    assert len(reads) == 1
+
+
+def test_live_arrays_go_to_their_writers_line_on_the_offset_axis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(detail, "lookup_session_label", lambda sid: ("unit 1", True))
+    chart = _FakeChart({"series": [{"name": f"unit 1 {_W1}", "data": [[0, 1.0]]}]})
+    sample = _live("aaaa", 0.0).model_copy(
+        update={"session_id": "s1", "writer_key": _W2, "value": [5.0, 6.0]}
+    )
+    for _ in range(2):
+        detail._append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [sample],
+            {"aaaa": 0},
+            {"aaaa": "a"},
+            multi=False,
+            x_mode="offset",
+            writers={("aaaa", "s1"): [_W1, _W2]},
+        )
+    series = chart.options["series"]
+    assert [s["name"] for s in series] == [f"unit 1 {_W1}", f"unit 1 {_W2}"]
+    assert series[0]["data"] == [[0, 1.0]]
+    assert series[1]["data"] == [[0, 5.0], [1, 6.0], [2, 5.0], [3, 6.0]]
+
+
+async def test_writers_of_another_session_do_not_reload_a_session_page(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stream = _stream("TP1")
+    reads: list[str] = []
+    asked: list[str | None] = []
+
+    def _query(channel_id: str, **kw: object) -> ChannelQueryResult:
+        reads.append(channel_id)
+        return ChannelQueryResult(channel_id=channel_id, data=_writer_rows(_W1, [1.0]))
+
+    def _writers_of(channel_id: str, session_id: str | None) -> list[tuple[str, str, str]]:
+        asked.append(session_id)
+        return _wrote(_W1)
+
+    monkeypatch.setattr(services, "list_channels", lambda: [stream])
+    monkeypatch.setattr(services, "query_channel", _query)
+    monkeypatch.setattr(services, "list_stream_writers", _writers_of)
+    monkeypatch.setattr(
+        services,
+        "list_stream_kinds",
+        lambda channel_id: [
+            SessionStream(sid, stream.stream_key, stream.kind, datetime.now(UTC))
+            for sid in ("s1", "s2")
+        ],
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        monkeypatch.setattr(detail_page(), "lookup_session_label", lambda sid: ("unit 1", True))
+        await user.open("/channels/v_sense?session_id=s1")
+        await _chart_series(user)
+        with user:
+            for writer in (_W1, _W2):
+                ui_channel_data("v_sense").emit(
+                    _live(stream.stream_key.tag, 5.0).model_copy(
+                        update={
+                            "session_id": "s2",
+                            "writer_key": writer,
+                            "received_at": datetime.now(UTC),
+                        }
+                    )
+                )
+        await asyncio.sleep(0.8)
+        (series,) = await _chart_series(user)
+    assert series["data"] == [1.0]
+    assert reads == ["v_sense"]
+    assert asked == ["s1"]
+
+
+def test_named_lines_on_the_time_axis_stay_in_time_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(detail, "lookup_session_label", lambda sid: ("unit 1", True))
+    monkeypatch.setattr(detail, "_axis_tick", str)
+    first = datetime(2026, 1, 1, 0, 0, 5, tzinfo=UTC)
+    chart = _FakeChart(
+        {
+            "series": [{"name": f"unit 1 {_W1}", "data": [[first.isoformat(), 1.0]]}],
+            "xAxis": {"data": [first.isoformat()]},
+        }
+    )
+    for writer, second, value in ((_W2, 3, 2.0), (_W1, 4, 9.0), (_W1, 6, 3.0)):
+        sample = _live("aaaa", value, second).model_copy(
+            update={"session_id": "s1", "writer_key": writer}
+        )
+        detail._append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [sample],
+            {"aaaa": 0},
+            {"aaaa": "a"},
+            multi=False,
+            writers={("aaaa", "s1"): [_W1, _W2]},
+        )
+    one, two = chart.options["series"]
+    assert [p[1] for p in one["data"]] == [1.0, 3.0]  # the older sample waits for a reload
+    assert [p[1] for p in two["data"]] == [2.0]
+    ticks = chart.options["xAxis"]["data"]
+    assert ticks == sorted(ticks) and len(ticks) == 3

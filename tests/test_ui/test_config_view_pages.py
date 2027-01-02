@@ -47,6 +47,29 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path
 
 
+async def test_catalog_lists_every_definition_of_a_type_and_opens_each(
+    project: Path,
+) -> None:
+    """#461: two definitions of one type have a row each, and each row opens its own file."""
+    (project / "instruments/bench_dmm.yaml").write_text(
+        "manufacturer: B\nmodel: Bench DMM\ntype: dmm\n"
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        await user.open("/instruments")
+        await user.should_see("Catalog", retries=50)
+        (table,) = user.find(ui.table).elements
+        rows = [row for row in table.rows if row.get("status") == "ok"]
+        by_id = {row["id"]: row for row in rows}
+        assert set(by_id) == {"bench_dmm", "generic_dmm"}
+        assert {row["type"] for row in rows} == {"dmm"}
+        assert len({row["row_key"] for row in rows}) == 2
+        await user.open("/instruments/bench_dmm")
+        await user.should_see("instruments/bench_dmm.yaml", retries=50)
+        await user.should_see("Bench DMM")
+        await user.open("/instruments/generic_dmm")
+        await user.should_see("instruments/generic_dmm.yaml", retries=50)
+
+
 def test_no_new_or_edit_route() -> None:
     """Importing the four packages registers every one of their routes."""
     for package in (fixtures, instruments, parts, stations):

@@ -10,15 +10,6 @@ from typing import Any
 from testerkit.instruments.observer import DriverObserver, InstrumentEventBuilder
 from testerkit.instruments.observers.generic import GenericObserver
 
-_CHANNEL_ADD_PREFIXES = (
-    "add_ai_",
-    "add_ao_",
-    "add_di_",
-    "add_do_",
-    "add_ci_",
-    "add_co_",
-)
-
 
 class DaqmxObserver(DriverObserver):
     """Task-based DAQ classification for nidaqmx."""
@@ -49,21 +40,6 @@ class DaqmxObserver(DriverObserver):
 
         if name == "read":
             self.emit.read(f"{self.role}.data", result, method=name)
-            return
-        if name == "write":
-            value = args[0] if args else None
-            self.emit.set(f"{self.role}.data", value, attr="data")
-            return
-
-        # Channel configuration methods
-        for prefix in _CHANNEL_ADD_PREFIXES:
-            if name.startswith(prefix):
-                self.emit.configure(name, kwargs)
-                return
-
-        # Timing/trigger configuration
-        if name.startswith("cfg_"):
-            self.emit.configure(name, kwargs)
             return
 
         self._generic.on_call(name, args, kwargs, result)

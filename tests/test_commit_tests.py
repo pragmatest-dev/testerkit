@@ -132,6 +132,12 @@ def test_a_changed_test_file_runs_itself() -> None:
     assert commit_tests.chosen_tests(["tests/test_other.py"], _TESTS) == ["tests/test_other.py"]
 
 
+def test_the_tests_of_an_example_project_are_not_ours() -> None:
+    path = "tests/fixtures/project_070/tests/test_rail.py"
+    assert not commit_tests._is_test_file(path)
+    assert commit_tests.chosen_tests([path], _TESTS) == []
+
+
 def test_a_changed_package_runs_only_the_tests_that_name_the_package_itself() -> None:
     chosen = commit_tests.chosen_tests(["src/testerkit/data/__init__.py"], _TESTS)
     assert chosen == ["tests/test_pkg.py"]
@@ -174,6 +180,16 @@ def test_a_changed_reader_runs_the_counts_scan() -> None:
         "src/testerkit/grafana/dashboards/station_comparison.json",
     ):
         assert commit_tests.chosen_tests([path], tests) == sorted(commit_tests.COUNTS_TESTS)
+
+
+def test_a_changed_page_or_code_runs_the_naming_tests() -> None:
+    tests = {**_TESTS, **dict.fromkeys(commit_tests.NAMES_TESTS, "the naming tests\n")}
+    for path in (
+        "src/testerkit/ui/app.py",
+        "docs/_internal/naming.md",
+        "editors/vscode/extension.js",
+    ):
+        assert set(commit_tests.NAMES_TESTS) <= set(commit_tests.chosen_tests([path], tests))
 
 
 def test_a_change_no_test_names_runs_nothing() -> None:

@@ -177,8 +177,8 @@ def test_events_golden_carries_the_0_3_stamps() -> None:
     assert catalog == "0.3"
     dispatch(SchemaStore.EVENTS_ENVELOPE, envelope)
     dispatch(SchemaStore.EVENT_CATALOG, catalog)
-    # The envelope's column names and types are the live ones.
-    assert reader.schema.names == _IPC_SCHEMA.names
+    # The envelope's column names and types are the live ones, apart from the retired ``role``.
+    assert [n for n in reader.schema.names if n != "role"] == _IPC_SCHEMA.names
 
 
 def test_events_golden_payload_keys_exist_on_the_live_event_models() -> None:

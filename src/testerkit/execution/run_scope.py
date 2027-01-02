@@ -59,6 +59,7 @@ from testerkit.execution._state import (
     push_current_vector,
     reset_current_step,
     reset_current_vector,
+    unclosed_route,
 )
 from testerkit.execution.fixture_phase import refuse_in_fixture
 from testerkit.execution.limits import limit_in_unit
@@ -103,11 +104,8 @@ def mark_judged(step_id: str) -> None:
     mark_step_judgment_intent(step_id)
 
 
-def instrument_info_fields(rec: InstrumentRecord, *, connected: bool) -> dict[str, Any]:
-    """Return ``{manufacturer, model, serial_number, firmware}`` from a record.
-
-    The role's serial pin stands in only for a *connected* instrument that reports none: a role
-    that nothing connected did not use that unit.
+def instrument_info_fields(rec: InstrumentRecord) -> dict[str, Any]:
+    """Return ``{manufacturer, model, serial_number, firmware}`` of a connected instrument.
 
     Used by the plugin's ``InstrumentConnected`` event emitter — keeps the
     ``if rec.info else None`` dance in one place.
@@ -116,7 +114,7 @@ def instrument_info_fields(rec: InstrumentRecord, *, connected: bool) -> dict[st
     return {
         "manufacturer": info.manufacturer if info else None,
         "model": info.model if info else None,
-        "serial_number": rec.recorded_serial() if connected else info.serial,
+        "serial_number": rec.recorded_serial(),
         "firmware": info.firmware if info else None,
     }
 
@@ -168,67 +166,29 @@ def _limit_from_dict(spec: Any, *, unit_override: str | None = None) -> Limit:
     )
 
 
-def _auto_traceability(name: str) -> dict[str, Any]:
-    """Resolve traceability fields for a measurement ``name``.
+def _auto_traceability() -> dict[str, Any]:
+    """The pin, net, fixture connection, instrument and channel of a reading.
 
-    Resolution order:
-
-    1. **Active :class:`FixtureConnection`** (from ``_active_connection_var``,
-       pushed by ``ConnectionIterator`` while the test iterates
-       ``ctx.connections``). When set, this is the authoritative source
-       for ``uut_pin`` / ``net`` / ``fixture_connection`` /
-       ``instrument_role`` / ``instrument_channel`` /
-       ``instrument_terminal`` — the connection IS the row's pin.
-    2. **Legacy name-match against the active PartContext**: when no
-       connection is active, fall back to ``spec.get_pin_info(name)``
-       for rows whose measurement label happens to equal a characteristic
-       id. This branch exists for the transition period and will be
-       dropped once demos and tests have moved to the spec/connections markers.
-
-    Returns a dict with any of ``uut_pin``, ``net``, ``fixture_connection``,
-    ``instrument_role``, ``instrument_channel``,
-    ``instrument_terminal``, ``characteristic``, ``spec_ref`` — callers use
-    ``.get(...)`` so pure-pytest runs (no spec, no connections) fall through
-    silently.
+    They come from the active :class:`FixtureConnection`, which the loop over
+    ``ctx.connections`` or ``connection=`` sets. Without one the dict is empty:
+    a reading's name says nothing about where it was taken.
     """
-    result: dict[str, Any] = {}
-
     conn = get_active_connection()
-    if conn is not None:
-        if conn.uut_pin is not None:
-            result["uut_pin"] = conn.uut_pin
-        if conn.net is not None:
-            result["net"] = conn.net
-        result["fixture_connection"] = conn.name
-        result["instrument_role"] = conn.instrument_role
-        if conn.instrument_channel is not None:
-            result["instrument_channel"] = conn.instrument_channel
-        if conn.instrument_terminal is not None:
-            result["instrument_terminal"] = conn.instrument_terminal
-        return result
+    if conn is None:
+        return {}
 
-    spec = get_active_part_context()
-    if spec is None:
-        return result
-
-    try:
-        pin_info = spec.get_pin_info(name)
-    except KeyError:
-        return result
-    if not pin_info:
-        return result
-
-    result["uut_pin"] = pin_info.get("uut_pin")
-    result["fixture_connection"] = pin_info.get("fixture_connection")
-    result["instrument_channel"] = pin_info.get("instrument_channel")
-    result["characteristic"] = name
-
-    fc_name = pin_info.get("fixture_connection")
-    if fc_name and spec.fixture is not None:
-        fc = spec.fixture.connections.get(fc_name)
-        if fc is not None:
-            result["instrument_role"] = fc.instrument_role
-
+    result: dict[str, Any] = {
+        "fixture_connection": conn.name,
+        "instrument_role": conn.instrument_role,
+    }
+    if conn.uut_pin is not None:
+        result["uut_pin"] = conn.uut_pin
+    if conn.net is not None:
+        result["net"] = conn.net
+    if conn.instrument_channel is not None:
+        result["instrument_channel"] = conn.instrument_channel
+    if conn.instrument_terminal is not None:
+        result["instrument_terminal"] = conn.instrument_terminal
     return result
 
 
@@ -525,7 +485,7 @@ class RunScope:
         git_branch: str | None = None,
         git_remote: str | None = None,
         project_name: str | None = None,
-        # SHA-256 of the run's config manifest (the config sections it used)
+        # SHA-256 of the run's run_config.yaml (the configuration files it used)
         config_hash: str | None = None,
         # Project directory — used for auto-detection (git, etc.)
         project_dir: str | Path | None = None,
@@ -665,7 +625,7 @@ class RunScope:
         # not the fused rollup step.
         self._step_ambient_config: list[dict[str, Any] | None] = []
         # Units twin of ``_step_ambient_config`` — same ambient (pre-vector)
-        # snapshot, just for ``configured_units`` instead of ``configured_params``.
+        # snapshot, just for ``_configured_units`` instead of ``_configured_params``.
         # Kept as a parallel stack (rather than folding units into the same
         # dict) so a step that opened no vector still resolves ``None`` for
         # both and falls back to the live context uniformly.
@@ -943,7 +903,7 @@ class RunScope:
         enclosing = get_current_vector()
         self._step_enclosing.append(enclosing)
         if enclosing is not None:
-            step.inputs = dict(coerce_dict(enclosing.params))
+            step.inputs = dict(coerce_dict(enclosing.inputs))
         self._step_tokens.append(push_current_step(step))
         self._owning_contexts.append(get_current_context())
         # None until (and unless) this step opens its own vector; begin_outer_vector
@@ -1044,7 +1004,7 @@ class RunScope:
 
         ``own_configured_units`` is the units twin of ``own_configured`` —
         same ambient-snapshot-or-live-context resolution, just for
-        ``configured_units``. This is the class-swept-only-method grain (a
+        ``_configured_units``. This is the class-swept-only-method grain (a
         step with no own vector: it never runs through ``end_outer_vector`` /
         ``_emit_vector_ended``, so without this merge a ``configure(...,
         unit=)`` call made directly in the step body never reached
@@ -1058,9 +1018,9 @@ class RunScope:
         # ``vector_outer_index`` ALONE — it is not duplicated onto
         # ``vector_index`` (that overload is what vector_outer_index replaced).
         enc_voi: int | None = enclosing.index if enclosing is not None else None
-        enc_inputs = coerce_dict(enclosing.params) if enclosing is not None else {}
-        enc_units = dict(enclosing.param_units) if enclosing is not None else {}
-        enc_sources = dict(enclosing.param_source_methods) if enclosing is not None else {}
+        enc_inputs = coerce_dict(enclosing.inputs) if enclosing is not None else {}
+        enc_units = dict(enclosing.input_units) if enclosing is not None else {}
+        enc_sources = dict(enclosing.input_source_methods) if enclosing is not None else {}
         # What a step declares for itself is a call's ``params:``, from the sequence file.
         given_sources = {**enc_sources, **dict.fromkeys(declared or {}, "config")}
         if is_start:
@@ -1073,7 +1033,7 @@ class RunScope:
                 description=step.description,
                 vector_index=None,
                 vector_outer_index=enc_voi,
-                retry=step.retry,
+                step_retry=step.retry,
                 inputs={**enc_inputs, **(declared or {})},
                 input_units=enc_units,
                 step_type=step.step_type,
@@ -1088,12 +1048,12 @@ class RunScope:
             own_inputs = (
                 own_configured
                 if own_configured is not None
-                else (coerce_dict(ctx.configured_params) if ctx is not None else {})
+                else (coerce_dict(ctx._configured_params) if ctx is not None else {})
             )
             own_units = (
                 own_configured_units
                 if own_configured_units is not None
-                else (coerce_dict(ctx.configured_units) if ctx is not None else {})
+                else (coerce_dict(ctx._configured_units) if ctx is not None else {})
             )
             event = StepEnded(
                 session_id=self._session_id,
@@ -1105,19 +1065,19 @@ class RunScope:
                 message=step.message,
                 vector_index=None,
                 vector_outer_index=enc_voi,
-                retry=step.retry,
+                step_retry=step.retry,
                 inputs={**enc_inputs, **(declared or {}), **own_inputs},
-                outputs=coerce_dict(ctx.observations) if ctx is not None else {},
+                outputs=coerce_dict(ctx._outputs()) if ctx is not None else {},
                 input_units={**enc_units, **own_units},
-                output_units=coerce_dict(ctx.observed_units) if ctx is not None else {},
+                output_units=coerce_dict(ctx._observed_units) if ctx is not None else {},
                 output_pins={},
                 input_source_methods=_sources_over(
                     given_sources,
                     own_inputs,
-                    coerce_dict(ctx.configured_source_methods) if ctx is not None else {},
+                    coerce_dict(ctx._configured_source_methods) if ctx is not None else {},
                 ),
                 output_source_methods=(
-                    coerce_dict(ctx.observed_source_methods) if ctx is not None else {}
+                    coerce_dict(ctx._observed_source_methods) if ctx is not None else {}
                 ),
                 step_type=step.step_type,
                 step_section=step.step_section,
@@ -1184,7 +1144,9 @@ class RunScope:
             ctx = get_current_context()
             if ctx is not None:
                 inputs = {
-                    k: v for k, v in coerce_dict(ctx.params).items() if not str(k).startswith("_")
+                    k: v
+                    for k, v in coerce_dict(ctx._inputs()).items()
+                    if not str(k).startswith("_")
                 }
             elif vector is not None:
                 inputs = {**step.inputs, **build_input_columns(vector)}
@@ -1196,7 +1158,7 @@ class RunScope:
             # enclosing outer condition (if any) rides ``vector_outer_index``
             # below, NOT here — so a pre-loop measure() stamps NULL and never
             # collides with the in-body loop's real vector 0 (which would fold
-            # the ambient measurement onto that condition point at rest).
+            # the ambient measurement onto that vector at rest).
             event_vi = vector.index if vector is not None else None
             event_retry = vector.retry if vector is not None else 0
             # The outer (class-level) vector this step runs inside; from the step's saved enclosing.
@@ -1212,7 +1174,7 @@ class RunScope:
                 vector_index=event_vi,
                 vector_outer_index=event_voi,
                 step_retry=step.retry,
-                retry=event_retry,
+                vector_retry=event_retry,
                 # Measurement fields
                 measurement_name=measurement.name,
                 measured_at=measurement.measured_at,
@@ -1290,9 +1252,10 @@ class RunScope:
         if step is not None:
             ctx = owning if owning is not None else get_current_context()
             if ctx is not None:
-                own_inputs = ambient if ambient is not None else coerce_dict(ctx.configured_params)
+                own_inputs = ambient if ambient is not None else coerce_dict(ctx._configured_params)
                 step.inputs = {**step.inputs, **own_inputs}
-                step.outputs = coerce_dict(ctx.observations)
+                ctx._close_recordings()
+                step.outputs = coerce_dict(ctx._outputs())
         if step is not None:
             self._emit_step_event(
                 step,
@@ -1381,11 +1344,11 @@ class RunScope:
             open_ctx = get_current_context()
             if self._step_ambient_config:
                 self._step_ambient_config[-1] = (
-                    coerce_dict(open_ctx.configured_params) if open_ctx is not None else {}
+                    coerce_dict(open_ctx._configured_params) if open_ctx is not None else {}
                 )
             if self._step_ambient_config_units:
                 self._step_ambient_config_units[-1] = (
-                    coerce_dict(open_ctx.configured_units) if open_ctx is not None else {}
+                    coerce_dict(open_ctx._configured_units) if open_ctx is not None else {}
                 )
         self._outer_vector_tokens.append(push_current_vector(vector))
         if step is not None and step._loop_item is not None:
@@ -1429,10 +1392,10 @@ class RunScope:
                 step_path=step_path,
                 vector_index=vector.index,
                 vector_outer_index=enc_outer,
-                retry=occurrence,
+                vector_retry=occurrence,
                 step_retry=getattr(step, "retry", 0) if step else 0,
-                inputs=coerce_dict(vector.params),
-                input_units=dict(vector.param_units),
+                inputs=coerce_dict(vector.inputs),
+                input_units=dict(vector.input_units),
                 step_target=getattr(step, "step_target", None) if step else None,
             )
         )
@@ -1445,12 +1408,14 @@ class RunScope:
         the value from before the test ran, which the STDF test number counts.
         """
         vector = self._unannounced_vector
-        if vector is not None and not vector.params.keys().isdisjoint(names):
+        if vector is not None and not vector.inputs.keys().isdisjoint(names):
             self.announce_vector(vector)
 
     def end_outer_vector(self, vector: TestVector) -> None:
         """Emit VectorEnded for ``vector`` and pop its token from the active context."""
         step = get_current_step()
+        if (closing := get_current_context()) is not None:
+            closing._close_recordings()
         if vector is self._unannounced_vector:
             if step is not None and len(step.vectors) > 1:
                 # The loop's vectors are the step's: nothing was recorded outside them.
@@ -1478,21 +1443,21 @@ class RunScope:
             # lands on the vector, not the fused step. Mirrors Mode-2's
             # Context._emit_vector_ended, which already reads the live context.
             end_ctx = get_current_context()
-            end_configured = coerce_dict(end_ctx.configured_params) if end_ctx is not None else {}
+            end_configured = coerce_dict(end_ctx._configured_params) if end_ctx is not None else {}
             # Units mirror the values merge directly above: the vector's own
             # units (seeded units, if any) plus whatever the live context
             # picked up via ``configure(..., unit=)`` / ``observe(..., unit=)``
             # inside the vector's scope — same "grab the last context state
             # at VectorEnded" layering, just for units instead of values.
             end_configured_units = (
-                coerce_dict(end_ctx.configured_units) if end_ctx is not None else {}
+                coerce_dict(end_ctx._configured_units) if end_ctx is not None else {}
             )
-            end_observed_units = coerce_dict(end_ctx.observed_units) if end_ctx is not None else {}
+            end_observed_units = coerce_dict(end_ctx._observed_units) if end_ctx is not None else {}
             end_configured_sources = (
-                coerce_dict(end_ctx.configured_source_methods) if end_ctx is not None else {}
+                coerce_dict(end_ctx._configured_source_methods) if end_ctx is not None else {}
             )
             end_observed_sources = (
-                coerce_dict(end_ctx.observed_source_methods) if end_ctx is not None else {}
+                coerce_dict(end_ctx._observed_source_methods) if end_ctx is not None else {}
             )
             self._event_log.emit(
                 VectorEnded(
@@ -1503,20 +1468,20 @@ class RunScope:
                     step_path=getattr(step, "step_path", "") if step else "",
                     vector_index=vector.index,
                     vector_outer_index=enc_outer,
-                    retry=vector.retry,
+                    vector_retry=vector.retry,
                     step_retry=getattr(step, "retry", 0) if step else 0,
                     outcome=vector.outcome.value if vector.outcome is not None else None,
                     message=vector.message,
-                    inputs={**coerce_dict(vector.params), **end_configured},
-                    outputs=coerce_dict(vector.observations),
-                    input_units={**dict(vector.param_units), **end_configured_units},
-                    output_units={**dict(vector.observation_units), **end_observed_units},
-                    output_pins=dict(vector.observation_pins),
+                    inputs={**coerce_dict(vector.inputs), **end_configured},
+                    outputs=coerce_dict(vector.outputs),
+                    input_units={**dict(vector.input_units), **end_configured_units},
+                    output_units={**dict(vector.output_units), **end_observed_units},
+                    output_pins=dict(vector.output_pins),
                     input_source_methods=_sources_over(
-                        vector.param_source_methods, end_configured, end_configured_sources
+                        vector.input_source_methods, end_configured, end_configured_sources
                     ),
                     output_source_methods={
-                        **dict(vector.observation_source_methods),
+                        **dict(vector.output_source_methods),
                         **end_observed_sources,
                     },
                     step_target=getattr(step, "step_target", None) if step else None,
@@ -1619,6 +1584,8 @@ class RunScope:
         # Dedup check against per-step seen_names
         self._guard_duplicate(name, allow_repeat)
         note_measured(name)
+        if (context := get_current_context()) is not None:
+            context._note_reading(name, "measured")
 
         # Extract limit fields for the Measurement row
         limit_low: float | None = None
@@ -1643,11 +1610,10 @@ class RunScope:
         if unit is not None:
             meas_unit = unit
 
-        # Auto-fill traceability from the active PartContext. A caller
-        # (PartContext.check / legacy harness) may have pre-populated a
-        # Measurement; here we only set fields from the spec when they
-        # would otherwise be blank.
-        trace = _auto_traceability(name)
+        trace = _auto_traceability()
+        unclosed = unclosed_route(name, trace.get("fixture_connection"))
+        if unclosed is not None:
+            outcome = Outcome.ERRORED
 
         measurement = Measurement(
             name=name,
@@ -1658,7 +1624,7 @@ class RunScope:
             limit_nominal=nom,
             limit_comparator=cmp_str,
             characteristic=characteristic,
-            spec_ref=meas_spec_ref or trace.get("spec_ref"),
+            spec_ref=meas_spec_ref,
             uut_pin=trace.get("uut_pin"),
             instrument_role=trace.get("instrument_role"),
             instrument_channel=trace.get("instrument_channel"),
@@ -1673,6 +1639,8 @@ class RunScope:
         self.log_measurement(measurement)
         if refused is not None:
             raise refused
+        if unclosed is not None:
+            raise unclosed
         return measurement
 
     def _guard_duplicate(self, name: str, allow_repeat: bool) -> None:

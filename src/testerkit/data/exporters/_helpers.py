@@ -64,12 +64,6 @@ def group_paths(starts: dict[int, StepStarted]) -> dict[int, str]:
     return dict(zip(indices, names, strict=True))
 
 
-def attempt_number(m: MeasurementRecorded) -> int:
-    """The ``retry`` of a reading's row or vector in a CSV or JSON file."""
-    # A test that is not swept has no vector: its attempts are the step's.
-    return m.retry if m.vector_index is not None else m.step_retry
-
-
 def number_vectors(
     measurements: Iterable[MeasurementRecorded],
 ) -> list[tuple[int, MeasurementRecorded]]:
@@ -151,7 +145,7 @@ def vector_values(
     """
     values: dict[tuple[int, int], dict[str, tuple[tuple[int, int], Any]]] = {}
     for number, m in readings:
-        attempt = (m.step_retry, m.retry)
+        attempt = (m.step_retry, m.vector_retry)
         vector = values.setdefault((m.step_index, number), {})
         for prefix, pairs in (("input_", m.inputs), ("output_", m.outputs)):
             for name, value in pairs.items():
@@ -180,7 +174,7 @@ class PlainStepOutputs:
             self._with_vectors.add(event.step_index)
         # A class or module has no values of its own: they are its tests'.
         elif event.outputs and event.step_type != "sequence":
-            key = (event.step_index, event.vector_outer_index, event.retry)
+            key = (event.step_index, event.vector_outer_index, event.step_retry)
             self._outputs.setdefault(key, {}).update(event.outputs)
 
     def fill(self, readings: Iterable[MeasurementRecorded]) -> list[MeasurementRecorded]:
@@ -229,9 +223,9 @@ class StepEnds:
 
     def add(self, end: StepEnded) -> None:
         last = self._ends.setdefault(end.step_index, {}).setdefault(end.vector_outer_index, [])
-        if last and end.retry > last[0].retry:
+        if last and end.step_retry > last[0].step_retry:
             last.clear()
-        if not last or end.retry == last[0].retry:
+        if not last or end.step_retry == last[0].step_retry:
             last.append(end)
         self._ended_at[end.step_index] = max(
             end.occurred_at, self._ended_at.get(end.step_index, end.occurred_at)

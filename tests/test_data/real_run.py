@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from testerkit.data.backends._event_accumulator import EventAccumulator
@@ -26,10 +27,12 @@ def write_run(
     part: str = "PN-100",
     station: str = "st1",
     started: datetime | None = None,
+    run_fields: dict[str, Any] | None = None,
 ) -> Path:
     """One run whose vector observes ``links`` (outputs), written under ``data_dir``.
 
-    ``started`` sets the run's date folder (default: a fixed past date).
+    ``started`` sets the run's date folder (default: a fixed past date). ``run_fields`` are
+    more fields of the run, such as the address of a file it saved.
 
     ``data_dir`` is the data dir (``<data>/runs/<date>``, the client's layout) or the runs dir
     (``<data>/runs/runs/<date>``, the daemon's layout).
@@ -49,6 +52,7 @@ def write_run(
             uut_serial_number=f"SN-{run_id}",
             uut_part_number=part,
             occurred_at=t0,
+            **(run_fields or {}),
         )
     )
     acc.on_event(

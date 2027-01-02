@@ -21,7 +21,7 @@ actual nullability, not a shared assumption:
 
 - The DuckDB daemon's ``steps_materialized``/``vectors_materialized`` declare
   ``vector_index``/``vector_retry`` ``NOT NULL`` (a vector row always has a
-  concrete condition-point identity) — only ``vector_outer_index`` is ever
+  concrete vector identity) — only ``vector_outer_index`` is ever
   genuinely NULL-able there (no enclosing outer sweep), so only IT gets a
   computed ``vector_outer_index_key = COALESCE(vector_outer_index, -1)``
   sentinel column, and only IT needs rewriting for a ``PRIMARY KEY (...)``

@@ -6,14 +6,20 @@ subscription) still builds and works for this session, and releases a half-made 
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from nicegui.testing.user_simulation import user_simulation
 
 from testerkit.config_errors import ConfigError
+from testerkit.connect import StationConnection
+from testerkit.data._session_members import leave_session
+from testerkit.data.event_store import EventStore
 from testerkit.instruments.locks import ResourceInUse
+from testerkit.models.station import StationDefinition, StationInstrumentConfig
 from testerkit.ui.shared import components, event_binding
 from testerkit.ui.shared.components import InstrumentToggle
 from tests.test_ui import instrument_toggle_state
@@ -70,3 +76,43 @@ async def test_an_instrument_in_use_is_named_and_stays_disconnected(
     toggle._toggle()
 
     assert "GPIB::16::INSTR" in told[0] and toggle._btn.text == "Connect"
+
+
+@pytest.mark.parametrize("reload", [False, True], ids=["open page", "reloaded page"])
+async def test_the_button_is_free_once_the_holder_is_gone(
+    reload: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    role = f"psu_{uuid4().hex[:8]}"
+    config = StationInstrumentConfig(type="generic", resource_name=role, mock=True)
+    holder = StationConnection(
+        StationDefinition(id="holder", name="Holder", instruments={role: config})
+    )
+    # Under pytest the mock is also recorded for this test run, whose session goes on.
+    monkeypatch.setattr(holder, "_tell_run_of_mock", lambda role: None)
+    store = EventStore()
+    station = SimpleNamespace(session_id=uuid4(), event_store=store, instruments={})
+
+    def root() -> None:
+        InstrumentToggle(station, role)  # type: ignore[arg-type]
+
+    try:
+        holder.start()
+        holder.instrument(role)
+        assert holder.event_store is not None
+        holder.event_store.flush()
+        async with user_simulation(root=root) as user:
+            await user.open("/")
+            await user.should_see("In Use", retries=100)
+            # What a kill does: the operating system frees the process's lock on its
+            # session, and no end of the session is sent.
+            leave_session(holder.event_store.events_dir, holder.session_id)
+            if reload:
+                await user.open("/")
+            # A new page reads "Connect" until the past events arrive, and the check runs
+            # every two seconds.
+            await asyncio.sleep(3)
+            await user.should_see("Connect", retries=100)
+            await user.should_not_see("In Use")
+    finally:
+        holder.stop()
+        store.close()

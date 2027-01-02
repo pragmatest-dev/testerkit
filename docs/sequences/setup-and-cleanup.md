@@ -26,7 +26,7 @@ These are the two lists of the [power board sequence](sequences.md#setup-steps-c
 - `connect_uut` asks the operator to connect the board.
 - `power_on` and `power_off` are [actions](actions.md), functions in your project that switch the supply on and off. `vin` is the voltage to set. **On a real bench, `power_on` powers the board.**
 
-**Wire the supply directly to the board, not through a switch.** TesterKit opens a [route](../fixtures/routes.md#supply-through-a-switch) at the end of the step that closed it, so the next step would measure a board without power.
+**Wire the supply directly to the board, not through a switch.** TesterKit opens a [route](../fixtures/routes.md#supply-through-a-switch) at the latest at the end of the step that closed it, so the next step would measure a board without power.
 
 The lists run in this order, wherever they are in the file. Each holds the same [types of step](sequences.md#step-types), and a step has its own outcome and time in all of them.
 
@@ -36,7 +36,7 @@ If you [run only some steps](step-selection.md), for example with `-k rail_3v3`,
 
 ## Failure by list
 
-Here a stand-in for the multimeter gives no reply, so `rail_3v3` errors:
+Here a mock of the multimeter gives no reply, so `rail_3v3` errors:
 
 ```text
 Step Results:

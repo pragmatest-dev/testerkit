@@ -169,7 +169,7 @@ class MatchResult(BaseModel):
 class StationMatch(BaseModel):
     """Summary of a station's compatibility with a part."""
 
-    station_id: str
+    station_definition: str
     station_name: str
     compatible: bool
     match_result: MatchResult
@@ -181,7 +181,7 @@ class PartialStationMatch(BaseModel):
     Used for procurement planning - shows what's available and what's missing.
     """
 
-    station_id: str
+    station_definition: str
     station_name: str
     location: str | None = None
     coverage_pct: int  # Percentage of requirements satisfied (0-100)
@@ -242,7 +242,7 @@ class MatchBuckets(BaseModel):
 class MatchAllResponse(BaseModel):
     """``GET /match?part_definition=X`` — all-stations match result."""
 
-    part_id: str
+    part_definition: str
     stations: MatchBuckets
 
 
@@ -1670,7 +1670,7 @@ def find_compatible_stations(
 
         results.append(
             StationMatch(
-                station_id=station.id,
+                station_definition=station.id,
                 station_name=station.name or station.id,
                 compatible=match_result.compatible,
                 match_result=match_result,
@@ -1805,7 +1805,7 @@ def find_partial_stations(part: PartDefinition) -> list[PartialStationMatch]:
         if 0 < coverage_pct < 100:
             results.append(
                 PartialStationMatch(
-                    station_id=station.id,
+                    station_definition=station.id,
                     station_name=station.name,
                     location=station.location,
                     coverage_pct=coverage_pct,

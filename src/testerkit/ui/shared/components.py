@@ -19,11 +19,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 from urllib.parse import quote, urlencode
 
-from nicegui import run, ui
+from nicegui import events, run, ui
 
 from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
+from testerkit.data._json_numbers import nested_text
+from testerkit.data._session_members import session_running
 from testerkit.data.channels.models import WiringFilter
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.index_wait import IndexStatus, indexes_being_built
@@ -75,7 +77,8 @@ def render_index_building(store: str, status: IndexStatus) -> None:
         render_no_data_card(
             holder,
             title=f"The {store} index is still being built.",
-            reason=f"{now.counts().capitalize()}. This page loads again when the index is built.",
+            reason=f"{now.counts().capitalize()}. This page loads again when the index is built."
+            f"{now.unreadable_advice()}",
             icon="hourglass_empty",
         )
 
@@ -200,6 +203,11 @@ def format_file_size(size_bytes: int) -> str:
     return f"{size_bytes / (1024 * 1024 * 1024):.2f} GB"
 
 
+def format_percent(part: int, whole: int) -> str:
+    """``part`` of ``whole`` as a whole percentage, rounded; "—" when there is no whole."""
+    return f"{part / whole:.0%}" if whole else "—"
+
+
 def format_number(value: Any, *, precision: int = 6) -> str:
     """Render a measurement/limit number without IEEE-754 display noise.
 
@@ -213,6 +221,8 @@ def format_number(value: Any, *, precision: int = 6) -> str:
         return "—"
     if isinstance(value, float):
         return f"{value:.{precision}g}"
+    if isinstance(value, list | dict):
+        return nested_text(value)
     return str(value)
 
 
@@ -1385,6 +1395,15 @@ def multi_select_filter(
     else:
         initial = list(value)
 
+    def hint(chosen: list[str]) -> str:
+        # A space keeps the line, so that the table below does not move.
+        return "\u00a0" if chosen else placeholder
+
+    def changed(e: events.ValueChangeEventArguments) -> Any:
+        chosen = list(e.value or [])
+        sel.props(f'hint="{hint(chosen)}"')
+        return on_change(chosen)  # NiceGUI awaits what an async callback gives
+
     sel = (
         ui.select(
             options,  # type: ignore[arg-type]
@@ -1392,10 +1411,10 @@ def multi_select_filter(
             value=initial,
             label=label,
             with_input=True,
-            on_change=lambda e: on_change(list(e.value or [])),
+            on_change=changed,
         )
-        .classes(classes)
-        .props(f'use-chips clearable hint="{placeholder}"')
+        .classes(f"testerkit-multi {classes}")
+        .props(f'use-chips clearable hint="{hint(initial)}"')
     )
     return sel
 
@@ -1521,93 +1540,98 @@ def _format_range(r: dict[str, Any], unit: str = "") -> str:
     return ""
 
 
+def _accuracy_words(accuracy: dict[str, Any], unit: str) -> str:
+    parts = []
+    if accuracy.get("pct_reading") is not None:
+        parts.append(f"±{accuracy['pct_reading']}% of reading")
+    if accuracy.get("pct_range") is not None:
+        parts.append(f"±{accuracy['pct_range']}% of range")
+    if accuracy.get("absolute") is not None:
+        parts.append(f"±{accuracy['absolute']} {accuracy.get('unit') or unit}".strip())
+    return f"accuracy {' '.join(parts)}" if parts else ""
+
+
+def _resolution_words(resolution: dict[str, Any], unit: str) -> str:
+    if resolution.get("digits") is not None:
+        return f"{resolution['digits']} digits"
+    if resolution.get("bits") is not None:
+        return f"{resolution['bits']}-bit"
+    if resolution.get("value") is not None:
+        return f"resolution {resolution['value']} {resolution.get('unit') or unit}".strip()
+    return ""
+
+
+def _condition_words(condition: dict[str, Any]) -> str:
+    """What a band's condition names: one value, a list of values, or a range."""
+    unit = condition.get("unit") or ""
+    if condition.get("value") is not None:
+        return f"{format_number(condition['value'])} {unit}".strip()
+    if condition.get("values"):
+        found = ", ".join(str(format_number(v)) for v in condition["values"])
+        return f"{found} {unit}".strip()
+    return _format_range(condition)
+
+
+def _when_words(when: dict[str, Any]) -> str:
+    """The conditions a band holds under: ``temperature 85, load 0.1–1 A``."""
+    parts = []
+    for name, value in when.items():
+        words = _condition_words(value) if isinstance(value, dict) else value
+        parts.append(f"{name} {words}")
+    return f"at {', '.join(parts)}" if parts else ""
+
+
+def value_words(entry: dict[str, Any], unit: str = "") -> str:
+    """Everything one signal, condition, control, attribute or band says, each number with
+    its unit, on one line."""
+    unit = entry.get("unit") or unit
+    parts = [_when_words(entry.get("when") or {})]
+    for key in ("low", "nominal", "high", "typical", "value"):
+        if entry.get(key) is not None:
+            word = "" if key == "value" else f"{key} "
+            parts.append(f"{word}{entry[key]} {unit}".strip())
+    if entry.get("range"):
+        parts.append(_format_range(entry["range"], unit))
+    if entry.get("options"):
+        parts.append(f"{', '.join(str(o) for o in entry['options'])} {unit}".strip())
+    if entry.get("default") is not None:
+        parts.append(f"default {entry['default']} {unit}".strip())
+    if entry.get("accuracy"):
+        parts.append(_accuracy_words(entry["accuracy"], unit))
+    if entry.get("resolution"):
+        parts.append(_resolution_words(entry["resolution"], unit))
+    if entry.get("qualifier"):
+        parts.append(str(entry["qualifier"]))
+    return " · ".join(p for p in parts if p)
+
+
 def render_capability_detail(cap: dict[str, Any]) -> None:
-    """Render read-only detail view for a capability's signals, conditions, controls, attributes.
+    """Render a capability's signals, conditions, controls, attributes and bands, one line each.
 
     Args:
-        cap: Capability dict (from model_dump or raw YAML) with optional keys:
-             signals, conditions, controls, attributes, specs, unit.
+        cap: A part characteristic or instrument capability, as ``model_dump(mode="json")``.
     """
-    unit = cap.get("unit", "")
+    unit = cap.get("unit") or ""
 
-    # Signals
-    signals = cap.get("signals", {})
-    if signals:
-        ui.label("Signals").classes("text-xs text-muted font-semibold mt-2")
-        for name, sig in signals.items():
-            parts = [name]
-            if isinstance(sig, dict):
-                r = sig.get("range")
-                if r and isinstance(r, dict):
-                    fmt = _format_range(r, unit)
-                    if fmt:
-                        parts.append(fmt)
-                v = sig.get("value")
-                if v is not None:
-                    parts.append(f"= {v}")
-                acc = sig.get("accuracy")
-                if acc and isinstance(acc, dict):
-                    acc_parts = []
-                    if acc.get("pct_reading") is not None:
-                        acc_parts.append(f"±{acc['pct_reading']}% rdg")
-                    if acc.get("pct_range") is not None:
-                        acc_parts.append(f"±{acc['pct_range']}% rng")
-                    if acc.get("absolute") is not None:
-                        acc_parts.append(f"±{acc['absolute']}")
-                    if acc_parts:
-                        parts.append(f"({', '.join(acc_parts)})")
-                res = sig.get("resolution")
-                if res and isinstance(res, dict):
-                    if res.get("digits") is not None:
-                        parts.append(f"{res['digits']}½ digits")
-                    elif res.get("bits") is not None:
-                        parts.append(f"{res['bits']}-bit")
-            ui.label(" · ".join(parts)).classes("text-sm font-mono ml-2")
+    def line(text: str, indent: str = "ml-2") -> None:
+        ui.label(text).classes(f"text-sm font-mono break-words max-w-full {indent}")
 
-    # Conditions
-    conditions = cap.get("conditions", {})
-    if conditions:
-        ui.label("Conditions").classes("text-xs text-muted font-semibold mt-2")
-        for name, cond in conditions.items():
-            if isinstance(cond, dict):
-                r = cond.get("range")
-                if r and isinstance(r, dict):
-                    fmt = _format_range(r)
-                    if fmt:
-                        ui.label(f"  {name}: {fmt}").classes("text-sm font-mono ml-2")
-                else:
-                    ui.label(f"  {name}: {cond}").classes("text-sm font-mono ml-2")
+    def bands(found: list[dict[str, Any]], own: str, indent: str) -> None:
+        for band in found:
+            line(value_words(band, own), indent)
 
-    # Controls
-    controls = cap.get("controls", {})
-    if controls:
-        ui.label("Controls").classes("text-xs text-muted font-semibold mt-2")
-        for name, ctrl in controls.items():
-            if isinstance(ctrl, dict):
-                parts = [name]
-                if ctrl.get("default") is not None:
-                    parts.append(f"default={ctrl['default']}")
-                r = ctrl.get("range")
-                if r and isinstance(r, dict):
-                    fmt = _format_range(r)
-                    if fmt:
-                        parts.append(fmt)
-                opts = ctrl.get("options")
-                if opts:
-                    parts.append(f"options={opts}")
-                ui.label(" · ".join(parts)).classes("text-sm font-mono ml-2")
-
-    # Attributes
-    attributes = cap.get("attributes", {})
-    if attributes:
-        ui.label("Attributes").classes("text-xs text-muted font-semibold mt-2")
-        for name, attr in attributes.items():
-            if isinstance(attr, dict):
-                val = attr.get("value", "")
-                u = attr.get("unit", "")
-                ui.label(f"  {name}: {val} {u}".strip()).classes("text-sm font-mono ml-2")
-            else:
-                ui.label(f"  {name}: {attr}").classes("text-sm font-mono ml-2")
+    for section in ("signals", "conditions", "controls", "attributes"):
+        entries = cap.get(section) or {}
+        if not entries:
+            continue
+        ui.label(section.capitalize()).classes("text-xs text-muted font-semibold mt-2")
+        for name, entry in entries.items():
+            own = entry.get("unit") or (entry.get("range") or {}).get("unit") or unit
+            line(" · ".join(filter(None, (name, value_words(entry, own)))))
+            bands(entry.get("bands") or [], own, "ml-6")
+    if cap.get("bands"):
+        ui.label("Bands").classes("text-xs text-muted font-semibold mt-2")
+        bands(cap["bands"], unit, "ml-2")
 
 
 # ---------------------------------------------------------------------------
@@ -1710,7 +1734,7 @@ def attach_status_chip(
     When ``with_prompt_badge=True``, the cell also renders a ``warn``
     bell + numeric badge to the right of the chip whenever the row
     carries ``prompt_count > 0``. The bell is clickable: it navigates
-    straight to ``/live/{full_run_id}`` so the operator can answer
+    straight to ``/results/{full_run_id}`` so the operator can answer
     the prompt in one click without first opening the run detail
     page. Adds a fourth required row field:
 
@@ -1736,7 +1760,7 @@ def attach_status_chip(
     if with_prompt_badge:
         badge = (
             '<a v-if="props.row.prompt_count > 0" '
-            ':href="`/live/${props.row.full_run_id}`" '
+            ':href="`/results/${props.row.full_run_id}`" '
             'class="inline-flex items-center gap-1 ml-2 text-warn '
             'hover:text-warn cursor-pointer" '
             'title="Operator prompt waiting — click to answer">'
@@ -1781,6 +1805,27 @@ def status_row_fields(
     }
 
 
+TableSort = tuple[str, bool]
+"""A sorted column's name and whether it is descending."""
+
+
+def table_sort(table: ui.table) -> TableSort | None:
+    """The sort the viewer chose on a :func:`data_table`; ``None`` for the default order."""
+    by = table.pagination.get("sortBy")
+    return (str(by), bool(table.pagination.get("descending"))) if by else None
+
+
+def sort_from_url(column: str, direction: str, allowed: Collection[str]) -> TableSort | None:
+    """``?sort=<column>&dir=asc|desc``; ``None`` for a column that does not sort."""
+    return (column, direction == "desc") if column in allowed else None
+
+
+def sort_url_params(sort: TableSort | None) -> dict[str, str]:
+    """A sort as :func:`push_url_state` takes it."""
+    column, descending = sort or ("", False)
+    return {"sort": column, "dir": ("desc" if descending else "asc") if column else ""}
+
+
 def data_table(
     columns: list[dict],
     rows: list[dict],
@@ -1789,7 +1834,9 @@ def data_table(
     on_row_click: Callable[[dict], Any] | None = None,
     time_columns: list[str] | None = None,
     total_rows: int | None = None,
-    fetch_page: Callable[[int, int], tuple[list[dict], int]] | None = None,
+    fetch_page: Callable[[int, int, TableSort | None], tuple[list[dict], int]] | None = None,
+    sort: TableSort | None = None,
+    on_sort: Callable[[TableSort | None], None] | None = None,
 ) -> ui.table:
     """Canonical TesterKit table — every list view goes through this.
 
@@ -1816,6 +1863,10 @@ def data_table(
             we install a ``v-html`` body-cell slot for these so the
             global browser-local-time sweep can pick them up.
 
+    With ``fetch_page``, a click on a sortable heading sorts all rows: it is called with
+    ``(page, rows_per_page, sort)`` and a new sort starts at page 1. ``sort`` is the one
+    the table opens with; ``on_sort`` is told each new one.
+
     Returns the underlying ``ui.table`` so callers can attach extra
     slots (badge cells, etc.) when needed.
     """
@@ -1831,11 +1882,13 @@ def data_table(
     # Two modes:
     #   * ``fetch_page`` provided → true server-side pagination.
     #     ``rows`` is the first page; later pages come from the
-    #     callback ``(page, rows_per_page) -> (rows, total)``.
+    #     callback ``(page, rows_per_page, sort) -> (rows, total)``.
     #   * ``fetch_page`` None → client-side pagination over ``rows``;
     #     ``total_rows`` (if passed) seeds the footer's "of N".
     load_theme()
-    pagination: dict[str, int] = {"page": 1, "rowsPerPage": 50}
+    pagination: dict[str, Any] = {"page": 1, "rowsPerPage": 50}
+    if sort is not None:
+        pagination["sortBy"], pagination["descending"] = sort
     if total_rows is not None:
         pagination["rowsNumber"] = int(total_rows)
     elif fetch_page is not None:
@@ -1858,13 +1911,20 @@ def data_table(
             new_p = dict(e.args.get("pagination", {}))
             page = int(new_p.get("page", 1) or 1)
             rpp = int(new_p.get("rowsPerPage", 50) or 50)
+            by = new_p.get("sortBy")
+            new_sort = (str(by), bool(new_p.get("descending"))) if by else None
+            resorted = new_sort != table_sort(table)
+            if resorted:
+                page = new_p["page"] = 1
             try:
-                page_rows, total = fetch_page(page, rpp)
+                page_rows, total = fetch_page(page, rpp, new_sort)
             except Exception:  # noqa: BLE001 — keep table responsive on transient daemon errors
                 return
             new_p["rowsNumber"] = int(total)
             table.pagination.update(new_p)
             table.update_rows(page_rows)
+            if resorted and on_sort is not None:
+                on_sort(new_sort)
 
         table.on("request", _on_request)
 
@@ -2125,6 +2185,26 @@ def config_error_card(problems: list[ConfigProblem]) -> None:
 _CONNECT_ERRORS = (ResourceInUse, ReservationError, OSError, RuntimeError, ValueError, KeyError)
 
 
+_GONE_CHECK_SECONDS = 2.0
+
+
+def _gone_sessions(event_store: Any, session_ids: set[str]) -> set[str]:
+    """Those of *session_ids* that hold nothing any more: every process that ran it is dead,
+    or, with no process on record here, its end is in the events."""
+    gone: set[str] = set()
+    for session_id in session_ids:
+        try:
+            running = session_running(event_store.events_dir, session_id)
+            if running is False or (
+                running is None
+                and event_store.events(session_id=uuid.UUID(session_id), event_type="session.ended")
+            ):
+                gone.add(session_id)
+        except (FlightQueryError, OSError, ValueError) as exc:
+            logger.debug("Cannot tell whether session %s is over: %s", session_id, exc)
+    return gone
+
+
 class InstrumentToggle:
     """Connect/disconnect button for an instrument role.
 
@@ -2158,7 +2238,9 @@ class InstrumentToggle:
             # This role's events (filtered), plus session ends (future only —
             # a replay of every past session.ended is unbounded).
             try:
-                unsub_role = ui_subscribe(station.event_store, self._on_instrument_event, role=role)
+                unsub_role = ui_subscribe(
+                    station.event_store, self._on_instrument_event, instrument_role=role
+                )
                 try:
                     unsub_ended = ui_subscribe(
                         station.event_store,
@@ -2180,6 +2262,19 @@ class InstrumentToggle:
                     unsub_ended()
 
                 self._unsub = _unsub_both
+                # A process that was killed sends no end for its session.
+                ui.timer(_GONE_CHECK_SECONDS, self._forget_gone_sessions)
+
+    async def _forget_gone_sessions(self) -> None:
+        """Free the button of the sessions that are over without having said so."""
+        if not self._other_sessions:
+            return
+        gone = await run.io_bound(
+            _gone_sessions, self._station.event_store, set(self._other_sessions)
+        )
+        if gone and self._other_sessions & gone:
+            self._other_sessions -= gone
+            self._sync()
 
     def _on_instrument_event(self, evt: dict) -> None:
         et = evt.get("event_type", "")
@@ -2194,10 +2289,11 @@ class InstrumentToggle:
                 self._sync()
             return
 
-        if evt.get("role") != self.role:
+        if evt.get("instrument_role") != self.role:
             return
 
-        if et == "instrument.connected":
+        # Runs of 0.7 saved an entry with `connected: false` for every instrument of the station.
+        if et == "instrument.connected" and evt.get("connected") is not False:
             self._other_sessions.add(sid)
             self._sync()
         elif et == "instrument.disconnected":

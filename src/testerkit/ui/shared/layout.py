@@ -9,9 +9,10 @@ from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.index_wait import IndexStatus, indexes_being_built
+from testerkit.ui.shared.branch import BranchLabel
 from testerkit.ui.shared.dialogs import PromptsUnavailableError, get_open_prompts, prompts_ready
 from testerkit.ui.shared.services import LaunchSite, get_running_runs, get_running_sites
-from testerkit.ui.shared.theme import load_theme
+from testerkit.ui.shared.theme import load_theme, theme_switch
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +85,7 @@ def _read_running_sites(run_ids: list[str]) -> list[LaunchSite]:
         return []
 
 
-class _Timer(ui.timer):
+class PageTimer(ui.timer):
     """A page timer that stays quiet when its page was dropped before it connected.
 
     NiceGUI releases the wait for the connection then, and looks for the parent
@@ -121,7 +122,7 @@ def create_sidebar() -> ui.left_drawer:
 
         # Navigation
         with ui.column().classes("pt-2 gap-0 w-full"):
-            ui.label("Navigation").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
+            ui.label("Navigation").classes("text-xs text-menu-muted px-3 pb-0.5")
 
             _nav_item("/", "dashboard", "Dashboard")
             _nav_item("/launch", "play_arrow", "Launch Test")
@@ -129,15 +130,15 @@ def create_sidebar() -> ui.left_drawer:
             _nav_item("/metrics", "analytics", "Metrics")
             _nav_item("/explore", "scatter_plot", "Measurements")
 
-            ui.separator().classes("bg-menu-line my-1.5")
-            ui.label("Data stores").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
+            ui.separator().classes("bg-menu-line my-1")
+            ui.label("Data stores").classes("text-xs text-menu-muted px-3 pb-0.5")
 
             _nav_item("/events", "notifications", "Events")
             _nav_item("/channels", "signal_cellular_alt", "Channels")
             _nav_item("/files", "folder", "Files")
 
-            ui.separator().classes("bg-menu-line my-1.5")
-            ui.label("Configuration").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
+            ui.separator().classes("bg-menu-line my-1")
+            ui.label("Configuration").classes("text-xs text-menu-muted px-3 pb-0.5")
 
             _nav_item("/designer", "design_services", "System Designer", experimental=True)
             _nav_item("/stations", "settings_input_hdmi", "Stations")
@@ -150,10 +151,12 @@ def create_sidebar() -> ui.left_drawer:
             _nav_item("/profiles", "layers", "Profiles")
             _nav_item("/project/edit", "tune", "Project")
 
-            ui.separator().classes("bg-menu-line my-1.5")
-            ui.label("Documentation").classes("text-xs text-menu-muted px-3 pt-1 pb-0.5")
+            ui.separator().classes("bg-menu-line my-1")
+            ui.label("Documentation").classes("text-xs text-menu-muted px-3 pb-0.5")
 
             _nav_item("/docs", "menu_book", "Documentation")
+
+        theme_switch()
 
     return drawer
 
@@ -163,6 +166,11 @@ def sidebar_button(drawer: ui.left_drawer) -> None:
     ui.button(icon="menu", on_click=drawer.toggle, color=None).classes("testerkit-button").props(
         'flat dense round aria-label="Menu"'
     ).classes("testerkit-menu-button text-muted")
+
+
+def branch_label() -> None:
+    """The project's git branch in the header, kept up to date."""
+    PageTimer(2.0, BranchLabel().look)
 
 
 def _nav_item(target: str, icon: str, label: str, *, experimental: bool = False):
@@ -284,6 +292,7 @@ def create_layout(title: str = "TesterKit") -> None:
                 'fit=contain no-spinner alt="TesterKit"'
             )
             ui.label("TesterKit").classes("testerkit-title")
+            branch_label()
             ui.element("div").classes("flex-1")  # spacer pushes what is live right
             _create_index_notice()
             _create_running_tests()
@@ -313,14 +322,12 @@ def _create_index_notice() -> None:
     ui.timer(2.0, refresh)
 
 
-def _running_test_address(launch_id: str, sites: list[LaunchSite], waits: bool) -> str:
-    """Where a click on a running test leads: its readings, or the live page.
-
-    The live page answers prompts, and follows a launch whose run isn't saved yet.
-    """
-    if waits or not sites:
-        return f"/live/{launch_id}"
-    return f"/results/{sites[0].run_id}?tab=Measurements"
+def _running_test_address(launch_id: str, sites: list[LaunchSite]) -> str:
+    """Where a click on a running test leads: the launch's run page, with all its sites."""
+    if not sites:
+        return f"/results/{launch_id}"  # no run is saved yet
+    address = f"/results/{sites[0].run_id}?tab=Measurements"
+    return f"{address}&site=all" if len(sites) > 1 else address
 
 
 def _running_test_text(sites: list[LaunchSite], waits: bool) -> tuple[str, str]:
@@ -385,7 +392,7 @@ def _create_running_tests() -> None:
         for launch_id, run_ids in launches.items():
             own = [site for site in sites or [] if site.run_id in run_ids]
             waits = any(run_id in prompts for run_id in (launch_id, *run_ids))
-            address = _running_test_address(launch_id, own, waits)
+            address = _running_test_address(launch_id, own)
             rows.append((not waits, address, *_running_test_text(own, waits)))
         rows.sort(key=lambda row: row[0])  # those that wait for an answer first
         if rows == shown:  # NiceGUI searches every open page to clear a list
@@ -397,7 +404,7 @@ def _create_running_tests() -> None:
                 _render_running_test(goes_on, address, name, detail)
 
     menu.on_value_change(lambda event: update() if event.value else None)
-    _Timer(1.0, update)
+    PageTimer(1.0, update)
 
 
 def _render_running_test(goes_on: bool, address: str, name: str, detail: str) -> None:
@@ -426,7 +433,7 @@ def _create_prompts_bell() -> None:
     with the prompt title, the operator-readable run identifier
     (``<uut_serial_number> · <YYYY-MM-DD HH:MM:SS>`` via
     :func:`lookup_run_label`), and a ``Go →`` link straight to
-    ``/live/{run_id}`` — bypasses the run detail page so the operator
+    ``/results/{run_id}``, where the question opens, so the operator
     can answer in one click. Refreshed by a 1 s timer, as the running
     tests beside it.
     """
@@ -496,7 +503,7 @@ def _create_prompts_bell() -> None:
             for d in prompts:
                 _render_bell_row(d, lookup_run_label)
 
-    _Timer(1.0, update_bell)
+    PageTimer(1.0, update_bell)
     update_bell()
 
 
@@ -505,7 +512,7 @@ def _render_bell_row(prompt: dict, lookup_run_label) -> None:
 
     Layout: bell glyph in ``text-warn``, title (top), step + UUT (mid),
     operator-readable run label (bottom), right-aligned ``Go →`` link
-    that navigates straight to ``/live/{run_id}``.
+    that navigates to ``/results/{run_id}``.
     """
     run_id = prompt.get("run_id") or ""
     run_label, _found = lookup_run_label(run_id) if run_id else ("(no run)", False)
@@ -520,6 +527,6 @@ def _render_bell_row(prompt: dict, lookup_run_label) -> None:
                 ui.label(f"Step: {step_name}").classes("text-xs text-muted")
             ui.label(run_label).classes("text-xs text-muted")
         if run_id:
-            ui.button("Go →", on_click=lambda rid=run_id: ui.navigate.to(f"/live/{rid}")).classes(
-                "testerkit-button"
-            ).props("flat dense color=primary").classes("text-xs")
+            ui.button(
+                "Go →", on_click=lambda rid=run_id: ui.navigate.to(f"/results/{rid}")
+            ).classes("testerkit-button").props("flat dense color=primary").classes("text-xs")

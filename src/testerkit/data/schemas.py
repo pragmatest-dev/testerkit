@@ -129,14 +129,14 @@ _INSTRUMENT_LIST = pa.list_(_INSTRUMENT_STRUCT)
 #     (a non-looping step can have zero vector rows — the step row carries
 #     its own data, no synthesized scope vector). ``vector_index`` is always
 #     NULL on this row kind.
-#   * ``record_type = 'vector'`` — one condition-point execution carrier: a
+#   * ``record_type = 'vector'`` — one vector execution carrier: a
 #     swept step's own sweep variant, or an in-body ``vectors`` loop
 #     iteration. Holds the ``inputs``/``outputs`` IO lists and the nested
 #     ``measurements`` list for that execution; ``vector_index`` is its own
 #     0..N position.
 #
 # ``inputs`` / ``outputs`` are nested ``LIST<STRUCT<io>>`` columns (see
-# ``_IO_STRUCT``), not wide ``in_*``/``out_*`` columns; the DuckDB daemon
+# ``_IO_STRUCT``), not a column for each name; the DuckDB daemon
 # UNNESTs them into the honestly-named ``inputs``/``outputs`` EAV tables (one
 # per role, no ``role`` column) for queries. ``measurements`` is a nested
 # ``LIST<STRUCT>`` on the vector row; the daemon UNNESTs it into the flat
@@ -199,8 +199,9 @@ RUN_ROW_SCHEMA = pa.schema(
         # nullable — old parquet predates it and null-fills via
         # ``union_by_name`` (schema_versions.py's additive-column note).
         ("machine_id", pa.string()),
-        # SHA-256 of the run's config manifest. Additive, nullable, like ``machine_id``.
+        # SHA-256 of the run's run_config.yaml. Additive, nullable, like ``machine_id``.
         ("config_hash", pa.string()),
+        ("run_config_uri", pa.string()),
         # Station local time at the run's start: minutes east of UTC (decides the summary
         # day) and the IANA zone name (label only). Additive, nullable, like ``machine_id``.
         ("station_utc_offset_minutes", pa.int32()),
@@ -262,6 +263,7 @@ _SCHEMA_DICT = {f.name: f.type for f in RUN_ROW_SCHEMA}
 ADDITIVE_RUN_COLUMNS: tuple[str, ...] = (
     "machine_id",
     "config_hash",
+    "run_config_uri",
     "station_utc_offset_minutes",
     "station_timezone",
     "step_message",

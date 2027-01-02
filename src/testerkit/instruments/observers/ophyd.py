@@ -59,21 +59,4 @@ class OphydObserver(DriverObserver):
             self.emit.read(f"{self.role}.value", result, method=name)
             return
 
-        if name in ("set", "put"):
-            value = args[0] if args else kwargs.get("value")
-            self.emit.set(f"{self.role}.setpoint", value, attr="setpoint")
-            return
-
-        if name == "trigger":
-            self.emit.configure("trigger", kwargs)
-            return
-
-        if name == "configure":
-            self.emit.configure("configure", kwargs)
-            return
-
-        if name in ("stage", "unstage"):
-            self.emit.configure(name, {})
-            return
-
         self._generic.on_call(name, args, kwargs, result)

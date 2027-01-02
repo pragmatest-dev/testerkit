@@ -286,7 +286,7 @@ def channels_page(
         drawn_at = datetime.now(UTC)  # the snapshot instant, for the subscribe below
         refresh()
 
-        # Subscribe to instrument lifecycle events so the table
+        # Subscribe to channel lifecycle events so the table
         # refreshes when a channel writes a new sample. Replaces
         # the legacy ``ui.timer(2.0, refresh)`` polling pattern;
         # the in-place row mutation + fingerprint skip stay
@@ -295,7 +295,7 @@ def channels_page(
             event_store = EventStore.get_shared(resolve_data_dir())
             subscribe_with_refresh(
                 event_store,
-                ["channel.started", "instrument.set"],
+                ["channel.started"],
                 refresh,
                 drawn_at=drawn_at,
             )
@@ -368,7 +368,7 @@ def _apply_filters(
             elif row_instr != instrument:
                 continue
         if since or until:
-            last = r["last_updated"] or ""
+            last = r["last_updated_at"] or ""
             if since and last < since:
                 continue
             if until and last > until:
@@ -396,9 +396,9 @@ def build_channels_table(rows: list[dict[str, Any]], *, session_id: str = "") ->
             "align": "left",
         },
         {
-            "name": "last_updated",
+            "name": "last_updated_at",
             "label": "Last updated",
-            "field": "last_updated",
+            "field": "last_updated_at",
             "align": "left",
         },
     ]
@@ -407,7 +407,7 @@ def build_channels_table(rows: list[dict[str, Any]], *, session_id: str = "") ->
         rows=rows,
         row_key="key",
         on_row_click=lambda r: ui.navigate.to(_stream_href(r, session_id)),
-        time_columns=["last_updated"],
+        time_columns=["last_updated_at"],
     )
     # ``latest`` and ``spark`` cells carry HTML strings (number with
     # unit, inline SVG) that q-table renders as text by default.
@@ -463,7 +463,7 @@ def channel_row(
     key = stream.stream_key
     kind = stream.kind.value if stream.kind else ""
     unit = stream.unit or ""
-    last_updated = stream.recent.last_updated or stream.first_seen_at
+    last_updated_at = stream.recent.last_updated_at or stream.first_seen_at
 
     return {
         "channel_id": stream.channel_id,
@@ -476,7 +476,7 @@ def channel_row(
         "kind": kind,
         "instrument_role": key.instrument_role,
         "unit": unit,
-        "last_updated": format_datetime(last_updated),
+        "last_updated_at": format_datetime(last_updated_at),
         "latest": _format_latest(stream.recent.latest, unit),
         "spark": _sparkline_svg(stream.recent.samples),
     }

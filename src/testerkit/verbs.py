@@ -43,7 +43,7 @@ event store ContextVars so that :func:`testerkit.channels.write` /
 :func:`testerkit.channels.stream` / :func:`testerkit.files.write` /
 :func:`testerkit.files.stream` work — but it deliberately does not
 push a Context, because there is no test vector to anchor
-observations and verifications to in interactive mode. Reach for
+outputs and verifications to in interactive mode. Reach for
 the store-direct surfaces (``channels.*`` / ``files.*``) in
 notebooks, the operator UI, and bringup scripts. The test-author
 verbs are test-author verbs.
@@ -84,7 +84,7 @@ def observe(
     unit: str | None = None,
     level: str | None = None,
 ) -> None:
-    """Record an observation (→ output IO entry in the EAV store).
+    """Record an output (→ output IO entry in the EAV store).
 
     Thin top-level pass-through to
     :meth:`testerkit.execution.harness.Context.observe`. See that method

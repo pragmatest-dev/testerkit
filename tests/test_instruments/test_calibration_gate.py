@@ -343,7 +343,7 @@ class TestSharedRoles:
 
     def test_the_orchestrator_reads_what_the_driver_reports(self, tmp_path) -> None:
         record = self._record(_Shared())
-        assert record.identity_reported and record.info.serial == "SN-9"
+        assert record.identity_reported and record.info.serial_number == "SN-9"
 
     def test_a_production_requirement_stops_a_production_run_and_closes_the_role(
         self, tmp_path, monkeypatch: pytest.MonkeyPatch

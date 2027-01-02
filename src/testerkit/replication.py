@@ -29,7 +29,7 @@ to a *different* kind of receiver — a central server's object-storage ingest
 side already lives server-side; this module only reads the bench's own stores:
 
 * :func:`read_closed_channel_segments` — the sanctioned direct reader of
-  **closed** channel segment files (never the one a producer is still writing).
+  **finished** channel files (never one a producer may still write to).
 * :func:`read_new_file_records` — the sanctioned direct reader of FileStore
   blobs + their sidecars, past a set of already-forwarded URIs.
 
@@ -61,10 +61,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, replace
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from uuid import uuid4
 
@@ -74,14 +75,28 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 
 from testerkit.data import duckdb_manager
+from testerkit.data._append_file import (
+    AppendRead,
+    append_finished,
+    has_later_file,
+    read_append,
+)
+from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME
 from testerkit.data._duckdb_flight_server import BatchDisposition, FlightPutStream
-from testerkit.data._index_epoch import loose_run_files, run_files, run_root_files
+from testerkit.data._index_epoch import (
+    all_run_files,
+    loose_run_files,
+    run_files,
+    runs_scan_roots,
+)
 from testerkit.data._ipc_writer import read_ipc_batches
 from testerkit.data.channels.models import SEGMENT_STEM_RE, segment_stream_stem
+from testerkit.data.data_dir import events_folder
 from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION, read_event_file
 from testerkit.data.events import EVENT_CATALOG_VERSION
+from testerkit.data.files._backend import SIDECAR_SUFFIX, BlobBackend, files_place
 from testerkit.data.files.models import FileArtifactMetadata
-from testerkit.data.old_names import upgrade_channel_table
+from testerkit.data.old_names import upgrade_channel_table, upgrade_event_table
 
 #: The Arrow IPC schema of an event WAL segment (envelope columns + typed payload
 #: columns), carrying the two version stamps in its metadata. A replicated segment
@@ -382,9 +397,10 @@ def ingest_replicated(data_dir: Path, table: pa.Table) -> BatchDisposition:
     if table.num_rows == 0:
         return BatchDisposition()
 
-    events_dir = data_dir / "events"
+    events_dir = events_folder(data_dir)
     events_dir.mkdir(parents=True, exist_ok=True)
-    stamped = _stamp_replicated(table)
+    # A computer with an older TesterKit sends the names its events were saved with.
+    stamped = _stamp_replicated(upgrade_event_table(table))
 
     # do_put first, WAL second. do_put returns the true inserted/deduped split
     # (the rows aren't in the index yet); writing the WAL first would let the
@@ -417,34 +433,36 @@ def ingest_replicated(data_dir: Path, table: pa.Table) -> BatchDisposition:
 # Channel segments — read-only forwarding surface (docs/22 Part B)            #
 # --------------------------------------------------------------------------- #
 
-# Segment filename convention: ``{channel_id}[~{wiring}]_{session_short}[_NNN].arrow``
-# (see ``ChannelStore._ensure_writer`` / ``_ChannelWriter.path``), parsed by
+# Segment filename convention: ``{channel_id}[~{wiring}]_{session8}-{writer8}_{n}.arrow``
+# (see ``ChannelStore._ensure_writer`` / ``_ChannelWriter.path``; TesterKit 0.7 files
+# have no ``-{writer8}``, and their first file no ``_{n}``), parsed by
 # ``SEGMENT_STEM_RE`` — the one pattern shared with the index and retention.
 # channel_id may itself contain ``_``, so the name group only works because the
-# filename is anchored on the trailing 8-hex-char session_short (+ optional
-# zero-padded rotation suffix); ``~`` never appears in a name.
+# filename is anchored on the trailing 8-hex-char session and writer (+ optional
+# file number); ``~`` never appears in a name.
 
 
 def _segment_order(seg: Path) -> tuple[str, str, int]:
     """Sort key for a channel segment file: (day dir, stream stem, NUMERIC
-    sequence). The first segment has no suffix (sequence 0) and later ones are
-    ``_001`` … ``_999``, ``_1000`` …; a plain string sort puts ``_1000`` before
-    ``_101``, and the server's per-stream high-water mark would then drop
-    ``_101``–``_999`` as already seen."""
+    file number). Numbers are not zero-padded (``_2``, ``_10``; a TesterKit 0.7
+    first file has none: 0), so a plain string sort puts ``_10`` before ``_2``,
+    and the server's per-stream high-water mark would then drop ``_2``–``_9`` as
+    already seen."""
     m = SEGMENT_STEM_RE.match(seg.stem)
     if not m:
         return (seg.parent.name, seg.stem, 0)
     return (seg.parent.name, segment_stream_stem(m), int(m["seq"] or 0))
 
 
+logger = logging.getLogger(__name__)
+
+
 @dataclass(frozen=True)
 class ChannelSegment:
-    """One closed, complete channel segment ready to forward.
+    """The rows of one channel file, or of a part of it, ready to forward.
 
-    ``rel_path`` (POSIX, relative to the channels dir) is the stable dedup
-    identifier a caller's cursor tracks — a segment is written exactly once
-    then closed immutable (see ``ChannelStore``/``_ChannelWriter``), so a path
-    is never reused or reopened once it exists as a complete file.
+    ``rel_path`` (POSIX, relative to the channels dir) names the file. A path is never
+    reused: a finished file gets no more rows, and no writer takes a name that exists.
     """
 
     channel_id: str
@@ -455,23 +473,17 @@ class ChannelSegment:
 def read_closed_channel_segments(
     channels_dir: Path, sent: set[str] | frozenset[str], folders: Sequence[Path] | None = None
 ) -> list[ChannelSegment]:
-    """Read every CLOSED channel segment under ``channels_dir`` not already in
-    ``sent`` (the caller's durable set of forwarded ``rel_path`` values).
+    """Read every FINISHED channel file under ``channels_dir`` not already in ``sent``
+    (the caller's durable set of forwarded ``rel_path`` values), each as far as its last
+    complete batch.
 
-    The sanctioned direct reader of channel segment files for forwarding — the
-    channels analogue of :func:`read_segments`. A channel segment is opened,
-    written, and closed (EOS written) within a single flush of the producer's
-    ``_ChannelWriter``, so a file that reads back as a complete Arrow IPC
-    stream IS closed and will never be appended to again; one still being
-    written (a rare, brief race — see ``_ChannelWriter._flush_pending``) fails
-    to parse and is simply skipped, to be picked up once the write completes on
-    a later poll. This is the exact tolerance ``ChannelIndex._scan_disk``
-    already relies on for the same files.
+    The sanctioned direct reader of channel files for forwarding — the channels analogue
+    of :func:`read_segments`. A file is finished when it ended with its end marker, or its
+    writer has a later one; any other is left for a later call. A file of TesterKit
+    0.7, which was written and closed at once, is finished when all of it reads.
 
-    An empty segment (zero rows — shouldn't normally occur, since a segment is
-    only created by a flush of buffered samples) is skipped rather than
-    forwarded. Channel ids that don't match the expected filename convention
-    are skipped (defensive — e.g. a stray non-segment ``.arrow`` file).
+    A file with no rows is left out. Channel ids that don't match the expected filename
+    convention are skipped (defensive — e.g. a stray non-segment ``.arrow`` file).
     """
     out: list[ChannelSegment] = []
     for seg in sorted(_arrow_files(channels_dir, folders), key=_segment_order):
@@ -482,10 +494,13 @@ def read_closed_channel_segments(
         if not m:
             continue
         try:
-            table = ipc.open_stream(pa.OSFile(str(seg), "rb")).read_all()
-        except (pa.ArrowInvalid, OSError):
-            # Still being written (or torn) — not closed yet; retry next poll.
-            continue
+            over = has_later_file(seg)  # before the read
+            found = read_append(seg)
+            if found is None or not append_finished(seg, found, over):
+                continue
+        except OSError:
+            continue  # the system cannot read it now: a later call tries again
+        table = found.table()
         if table.num_rows == 0:
             continue
         out.append(
@@ -496,11 +511,12 @@ def read_closed_channel_segments(
 
 def parse_channel_segment_path(rel_path: str) -> tuple[str, str, int] | None:
     """Split a channel segment's ``rel_path``
-    (``{date}/{channel}[~{wiring}]_{session8}[_NNN].arrow``)
-    into ``(channel_id, stream, seq)``. ``stream`` is ``{date}/{channel}[~{wiring}]_{session8}`` —
-    one stream (a channel read through one wiring) in one session on one day, which is one
-    ingest chain on the server. ``seq`` is
-    the numeric rotation suffix (the first file has none: 0). ``None`` for a path that does
+    (``{date}/{channel}[~{wiring}]_{session8}[-{writer8}][_{n}].arrow``)
+    into ``(channel_id, stream, seq)``. ``stream`` is
+    ``{date}/{channel}[~{wiring}]_{session8}[-{writer8}]`` — one stream (a channel read
+    through one wiring) of one writer in one session on one day, which is one ingest chain
+    on the server. ``seq`` is
+    the file number (a 0.7 first file has none: 0). ``None`` for a path that does
     not follow the convention."""
     path = PurePosixPath(rel_path)
     m = SEGMENT_STEM_RE.match(path.stem)
@@ -522,9 +538,19 @@ class ChannelFile:
     size: int
 
 
+def _restated(file: ChannelFile) -> ChannelFile:
+    """*file* with its size and time as they are now."""
+    try:
+        st = file.path.stat()
+    except OSError:
+        return file
+    return replace(file, mtime=st.st_mtime, size=st.st_size)
+
+
 class ChannelScanner:
     """Lists channel segment files grouped by stream, caching each date directory's
-    listing by the directory's mtime so an unchanged directory is not listed again.
+    listing by the directory's mtime so an unchanged directory is not listed again. The
+    last file of each stream is looked at again each time: it may have grown.
 
     A directory whose mtime is under ``settle_s`` old is listed fresh every time: a file
     created within the filesystem's mtime granularity of the last listing would otherwise
@@ -559,6 +585,9 @@ class ChannelScanner:
             cached = self._dirs.get(day)
             if cached is not None and cached[0] == mtime_ns:
                 listing = cached[1]
+                # A file grows without its folder changing; only a stream's last can.
+                for files in listing.values():
+                    files[-1] = _restated(files[-1])
             else:
                 listing = self._list_day(channels_dir, day)
                 if self._clock() - mtime_ns / 1e9 > self._settle_s:
@@ -591,21 +620,32 @@ class ChannelScanner:
         return by_stream
 
 
-def read_channel_file(file: ChannelFile) -> pa.Table | None:
-    """Read one closed channel segment. ``None`` when it does not parse as a complete
-    Arrow IPC stream (still being written, or torn); an empty table when it has no rows."""
+def read_channel_file(
+    file: ChannelFile, start: int = 0, *, max_bytes: int | None = None
+) -> AppendRead | None:
+    """The complete batches of one channel file past byte ``start``, under the current
+    names. ``None`` when the file has no complete schema yet or cannot be read. With
+    ``max_bytes``, no further than the batch that reaches that many bytes."""
     try:
-        with pa.OSFile(str(file.path), "rb") as src:
-            return upgrade_channel_table(ipc.open_stream(src).read_all())
-    except (pa.ArrowInvalid, OSError):
+        found = read_append(file.path, start, max_bytes)
+    except OSError:
         return None
+    if found is None:
+        return None
+    table = found.table()
+    upgraded = upgrade_channel_table(table)
+    if upgraded is table:
+        return found
+    # Only a file of an older TesterKit, which is read whole.
+    batches = upgraded.combine_chunks().to_batches()
+    return replace(
+        found, schema=upgraded.schema, batches=batches, offsets=[found.offset] * len(batches)
+    )
 
 
 # --------------------------------------------------------------------------- #
 # File blobs — read-only forwarding surface (docs/22 Part B)                  #
 # --------------------------------------------------------------------------- #
-
-_FILE_SIDECAR_SUFFIX = ".meta.json"
 
 
 @dataclass(frozen=True)
@@ -618,7 +658,8 @@ class FileRecord:
     """
 
     uri: str
-    session_id: str
+    session_id: str | None
+    """``None`` for a file of the content folder, which belongs to no session."""
     name: str
     data: bytes
     metadata: FileArtifactMetadata
@@ -628,54 +669,56 @@ class FileRecord:
 
 
 def read_new_file_records(
-    files_dir: Path, sent: set[str] | frozenset[str], folders: Sequence[Path] | None = None
+    files_dir: Path,
+    sent: set[str] | frozenset[str],
+    folders: Sequence[Path] | None = None,
+    unread: list[str] | None = None,
 ) -> list[FileRecord]:
-    """Read every FileStore artifact under ``files_dir`` whose ``uri`` is not
-    already in ``sent`` (the caller's durable set of forwarded URIs).
+    """Read every FileStore artifact of the data folder that holds ``files_dir`` whose
+    ``uri`` is not already in ``sent`` (the caller's durable set of forwarded URIs).
 
     The sanctioned direct reader of FileStore blobs for forwarding — the files
-    analogue of :func:`read_segments`. Mirrors
-    ``testerkit.data.files.catalog.scan_sidecars``'s discovery walk (glob the
-    ``{date}/{session_id}/{name}.meta.json`` sidecars, resolve each to its
-    blob) but reads the blob bytes back too, since a forwarder ships the
-    artifact itself rather than cataloging it in place.
+    analogue of :func:`read_segments`. It searches where the files are kept (the
+    configured files backend, else ``files_dir``) with the search the files list
+    uses, and needs no running service. ``folders`` limits it to the date folders
+    of those names.
 
-    A sidecar whose blob is missing, or that fails to parse/read, is skipped
-    silently (defensive — the same tolerance ``scan_sidecars`` applies) and
-    picked up again on a later poll once/if it resolves. Reads the whole blob
-    into memory: fine for typical artifact sizes, a known limitation for very
-    large files (see the forward extension's review notes).
+    A file that cannot be read, or whose sidecar fails to parse, is logged, added to
+    ``unread`` when that is given, and left out; the caller then looks for it again.
+    Reads the whole blob into memory: fine for typical artifact sizes, a known limitation
+    for very large files (see the forward extension's review notes).
     """
-    out: list[FileRecord] = []
-    pattern = f"*/*{_FILE_SIDECAR_SUFFIX}"
-    sidecars = (
-        list(files_dir.glob(f"*/{pattern}"))
+    backend = BlobBackend.from_uri(files_place(files_dir))
+    dates = (
+        backend.all_dates()
         if folders is None
-        else [sc for folder in folders for sc in folder.glob(pattern)]
+        else backend.existing_dates([folder.name for folder in folders])
     )
-    for sidecar in sorted(sidecars):
-        blob = sidecar.with_name(sidecar.name[: -len(_FILE_SIDECAR_SUFFIX)])
-        if not blob.exists():
-            continue
-        session_id = blob.parent.name
-        name = blob.name
-        uri = f"file://{blob.parent.parent.name}/{session_id}/{name}"
+    out: list[FileRecord] = []
+    # The content folder is no date folder, so every pass reads it, whatever its window.
+    for stored in (f for day in [*dates, CONTENT_FOLDER] for f in backend.stored_files(day)):
+        uri = f"{FILE_URI_SCHEME}{stored.key}"
         if uri in sent:
             continue
+        sidecar = backend.read_bytes(f"{stored.key}{SIDECAR_SUFFIX}")
+        data = backend.read_bytes(stored.key)
         try:
-            metadata = FileArtifactMetadata.model_validate_json(sidecar.read_text())
-            data = blob.read_bytes()
-            created_at = datetime.fromtimestamp(blob.stat().st_mtime, tz=UTC)
-        except (OSError, ValueError):
+            if sidecar is None or data is None:
+                raise ValueError("it cannot be read")
+            metadata = FileArtifactMetadata.model_validate_json(sidecar)
+        except ValueError as exc:
+            logger.warning("File %s is not uploaded yet: %s", uri, exc)
+            if unread is not None:
+                unread.append(uri)
             continue
         out.append(
             FileRecord(
                 uri=uri,
-                session_id=session_id,
-                name=name,
+                session_id=stored.session_id,
+                name=stored.name,
                 data=data,
                 metadata=metadata,
-                created_at=created_at,
+                created_at=stored.modified_at,
             )
         )
     return out
@@ -713,11 +756,19 @@ def read_new_run_artifacts(
     sent: set[tuple[str, str]] | frozenset[tuple[str, str]],
     folders: Sequence[Path] | None = None,
 ) -> list[RunArtifact]:
-    """Read every finished run Parquet under ``runs_dir`` (the runs daemon's
-    own ``<data_dir>/runs/runs/<date>/*.parquet`` layout — see
-    ``ParquetBackend``'s ``data_dir/"runs"`` nesting) whose ``(run_id,
+    """:func:`iter_new_run_artifacts` as a list, which holds every run at once."""
+    return list(iter_new_run_artifacts(runs_dir, sent, folders))
+
+
+def iter_new_run_artifacts(
+    runs_dir: Path,
+    sent: set[tuple[str, str]] | frozenset[tuple[str, str]],
+    folders: Sequence[Path] | None = None,
+) -> Iterator[RunArtifact]:
+    """Read, one at a time, every finished run Parquet of the runs folder ``runs_dir``
+    (``<data_dir>/runs``, see :func:`runs_scan_roots`) whose ``(run_id,
     content_hash)`` pair is not already in ``sent`` (the caller's durable set
-    of forwarded pairs).
+    of forwarded pairs). A pair found in two files is returned once.
 
     The sanctioned direct reader of run Parquet for forwarding — the runs
     analogue of :func:`read_closed_channel_segments`. Each write is atomic
@@ -728,16 +779,21 @@ def read_new_run_artifacts(
     genuine corruption) is skipped and retried on a later poll rather than
     raised, the same tolerance every other reader here applies.
     """
-    out: list[RunArtifact] = []
     paths = (
-        run_root_files(runs_dir)
+        all_run_files(runs_dir)
         if folders is None
-        else [pq for folder in folders for pq in run_files(folder)] + loose_run_files(runs_dir)
+        else [pq for folder in folders for pq in run_files(folder)]
+        + [pq for root in runs_scan_roots(runs_dir) for pq in loose_run_files(root)]
     )
+    # A file whose hash is listed was sent: its content, the run ID included, is the same.
+    seen = {content_hash for _, content_hash in sent}
     for pq_path in sorted(paths):
         try:
             data = pq_path.read_bytes()
         except OSError:
+            continue
+        content_hash = hashlib.sha256(data).hexdigest()
+        if content_hash in seen:
             continue
         try:
             table = _read_parquet_bytes(data)
@@ -746,11 +802,8 @@ def read_new_run_artifacts(
         run_id = _extract_run_id(table)
         if run_id is None:
             continue
-        content_hash = hashlib.sha256(data).hexdigest()
-        if (run_id, content_hash) in sent:
-            continue
-        out.append(RunArtifact(run_id=run_id, content_hash=content_hash, path=pq_path, table=table))
-    return out
+        seen.add(content_hash)
+        yield RunArtifact(run_id=run_id, content_hash=content_hash, path=pq_path, table=table)
 
 
 def _read_parquet_bytes(data: bytes) -> pa.Table:
@@ -865,6 +918,7 @@ __all__ = [
     "chunk_table_by_bytes",
     "events_table_to_parquet_bytes",
     "ingest_replicated",
+    "iter_new_run_artifacts",
     "parse_channel_segment_path",
     "read_channel_file",
     "read_closed_channel_segments",

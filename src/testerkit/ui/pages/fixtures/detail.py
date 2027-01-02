@@ -20,6 +20,7 @@ from testerkit.ui.shared.layout import create_layout
 from testerkit.ui.shared.services import (
     definition_file,
     discover_parts,
+    fixture_connections,
     get_compatible_stations_for_fixture,
     load_fixture_config,
 )
@@ -54,7 +55,8 @@ def fixture_detail_page(fixture_id: str):
 
 def _render_fixture_detail(fixture_id: str, config, parts: dict):
     """Render the fixture detail view."""
-    connections = config.connections or {}
+    # A fixture with sites has its connections under each site.
+    connections = fixture_connections(config)
 
     def _buttons() -> None:
         ui.button(
@@ -73,10 +75,14 @@ def _render_fixture_detail(fixture_id: str, config, parts: dict):
     # Fixture info card
     with ui.card().classes("w-full"):
         with ui.card_section():
-            with ui.grid(columns=3).classes("gap-6"):
+            with ui.grid().classes("gap-6 grid-cols-2 sm:grid-cols-3"):
                 info_field("Fixture ID", config.id or fixture_id)
                 info_field("Parts", ", ".join(config.parts or []) or "any")
                 info_field("Stations", ", ".join(config.stations or []) or "any")
+                if config.sites:
+                    info_field(
+                        "Sites", ", ".join(s.name or str(i) for i, s in enumerate(config.sites))
+                    )
                 info_field("Connections", str(len(connections)))
                 info_field("File to edit", definition_file("fixtures", fixture_id) or "")
 
@@ -157,8 +163,11 @@ def _render_mappings_tab(connections: dict):
             "align": "left",
         },
     ]
+    named = [(*key.rpartition("/")[::2], fc) for key, fc in connections.items()]
     rows = [
         {
+            "key": f"{site}/{name}",
+            "site": site,
             "connection": name,
             "uut_pin": fc.uut_pin or "",
             "net": fc.net or "",
@@ -166,9 +175,11 @@ def _render_mappings_tab(connections: dict):
             "channel": fc.instrument_channel or "",
             "description": fc.description or "",
         }
-        for name, fc in connections.items()
+        for site, name, fc in named
     ]
-    data_table(columns=columns, rows=rows, row_key="connection")
+    if any(site for site, _, _ in named):
+        columns.insert(0, {"name": "site", "label": "Site", "field": "site", "align": "left"})
+    data_table(columns=columns, rows=rows, row_key="key")
 
 
 def _render_stations_tab(fixture_id: str, connections: dict):
@@ -263,7 +274,7 @@ def _render_diagram_tab(fixture, connections: dict):
     pin_ids = []
     for name, fc in connections.items():
         uut_pin = fc.uut_pin or name
-        pin_id = f"pin_{name.replace('-', '_')}"
+        pin_id = f"pin_{name.replace('-', '_').replace('/', '_')}"
         pin_ids.append((pin_id, name, fc))
         lines.append(f"        {pin_id}[{uut_pin}]")
     lines.append("    end")
@@ -272,7 +283,7 @@ def _render_diagram_tab(fixture, connections: dict):
     lines.append("    subgraph Fixture")
     fixture_ids = []
     for pin_id, name, fc in pin_ids:
-        fix_id = f"fix_{name.replace('-', '_')}"
+        fix_id = f"fix_{name.replace('-', '_').replace('/', '_')}"
         inst = fc.instrument_role or "?"
         channel = fc.instrument_channel or ""
         channel_str = f".{channel}" if channel else ""

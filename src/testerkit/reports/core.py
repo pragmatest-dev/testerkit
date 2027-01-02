@@ -11,7 +11,7 @@ import csv
 import io
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,14 +19,16 @@ from typing import Any
 
 from testerkit.analysis.runs_query import RunsQuery
 from testerkit.analysis.steps_query import StepsQuery
-from testerkit.api.schemas import RunWarning, instruments_from_records, load_run_view
-from testerkit.data._json_numbers import spell_non_finite
+from testerkit.api.schemas import RunWarning, load_run_view
+from testerkit.data._json_numbers import nested_text, spell_non_finite
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.index_wait import IndexNotReadyError
 from testerkit.data.measurement_text import (
     bound_value,
     conditions_text,
     limit_text,
+    mock_note,
+    mock_roles,
     not_started_vectors,
     observed_lines,
     shown_reason,
@@ -61,6 +63,7 @@ class ReportData:
     # Station: what lists call it (Y359), and the parts a report shows on their own
     station: str = ""
     station_definition: str = ""
+    station_hostname: str = ""
     station_location: str = ""
 
     # Fixture
@@ -94,6 +97,15 @@ class ReportData:
     error_measurements: int = 0
     step_names: list[str] = field(default_factory=list)
     pass_rate: float = 0.0
+
+    @property
+    def mock_roles(self) -> list[str]:
+        """The mock instruments the run used."""
+        return mock_roles(self.instruments)[0]
+
+    def mock_note(self, measurement: Mapping[str, Any]) -> str:
+        """What to say at a measurement of a mock in a run that also has real instruments."""
+        return mock_note(measurement.get("instrument_role"), mock_roles(self.instruments)[1])
 
 
 def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
@@ -147,7 +159,8 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
             flat["step_index"] = step.step_index
             flat["step_section"] = step.step_section
             flat["vector_index"] = meas._vector_index
-            flat["retry"] = meas._retry
+            flat["step_retry"] = meas._step_retry
+            flat["vector_retry"] = meas.vector_retry or 0
             measurements.append(flat)
 
     instruments = _load_instruments(run_view.run_id, data_dir)
@@ -169,6 +182,7 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         label for s, label in zip(run_view.steps, step_labels, strict=True) if s.step_name
     )
 
+    station, hostname = _station(run_view.run_id, data_dir)
     return ReportData(
         run_id=run_view.run_id,
         started_at=_fmt_dt_raw(run_view.started_at),
@@ -181,8 +195,9 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
         part_definition=run_view.part_definition or "",
         part_name=extras.get("part_name", ""),
         part_revision=extras.get("part_revision", ""),
-        station=_station(run_view.run_id, data_dir),
+        station=station,
         station_definition=run_view.station_definition or "",
+        station_hostname=hostname,
         station_location=extras.get("station_location", ""),
         fixture_definition=extras.get("fixture_definition", ""),
         operator_id=extras.get("operator_id", ""),
@@ -206,28 +221,26 @@ def load_run_data(run_id: str, data_dir: str | None = None) -> ReportData:
     )
 
 
-def _station(run_id: str, data_dir: str) -> str:
-    """The station of the run as every list names it."""
+def _station(run_id: str, data_dir: str) -> tuple[str, str]:
+    """The station of the run as every list names it, and the hostname."""
     with RunsQuery(_data_dir=Path(data_dir)) as query:
         run = query.get(run_id)
     if run is None:
-        return ""
-    return station_label(
+        return "", ""
+    label = station_label(
         name=run.station_name,
         definition=run.station_definition,
         serial_number=run.station_serial_number,
-        hostname=run.station_hostname,
     )
+    return label, run.station_hostname or ""
 
 
 def _load_instruments(run_id: str, data_dir: str) -> list[dict[str, Any]]:
     """The instruments the run used, as the run recorded them (also with no readings)."""
-    from testerkit.data.run_store import RunStore
+    from testerkit.analysis.runs_query import RunsQuery
 
-    with RunStore(_data_dir=Path(data_dir)) as store:
-        rows = store.get_instruments(run_id)
-    views = instruments_from_records(rows)
-    return [view.model_dump(mode="json") for view in views]
+    with RunsQuery(_data_dir=Path(data_dir)) as query:
+        return [view.model_dump(mode="json") for view in query.instruments(run_id)]
 
 
 def _load_step_notes(run_id: str, data_dir: str, *, run_ended: bool) -> list[dict[str, str]]:
@@ -422,11 +435,16 @@ def generate_report(
 
 
 def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
-    """Write JSON report. Timestamps render in the report's timezone (stated once
+    """Write JSON report."""
+    output.write_text(report_json(data, utc=utc))
+
+
+def report_json(data: ReportData, *, utc: bool = False) -> str:
+    """The text of the JSON report. Timestamps render in the report's timezone (stated once
     via the top-level ``timezone`` field) as ``YYYY-MM-DD HH:MM:SS``."""
-    # vector_index and retry are the CSV report's columns; vector_retry is in retry.
+    # vector_index, step_retry and vector_retry are the CSV report's columns.
     kept = [
-        {k: v for k, v in m.items() if k not in ("vector_index", "vector_retry", "retry")}
+        {k: v for k, v in m.items() if k not in ("vector_index", "step_retry", "vector_retry")}
         for m in data.measurements
     ]
     # Localize each measurement's timestamp to the report's zone (the only
@@ -446,7 +464,7 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
         "ended_at": _to_report_ts(data.ended_at, utc=utc),
         "outcome": data.outcome,
         "uut": {
-            "serial": data.uut_serial_number,
+            "serial_number": data.uut_serial_number,
             "part_number": data.uut_part_number,
             "revision": data.uut_revision,
             "lot_number": data.uut_lot_number,
@@ -458,6 +476,7 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
         },
         "station": {
             "definition": data.station_definition,
+            "hostname": data.station_hostname,
             "location": data.station_location,
         },
         "fixture_definition": data.fixture_definition,
@@ -483,7 +502,7 @@ def _write_json(data: ReportData, output: Path, *, utc: bool = False) -> None:
         "warnings": [w.model_dump(mode="json") for w in data.warnings],
     }
     # NaN and infinity are not JSON: written as their words, as HTTP and MCP send them.
-    output.write_text(json.dumps(spell_non_finite(obj), indent=2, default=str) + "\n")
+    return json.dumps(spell_non_finite(obj), indent=2, default=str) + "\n"
 
 
 def _write_csv(data: ReportData, output: Path) -> None:
@@ -496,7 +515,8 @@ def _write_csv(data: ReportData, output: Path) -> None:
         "step_name",
         "step_section",
         "vector_index",
-        "retry",
+        "step_retry",
+        "vector_retry",
         "measurement_name",
         "value",
         "unit",
@@ -517,7 +537,10 @@ def _write_csv(data: ReportData, output: Path) -> None:
     writer.writeheader()
     for row in data.measurements:
         bounds = {k: bound_value(row.get(k)) for k in ("limit_low", "limit_high", "limit_nominal")}
-        values = {f"input_{k}": v for k, v in (row.get("inputs") or {}).items()}
+        values = {
+            f"input_{k}": nested_text(v) if isinstance(v, list | dict) else v
+            for k, v in (row.get("inputs") or {}).items()
+        }
         writer.writerow({**row, **bounds, **values})
 
     output.write_text(buf.getvalue())
@@ -612,7 +635,8 @@ def _conditions_filter(measurements: list[dict[str, Any]]) -> Callable[[dict[str
         # A vector without inputs is named by its number, as on the run page.
         if not at and len(vectors.get((m["step_path"], m.get("step_target")), ())) > 1:
             at = f"vector {m['vector_index']}"
-        if retry := m.get("retry"):
+        # A test that is not swept has no vector: its attempts are the step's.
+        if retry := m.get("vector_retry") or m.get("step_retry"):
             at = f"{at}, retry {retry}" if at else f"retry {retry}"
         return at
 

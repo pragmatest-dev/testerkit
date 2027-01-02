@@ -2,7 +2,7 @@
 
 The Tests screen lists the project's test files and shows their code. Open it at `/tests`.
 
-![The folder tests with test_rail.py, which has 4 tests in 1 class and one marker](../_assets/operator-ui/tests.png)
+![The folder tests with test_rail.py, with its number of tests, classes, runs and failures](../_assets/operator-ui/tests.png)
 
 ## Contents
 
@@ -17,7 +17,7 @@ A file's own page lists its tests with their markers, runs and last run, above t
 ## Actions
 
 - Click a file to open its page.
-- Click **Launch Test** on that page to open the [Launch](launch.md) screen. It doesn't fill in the file, and **Test Path** there offers only folders. To run one file, use `pytest` with its path. Nothing runs until you start it.
+- Click **Launch Test** on that page to open the [Launch](launch.md) screen with the file filled in as **Test Path**. Nothing runs until you start it.
 
 What a run then does also depends on the sequence and the [profile](../profiles/profiles.md).
 

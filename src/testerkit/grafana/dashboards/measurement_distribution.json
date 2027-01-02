@@ -75,6 +75,7 @@
       "id": 3,
       "title": "Pass / Fail Breakdown",
       "type": "piechart",
+      "options": { "reduceOptions": { "values": true, "calcs": ["lastNotNull"], "fields": "" } },
       "gridPos": {
         "h": 6,
         "w": 8,

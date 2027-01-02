@@ -62,7 +62,7 @@ def install_mocks(
                 stacklevel=2,
             )
             continue
-        # A stand-in keeps its station value in a table the patch's undo only deletes from.
+        # A mock keeps its station value in a table the patch's undo only deletes from.
         held = stand_in_values(fixture_value)
         had = held is not None and attr in held
         if held is not None and not had:
@@ -76,7 +76,7 @@ def install_mocks(
 def _warn_on_unknown_driver_name(target: str, stand_in: object, attr: str) -> None:
     """Warn about a mock of a name the replaced driver's class does not have.
 
-    A stand-in answers to any name, so a misspelled one would fake nothing. Nothing can be
+    A mock answers to any name, so a misspelled one would fake nothing. Nothing can be
     checked without an importable driver class, or for a class that makes up attributes.
     """
     driver_path, definition_ref = stand_in_replaces(stand_in)
@@ -104,7 +104,7 @@ def _warn_on_unknown_driver_name(target: str, stand_in: object, attr: str) -> No
 def _undo(
     patcher: Any, held: dict[str, Any] | None, attr: str, had: bool, before: Any
 ) -> Callable[[], None]:
-    """Stop *patcher*, then put back what the stand-in's table held for *attr*, if it held one."""
+    """Stop *patcher*, then put back what the mock's table held for *attr*, if it held one."""
 
     def undo() -> None:
         patcher.stop()

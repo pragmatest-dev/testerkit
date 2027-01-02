@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
-from testerkit.data.events import ChannelStarted, InstrumentSet
+from testerkit.data.events import ChannelStarted
 from testerkit.instruments.observer import InstrumentEventBuilder
 from testerkit.instruments.observers.pymeasure import PyMeasureObserver, build_channel_map
 from testerkit.models.instrument import ChannelKind
@@ -172,21 +172,6 @@ class TestPyMeasureObserverGetattr:
         obs, log = _make_observer(ReadOnlyProp)
         result = obs.on_getattr("unknown_thing", 42)
         assert result == 42
-        assert len(log.events) == 0
-
-
-class TestPyMeasureObserverSetattr:
-    def test_control_property_emits_set(self):
-        obs, log = _make_observer(ReadWriteProp)
-        obs.on_setattr("voltage", 5.0)
-        assert len(log.events) == 1
-        assert isinstance(log.events[0], InstrumentSet)
-        assert log.events[0].channel_id == "dmm.voltage"
-        assert log.events[0].value == 5.0
-
-    def test_read_only_no_set_event(self):
-        obs, log = _make_observer(ReadOnlyProp)
-        obs.on_setattr("voltage", 5.0)
         assert len(log.events) == 0
 
 

@@ -12,6 +12,8 @@ import logging
 import sys
 from pathlib import Path
 
+from testerkit.utils.paths import make_importable
+
 logger = logging.getLogger("testerkit.ui.custom")
 
 CUSTOM_UI_DIRNAME = "ui"
@@ -24,8 +26,8 @@ def load_project_pages(project_root: Path) -> list[str]:
     project's own ``drivers``.
     """
     files = sorted((project_root / CUSTOM_UI_DIRNAME).glob("[!_]*.py"))
-    if files and str(project_root) not in sys.path:
-        sys.path.insert(0, str(project_root))
+    if files:
+        make_importable(project_root)
 
     loaded: list[str] = []
     for file in files:

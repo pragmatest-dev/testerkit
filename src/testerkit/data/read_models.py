@@ -69,11 +69,13 @@ from testerkit.analysis.measurement_facets import FieldRef, FieldRole
 from testerkit.data import measurement_projection as mp
 from testerkit.data import run_projection as rp
 from testerkit.data._json_numbers import SPELLED, Number
+from testerkit.data.models import Outcome
 from testerkit.data.old_names import upgrade_run_table
 from testerkit.data.run_counts import counts_sql
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.data.schemas import _SCHEMA_DICT, ADDITIVE_RUN_COLUMNS
 from testerkit.models.config_problem import RequestNotValidResponse
+from testerkit.models.enums import Comparator, one_of
 
 # A read-model column's declared type: either a scalar BigQuery type name
 # (e.g. "STRING", "INTEGER" — every column so far), or — for a nested
@@ -117,6 +119,7 @@ RUNS_COLUMNS: tuple[tuple[str, str], ...] = (
     ("station_timezone", "STRING"),
     ("machine_id", "STRING"),
     ("config_hash", "STRING"),
+    ("run_config_uri", "STRING"),
     ("fixture_definition", "STRING"),
     ("fixture_serial_number", "STRING"),
     ("fixture_manufacturer", "STRING"),
@@ -735,6 +738,7 @@ _IDENTITY_COLUMNS: tuple[str, ...] = (
 _SUMMARY_KEY_TAIL: tuple[str, ...] = (
     "uut_part_number",
     "station_hostname",
+    "station_definition",
     "test_phase",
     "run_rehearsal",
     "sequence_id",
@@ -760,6 +764,7 @@ MEASUREMENTS_RUN_SUMMARY_COLUMNS: tuple[tuple[str, str], ...] = (
     ("input_set_code", "STRING"),
     ("uut_part_number", "STRING"),
     ("station_hostname", "STRING"),
+    ("station_definition", "STRING"),
     ("test_phase", "STRING"),
     ("run_rehearsal", "BOOL"),
     ("sequence_id", "STRING"),
@@ -807,11 +812,13 @@ MEASUREMENT_COMBINATIONS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("uut_pin", "STRING"),
     ("uut_part_number", "STRING"),
     ("station_hostname", "STRING"),
+    ("station_definition", "STRING"),
 )
 
 STATION_DAYS_CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("uut_part_number", "STRING"),
     ("station_hostname", "STRING"),
+    ("station_definition", "STRING"),
     ("day", "DATE"),
     ("station_utc_offset_minutes", "INTEGER"),
     ("station_timezone", "STRING"),
@@ -960,8 +967,9 @@ def measurements_run_summary_over(rows_sql: str, vectors_sql: str) -> str:
                 r.step_path, {mp.identity_target_expr("r.")} AS step_target,
                 r.measurement_name, r.characteristic, r.uut_pin,
                 r.input_set_code,
-                r.uut_part_number, r.station_hostname, r.test_phase, r.run_rehearsal, r.sequence_id,
-                r.measurement_outcome,
+                r.uut_part_number, r.station_hostname,
+                NULLIF(r.station_definition, '') AS station_definition, r.test_phase,
+                r.run_rehearsal, r.sequence_id, r.measurement_outcome,
                 CASE WHEN b.best IS NOT NULL AND {_attempt_rank("r.")} < b.best
                     THEN 'retried' ELSE 'final' END AS attempt,
                 r.limit_low, r.limit_high, r.limit_comparator, r.measurement_unit,
@@ -1019,7 +1027,8 @@ def measurement_combinations_catalog_over(rows_sql: str) -> str:
     return (
         f"SELECT DISTINCT step_path, {mp.identity_target_expr()} AS step_target, "
         "measurement_name, characteristic, uut_pin, "
-        f"uut_part_number, station_hostname FROM ({rows_sql})"
+        "uut_part_number, station_hostname, "
+        f"NULLIF(station_definition, '') AS station_definition FROM ({rows_sql})"
     )
 
 
@@ -1036,7 +1045,9 @@ def station_days_catalog_select(source_sql: str) -> str:
     Count-free."""
     day = station_day_expr("started_at", "station_utc_offset_minutes")
     return (
-        f"SELECT DISTINCT uut_part_number, station_hostname, {day} AS day, "
+        "SELECT DISTINCT uut_part_number, station_hostname, "
+        "NULLIF(station_definition, '') AS station_definition, "
+        f"{day} AS day, "
         "station_utc_offset_minutes, station_timezone "
         f"FROM ({runs_select(source_sql, config_hash=False)}) WHERE started_at IS NOT NULL"
     )
@@ -1276,7 +1287,10 @@ class InputSetCellsRequest(BaseModel):
     )
     uut_part_number: str | None = Field(default=None, description="Only this part number.")
     station_hostname: str | None = Field(
-        default=None, description="Only the station with this computer name."
+        default=None, description="Only the computer with this name."
+    )
+    station_definition: str | None = Field(
+        default=None, description="Only this station definition, by its file name without `.yaml`."
     )
     test_phase: list[str] | None = Field(
         default=None, description="Only these phases; left out, all phases."
@@ -1464,13 +1478,22 @@ def _target_clause(step_target: str | None, dialect: Dialect) -> str:
 
 
 def local_measurement_combinations_select(
-    *, part: str | None, station: str | None, measurements: str, runs: str
+    *,
+    part: str | None,
+    station: str | None,
+    measurements: str,
+    runs: str,
+    station_definition: str | None = None,
 ) -> str:
     """The measurement identities seen on a part and station, narrowed to `part` and
     `station` when given, over the local index's own tables (the rows the summaries read)."""
     narrowed = [
         f"{column} = {_string_literal(value, 'duckdb')}"
-        for column, value in (("uut_part_number", part), ("station_hostname", station))
+        for column, value in (
+            ("uut_part_number", part),
+            ("station_hostname", station),
+            ("station_definition", station_definition),
+        )
         if value is not None
     ]
     where = f" WHERE {' AND '.join(narrowed)}" if narrowed else ""
@@ -1479,7 +1502,7 @@ def local_measurement_combinations_select(
         "SELECT * FROM ("
         + measurement_combinations_catalog_over(rows)
         + f"){where} ORDER BY step_path, step_target, measurement_name, characteristic, uut_pin, "
-        "uut_part_number, station_hostname"
+        "uut_part_number, station_hostname, station_definition"
     )
 
 
@@ -1502,7 +1525,7 @@ def _cells_source(
         where.append(f"step_target = {_string_literal(request.step_target, dialect)}")
     if request.until is not None:
         where.append(f"day <= {_date_literal(request.until)}")
-    for column in ("uut_part_number", "station_hostname"):
+    for column in ("uut_part_number", "station_hostname", "station_definition"):
         value = getattr(request, column)
         if value is not None:
             where.append(f"{column} = {_string_literal(value, dialect)}")
@@ -1545,8 +1568,8 @@ def input_set_days_select(
 ) -> str:
     """The per-day query: the day rows `input_set_cells_select` folds, unfolded, ordered by
     day (the same filters as the cells query, `org_id` included)."""
-    order = "day, step_target, input_set_code, uut_part_number, station_hostname, test_phase"
-    order += ", sequence_id"
+    order = "day, step_target, input_set_code, uut_part_number, station_hostname"
+    order += ", station_definition, test_phase, sequence_id"
     order += ", attempt"
     order += ", measurement_outcome, limit_low, limit_high, limit_comparator"
     return f"SELECT * FROM {_cells_source(request, source_table, dialect, org_id)} ORDER BY {order}"
@@ -1557,8 +1580,8 @@ class InputSetValuesRequest(InputSetCellsRequest):
     over the whole window or, with `day`, one station day of it. `include` names input and output
     fields (role and name) whose value on each row's vector comes back beside the measurement.
 
-    A cell's other key fields narrow the rows to exactly that cell's: `outcome` (the
-    measurement outcome) and its limit set. Naming any of `limit_low`, `limit_high` or
+    A cell's other key fields narrow the rows to exactly that cell's: `measurement_outcome`
+    and its limit set. Naming any of `limit_low`, `limit_high` or
     `limit_comparator` (a null counts as named) matches all three exactly, NULL-safe: a
     cell with no upper limit is `limit_high: null`, a cell with no limits names all three as
     null. Naming none leaves the limit set unfiltered. The cell's attempt is
@@ -1578,8 +1601,8 @@ class InputSetValuesRequest(InputSetCellsRequest):
     include: list[FieldRef] | None = Field(
         default=None, description="Inputs and outputs that are added to each reading."
     )
-    outcome: str | None = Field(
-        default=None, description="Only readings with this result, such as `failed`."
+    measurement_outcome: Annotated[str, one_of(Outcome)] | None = Field(
+        default=None, description="Only readings with this result."
     )
     limit_low: float | None = Field(
         default=None,
@@ -1591,7 +1614,7 @@ class InputSetValuesRequest(InputSetCellsRequest):
     limit_high: float | None = Field(
         default=None, description="Only readings that were judged with this upper limit."
     )
-    limit_comparator: str | None = Field(
+    limit_comparator: Annotated[str, one_of(Comparator)] | None = Field(
         default=None, description="Only readings that were judged with this comparator."
     )
     cell: InputSetCell | None = Field(
@@ -1605,6 +1628,22 @@ class InputSetValuesRequest(InputSetCellsRequest):
     def filters_limit_set(self) -> bool:
         """Whether the request names a limit set (any of its three fields, null included)."""
         return bool(self.model_fields_set & {"limit_low", "limit_high", "limit_comparator"})
+
+    @model_validator(mode="before")
+    @classmethod
+    def _outcome_is_renamed(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "outcome" in data:
+            raise ValueError("`outcome` is now `measurement_outcome`")
+        return data
+
+    @model_validator(mode="after")
+    def _cell_names_its_station_definition(self) -> InputSetValuesRequest:
+        if self.cell is not None and "station_definition" not in self.cell.model_fields_set:
+            raise ValueError(
+                "`cell` has no `station_definition`: choose the cell again from the answer "
+                "of `input-set-cells`"
+            )
+        return self
 
     @model_validator(mode="after")
     def _one_input_set_only(self) -> InputSetValuesRequest:
@@ -1622,10 +1661,11 @@ class InputSetValuesRequest(InputSetCellsRequest):
             for name, given in (
                 ("uut_part_number", self.uut_part_number is not None),
                 ("station_hostname", self.station_hostname is not None),
+                ("station_definition", self.station_definition is not None),
                 ("test_phase", self.test_phase is not None),
                 ("sequence_id", self.sequence_id is not None),
                 ("include_retried", self.include_retried),
-                ("outcome", self.outcome is not None),
+                ("measurement_outcome", self.measurement_outcome is not None),
                 ("limit_low / limit_high / limit_comparator", self.filters_limit_set),
             )
             if given
@@ -1757,6 +1797,7 @@ def _input_set_picked_ctes(request: InputSetValuesRequest, with_run_id: str | No
             (mp.identity_target_expr("mm.", "r."), cell.step_target),
             ("r.uut_part_number", cell.uut_part_number),
             ("r.station_hostname", cell.station_hostname),
+            ("r.station_definition", cell.station_definition),
             ("r.test_phase", cell.test_phase),
             ("r.sequence_id", cell.sequence_id),
             ("mm.measurement_outcome", cell.measurement_outcome),
@@ -1772,7 +1813,7 @@ def _input_set_picked_ctes(request: InputSetValuesRequest, with_run_id: str | No
         else:
             where.append(f"(b.best IS NOT NULL AND {_attempt_rank('mm.')} < b.best)")
     else:
-        for column in ("uut_part_number", "station_hostname"):
+        for column in ("uut_part_number", "station_hostname", "station_definition"):
             value = getattr(request, column)
             if value is not None:
                 where.append(f"r.{column} = {_string_literal(value, 'duckdb')}")
@@ -1780,8 +1821,9 @@ def _input_set_picked_ctes(request: InputSetValuesRequest, with_run_id: str | No
             where.append(_phase_in("r.test_phase", request.test_phase, "duckdb"))
         if request.sequence_id is not None:
             where.append(f"r.sequence_id = {_string_literal(request.sequence_id, 'duckdb')}")
-        if request.outcome is not None:
-            where.append(f"mm.measurement_outcome = {_string_literal(request.outcome, 'duckdb')}")
+        if request.measurement_outcome is not None:
+            outcome = _string_literal(request.measurement_outcome, "duckdb")
+            where.append(f"mm.measurement_outcome = {outcome}")
         if request.filters_limit_set:
             where.append(
                 f"mm.limit_low IS NOT DISTINCT FROM {_nullable_double(request.limit_low)} "
@@ -1889,7 +1931,8 @@ def local_measurement_rows_select(*, measurements: str, runs: str) -> str:
     Finalized rows only (the tables are the ingested index)."""
     return f"""
         SELECT m.run_id, r.started_at AS run_started_at, r.station_utc_offset_minutes,
-            r.uut_part_number, r.station_hostname, r.test_phase, r.run_rehearsal, r.sequence_id,
+            r.uut_part_number, r.station_hostname, r.station_definition, r.test_phase,
+            r.run_rehearsal, r.sequence_id,
             m.step_path, m.step_target, m.step_index, m.step_retry,
             m.vector_index, m.vector_outer_index, m.vector_retry,
             m.measurement_name, m.measurement_value, m.measurement_outcome,
@@ -1944,6 +1987,7 @@ class RunRow(BaseModel):
     station_timezone: str | None = None
     machine_id: str | None = None
     config_hash: str | None = None
+    run_config_uri: str | None = None
     fixture_definition: str | None = None
     fixture_serial_number: str | None = None
     fixture_manufacturer: str | None = None
@@ -2156,8 +2200,8 @@ class MeasurementRow(BaseModel):
         default=None,
         description=(
             "Where the serial number and part number came from: `reported` by the unit, "
-            "`entered` by a person or `config`; in a run that an AI agent started, a number that "
-            "the agent sent is `agent` or `agent_relayed` instead of `entered`."
+            "`operator` (a person), `agent_relayed` or `agent` (an AI agent), or `config` "
+            "(the part file or a CI job). Runs saved by 0.7 say `entered` for a given number."
         ),
     )
     station_definition: str | None = Field(
@@ -2508,6 +2552,7 @@ class RunAtRestRow(BaseModel):
     station_timezone: str | None = None
     machine_id: str | None = None
     config_hash: str | None = None
+    run_config_uri: str | None = None
     fixture_definition: str | None = None
     fixture_serial_number: str | None = None
     fixture_manufacturer: str | None = None
@@ -2768,6 +2813,7 @@ class MeasurementCombinationsCatalogRow(BaseModel):
     uut_pin: str | None = None
     uut_part_number: str | None = None
     station_hostname: str | None = None
+    station_definition: str | None = None
 
 
 class StationDaysCatalogRow(BaseModel):
@@ -2779,6 +2825,7 @@ class StationDaysCatalogRow(BaseModel):
 
     uut_part_number: str | None = None
     station_hostname: str | None = None
+    station_definition: str | None = None
     day: date
     station_utc_offset_minutes: int | None = None
     station_timezone: str | None = None
@@ -2799,6 +2846,7 @@ class MeasurementDaySummaryRow(BaseModel):
     input_set_code: str
     uut_part_number: str | None = None
     station_hostname: str | None = None
+    station_definition: str | None = None
     test_phase: str | None = None
     run_rehearsal: bool | None = None
     sequence_id: str | None = None
@@ -2831,6 +2879,7 @@ class MeasurementRunSummaryRow(BaseModel):
     input_set_code: str
     uut_part_number: str | None = None
     station_hostname: str | None = None
+    station_definition: str | None = None
     test_phase: str | None = None
     run_rehearsal: bool | None = None
     sequence_id: str | None = None
@@ -2876,6 +2925,10 @@ class InputSetCell(BaseModel):
     uut_part_number: str | None = Field(default=None, description="Part number of the units.")
     station_hostname: str | None = Field(
         default=None, description="Name of the station's computer."
+    )
+    station_definition: str | None = Field(
+        default=None,
+        description="Station definition that the runs used: its file name without `.yaml`.",
     )
     test_phase: str | None = Field(
         default=None, description="Phase of the runs, such as `production`."
@@ -2945,13 +2998,18 @@ def local_station_time_select(
     runs: str,
     since: str | None = None,
     until: str | None = None,
+    station_definition: str | list[str] | None = None,
 ) -> str:
     """The distinct (station, offset, zone name) of the runs of `part` and `station` (each a
     value or a list of values; each narrows when given and non-empty, exact match) over the
     local index's `runs` relation. `since` and `until` (`YYYY-MM-DD`, inclusive) bound the
     runs' station days, so runs outside the view's window do not count."""
     narrowed = []
-    for column, selected in (("uut_part_number", part), ("station_hostname", station)):
+    for column, selected in (
+        ("uut_part_number", part),
+        ("station_hostname", station),
+        ("station_definition", station_definition),
+    ):
         values = [selected] if isinstance(selected, str) else [v for v in selected or []]
         values = [v for v in values if v]
         if values:

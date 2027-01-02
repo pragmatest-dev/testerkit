@@ -125,5 +125,5 @@ The measurement of SN002 has `instrument_channel` `2`, that of SN001 has `1`. If
 ## Related pages
 
 - [Shared instruments](shared-instruments.md): what happens when both sites need the multimeter.
-- [Live run](../operator-ui/live.md): watch the sites in the browser.
+- [Run page](../operator-ui/run-page.md): watch the sites in the browser.
 - [Find a run](../analysis/find-a-run.md): search the results.

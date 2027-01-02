@@ -196,7 +196,7 @@ def _mark(path: Path) -> object:
     return pending.pending_text(path) if pending.is_pending(path) else file_stamp(path)
 
 
-def _project_stamps(root: Path) -> dict[str, _Stamp | None]:
+def project_stamps(root: Path) -> dict[str, _Stamp | None]:
     """A stamp of every config and code file of the project, and the name of every folder.
     Virtual environments, the data folder and projects inside this one are left out."""
     try:
@@ -496,7 +496,7 @@ class Workspace:
             for key, doc in self._docs.items()
             if key != (kind, id) and doc.change != "unchanged"
         }
-        return _project_stamps(self.root), unsaved
+        return project_stamps(self.root), unsaved
 
     def copy(self) -> Workspace:
         """The same unsaved changes and history, to change apart from these."""
@@ -602,7 +602,7 @@ class Workspace:
             }
             unseen = before.unseen
         else:  # this run is the answer for the unchanged files too
-            project, seen = _project_stamps(self.root), _Seen()
+            project, seen = project_stamps(self.root), _Seen()
             report = self._validate({}, seen)
             self._keep(project, {}, seen, report)
             had, unseen = set(), False
@@ -792,7 +792,7 @@ class Workspace:
             if store.read_definition_bytes(doc.path) != doc.disk
         }
         # Stamped before the run: an edit made while it runs is seen by the next check.
-        project = _project_stamps(self.root)
+        project = project_stamps(self.root)
         kept = self._before
         if kept is not None and kept.holds(project, stale):
             return kept

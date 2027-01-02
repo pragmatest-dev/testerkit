@@ -34,7 +34,7 @@ received_at               value       session_id
 2026-12-25T22:38:04-0700  3.35086222  c7ef9442-f85c-4415-b436-774b54120872
 ```
 
-`--instrument-role dmm` selects the readings that TesterKit recorded from the multimeter, as explained below.
+`--instrument-role dmm` selects the stream of the multimeter, as explained below.
 
 ## Saved samples
 
@@ -54,7 +54,7 @@ for row in table.to_pylist():
 20:37:01.956483 3.329
 ```
 
-`instrument_role="dmm"` selects the readings that TesterKit recorded from the multimeter. The example's script also writes each reading to `dmm.voltage` itself, as a [second stream](channels.md#stream-identity). Without the filter you get both, and each reading twice. The times are in the computer's local time.
+`instrument_role="dmm"` selects the [stream](channels.md#stream-identity) that the example's script writes with that role. Without the filter you get every stream of the name. The times are in the computer's local time.
 
 In a channel of [records](channels.md#record-fields), `value` is the whole dict, so one field is `row["value"]["volts"]`.
 

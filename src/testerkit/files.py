@@ -37,7 +37,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.data_dir import files_folder, resolve_data_dir
 from testerkit.data.files import catalog_manager
 from testerkit.execution._state import (
     get_current_run_scope,
@@ -239,7 +239,7 @@ def index_built() -> bool:
 
     Until then a read of the list of files waits for it.
     """
-    files_dir = resolve_data_dir() / "files"
+    files_dir = files_folder(resolve_data_dir())
     files_dir.mkdir(parents=True, exist_ok=True)
     return catalog_manager.index_built(files_dir)
 

@@ -42,9 +42,9 @@ By hand: the station has two instruments, both connected for the whole session. 
 Only the **Assets** tab of the Metrics screen adds up the times. There is no command, HTTP route or MCP tool for the sums. This lists the saved connections; the lines of two sessions are shown:
 
 ```text
-$ testerkit events --event-type instrument.connected --role dmm --since 1h
-occurred_at               event_type            session_id                            run_id         role
-------------------------  --------------------  ------------------------------------  -------------  ----
+$ testerkit events --event-type instrument.connected --instrument-role dmm --since 1h
+occurred_at               event_type            session_id                            run_id         instrument_role
+------------------------  --------------------  ------------------------------------  -------------  ---------------
 2026-12-26T00:22:39-0700  instrument.connected  756f328f-1dd6-4c31-af4e-3951757069e7                 dmm
 2026-12-26T00:22:39-0700  instrument.connected  756f328f-1dd6-4c31-af4e-3951757069e7  9c8d5dd0-a610  dmm
 2026-12-26T00:22:40-0700  instrument.connected  34d8b7ca-0b62-4d17-974d-c20540903aef                 dmm

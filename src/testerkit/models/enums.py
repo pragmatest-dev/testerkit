@@ -5,13 +5,26 @@ They define WHAT can be measured/sourced (MeasurementFunction),
 in which direction (Direction), and with what physical properties.
 """
 
+from collections.abc import Iterable
 from enum import StrEnum
+from typing import Any
+
+from pydantic import Field
 
 from testerkit.config_errors import warn_of_file
 
 # =============================================================================
 # Core Capability Enums
 # =============================================================================
+
+
+def one_of(values: Iterable[str]) -> Any:
+    """``Annotated`` metadata that lists *values* as the allowed ones in a JSON schema.
+
+    The value itself is not checked here: the code that reads it answers a wrong one, and says
+    what is right or what an old name is now.
+    """
+    return Field(json_schema_extra={"enum": [str(value) for value in values]})
 
 
 class Direction(StrEnum):

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import shutil
 import uuid
+import warnings
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -338,7 +339,6 @@ def test_the_old_answer_option_gives_the_new_one() -> None:
         ("fixture.calibration_warning", "use 'warning.raised'"),
         ("diagnostic.error", "nothing wrote it"),
         ("fixture.uut_scanned", "nothing wrote it"),
-        ("step.start", "step.started"),
     ],
 )
 def test_a_filter_with_no_event_type_is_refused(unknown: str, near: str | None) -> None:
@@ -355,3 +355,24 @@ def test_a_filter_with_no_event_type_is_refused(unknown: str, near: str | None) 
     assert listed.status_code >= 400 and "no event type" in listed.text
     with pytest.raises(ConfigError, match="no event type"):
         events_tool(event_type=unknown)
+
+
+def test_a_query_for_an_unknown_event_type_is_empty_and_warns_once() -> None:
+    name = f"run.startd_{uuid.uuid4().hex[:8]}"
+    store = EventStore.get_shared()
+    with warnings.catch_warnings(record=True) as given:
+        warnings.simplefilter("always")
+        assert store.events(event_type=name) == []
+        assert store.events(event_type=name) == []
+    assert [str(w.message) for w in given] == [f'No event type named "{name}".']
+    assert given[0].filename == __file__
+
+
+@pytest.mark.filterwarnings("error")
+def test_the_warning_of_an_unknown_event_type_never_stops_a_run() -> None:
+    assert EventStore.get_shared().events(event_type=f"a.b_{uuid.uuid4().hex[:8]}") == []
+
+
+def test_a_filter_of_a_command_or_a_server_with_no_event_type_is_refused() -> None:
+    shown = CliRunner().invoke(main, ["events", "--event-type", "run.startd"])
+    assert shown.exit_code != 0 and "did you mean 'run.started'" in shown.output

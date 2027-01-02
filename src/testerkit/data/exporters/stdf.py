@@ -307,7 +307,7 @@ class StdfSubscriber(EventSubscriber):
                 event.step_index,
                 event.vector_outer_index,
                 event.vector_index,
-                event.retry,
+                event.vector_retry,
             )
             self._vector_inputs[vector] = event.inputs
             opened = self._open_vectors.setdefault(vector[:3], [])
@@ -318,7 +318,7 @@ class StdfSubscriber(EventSubscriber):
         elif isinstance(event, VectorEnded):
             step = (event.step_path, event.step_index, event.vector_outer_index)
             opened = self._open_vectors.get(step)  # a skipped vector never started
-            if opened and opened[-1] == (*step, event.vector_index, event.retry):
+            if opened and opened[-1] == (*step, event.vector_index, event.vector_retry):
                 opened.pop()
         elif isinstance(event, MeasurementRecorded):
             self._measurements.append(event)
@@ -385,7 +385,7 @@ class StdfSubscriber(EventSubscriber):
         outside = m.vector_index is None  # a reading of the step itself
         before = values
         if m.vector_index is not None:
-            key = (*step, m.vector_outer_index, m.vector_index, m.retry)
+            key = (*step, m.vector_outer_index, m.vector_index, m.vector_retry)
             outside = key in self._around_loop
             values = self._vector_inputs.get(key, around_step)
             before = self._before_loop.get(key, values)

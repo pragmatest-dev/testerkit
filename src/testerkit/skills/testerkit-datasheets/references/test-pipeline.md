@@ -45,7 +45,7 @@ This is a collaborative workflow — the user approves at every gate. After rung
 | testerkit_project(action="read", path="...", project=...) | Read a project file or `template:` |
 | testerkit_project(action="read", path="docs:<page>") | Read a shipped docs page (e.g. `docs:sequences/write-a-sequence`) |
 | testerkit_project(action="new", type="instrument", id="<name>", template="generic_dmm", project=...) | Copy a shipped generic instrument definition to `instruments/<name>.yaml` |
-| testerkit_project(action="validate", path="<file or folder>", project=...) | Validate a file as `testerkit validate --json` does: `{files: [{file, status, errors, warnings}], passed, failed}` |
+| testerkit_project(action="validate", path="<file or folder>", project=...) | Validate a file as `testerkit validate --json` does: `{files: [{file, status, errors, warnings, notes}], passed, failed}` |
 | testerkit_project(action="lookup_enum", id="FRES") | Resolve datasheet abbreviation to enum value |
 | testerkit_project(action="enum_reference") | Full enum abbreviation table (markdown) |
 | testerkit_schema(yaml_type="part\|station\|instrument\|sequence\|fixture") | JSON Schema for a YAML kind |
@@ -101,7 +101,7 @@ Show the user:
 
 <gate id="1">
 Present choices to the user via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
+Do NOT proceed until the user answers.
 Emit: <gate-result phase="1" action="approved|revised" />
 </gate>
 
@@ -151,7 +151,7 @@ Draft `tests/test_<part>.py` as the `content` of a save. Show it and the step 2.
 
 <gate id="2">
 Present choices via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
+Do NOT proceed until the user answers.
 Emit: <gate-result phase="2" action="approved|revised" />
 </gate>
 
@@ -224,7 +224,7 @@ testerkit_schema(yaml_type="sequence"). Draft the sequence (`content={...}`) fro
 
 <gate id="3">
 Present the sequence via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
+Do NOT proceed until the user answers.
 Emit: <gate-result phase="3" action="approved|revised" />
 </gate>
 
@@ -249,7 +249,7 @@ testerkit_schema(yaml_type="part"). Show the draft spec (YAML preview) built fro
 </step>
 
 <step id="4.3">
-End with specific observations about the spec — missing guardbands, additional testable specs you noticed, anything that looks off. Ask a CONTEXTUAL question, e.g.:
+End with what you noticed about the spec — missing guardbands, additional testable specs, anything that looks off. Ask a CONTEXTUAL question, e.g.:
 - "I notice the efficiency spec varies with load. Should we test at all three load points?"
 - "The thermal limits assume natural convection. Are you adding a heatsink?"
 
@@ -258,7 +258,7 @@ If a sequence exists (rung 2), offer to bind its limits to the characteristics: 
 
 <gate id="4">
 Present choices via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
+Do NOT proceed until the user answers.
 Emit: <gate-result phase="4" action="approved|revised" />
 </gate>
 
@@ -303,7 +303,7 @@ testerkit_schema(yaml_type="station"). Build the station with each role's `defin
 
 <gate id="5">
 Present choices via ask_user_input_v0 / AskUserQuestion.
-Do NOT proceed until the user responds.
+Do NOT proceed until the user answers.
 Emit: <gate-result phase="5" action="approved|revised" />
 </gate>
 

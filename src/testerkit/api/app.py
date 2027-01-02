@@ -45,6 +45,7 @@ from testerkit.api.models import (
     SaveRequest,
 )
 from testerkit.api.params import (
+    ROLE_IS_INSTRUMENT_ROLE,
     SITE_IS_SITE_INDEX,
     BaseUrl,
     ChannelId,
@@ -54,21 +55,29 @@ from testerkit.api.params import (
     ChannelRole,
     ChannelSession,
     ChannelSiteIndex,
+    ChannelWriter,
     DaySince,
     DayUntil,
     EventRole,
+    EventsCursor,
     EventSession,
     EventSince,
     EventType,
+    EventUntil,
     FileRun,
+    FilesCursor,
     FileSession,
     FileUri,
     FileUriFilter,
+    GitRemoteFilter,
     HistoryMeasurement,
     HostnameFilter,
+    IdentityDefinition,
     IdentityHostname,
     IdentityPart,
     IncludeIncomplete,
+    InstrumentRoleFilter,
+    InstrumentSerialFilter,
     IsoTime,
     LastN,
     Limit,
@@ -81,13 +90,20 @@ from testerkit.api.params import (
     MinSamples,
     OpenId,
     OpenType,
+    OutcomeFilter,
     PartFilter,
     PhaseFilter,
     ProfileFilter,
+    ProjectNameFilter,
     ReadingsOfUnit,
     RunId,
+    RunsCursor,
+    SaveableTypeText,
+    SchemaTypeText,
     SequenceFilter,
+    SerialFilter,
     ServedProject,
+    SessionsCursor,
     StationFilter,
     TopN,
     UuidText,
@@ -159,9 +175,18 @@ from testerkit.api.schemas import (
 from testerkit.config_errors import ConfigError
 from testerkit.data._json_numbers import spell_non_finite
 from testerkit.data.backends.parquet import ParquetBackend, is_file_reference, load_ref
-from testerkit.data.data_dir import project_data_dir, resolve_data_dir
+from testerkit.data.data_dir import (
+    channels_folder,
+    events_folder,
+    files_folder,
+    project_data_dir,
+    resolve_data_dir,
+    runs_folder,
+)
 from testerkit.data.index_wait import SERVER, IndexNotReadyError, using
-from testerkit.data.models import Outcome, Waveform
+from testerkit.data.models import Waveform
+from testerkit.data.page_cursor import CursorError
+from testerkit.data.pictures import content_response, is_content_key
 from testerkit.data.read_models import (
     InputSetCell,
     InputSetCellsBatchRequest,
@@ -177,10 +202,10 @@ from testerkit.data.read_models import (
 )
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import (
+    RecoverResult,
     RefusedRunsReport,
-    TryAddingAgainResult,
+    recover_refused_runs,
     refused_runs_report,
-    try_adding_refused_runs_again,
 )
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
@@ -237,10 +262,10 @@ def warm_data_daemons() -> None:
     logger = logging.getLogger("testerkit.api.app")
 
     results = Path(resolve_data_dir())
-    runs_dir = results / "runs"
-    events_dir = results / "events"
-    channels_dir = results / "channels"
-    files_dir = results / "files"
+    runs_dir = runs_folder(results)
+    events_dir = events_folder(results)
+    channels_dir = channels_folder(results)
+    files_dir = files_folder(results)
     runs_dir.mkdir(parents=True, exist_ok=True)
     events_dir.mkdir(parents=True, exist_ok=True)
     channels_dir.mkdir(parents=True, exist_ok=True)
@@ -351,6 +376,10 @@ class _DefinitionAwareRoute(APIRoute):
                     body.body(),
                     status_code=body.status,
                     media_type="application/problem+json",
+                )
+            except CursorError as exc:
+                return _request_not_valid_response(
+                    RequestNotValidResponse.from_errors([], parameter_errors=[("cursor", str(exc))])
                 )
             except AmbiguousRunIdError as exc:
                 return _request_not_valid_response(
@@ -515,6 +544,8 @@ def reject_unknown_query_parameters(request: Request) -> None:
     unknown = sorted(set(request.query_params) - known)
     if "site" in unknown and "site_index" in known:
         raise HTTPException(status_code=400, detail=SITE_IS_SITE_INDEX)
+    if "role" in unknown and route.path == f"{API_PREFIX}/events":
+        raise HTTPException(status_code=400, detail=ROLE_IS_INSTRUMENT_ROLE)
     if unknown:
         raise HTTPException(
             status_code=400,
@@ -600,40 +631,53 @@ def create_api_router() -> APIRouter:
     # Runs
     # -------------------------------------------------------------------------
 
-    @router.get("/runs", response_model=RunsListResponse)
+    @router.get("/runs", response_model=RunsListResponse, response_model_exclude_unset=True)
     def list_runs(
         limit: Limit = 50,
-        uut_serial_number: Annotated[
-            str | None, Field(description="Only runs of this unit.")
-        ] = None,
+        uut_serial_number: SerialFilter = None,
         uut_part_number: PartFilter = None,
         uut_lot_number: LotFilter = None,
         station_definition: StationFilter = None,
         station_hostname: HostnameFilter = None,
         test_phase: PhaseFilter = None,
-        outcome: Annotated[Outcome | None, Field(description="Only runs with this result.")] = None,
+        outcome: OutcomeFilter = None,
+        profile_id: ProfileFilter = None,
+        sequence_id: SequenceFilter = None,
+        instrument_role: InstrumentRoleFilter = None,
+        instrument_serial_number: InstrumentSerialFilter = None,
+        project_name: ProjectNameFilter = None,
+        git_remote: GitRemoteFilter = None,
+        since: MetricsSince = None,
+        until: MetricsUntil = None,
+        cursor: RunsCursor = None,
     ):
-        """List recent test runs, newest first. Each filter is a run column, matched exactly.
+        """List test runs, newest first. Each filter but the two of the instruments, the two of
+        the project, ``since`` and ``until`` is a run column, matched exactly; in
+        ``uut_serial_number`` and the instrument filters ``*`` stands for any characters.
 
         A blank filter counts as not given."""
-        from testerkit.analysis.runs_query import RunsQuery
+        from testerkit.mcp.tools import runs_query
 
-        q = RunsQuery(_data_dir=data_dir)
-        try:
-            rows = q.list_recent(
-                limit=limit,
-                include_incomplete=True,
-                uut_serial_number=uut_serial_number,
-                uut_part_number=uut_part_number,
-                uut_lot_number=uut_lot_number,
-                station_definition=station_definition,
-                station_hostname=station_hostname,
-                test_phase=test_phase,
-                outcome=outcome,
-            )
-        finally:
-            q.close()
-        return {"runs": [r.model_dump(exclude={"file_path"}) for r in rows]}
+        return runs_query(
+            limit=limit,
+            cursor=cursor,
+            data_dir=data_dir,
+            uut_serial_number=uut_serial_number,
+            uut_part_number=uut_part_number,
+            uut_lot_number=uut_lot_number,
+            station_definition=station_definition,
+            station_hostname=station_hostname,
+            test_phase=test_phase,
+            outcome=outcome,
+            profile_id=profile_id,
+            sequence_id=sequence_id,
+            instrument_role=instrument_role,
+            instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
+            git_remote=git_remote,
+            since=since,
+            until=until,
+        )
 
     @router.get("/runs/refused", response_model=RefusedRunsReport)
     def list_refused_runs():
@@ -641,16 +685,16 @@ def create_api_router() -> APIRouter:
         return refused_runs_report(data_dir=data_dir)
 
     @router.post(
-        "/runs/refused/try-adding-again",
-        response_model=TryAddingAgainResult,
+        "/runs/refused/recover",
+        response_model=RecoverResult,
     )
-    def try_adding_refused_runs_again_route():
+    def recover_refused_runs_route():
         """Try every refused run once and report what happened to each.
 
         Re-reads refused run files and never deletes one; a run that was not saved is
         written again from its events.
         """
-        return try_adding_refused_runs_again(data_dir=data_dir)
+        return recover_refused_runs(data_dir=data_dir)
 
     @router.get("/runs/{run_id}", response_model=RunView)
     def get_run(
@@ -781,7 +825,7 @@ def create_api_router() -> APIRouter:
                 # not an ephemeral globbing store (req 2).
                 from testerkit.data.channels.client import channel_query_client
 
-                with channel_query_client(parent / "channels") as client:
+                with channel_query_client(channels_folder(parent)) as client:
                     result = load_ref(uri, parquet_path=parquet_path, channel_store=client)
             else:
                 result = load_ref(uri, parquet_path=parquet_path, channel_store=None)
@@ -795,17 +839,23 @@ def create_api_router() -> APIRouter:
         if isinstance(result, str) and is_file_reference(uri) and result == uri:
             raise HTTPException(status_code=404, detail=f"Ref payload not found: {uri}")
 
+        key = uri.removeprefix("file://")
+        if is_content_key(key) and isinstance(result, bytes):
+            media_type, headers = content_response(key)
+            return Response(content=result, media_type=media_type, headers=headers)
         return _serialize_ref(result)
 
     @router.get(
-        "/files/catalog",
+        "/files",
         response_model=FilesCatalogResponse,
+        response_model_exclude_unset=True,
     )
     def list_files(
         uri: FileUriFilter = None,
         session_id: FileSession = None,
         run_id: FileRun = None,
         limit: Limit = 50,
+        cursor: FilesCursor = None,
     ):
         """List FileStore artifacts from the catalog (MCP-parity with ``testerkit_files``)."""
         from testerkit.mcp.tools import files_query
@@ -815,14 +865,20 @@ def create_api_router() -> APIRouter:
             session_id=session_id,
             run_id=run_id,
             limit=limit,
+            cursor=cursor,
             data_dir=data_dir,
         )
 
-    @router.get("/files")
+    @router.get("/files/content")
     def get_file(
         uri: Annotated[
             FileUri,
-            Field(description="Address of the file, as `file://<date>/<session id>/<file name>`."),
+            Field(
+                description=(
+                    "Address of the file, as `file://<date>/<session id>/<file name>`, or "
+                    "`file://_content/<file name>` for a file kept once, such as a picture."
+                )
+            ),
         ],
         request: Request,
     ) -> Response:
@@ -848,7 +904,12 @@ def create_api_router() -> APIRouter:
         if file_size is None:
             raise HTTPException(status_code=404, detail=f"Not found: {uri}")
 
-        content_type = sniff_mime(store.read_range(uri, offset=0, length=64) or b"")
+        key = uri.removeprefix("file://")
+        extra: dict[str, str] = {}
+        if is_content_key(key):
+            content_type, extra = content_response(key)
+        else:
+            content_type = sniff_mime(store.read_range(uri, offset=0, length=64) or b"")
 
         range_header = request.headers.get("range")
         if not range_header:
@@ -866,7 +927,7 @@ def create_api_router() -> APIRouter:
             return StreamingResponse(
                 _body(),
                 media_type=content_type,
-                headers={"Accept-Ranges": "bytes", "Content-Length": str(file_size)},
+                headers={"Accept-Ranges": "bytes", "Content-Length": str(file_size), **extra},
             )
 
         # Parse a single ``bytes=start-end`` range (open-ended ends ok).
@@ -898,6 +959,7 @@ def create_api_router() -> APIRouter:
                 "Content-Range": f"bytes {start}-{end}/{file_size}",
                 "Accept-Ranges": "bytes",
                 "Content-Length": str(len(chunk)),
+                **extra,
             },
         )
 
@@ -927,7 +989,7 @@ def create_api_router() -> APIRouter:
     def list_active_runs():
         """List currently running tests."""
         active = get_runner().list_active()
-        return ActiveRunsResponse(active_runs=active, count=len(active))
+        return ActiveRunsResponse(active_runs=active)
 
     # -------------------------------------------------------------------------
     # Prompts
@@ -939,13 +1001,15 @@ def create_api_router() -> APIRouter:
     # Events & Sessions
     # -------------------------------------------------------------------------
 
-    @router.get("/events", response_model=EventsResponse)
+    @router.get("/events", response_model=EventsResponse, response_model_exclude_unset=True)
     def list_events(
         session_id: EventSession = None,
         event_type: EventType = None,
-        role: EventRole = None,
+        instrument_role: EventRole = None,
         since: EventSince = None,
         limit: Limit = 100,
+        cursor: EventsCursor = None,
+        until: EventUntil = None,
     ):
         """Query events from the event store."""
         from testerkit.mcp.tools import events_query
@@ -953,18 +1017,20 @@ def create_api_router() -> APIRouter:
         return events_query(
             session_id,
             event_type,
-            role,
+            instrument_role,
             since,
             limit,
+            cursor=cursor,
+            until=until,
             data_dir=data_dir,
         )
 
-    @router.get("/sessions", response_model=SessionsResponse)
-    def list_sessions():
+    @router.get("/sessions", response_model=SessionsResponse, response_model_exclude_unset=True)
+    def list_sessions(limit: Limit = 100, cursor: SessionsCursor = None):
         """List known sessions."""
         from testerkit.mcp.tools import sessions_query
 
-        return sessions_query(data_dir=data_dir)
+        return sessions_query(limit=limit, cursor=cursor, data_dir=data_dir)
 
     @router.get(
         "/sessions/{session_id}",
@@ -1044,6 +1110,7 @@ def create_api_router() -> APIRouter:
         uut_pin: ChannelPin = None,
         site_index: ChannelSiteIndex = None,
         kind: ChannelKind = None,
+        writer_key: ChannelWriter = None,
     ):
         """Query channel data.
 
@@ -1052,6 +1119,7 @@ def create_api_router() -> APIRouter:
         (the producing site of a multi-site launch) narrow it (``uut_pin=`` empty selects
         the stream with no pin, ``site_index=`` empty the streams outside a multi-site launch).
         ``kind`` reads one kind: ``number``, ``bool``, ``text``, ``list`` or ``dict``.
+        ``writer_key`` reads one writer (one producing process).
         """
         from testerkit.mcp.tools import channels_query
 
@@ -1068,6 +1136,7 @@ def create_api_router() -> APIRouter:
                 uut_pin=uut_pin,
                 site_index=site_index,
                 kind=kind,
+                writer_key=writer_key,
                 data_dir=data_dir,
             )
         )
@@ -1110,7 +1179,7 @@ def create_api_router() -> APIRouter:
             raise HTTPException(status_code=404, detail=f"Part '{part_id}' not found")
         reqs = get_required_capabilities(part)
         return {
-            "part_id": part_id,
+            "part_definition": part_id,
             "requirements": [
                 RequirementSummary(
                     function=r.function.value,
@@ -1227,7 +1296,7 @@ def create_api_router() -> APIRouter:
 
         capabilities = service_get_capabilities(config)
         return {
-            "station_id": station_id,
+            "station_definition": station_id,
             "capabilities": [
                 CapabilitySummary(
                     function=cap.function.value,
@@ -1347,6 +1416,7 @@ def create_api_router() -> APIRouter:
     def metrics_yield(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1356,7 +1426,7 @@ def create_api_router() -> APIRouter:
         period: MetricsPeriod = "day",
     ):
         """Yield — FPY, final yield, total yield, runs per unit, RTY, DPMO per
-        (part, station, phase, sequence, period)."""
+        (part, hostname, station definition, phase, sequence, period)."""
         with _measurements_query() as q:
             return {
                 "data": [
@@ -1364,6 +1434,7 @@ def create_api_router() -> APIRouter:
                     for r in q.yield_summary(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1385,6 +1456,7 @@ def create_api_router() -> APIRouter:
     def metrics_pareto(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1401,6 +1473,7 @@ def create_api_router() -> APIRouter:
                     for r in q.pareto(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1419,6 +1492,7 @@ def create_api_router() -> APIRouter:
     def metrics_ppk(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1436,6 +1510,7 @@ def create_api_router() -> APIRouter:
                     for r in q.ppk(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1455,6 +1530,7 @@ def create_api_router() -> APIRouter:
     def metrics_trend(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1471,6 +1547,7 @@ def create_api_router() -> APIRouter:
                     for r in q.trend(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1489,6 +1566,7 @@ def create_api_router() -> APIRouter:
     def metrics_retest(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1505,6 +1583,7 @@ def create_api_router() -> APIRouter:
                     for r in q.retest(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1600,12 +1679,16 @@ def create_api_router() -> APIRouter:
     def metrics_measurement_identities(
         uut_part_number: IdentityPart = None,
         station_hostname: IdentityHostname = None,
+        station_definition: IdentityDefinition = None,
     ):
-        """The measurement identities (step, name, characteristic ID, pin) seen on each part
-        and station, narrowed to ``uut_part_number`` and ``station_hostname`` when given."""
+        """The measurement identities (step, name, characteristic ID, pin) seen on each part,
+        hostname and station definition, narrowed to ``uut_part_number``, ``station_hostname`` and
+        ``station_definition`` when given."""
         with _measurements_query() as q:
             rows = q.measurement_identities(
-                uut_part_number=uut_part_number, station_hostname=station_hostname
+                uut_part_number=uut_part_number,
+                station_hostname=station_hostname,
+                station_definition=station_definition,
             )
             return {"data": [r.model_dump(mode="json") for r in rows]}
 
@@ -1621,16 +1704,19 @@ def create_api_router() -> APIRouter:
         station_hostname: Annotated[
             list[str] | None,
             Query(
-                description=(
-                    "Only runs on the station with this computer name; repeat it for several."
-                )
+                description=("Only runs from the computer with this name; repeat it for several.")
             ),
+        ] = None,
+        station_definition: Annotated[
+            list[str] | None,
+            Query(description="Only runs on this station definition; repeat it for several."),
         ] = None,
         since: DaySince = None,
         until: DayUntil = None,
     ):
-        """The label for the station days of the runs of ``uut_part_number`` and
-        ``station_hostname`` (each repeatable, as ``?station_hostname=a&station_hostname=b``;
+        """The label for the station days of the runs of ``uut_part_number``,
+        ``station_hostname`` and ``station_definition`` (each repeatable, as
+        ``?station_hostname=a&station_hostname=b``;
         each narrows when given) whose station day
         falls in ``since`` .. ``until`` (``YYYY-MM-DD``, inclusive,
         station days like the view's window): ``Day (station time, America/Los_Angeles)`` for
@@ -1644,6 +1730,7 @@ def create_api_router() -> APIRouter:
             label = q.station_day_label(
                 uut_part_number=uut_part_number,
                 station_hostname=station_hostname,
+                station_definition=station_definition,
                 since=since,
                 until=until,
             )
@@ -1679,6 +1766,7 @@ def create_api_router() -> APIRouter:
     def metrics_time_loss(
         uut_part_number: PartFilter = None,
         station_hostname: HostnameFilter = None,
+        station_definition: StationFilter = None,
         uut_lot_number: LotFilter = None,
         profile_id: ProfileFilter = None,
         sequence_id: SequenceFilter = None,
@@ -1695,6 +1783,7 @@ def create_api_router() -> APIRouter:
                     for r in q.time_loss(
                         uut_part_number=uut_part_number,
                         station_hostname=station_hostname,
+                        station_definition=station_definition,
                         uut_lot_number=uut_lot_number,
                         profile_id=profile_id,
                         sequence_id=sequence_id,
@@ -1710,7 +1799,7 @@ def create_api_router() -> APIRouter:
     # MCP parity endpoints (testerkit_discover, testerkit_open, testerkit_schema, save)
     # -------------------------------------------------------------------------
 
-    @router.get("/discover", response_model=DiscoverResponse)
+    @router.post("/discover", response_model=DiscoverResponse)
     def discover_instruments(
         protocols: Annotated[
             list[str] | None,
@@ -1748,8 +1837,8 @@ def create_api_router() -> APIRouter:
     @router.get("/schema/{yaml_type}", response_model=YamlSchemaResponse)
     def get_yaml_schema(
         yaml_type: Annotated[
-            str,
-            Field(description="Kind of file, such as `station`, `part`, `sequence` or `project`."),
+            SchemaTypeText,
+            Field(description="Kind of file."),
         ],
     ):
         """Get JSON Schema for a TesterKit YAML file type.
@@ -1766,9 +1855,7 @@ def create_api_router() -> APIRouter:
         response_model_exclude_unset=True,
     )
     def save_entity(
-        entity_type: Annotated[
-            str, Field(description="Kind of file, such as `station`, `part` or `sequence`.")
-        ],
+        entity_type: Annotated[SaveableTypeText, Field(description="Kind of file.")],
         entity_id: Annotated[str, Field(description="Name of the file without `.yaml`.")],
         request: SaveRequest,
     ):
@@ -1856,8 +1943,8 @@ def create_api_router() -> APIRouter:
         project: ServedProject = None,
     ):
         """Validate a project file or folder, or the whole project when `path` is left out,
-        as ``testerkit validate --json`` does: each file with its status, errors and warnings.
-        A warning does not fail a file.
+        as ``testerkit validate --json`` does: each file with its status, errors, warnings
+        and notes. A warning or a note does not fail a file.
 
         HTTP equivalent of testerkit_project(action='validate', ...) MCP tool action.
         """

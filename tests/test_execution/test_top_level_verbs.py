@@ -48,13 +48,13 @@ def test_top_level_observe_writes_to_active_context() -> None:
     """``observe(...)`` mirrors to the active vector (same bridge the fixture uses)."""
     with _active_vector() as vec:
         observe("temp", 23.5)
-        assert vec.observations == {"temp": 23.5}
+        assert vec.outputs == {"temp": 23.5}
 
 
 def test_top_level_observe_namespace_prefixes_key() -> None:
     with _active_vector() as vec:
         observe("voltage", 3.31, namespace="psu_a")
-        assert vec.observations == {"psu_a.voltage": 3.31}
+        assert vec.outputs == {"psu_a.voltage": 3.31}
 
 
 def test_top_level_verb_no_context_raises_with_useful_message() -> None:
@@ -80,7 +80,7 @@ def test_top_level_verb_same_resolution_as_fixture(observe) -> None:  # type: ig
     with _active_vector() as vec:
         observe("via_fixture", 1.0)
         observe_module("via_import", 2.0)
-        assert vec.observations == {"via_fixture": 1.0, "via_import": 2.0}
+        assert vec.outputs == {"via_fixture": 1.0, "via_import": 2.0}
 
 
 def _parameters(function) -> list[tuple[str, object]]:
