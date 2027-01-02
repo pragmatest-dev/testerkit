@@ -79,6 +79,7 @@ except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the 
 
 from testerkit.api.models import InlineSequence, InputValue, PromptAnswerRequest
 from testerkit.api.params import (
+    ROLE_IS_INSTRUMENT_ROLE,
     SITE_IS_SITE_INDEX,
     EntityTypeText,
     GitRemoteFilter,
@@ -186,6 +187,8 @@ def _arguments_problem(tool: str, error: ValidationError) -> dict[str, Any]:
     ]
     if "site" in unknown and tool == "testerkit_channels":
         return problem(400, SITE_IS_SITE_INDEX)
+    if "role" in unknown and tool == "testerkit_events":
+        return problem(400, ROLE_IS_INSTRUMENT_ROLE)
     if "outcome" in unknown and tool == "testerkit_input_set_values":
         return problem(400, "`outcome` is now `measurement_outcome`")
     if unknown and not body:

@@ -132,7 +132,7 @@ def test_show_and_export_of_a_run(pytester: pytest.Pytester, tmp_path) -> None:
     assert str(written) in exported
     with written.open() as f:
         rows = list(csv.DictReader(f))
-    assert [row["retry"] for row in rows] == ["0", "1"]
+    assert [row["step_retry"] for row in rows] == ["0", "1"]
 
 
 def test_a_limit_given_to_measure_judges_nothing(pytester: pytest.Pytester) -> None:

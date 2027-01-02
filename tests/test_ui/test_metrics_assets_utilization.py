@@ -47,21 +47,21 @@ def test_assets_counts_only_connected_emissions(
                 # declared at run start: not a connect
                 {
                     "session_id": "s1",
-                    "role": "dmm",
+                    "instrument_role": "dmm",
                     "resource_name": "GPIB::1",
                     "connected": False,
                     "occurred_at": t0,
                 },
                 {
                     "session_id": "s1",
-                    "role": "dmm",
+                    "instrument_role": "dmm",
                     "resource_name": "GPIB::1",
                     "connected": True,
                     "occurred_at": t1,
                 },
             ],
             "instrument.disconnected": [
-                {"session_id": "s1", "role": "dmm", "occurred_at": t2},
+                {"session_id": "s1", "instrument_role": "dmm", "occurred_at": t2},
             ],
         }
     )
@@ -79,7 +79,7 @@ def test_assets_counts_only_connected_emissions(
 def _event(at: datetime, **extra: object) -> dict:
     return {
         "session_id": "s1",
-        "role": "dmm",
+        "instrument_role": "dmm",
         "resource_name": "GPIB::1",
         "occurred_at": at,
     } | extra

@@ -222,6 +222,7 @@ Change these too:
 | `record.calibration.due_date`, `last_cal` | `.due`, `.last` |
 | `PromptCancelledError` | `PromptStoppedError` |
 | `ask(stand_in=...)` | `ask(auto_answer=...)` |
+| `InstrumentInfo(serial=...)` of a [discovery plugin](../integrations/extension-points.md), `info.serial` | `InstrumentInfo(serial_number=...)`, `info.serial_number`; your driver's own `serial` is read as before |
 | the `sync` fixture, `station.sync()` | removed: take the `sync` argument out |
 | `json.loads(value)` on what `channels.live` or `channels.window` give | `value`: the values themselves, as `channels.query` gives them |
 | `next(context.connections)` | `next(iter(context.connections))` |
@@ -305,6 +306,11 @@ In a run, `connect()` refuses a mock in a phase with `require_real_hardware`, as
 | times in `testerkit runs --json` | `2026-12-25 20:41:19-07:00` | `2026-12-25T20:41:19-07:00` |
 | `testerkit_runs` action `get` | `{"run": {...}}` | the run with its steps and readings, as `GET /api/runs/{run_id}` returns it; an unknown run is an error |
 | `testerkit metrics pareto` | `--top` | `--top-n` |
+| filter of events over HTTP, MCP and in Python | `role` | `instrument_role` |
+| `testerkit events` | `--role` | `--instrument-role` |
+| answers about matching, requirements and capabilities | `part_id`, `station_id`, `fixture_id` | `part_definition`, `station_definition`, `fixture_definition` |
+| a channel in `testerkit channels --json`, the HTTP API and MCP | `last_updated` | `last_updated_at` |
+| an instrument that `testerkit discover --json`, the HTTP API or MCP found | `serial` | `serial_number` |
 | the raw readings of a cell (`input-set-values`) | `outcome`, `--outcome` | `measurement_outcome`, `--measurement-outcome` |
 | the list of files over HTTP | `GET /api/files/catalog` | `GET /api/files` |
 | a file over HTTP, also a `Range` of it | `GET /api/files?uri=...` | `GET /api/files/content?uri=...` |
@@ -315,7 +321,7 @@ In the serial number of a run filter, `*` now stands for any characters, as in `
 
 An old option or parameter is an error that gives the new one.
 
-The **Live Run** page of `testerkit serve` is gone: a run's page, under **Results**, shows it while it goes on, and an old `/live/<id>` address leads there. A page of your own that used `create_channel_values_panel` or `create_event_timeline` from `testerkit.ui.components` has to draw its own.
+The **Live Run** page of `testerkit serve` is gone: a run's page, under **Results**, shows it while it goes on, and an old `/live/<id>` address leads there. A page of your own that used `create_channel_values_panel`, `create_event_timeline` or `create_instrument_activity` from `testerkit.ui.components` has to draw its own.
 
 ### Channel files and links
 
@@ -478,6 +484,11 @@ Data saved by 0.7 opens under the new names. Change the filters, scripts and too
 | durations | names ending in `_s`, such as `duration_s` | the same names ending in `_seconds` |
 | event types | `test.step_started`, `fixture.instrument_connected` and others | `step.started`, `instrument.connected`; see the [events](../reference/event-types.md) |
 | prompts | `dialog.opened`, `dialog.responded`, `dialog_id` | `prompt.opened`, `prompt.answered`, `prompt_id` |
+| attempt in the events of a step | `retry` | `step_retry` |
+| attempt in the events of a vector, a measurement and an output | `retry` | `vector_retry` |
+| events `route.closed` and `route.opened` | `connection_name` | `fixture_connection` |
+| role in the events `instrument.*`, and the column of it in the table `events` | `role` | `instrument_role` |
+| event `instrument.identity_verified`, in `expected` and `actual` | `serial` | `serial_number` |
 
 An event type that doesn't exist is an error that names the closest one in `testerkit events`, the HTTP API, the AI tools and the UI; `EventStore.events` in Python gives an empty answer with a warning. That includes four that nothing ever wrote: `fixture.uut_scanned`, `fixture.calibration_warning`, `diagnostic.warning` and `diagnostic.error`. The fields `row_counts` and `site_names` of two events are gone too.
 
@@ -514,7 +525,7 @@ The Grafana dashboards change when you run [`testerkit grafana setup`](../integr
 Programs that read exports and reports:
 
 - A program that reads runs itself leaves out those with `run_rehearsal` true.
-- `testerkit export <session id>` writes one file per run. The JSON export has a vector for each pass and attempt. The export CSV has a new column `step_target`. The report's CSV renames `nominal` to `limit_nominal` and adds `limit_comparator`.
+- `testerkit export <session id>` writes one file per run. The JSON export has a vector for each pass and attempt. The export CSV has a new column `step_target`. In the exports and the report's CSV, `step_retry` and `vector_retry` replace `retry`. In JSON, the unit's `serial` is now `serial_number`. The report's CSV renames `nominal` to `limit_nominal` and adds `limit_comparator`.
 - A skipped test is `skipped` with its reason, not never run. A run with an event that can't be read is `Not saved`.
 - Each step of an export has its own outcome. MDF4 and HDF5 keep every vector. Exports hold the values that `observe` saved in a test without conditions, so there can be more `output_` columns.
 - A value from a sequence's or profile's `params` or `sweeps` is saved with the source `config`, not `code`. An answer that an agent sent is `agent` or `agent_relayed`.

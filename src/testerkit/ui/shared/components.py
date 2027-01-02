@@ -2238,7 +2238,9 @@ class InstrumentToggle:
             # This role's events (filtered), plus session ends (future only —
             # a replay of every past session.ended is unbounded).
             try:
-                unsub_role = ui_subscribe(station.event_store, self._on_instrument_event, role=role)
+                unsub_role = ui_subscribe(
+                    station.event_store, self._on_instrument_event, instrument_role=role
+                )
                 try:
                     unsub_ended = ui_subscribe(
                         station.event_store,
@@ -2287,7 +2289,7 @@ class InstrumentToggle:
                 self._sync()
             return
 
-        if evt.get("role") != self.role:
+        if evt.get("instrument_role") != self.role:
             return
 
         # Runs of 0.7 saved an entry with `connected: false` for every instrument of the station.

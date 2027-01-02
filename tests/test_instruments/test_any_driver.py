@@ -111,7 +111,7 @@ class Answers:
         return self.reply
 
 
-_DECLARED = InstrumentInfo(model="M1", serial="SN1")
+_DECLARED = InstrumentInfo(model="M1", serial_number="SN1")
 
 
 def _record() -> InstrumentRecord:
@@ -147,7 +147,7 @@ def test_a_driver_that_reports_no_clear_identity_runs_on_the_file(
 
     assert compared == InstrumentInfo()
     assert record.identity_source() == "config"
-    assert record.info.serial is None
+    assert record.info.serial_number is None
 
 
 def test_nothing_declared_and_nothing_reported_says_nothing() -> None:
@@ -179,7 +179,7 @@ def test_a_clear_different_identity_in_the_attributes_stops(model: Any, serial: 
 
 def test_a_model_and_serial_kept_as_numbers_are_read_as_text() -> None:
     record = InstrumentRecord(role="dmm", resource_name="R1", serial_number="123")
-    declared = InstrumentInfo(model="2400", serial="123")
+    declared = InstrumentInfo(model="2400", serial_number="123")
 
     assert check_identity(Attributes(2400, 123), "dmm", record, declared) == declared
     assert record.identity_source() == "reported"
@@ -187,8 +187,12 @@ def test_a_model_and_serial_kept_as_numbers_are_read_as_text() -> None:
 
 def test_an_unclear_identity_can_confirm_but_not_contradict() -> None:
     record = _record()
-    check_identity(Answers("Acme, Inc.,M1,SN1,1.0"), "dmm", record, InstrumentInfo(serial="M1"))
-    assert record.info.serial == "M1"  # five fields: which is which is a guess, and it agreed
+    check_identity(
+        Answers("Acme, Inc.,M1,SN1,1.0"), "dmm", record, InstrumentInfo(serial_number="M1")
+    )
+    assert (
+        record.info.serial_number == "M1"
+    )  # five fields: which is which is a guess, and it agreed
 
     with pytest.warns(UserWarning, match="model / serial number was not verified"):
         check_identity(Answers("Acme, Inc.,M1,SN1,1.0"), "dmm", _record(), _DECLARED)

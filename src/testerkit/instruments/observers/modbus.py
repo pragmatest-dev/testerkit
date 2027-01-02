@@ -26,21 +26,6 @@ _SINGLE_READ_METHODS = frozenset(
         "read_string",
     }
 )
-_BULK_WRITE_METHODS = frozenset(
-    {
-        "write_coil",
-        "write_coils",
-        "write_register",
-        "write_registers",
-    }
-)
-_SINGLE_WRITE_METHODS = frozenset(
-    {
-        "write_float",
-        "write_long",
-        "write_string",
-    }
-)
 
 
 class ModbusObserver(DriverObserver):
@@ -78,18 +63,6 @@ class ModbusObserver(DriverObserver):
         if name in _SINGLE_READ_METHODS:
             addr = args[0] if args else "?"
             self.emit.read(f"{self.role}.reg_{addr}", result, method=name)
-            return
-
-        if name in _BULK_WRITE_METHODS:
-            addr = args[0] if args else "?"
-            value = args[1] if len(args) > 1 else None
-            self.emit.set(f"{self.role}.{name}", value, attr=f"{name}@{addr}")
-            return
-
-        if name in _SINGLE_WRITE_METHODS:
-            addr = args[0] if args else "?"
-            value = args[1] if len(args) > 1 else None
-            self.emit.set(f"{self.role}.reg_{addr}", value, attr=name)
             return
 
         self._generic.on_call(name, args, kwargs, result)

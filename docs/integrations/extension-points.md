@@ -20,7 +20,7 @@ class LoadBoxDiscovery(InstrumentDiscovery):
         return ["loadbox://192.168.1.120"]
 
     def get_info(self, resource_name: str) -> InstrumentInfo | None:
-        return InstrumentInfo(manufacturer="Acme", model="LB-4", serial="LB4-0012")
+        return InstrumentInfo(manufacturer="Acme", model="LB-4", serial_number="LB4-0012")
 ```
 
 `discover` returns the addresses that answer, and `get_info` the identity behind one of them, or `None`. Here both are fixed values, so nothing is contacted. In yours, ask the instrument, and only for its identity: a scan can run while the instrument is in use.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from testerkit.data.events import ChannelStarted, InstrumentSet
+from testerkit.data.events import ChannelStarted
 from testerkit.instruments.observers.scpi import ScpiObserver
 
 from .conftest import make_observer
@@ -22,23 +22,6 @@ class TestScpiObserverQuery:
         obs.on_call("query_str_with_opc", ("SYST:ERR?",), {}, "0,No error")
         assert len(log.events) == 1
         assert log.events[0].channel_id == "dmm.syst_err"
-
-
-class TestScpiObserverWrite:
-    def test_write_int(self):
-        obs, log = make_observer(ScpiObserver, role="gen")
-        obs.on_call("write_int", ("COUNT", 10), {}, None)
-        assert len(log.events) == 1
-        e = log.events[0]
-        assert isinstance(e, InstrumentSet)
-        assert e.channel_id == "gen.count"
-        assert e.value == 10
-
-    def test_write_bin_block(self):
-        obs, log = make_observer(ScpiObserver, role="gen")
-        obs.on_call("write_bin_block", ("DATA",), {}, None)
-        assert len(log.events) == 1
-        assert log.events[0].value == "<binary>"
 
 
 class TestScpiObserverFallback:

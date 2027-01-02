@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from testerkit.data.events import ChannelStarted, InstrumentSet
+from testerkit.data.events import ChannelStarted
 from testerkit.instruments.observers.visa import VisaObserver, parse_scpi
 
 from .conftest import make_observer
@@ -46,28 +46,11 @@ class TestVisaObserverQuery:
 
 
 class TestVisaObserverWrite:
-    def test_write_emits_set(self):
-        obs, log = make_observer(VisaObserver, role="psu")
-        obs.on_call("write", ("VOLT 3.3",), {}, None)
-        assert len(log.events) == 1
-        e = log.events[0]
-        assert isinstance(e, InstrumentSet)
-        assert e.channel_id == "psu.volt"
-        assert e.value == "3.3"
-
     def test_write_query_emits_read(self):
         obs, log = make_observer(VisaObserver, role="dmm")
         obs.on_call("write", ("MEAS:VOLT?",), {}, None)
         assert len(log.events) == 1
         assert isinstance(log.events[0], ChannelStarted)
-
-    def test_write_rst(self):
-        obs, log = make_observer(VisaObserver, role="dmm")
-        obs.on_call("write", ("*RST",), {}, None)
-        assert len(log.events) == 1
-        e = log.events[0]
-        assert isinstance(e, InstrumentSet)
-        assert e.channel_id == "dmm.rst"
 
 
 class TestVisaObserverRawRead:

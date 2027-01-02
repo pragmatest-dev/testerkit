@@ -19,7 +19,7 @@ def apply_asset_calibration(record: InstrumentRecord) -> None:
     The asset is found by the role's definition (or one it builds on) and the serial, never
     by the role name. No serial, no definition or no asset records nothing.
     """
-    serial = record.info.serial or record.serial_number
+    serial = record.info.serial_number or record.serial_number
     if not (serial and record.definition):
         return
     asset = find_instrument_asset(record.definition, serial)

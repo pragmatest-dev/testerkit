@@ -357,7 +357,7 @@ class ChannelClient:
 
     def channel_registry(self) -> pa.Table:
         """Fetch the service's registry rows: one version row per stream (a channel
-        name plus its wiring) per session, with ``last_updated``.
+        name plus its wiring) per session, with ``last_updated_at``.
 
         Unlike :meth:`channels` (one current descriptor per stream), this returns
         every session's row — for liveness/discovery.
@@ -381,7 +381,7 @@ class ChannelClient:
                     row["site"],
                 ),
                 channel_kind(row["value_type"]),
-                row["last_updated"] or row["first_seen_at"],
+                row["last_updated_at"] or row["first_seen_at"],
             )
             for row in self.channel_registry().to_pylist()
         ]

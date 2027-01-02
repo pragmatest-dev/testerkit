@@ -502,7 +502,7 @@ class ParquetBackend:
         if not measurements:
             return []
 
-        # Group by (step_name, vector_index, retry)
+        # Group by (step_name, vector_index, vector_retry)
         vectors_seen: dict[tuple, dict] = {}
         for m in measurements:
             key = (m.get("step_name"), m.get("vector_index"), m.get("vector_retry"))
@@ -512,7 +512,7 @@ class ParquetBackend:
                     "test_run_id": m.get("run_id"),
                     "step_name": m.get("step_name"),
                     "index": m.get("vector_index"),
-                    "retry": m.get("vector_retry"),
+                    "vector_retry": m.get("vector_retry"),
                     "outcome": m.get("vector_outcome"),
                     "started_at": m.get("vector_started_at"),
                     "ended_at": m.get("vector_ended_at"),

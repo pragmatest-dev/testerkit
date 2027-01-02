@@ -33,7 +33,7 @@ class _StepEvent(BaseModel):
     step_path: str = ""
     step_target: str | None = None
     vector_outer_index: int | None = None
-    retry: int = 0
+    step_retry: int = 0
 
     @property
     def step(self) -> tuple[str, str | None]:
@@ -42,7 +42,7 @@ class _StepEvent(BaseModel):
 
     @property
     def execution(self) -> _Execution:
-        return (*self.step, self.vector_outer_index, self.retry)
+        return (*self.step, self.vector_outer_index, self.step_retry)
 
 
 def _occurred(event: dict[str, Any]) -> datetime:

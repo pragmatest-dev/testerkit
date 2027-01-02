@@ -77,7 +77,15 @@ _CELL_COLUMNS = (
 _TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
     "events": (
         "events",
-        ("occurred_at", "event_type", "session_id", "run_id", "role", "channel_id", "outcome"),
+        (
+            "occurred_at",
+            "event_type",
+            "session_id",
+            "run_id",
+            "instrument_role",
+            "channel_id",
+            "outcome",
+        ),
     ),
     "sessions": (
         "sessions",
@@ -268,6 +276,8 @@ def _command(tool: str, function: Callable[..., Any]) -> click.Command:
     command = click.Command(name, params=params, callback=run, help=_help_text(description))
     if name == "input-set-values":
         command = _renamed("--outcome", "--measurement-outcome")(command)
+    if name == "events":
+        command = _renamed("--role", "--instrument-role")(command)
     if "site_index" in signature.parameters:
         note = ", the number of the site (the first is 0)"
         command = _renamed("--site", "--site-index", note)(command)

@@ -302,14 +302,14 @@ class ChannelIndex:
     _REGISTRY_COLUMNS = (
         "channel_id, session_id, hostname, value_type, instrument_role, "
         "instrument_resource_name, instrument_channel, uut_pin, site_index, site, unit, "
-        "first_seen_at, last_updated"
+        "first_seen_at, last_updated_at"
     )
     # The registry stores an absent instrument channel / pin as ``''`` (part of the
     # primary key); reads give it back as NULL.
     _REGISTRY_SELECT = (
         "channel_id, session_id, hostname, value_type, instrument_role, "
         "instrument_resource_name, NULLIF(instrument_channel, '') AS instrument_channel, "
-        "NULLIF(uut_pin, '') AS uut_pin, site_index, site, unit, first_seen_at, last_updated"
+        "NULLIF(uut_pin, '') AS uut_pin, site_index, site, unit, first_seen_at, last_updated_at"
     )
 
     def __init__(self, channels_dir: Path) -> None:
@@ -458,7 +458,7 @@ class ChannelIndex:
         )
         # Derived registry: one version row per (stream, session) — a stream is a
         # channel name plus its wiring. Each session that opens a stream appends a
-        # row, so current def = latest, history = all rows. ``last_updated`` (coarse) is the
+        # row, so current def = latest, history = all rows. ``last_updated_at`` (coarse) is the
         # freshest received_at seen, for liveness staleness.
         conn.execute(
             """
@@ -478,7 +478,7 @@ class ChannelIndex:
                 unit VARCHAR,
                 attributes VARCHAR,
                 first_seen_at TIMESTAMPTZ,
-                last_updated TIMESTAMPTZ,
+                last_updated_at TIMESTAMPTZ,
                 PRIMARY KEY (
                     channel_id, instrument_role, instrument_channel, uut_pin, site_label, session_id
                 )
@@ -894,7 +894,7 @@ class ChannelIndex:
     def _load_listing(self) -> None:
         """Fill the listing from the registry: the scan reads only segments it has not
         seen, so the streams of an index already built come from here."""
-        cols = [c.strip() for c in self._REGISTRY_COLUMNS.split(",") if "last_updated" not in c]
+        cols = [c.strip() for c in self._REGISTRY_COLUMNS.split(",") if "last_updated_at" not in c]
         rows = self._cursor().execute(
             f"SELECT {', '.join(cols)}, attributes FROM channel_registry "
             "QUALIFY row_number() OVER (PARTITION BY channel_id, instrument_role, "
@@ -956,7 +956,7 @@ class ChannelIndex:
 
         A session whose integers became floats keeps one row, of floats, in whatever
         order its segments arrive.
-        Carries the per-session hostname/descriptor; ``last_updated`` starts NULL
+        Carries the per-session hostname/descriptor; ``last_updated_at`` starts NULL
         and is advanced by :meth:`bump_last_updated`. No-op off the indexed daemon.
         """
         if self._index_db is None:
@@ -967,7 +967,7 @@ class ChannelIndex:
                 INSERT INTO channel_registry
                     (channel_id, session_id, hostname, value_type, instrument_role,
                      instrument_resource_name, instrument_channel, uut_pin, site_index, site,
-                     site_label, unit, attributes, first_seen_at, last_updated)
+                     site_label, unit, attributes, first_seen_at, last_updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
                 ON CONFLICT (
                     channel_id, instrument_role, instrument_channel, uut_pin, site_label, session_id
@@ -995,15 +995,16 @@ class ChannelIndex:
             )
 
     def bump_last_updated(self, key: StreamKey, session_id: str, ts: datetime | None) -> None:
-        """Advance a registry row's ``last_updated`` to ``ts`` if newer (NULL-safe)."""
+        """Advance a registry row's ``last_updated_at`` to ``ts`` if newer (NULL-safe)."""
         if self._index_db is None or ts is None or not session_id:
             return
         with self._index_lock:
             self._index_db.execute(
                 """
                 UPDATE channel_registry
-                SET last_updated = CASE
-                    WHEN last_updated IS NULL OR ? > last_updated THEN ? ELSE last_updated END
+                SET last_updated_at = CASE
+                    WHEN last_updated_at IS NULL OR ? > last_updated_at THEN ?
+                    ELSE last_updated_at END
                 WHERE channel_id = ? AND instrument_role = ? AND instrument_channel = ?
                     AND uut_pin = ? AND site_label = ? AND session_id = ?
                 """,

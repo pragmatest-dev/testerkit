@@ -128,8 +128,42 @@ def test_run_table_without_these_columns_is_unchanged():
             {"event_type": "site.ended", "message": "boom", "site_index": 1},
         ),
         (
-            {"event_type": "test.measurement", "measurement_timestamp": "2026-01-02T03:04:05Z"},
-            {"event_type": "measurement.recorded", "measured_at": "2026-01-02T03:04:05Z"},
+            {
+                "event_type": "test.measurement",
+                "measurement_timestamp": "2026-01-02T03:04:05Z",
+                "step_retry": 2,
+                "retry": 1,
+            },
+            {
+                "event_type": "measurement.recorded",
+                "measured_at": "2026-01-02T03:04:05Z",
+                "step_retry": 2,
+                "vector_retry": 1,
+            },
+        ),
+        (
+            {"event_type": "test.step_ended", "retry": 1},
+            {"event_type": "step.ended", "step_retry": 1},
+        ),
+        (
+            {"event_type": "test.vector_started", "step_retry": 1, "retry": 0},
+            {"event_type": "vector.started", "step_retry": 1, "vector_retry": 0},
+        ),
+        (
+            {"event_type": "route.opened", "connection_name": "vout"},
+            {"event_type": "route.opened", "fixture_connection": "vout"},
+        ),
+        (
+            {
+                "event_type": "fixture.identity_verified",
+                "expected": {"serial": "A"},
+                "actual": {"serial": "B", "model": "M"},
+            },
+            {
+                "event_type": "instrument.identity_verified",
+                "expected": {"serial_number": "A"},
+                "actual": {"serial_number": "B", "model": "M"},
+            },
         ),
         (
             {"event_type": "instrument.reserved", "waited_ms": 1500.0},
@@ -153,7 +187,7 @@ def test_run_table_without_these_columns_is_unchanged():
         ),
         (
             {"event_type": "fixture.instrument_connected", "role": "dmm"},
-            {"event_type": "instrument.connected", "role": "dmm"},
+            {"event_type": "instrument.connected", "instrument_role": "dmm"},
         ),
         ({"event_type": "channel.checkpoint"}, {"event_type": "channel.checkpointed"}),
         ({"event_type": "file.checkpoint"}, {"event_type": "file.checkpointed"}),

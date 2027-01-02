@@ -83,9 +83,3 @@ class GenericObserver(DriverObserver):
         if kind == ChannelKind.read:
             channel = f"{self.role}.{strip_prefix(name, kind)}"
             self.emit.read(channel, result, method=name)
-        elif kind == ChannelKind.set:
-            channel = f"{self.role}.{strip_prefix(name, kind)}"
-            value = args[0] if args else kwargs.get("value")
-            self.emit.set(channel, value, attr=strip_prefix(name, kind))
-        elif kind == ChannelKind.configure:
-            self.emit.configure(name, kwargs)

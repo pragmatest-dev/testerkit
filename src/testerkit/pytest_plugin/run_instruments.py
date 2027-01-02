@@ -478,7 +478,7 @@ def _recover_orphans(
         if event_log is not None:
             event_log.emit(
                 RouteOpened(
-                    connection_name=connection,
+                    fixture_connection=connection,
                     switch_role=route.switch_role,
                     channels=route.channels,
                     session_id=session_id,

@@ -7,25 +7,19 @@ These models capture instrument metadata for traceability:
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter, field_validator
 
+from testerkit.data.models import RefusesOldNames
+
 
 class ChannelKind(StrEnum):
-    """Classification for instrument channels/attributes.
-
-    Drives event emission in InstrumentProxy:
-    - read: measurement/get → writes channel; emits ``ChannelStarted`` on
-      first write per (channel, session); subsequent reads are silent on
-      the event log (sample data lives in ChannelStore — Position 2)
-    - set: set/write → emits ``InstrumentSet``
-    - control: read-write property → read side as above; emits
-      ``InstrumentSet`` on set
-    - configure: setup/init → emits ``InstrumentConfigured``
-    """
+    """What a driver's method or attribute does: ``read`` gets a value, ``set`` writes one,
+    ``control`` is an attribute that does both, and ``configure`` is a setup call."""
 
     read = "read"
     set = "set"
@@ -40,7 +34,7 @@ class SearchProblem(BaseModel):
     message: str = Field(description="What is missing and the command that installs it.")
 
 
-class InstrumentInfo(BaseModel):
+class InstrumentInfo(RefusesOldNames):
     """Instrument identity queried from device.
 
     For VISA instruments, this is parsed from the *IDN? response.
@@ -52,18 +46,20 @@ class InstrumentInfo(BaseModel):
 
     model_config = {"extra": "forbid"}
 
+    renamed_fields: ClassVar[Mapping[str, str]] = {"serial": "serial_number"}
+
     manufacturer: str | None = Field(
         default=None, description="Manufacturer that the instrument reported."
     )
     model: str | None = Field(default=None, description="Model that the instrument reported.")
-    serial: str | None = Field(
+    serial_number: str | None = Field(
         default=None, description="Serial number that the instrument reported."
     )
     firmware: str | None = Field(
         default=None, description="Firmware version that the instrument reported."
     )
 
-    @field_validator("model", "serial", "firmware", mode="before")
+    @field_validator("model", "serial_number", "firmware", mode="before")
     @classmethod
     def _coerce_to_str(cls, v: Any) -> str | None:
         """Coerce numeric values to string (YAML loads 2400 as int)."""
@@ -71,7 +67,7 @@ class InstrumentInfo(BaseModel):
 
     def __bool__(self) -> bool:
         """Return True if any identity field is populated."""
-        return any([self.manufacturer, self.model, self.serial, self.firmware])
+        return any([self.manufacturer, self.model, self.serial_number, self.firmware])
 
     def matches(self, expected: InstrumentInfo) -> tuple[bool, list[str]]:
         """Check if this info matches expected, returning mismatches.
@@ -89,8 +85,10 @@ class InstrumentInfo(BaseModel):
             )
         if expected.model and self.model != expected.model:
             mismatches.append(f"model: expected {expected.model!r}, got {self.model!r}")
-        if expected.serial and self.serial != expected.serial:
-            mismatches.append(f"serial: expected {expected.serial!r}, got {self.serial!r}")
+        if expected.serial_number and self.serial_number != expected.serial_number:
+            mismatches.append(
+                f"serial_number: expected {expected.serial_number!r}, got {self.serial_number!r}"
+            )
         if expected.firmware and self.firmware != expected.firmware:
             mismatches.append(f"firmware: expected {expected.firmware!r}, got {self.firmware!r}")
         return len(mismatches) == 0, mismatches
@@ -192,14 +190,14 @@ class InstrumentRecord(BaseModel):
 
     def identity_source(self) -> SourceWord:
         """Where the identity came from: the driver, the role's serial pin, or nowhere."""
-        if self.identity_reported and (self.info.serial or not self.serial_number):
+        if self.identity_reported and (self.info.serial_number or not self.serial_number):
             return "reported"
         return "config" if self.serial_number else "none"
 
     def recorded_serial(self) -> str | None:
         """The serial number a run records: the reported one, else the role's pin. A mock is not
         the pinned unit, so it records none."""
-        return self.info.serial or (None if self.mocked else self.serial_number)
+        return self.info.serial_number or (None if self.mocked else self.serial_number)
 
     def cal_source(self) -> SourceWord:
         """Where the calibration date came from: the driver, an asset record, or nowhere."""

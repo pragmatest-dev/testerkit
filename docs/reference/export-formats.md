@@ -157,7 +157,7 @@ A report template gets the run as `data`:
 | `step_notes` | a list of every step, and after a step its vectors that did not start, each with its values in the message: `step_name`, `outcome`, `message`, `observed`. The name of a step has its section and its retry behind it, such as `power_on [setup]` or `test_x, retry 1`; the outcome is `not_started` or `running` for a step without one, and `skipped` for a vector that a [mark](../tests/sweeps.md#skipped-values) left out |
 | `total_measurements`, `passed_measurements`, `failed_measurements`, `skipped_measurements`, `error_measurements`, `pass_rate` | the summary |
 
-Each entry of `measurements` has `measurement_name`, `value`, `unit`, `outcome`, `limit_low`, `limit_high`, `limit_nominal`, `limit_comparator`, `inputs`, `outputs`, `step_name`, `step_path`, `retry`, `characteristic`, `spec_ref`, `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel`.
+Each entry of `measurements` has `measurement_name`, `value`, `unit`, `outcome`, `limit_low`, `limit_high`, `limit_nominal`, `limit_comparator`, `inputs`, `outputs`, `step_name`, `step_path`, `step_retry`, `vector_retry`, `characteristic`, `spec_ref`, `uut_pin`, `fixture_connection`, `instrument_role` and `instrument_channel`.
 
 ## Omissions
 
@@ -167,7 +167,7 @@ Some values differ from the saved run:
 
 - **Tests of one name in two files,** in a run without a sequence: HDF5 and TDMS give each its own step group, named with its file, such as `test_voltage (tests.test_a.py)`. CSV and JSON keep the name and say which test it is in [`step_target`](../data/step-records.md), such as `tests/test_a.py::test_voltage`.
 - **Step with several vectors, or in a swept class:** JSON, HDF5 and TDMS have it once, with the most severe outcome of its vectors and passes.
-- **Retried step in JSON:** it is there once, with the outcome of its last attempt. Each attempt that took a reading has a vector of its own, with its attempt in `retry`, as in the CSV column.
+- **Retried step in JSON:** it is there once, with the outcome of its last attempt. Each attempt that took a reading has a vector of its own. `step_retry` is the attempt of the step and `vector_retry` that of the vector, both from 0, as in the CSV columns.
 - **Vectors in JSON, HDF5 and MDF4:** every vector is kept. In a swept class, the vectors count on through its passes: two passes of two vectors are 0 to 3, and a test without its own sweep has one vector for each pass.
 - **Repeated reading in HDF5 and MDF4,** such as that of a retried test: only the last one in its vector is kept, and `testerkit export` says so. CSV, JSON, STDF and TDMS hold them all. A reading that only an earlier attempt took is kept. A condition or output has its value from the last attempt that set it.
 - **Output of a test without conditions:** CSV, JSON, HDF5 and TDMS hold it as they hold the outputs of a test with conditions. A test without a measurement has no row in CSV, so its outputs are not there; in JSON and HDF5 it has a vector without measurements.

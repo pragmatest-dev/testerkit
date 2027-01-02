@@ -273,7 +273,7 @@ def test_observe_picks_up_vector_context_from_contextvar(
 
     ev = event_log.events[0]
     assert ev.vector_index == 5
-    assert ev.retry == 1
+    assert ev.vector_retry == 1
 
 
 def test_observe_outside_step_vector_emits_with_defaults(
@@ -299,7 +299,7 @@ def test_observe_outside_step_vector_emits_with_defaults(
     assert ev.step_path == ""
     # Ambient (no active vector) → vector_index is NULL, not a fake vector 0.
     assert ev.vector_index is None
-    assert ev.retry == 0
+    assert ev.vector_retry == 0
 
 
 # --------------------------------------------------------------------- #

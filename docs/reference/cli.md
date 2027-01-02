@@ -627,7 +627,7 @@ Query events from the event store.
 |---|---|---|
 | `--session-id` | `text` | Only events of this session, by its full id. |
 | `--event-type` | `text` | Only events of this type, such as session.started; one of channel.checkpointed, channel.ended, channel.started, file.checkpointed, file.ended, file.started, instrument.configured, instrument.connected, instrument.disconnected, instrument.identity_verified, instrument.released, instrument.reserved, instrument.set, measurement.recorded, output.recorded, prompt.answer_offered, prompt.answered, prompt.opened, route.closed, route.opened, run.ended, run.materialized, run.started, session.ended, session.started, site.ended, site.started, step.ended, step.started, steps.discovered, sync.arrived, sync.released, vector.ended, vector.started, warning.raised. |
-| `--role` | `text` | Only events of the instrument with this role. |
+| `--instrument-role` | `text` | Only events of the instrument with this role. |
 | `--since` | `text` | Only events after this time. |
 | `--limit` | `integer` | How many entries the answer has at most; the newest ones are given.  *(default: `100`)* |
 | `--data-dir` | `text` | Results directory |

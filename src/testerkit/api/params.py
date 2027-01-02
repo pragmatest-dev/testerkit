@@ -253,6 +253,7 @@ EventType = Annotated[
     Annotated[str, one_of(EVENT_TYPE_NAMES)] | None,
     Field(description="Only events of this type, such as `session.started`."),
 ]
+ROLE_IS_INSTRUMENT_ROLE = "`role` is now `instrument_role`"  # of the events (#466)
 EventRole = Annotated[
     str | None, Field(description="Only events of the instrument with this role.")
 ]

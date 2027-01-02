@@ -28,7 +28,6 @@ from testerkit.data.events import (
 from testerkit.data.exporters._helpers import (
     PlainStepOutputs,
     StepEnds,
-    attempt_number,
     number_vectors,
 )
 from testerkit.data.measurement_text import bound_value
@@ -139,7 +138,13 @@ class JsonSubscriber(EventSubscriber):
         unread: dict[int, list[dict[str, Any]]] = {}
         for step, number, retry, outputs in self._plain.without_readings(self._measurements):
             unread.setdefault(step, []).append(
-                {"index": number, "measurements": [], "observations": outputs, "retry": retry}
+                {
+                    "index": number,
+                    "measurements": [],
+                    "observations": outputs,
+                    "step_retry": retry,
+                    "vector_retry": 0,
+                }
             )
 
         all_indices = sorted(
@@ -154,7 +159,7 @@ class JsonSubscriber(EventSubscriber):
             # own loop stays apart from its vector 0.
             vec_meas: dict[tuple[int, bool, int, int], list[MeasurementRecorded]] = {}
             for number, m in meas_by_step.get(idx, []):
-                key = (number, m.vector_index is not None, m.step_retry, m.retry)
+                key = (number, m.vector_index is not None, m.step_retry, m.vector_retry)
                 vec_meas.setdefault(key, []).append(m)
 
             vectors: list[dict[str, Any]] = []
@@ -197,7 +202,8 @@ class JsonSubscriber(EventSubscriber):
                     vec_dict["params"] = dict(first.inputs)
                 if first.outputs:
                     vec_dict["observations"] = dict(first.outputs)
-                vec_dict["retry"] = attempt_number(first)
+                vec_dict["step_retry"] = first.step_retry
+                vec_dict["vector_retry"] = first.vector_retry
                 vectors.append(vec_dict)
 
             if idx in unread:
@@ -227,7 +233,7 @@ class JsonSubscriber(EventSubscriber):
             "run_id": str(s.run_id) if s.run_id else None,
             "station_definition": s.station_definition,
             "uut": {
-                "serial": s.uut_serial_number,
+                "serial_number": s.uut_serial_number,
                 "part_number": s.uut_part_number,
                 "revision": s.uut_revision,
                 "lot_number": s.uut_lot_number,

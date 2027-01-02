@@ -172,7 +172,7 @@ def _connected_events(serial: str) -> dict[str, list[bool]]:
     )
     by_role: dict[str, list[bool]] = {}
     for event in events:
-        by_role.setdefault(event["role"], []).append(bool(event["connected"]))
+        by_role.setdefault(event["instrument_role"], []).append(bool(event["connected"]))
     return by_role
 
 

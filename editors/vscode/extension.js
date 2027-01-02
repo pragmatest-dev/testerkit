@@ -927,7 +927,8 @@ class Project {
       ...group('Limits', 'law', now.limits.map(limit)),
       ...group('Outputs', 'eye', now.outputs.map(value)),
       ...line('Vector', 'symbol-array', now.vector_index > 0 ? String(now.vector_index) : ''),
-      ...line('Retry', 'refresh', now.retry ? String(now.retry) : ''),
+      // The attempt of the vector, else that of the step, as on the run page.
+      ...line(now.vector_retry ? 'Vector retry' : 'Step retry', 'refresh', String(now.vector_retry || now.step_retry || '')),
       ...line('Connection', 'plug', c && [c.uut_pin, c.net, [c.instrument_role, c.instrument_channel].filter(Boolean).join(' ')].filter(Boolean).join(' · ')),
       ...line('Station', 'server-environment', now.station && now.station + (now.mocked.length ? ` · mocked: ${now.mocked.join(', ')}` : '')),
       ...line('Part', 'circuit-board', now.part),

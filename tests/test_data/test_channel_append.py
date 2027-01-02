@@ -326,7 +326,7 @@ def test_reading_on_by_byte_position_matches_a_cold_rebuild(tmp_path: Path) -> N
     warm._scan_disk()
     columns = ["sample_offset", "value", "received_at"]
     read_on = _rows(warm).select(columns).to_pylist()
-    registry = warm.query_registry().drop_columns(["last_updated"]).to_pylist()
+    registry = warm.query_registry().drop_columns(["last_updated_at"]).to_pylist()
     warm.close()
 
     for built in channels.glob("_index*"):
@@ -334,7 +334,7 @@ def test_reading_on_by_byte_position_matches_a_cold_rebuild(tmp_path: Path) -> N
     cold = ChannelIndex(channels)
     cold.open()
     assert _rows(cold).select(columns).to_pylist() == read_on
-    assert cold.query_registry().drop_columns(["last_updated"]).to_pylist() == registry
+    assert cold.query_registry().drop_columns(["last_updated_at"]).to_pylist() == registry
     assert [r["sample_offset"] for r in read_on] == list(range(10))
     cold.close()
 

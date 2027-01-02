@@ -22,7 +22,7 @@ from testerkit.api._mime import sniff_mime
 from testerkit.data.channels.window import m4_table
 from testerkit.data.files import get_filestore
 from testerkit.data.ref import parse_channel_uri
-from testerkit.data.step_names import with_files
+from testerkit.data.step_names import retry_words, with_files
 from testerkit.ui.components.artifact_viewer import (
     artifact_url,
     list_artifacts,
@@ -120,8 +120,8 @@ def step_labels(rows: list[StepRow]) -> dict[SavedBy, str]:
         label = names[key.step, key.target]
         if key.vector is not None and len(vectors[key.step, key.target]) > 1:
             label += f" ({format_values(s.inputs) or f'vector {key.vector}'})"
-        if retry := key.step_retry + key.vector_retry:
-            label += f", retry {retry}"
+        if retry := retry_words(key.step_retry, key.vector_retry):
+            label += f", {retry}"
         labels[key] = label
     return labels
 

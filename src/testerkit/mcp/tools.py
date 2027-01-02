@@ -1362,14 +1362,14 @@ def discover_tool(protocols: list[str] | None = None) -> dict[str, Any]:
                     "protocol": proto,
                     "manufacturer": None,
                     "model": None,
-                    "serial": None,
+                    "serial_number": None,
                     "type": None,
                     "definition": None,
                 }
                 if info:
                     entry["manufacturer"] = info.manufacturer
                     entry["model"] = info.model
-                    entry["serial"] = info.serial
+                    entry["serial_number"] = info.serial_number
                     # Look up type from catalog by model match
                     for cat_id, cat_entry in catalog.items():
                         if (
@@ -1438,7 +1438,7 @@ def match_report(part_id: str, station_id: str | None, project: str | None) -> d
             return problem(404, f"Station '{station_id}' not found")
         return station_match_report(part, station).model_dump(mode="json")
     return MatchAllResponse(
-        part_id=part_id, stations=find_all_station_matches(part, project_root=root)
+        part_definition=part_id, stations=find_all_station_matches(part, project_root=root)
     ).model_dump(mode="json")
 
 
@@ -1487,14 +1487,14 @@ def _match(
 
                 compatible.append(
                     {
-                        "station_id": sid,
+                        "station_definition": sid,
                         "compatible": len(missing) == 0,
                         "missing_instruments": list(missing) if missing else None,
                     }
                 )
 
         return {
-            "fixture_id": fixture_id,
+            "fixture_definition": fixture_id,
             "required_instruments": list(required_instruments),
             "stations": compatible,
         }
@@ -1657,7 +1657,7 @@ def _resolve_data_dir(project: str | None) -> Path:
 def events_query(
     session_id: str | None = None,
     event_type: str | None = None,
-    role: str | None = None,
+    instrument_role: str | None = None,
     since: str | None = None,
     limit: int = 100,
     *,
@@ -1674,7 +1674,7 @@ def events_query(
     Args:
         session_id: Filter by session UUID.
         event_type: Filter by event type (e.g. "channel.started").
-        role: Filter by instrument role.
+        instrument_role: Filter by instrument role.
         since: ISO timestamp (UTC; bare values without an offset are treated as UTC).
             Only events after this time are returned.
         limit: Max events to return (default 100).
@@ -1692,7 +1692,7 @@ def events_query(
         filters: dict[str, Any] = {
             "session_id": UUID(session_id) if session_id else None,
             "event_type": event_type,
-            "role": role,
+            "instrument_role": instrument_role,
             "since": _parse_utc_timestamp(since) if since else None,
             "until": _events_until(until) if until else None,
         }
@@ -2110,13 +2110,15 @@ def recent_channel_streams(
                 rows = []
 
             samples, latest = _build_recent_series(rows)
-            last_updated = (
+            last_updated_at = (
                 str(rows[-1]["received_at"]) if rows and rows[-1].get("received_at") else None
             )
             out.append(
                 ChannelWithRecent(
                     **d.model_dump(),
-                    recent=ChannelRecent(latest=latest, samples=samples, last_updated=last_updated),
+                    recent=ChannelRecent(
+                        latest=latest, samples=samples, last_updated_at=last_updated_at
+                    ),
                 )
             )
     return out
@@ -2150,7 +2152,7 @@ def channels_recent_query(
 def _derive_liveness(
     session_id: str,
     channel_id: str,
-    last_updated: datetime | None,
+    last_updated_at: datetime | None,
     closed: set[tuple[str, str]],
     ended: set[str],
     now: datetime,
@@ -2168,7 +2170,7 @@ def _derive_liveness(
         return "closed"
     if session_id in ended:
         return "dead"
-    if last_updated is not None and (now - last_updated).total_seconds() <= stale_after:
+    if last_updated_at is not None and (now - last_updated_at).total_seconds() <= stale_after:
         return "live"
     return "open_stale"
 
@@ -2182,7 +2184,7 @@ def channels_liveness_query(
 
     One row per ``(hostname, channel, session)`` version, each tagged
     ``liveness ∈ {live, open_stale, closed, dead}``. The descriptor and
-    ``last_updated`` come from the channel store's own registry (the source of
+    ``last_updated_at`` come from the channel store's own registry (the source of
     truth); the terminal lifecycle signals come from the event store (the
     authority on session/channel close) as augmentation. ``stale_after`` is the
     freshness window — there is no universal "live" without a rate expectation,
@@ -2224,12 +2226,12 @@ def channels_liveness_query(
     rows: list[dict[str, Any]] = []
     for r in registry:
         sid, cid = str(r.get("session_id")), r.get("channel_id", "")
-        live = _derive_liveness(sid, cid, r.get("last_updated"), closed, ended, now, stale_after)
+        live = _derive_liveness(sid, cid, r.get("last_updated_at"), closed, ended, now, stale_after)
         rows.append(
             {
                 **r,
                 "first_seen_at": str(r["first_seen_at"]) if r.get("first_seen_at") else None,
-                "last_updated": str(r["last_updated"]) if r.get("last_updated") else None,
+                "last_updated_at": str(r["last_updated_at"]) if r.get("last_updated_at") else None,
                 "liveness": live,
             }
         )
@@ -2301,7 +2303,7 @@ def _channel_row_scalar(row: dict[str, Any]) -> Any:
 def events_tool(
     session_id: str | None = None,
     event_type: str | None = None,
-    role: str | None = None,
+    instrument_role: str | None = None,
     since: str | None = None,
     limit: int = 100,
     project: str | None = None,
@@ -2316,7 +2318,7 @@ def events_tool(
     return events_query(
         session_id,
         event_type,
-        role,
+        instrument_role,
         since,
         limit,
         cursor=cursor,

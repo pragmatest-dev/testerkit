@@ -90,7 +90,9 @@ def test_every_saved_file_is_listed_once_under_the_step_and_vector_that_saved_it
             row("sweep", None, {"trace": "file://d/s/b.npz"}),  # a step's row: its last vector's
             row("sweep", 0, {"trace": "file://d/s/a.npz", "v": 1.0}, inputs=v3),
             row("sweep", 1, {"trace": "file://d/s/b.npz"}, inputs=v5),
-            row("sweep", 1, {"trace": "file://d/s/c.npz"}, inputs=v5, vector_retry=1),
+            row("sweep", 1, {"trace": "file://d/s/c.npz"}, inputs=v5, step_retry=1, vector_retry=1),
+            row("sweep", 1, {"trace": "file://d/s/d.npz"}, inputs=v5, step_retry=1, vector_retry=2),
+            row("rerun", None, {"trace": "file://d/s/e.npz"}, step_retry=1),
             row("no_measurement", 0, {"log": "file://d/s/run.log"}, measurement_count=0),
             row("nothing_saved", 0, {"v": 1.0}),
         ]
@@ -98,7 +100,9 @@ def test_every_saved_file_is_listed_once_under_the_step_and_vector_that_saved_it
     assert {step: [(f.name, f.uri) for f in found] for step, found in groups.items()} == {
         "sweep (vin=3.3)": [("trace", "file://d/s/a.npz")],
         "sweep (vin=5)": [("trace", "file://d/s/b.npz")],
-        "sweep (vin=5), retry 1": [("trace", "file://d/s/c.npz")],
+        "sweep (vin=5), vector retry 1": [("trace", "file://d/s/c.npz")],
+        "sweep (vin=5), vector retry 2": [("trace", "file://d/s/d.npz")],
+        "rerun, step retry 1": [("trace", "file://d/s/e.npz")],
         "no_measurement": [("log", "file://d/s/run.log")],
     }
 

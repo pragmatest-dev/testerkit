@@ -314,6 +314,10 @@ page is easy to change. "Waiting" stays the word for an operator's answer or an 
 
 **Y401 – The names `step_retry` and `vector_retry` stay, counted from 0 (2026-12-30).** 0 is the first try and 1
 the first retry. Decided earlier in conversation and confirmed by the owner on 2026-12-30 (#237, closed).
+*2027-01-02 (#466):* events and exports have them too, in place of a `retry` that meant one or the other. The same change
+gave saved and sent names that had missed a rule their decided form (Y80, Y208, Y325, Y353, Y358, Y424): `serial_number`,
+`fixture_connection`, `instrument_role`, `*_definition` in answers, `last_updated_at`, `testerkit_version`. Events are format
+0.5; 0.2 to 0.4 are read through the adapter.
 
 **Y407 – A run saves the address of its `run_config.yaml` as the run field `run_config_uri` (2026-12-31).** Like
 every run field it is on every row of the run file, e.g. `file://2026-12-30/3f2a1b0c-…/run_config.yaml`, so a

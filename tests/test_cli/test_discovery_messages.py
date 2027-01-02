@@ -30,7 +30,7 @@ from testerkit.instruments.discovery import (
 )
 from testerkit.instruments.visa_library import connect_error_text, explain_connect_error
 from testerkit.mcp.tools import discover_tool
-from testerkit.models.instrument import InstrumentInfo
+from testerkit.models.instrument import InstrumentInfo, SearchProblem
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.pytest_plugin import run_instruments
 
@@ -233,19 +233,30 @@ def test_a_shared_instrument_names_the_missing_library(no_visa_library) -> None:
 
 @pytest.mark.parametrize("known", ["visa", "lxi"])
 def test_setup_asks_once_for_an_address_two_scans_return(bench, monkeypatch, known) -> None:
-    psu = InstrumentInfo(manufacturer="Acme", model="PSU", serial="S1")
+    psu = InstrumentInfo(manufacturer="Acme", model="PSU", serial_number="S1")
     results = {
         "visa": [("TCPIP0::192.0.2.7::inst0::INSTR", psu if known == "visa" else None)],
         "lxi": [("TCPIP::192.0.2.7::INSTR", psu if known == "lxi" else None)],
     }
     if known == "visa":
         results["lxi"] = [("TCPIP::192.0.2.7::INSTR", psu)]
-    monkeypatch.setattr(_setup, "discover_and_identify", lambda *args: results)
+    monkeypatch.setattr(_setup, "discover_and_identify", lambda *args, **_: results)
 
     answered = _setup.scan(())
 
     spelling = "TCPIP0::192.0.2.7::inst0::INSTR" if known == "visa" else "TCPIP::192.0.2.7::INSTR"
     assert answered == [(spelling, psu)]
+
+
+def test_setup_says_what_the_scan_could_not_do_as_discover_does(monkeypatch, capsys) -> None:
+    def scanned(*_: object, problems: dict[str, SearchProblem]) -> dict:
+        problems["acme"] = SearchProblem(searched=True, message="Not identified. No such field")
+        return {"acme": [("LB::1", None)]}
+
+    monkeypatch.setattr(_setup, "discover_and_identify", scanned)
+
+    assert _setup.scan(()) == []
+    assert "ACME: Not identified. No such field" in capsys.readouterr().out
 
 
 def test_setup_keeps_one_name_from_two_plugins_unless_it_is_a_visa_address(
@@ -254,7 +265,7 @@ def test_setup_keeps_one_name_from_two_plugins_unless_it_is_a_visa_address(
     daq = InstrumentInfo(manufacturer="NI", model="USB-6009")
     relay = InstrumentInfo(manufacturer="Acme", model="Relay")
     results = {"ni": [("Dev1", daq)], "acme": [("Dev1", relay)]}
-    monkeypatch.setattr(_setup, "discover_and_identify", lambda *args: results)
+    monkeypatch.setattr(_setup, "discover_and_identify", lambda *args, **_: results)
 
     assert _setup.scan(()) == [("Dev1", daq), ("Dev1", relay)]
 

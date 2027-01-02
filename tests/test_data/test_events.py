@@ -67,7 +67,7 @@ class TestEventModels:
 
     def test_instrument_connected(self):
         e = InstrumentConnected(
-            role="dmm",
+            instrument_role="dmm",
             definition="keithley_001",
             resource_name="GPIB::16::INSTR",
             mocked=True,
@@ -218,12 +218,12 @@ class TestVectorEvents:
             step_index=0,
             step_path="C/test_x",
             vector_index=2,
-            retry=1,
+            vector_retry=1,
             inputs={"vin": 3.3},
         )
         assert e.event_type == "vector.started"
         assert e.vector_index == 2
-        assert e.retry == 1
+        assert e.vector_retry == 1
         assert e.inputs == {"vin": 3.3}
 
     def test_vector_ended_fields(self):
@@ -240,9 +240,9 @@ class TestVectorEvents:
 
     def test_step_events_carry_retry(self):
         # Additive: the Mode-1 fused step≡vector boundary records its attempt.
-        assert StepStarted(step_name="s", step_index=0).retry == 0
-        assert StepStarted(step_name="s", step_index=0, retry=3).retry == 3
-        assert StepEnded(step_name="s", step_index=0, retry=2).retry == 2
+        assert StepStarted(step_name="s", step_index=0).step_retry == 0
+        assert StepStarted(step_name="s", step_index=0, step_retry=3).step_retry == 3
+        assert StepEnded(step_name="s", step_index=0, step_retry=2).step_retry == 2
 
     def test_vector_events_in_categories(self):
         assert VectorStarted in TEST_EVENTS

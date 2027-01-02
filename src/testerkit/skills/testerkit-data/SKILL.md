@@ -116,7 +116,7 @@ The event log is the source every other store derives from — read it for the
 raw ordered stream, or when a projection looks wrong:
 
 ```
-testerkit events --session-id <id> --event-type <type> --role <role> --since 1h --limit 50
+testerkit events --session-id <id> --event-type <type> --instrument-role <role> --since 1h --limit 50
 testerkit sessions                        # session index
 ```
 

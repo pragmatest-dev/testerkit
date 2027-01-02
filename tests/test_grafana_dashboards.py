@@ -14,6 +14,8 @@ import pytest
 from testerkit.analysis.measurements_query import MeasurementsQuery
 from testerkit.data.backends.parquet import ParquetBackend
 from testerkit.data.data_dir import resolve_data_dir
+from testerkit.data.event_store import EventStore
+from testerkit.data.events import InstrumentConnected, InstrumentDisconnected
 from testerkit.data.models import UUT, Outcome, TestRun, TestStep, TestVector
 from testerkit.data.run_store import RunStore
 from testerkit.grafana import cli
@@ -175,3 +177,34 @@ def test_setup_gives_an_existing_datasource_the_new_address(
     assert said in capsys.readouterr().out
     changes = [(m, p, b["url"]) for m, p, b in asked if m != "GET" and b]
     assert changes == ([(written, "/api/datasources/uid/u1", "127.0.0.1:5433")] if written else [])
+
+
+def test_the_instrument_panels_name_the_instrument() -> None:
+    session_id, role = uuid4(), f"dmm_{_ID}"
+    store = EventStore()
+    try:
+        for event in (
+            InstrumentConnected(
+                session_id=session_id, instrument_role=role, resource_name="R1", occurred_at=_START
+            ),
+            InstrumentDisconnected(session_id=session_id, instrument_role=role, occurred_at=_START),
+        ):
+            store.emit(event)
+        assert len(store.events(session_id=session_id)) == 2
+    finally:
+        store.close()
+
+    def panel(title: str) -> list[dict[str, Any]]:
+        return _panel("asset_utilization", title, {"instrument": [role]})
+
+    assert {(r["instrument"], r["action"], r["cnt"]) for r in panel("Activity by Instrument")} == {
+        (role, "connected", 1),
+        (role, "disconnected", 1),
+    }
+    assert panel("Sessions per Instrument") == [{"instrument": role, "sessions": 1}]
+    (hour,) = panel("Instrument Activity Over Time")
+    assert (hour["instrument"], hour["operations"]) == (role, 2)
+    recent = panel("Recent Instrument Operations")
+    assert [r["instrument"] for r in recent] == [role, role]
+    assert {r["resource_name"] for r in recent} == {"R1", None}
+    assert "method" not in recent[0]

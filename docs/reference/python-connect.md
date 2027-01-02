@@ -160,13 +160,13 @@ A call to your driver saves nothing: see [What is recorded](../stations/recorded
 
 ### `station.events`
 
-`station.events(*, event_type: str | None = None, role: str | None = None) → list[dict]`
+`station.events(*, event_type: str | None = None, instrument_role: str | None = None) → list[dict]`
 
 The [events](../data/events.md) of this session, oldest first, as dictionaries. `event_type` is, for example, `channel.started`. After `stop`, the list is empty.
 
 ### `station.on_event`
 
-`station.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, role: str | None = None, since: datetime | None = None) → Callable[[], None]`
+`station.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, instrument_role: str | None = None, since: datetime | None = None) → Callable[[], None]`
 
 Calls `callback` with the session's past events and with each new one. New events can arrive before the past ones, so sort by time if the order matters. `since` leaves out older ones. Returns a function that ends the subscription. Two calls can run at the same time, in different threads. Events saved in the moment before the call can be missing. Before `start` or after `stop` it raises `RuntimeError`: `Station not started`.
 

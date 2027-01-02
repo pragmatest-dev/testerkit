@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from testerkit.data.events import ChannelStarted, InstrumentSet
+from testerkit.data.events import ChannelStarted
 from testerkit.instruments.observers.modbus import ModbusObserver
 
 from .conftest import make_observer
@@ -28,24 +28,6 @@ class TestModbusRead:
         obs.on_call("read_float", (100,), {}, 3.14)
         assert len(log.events) == 1
         assert log.events[0].channel_id == "plc.reg_100"
-
-
-class TestModbusWrite:
-    def test_write_register(self):
-        obs, log = make_observer(ModbusObserver, role="plc")
-        obs.on_call("write_register", (42, 1234), {}, None)
-        assert len(log.events) == 1
-        e = log.events[0]
-        assert isinstance(e, InstrumentSet)
-        assert e.channel_id == "plc.write_register"
-        assert e.value == 1234
-
-    def test_write_float(self):
-        obs, log = make_observer(ModbusObserver, role="plc")
-        obs.on_call("write_float", (100, 3.14), {}, None)
-        assert len(log.events) == 1
-        assert log.events[0].channel_id == "plc.reg_100"
-        assert log.events[0].value == 3.14
 
 
 class TestModbusSilent:

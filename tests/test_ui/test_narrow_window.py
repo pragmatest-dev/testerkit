@@ -16,6 +16,7 @@ from testerkit import ui as testerkit_ui
 from testerkit.analysis.steps_query import StepRow
 from testerkit.data.models import RunSummary
 from testerkit.data.outcome_colors import outcome_number_class
+from testerkit.data.step_names import retry_words
 from testerkit.ui.editor.marks import reading_places
 from testerkit.ui.pages.results import detail
 from testerkit.ui.shared import layout, services
@@ -99,6 +100,14 @@ def test_a_step_is_named_above_its_measurements_only_when_their_names_do_not_say
     ]
 
 
+def test_a_retry_says_whether_it_is_of_the_vector_or_the_step() -> None:
+    # A rerun of a step counts in both numbers of its vectors.
+    assert retry_words(1, 1) == "vector retry 1"
+    assert retry_words(1, 2) == "vector retry 2"
+    assert retry_words(1, None) == "step retry 1"
+    assert retry_words(0, 0) == ""
+
+
 def test_a_line_names_only_the_inputs_that_differ_and_a_retry_first() -> None:
     def reading(step: str, **fields: object) -> dict:
         return {"step_path": step, "measurement_name": "v", **fields}
@@ -112,10 +121,10 @@ def test_a_line_names_only_the_inputs_that_differ_and_a_retry_first() -> None:
     units = {services.input_key(m, "vin"): "V" for m in measured[:2]}
     rows = detail._build_meas_rows(measured, detail._saved([], []), units=units)
     shown = detail._with_inputs(rows)
-    assert [r["inputs"] for r in shown] == ["vin=4.5 V", "retry 1, vin=5.5 V", "", ""]
+    assert [r["inputs"] for r in shown] == ["vin=4.5 V", "step retry 1, vin=5.5 V", "", ""]
     assert [r["all_inputs"] for r in shown] == [
         "temp=25, vin=4.5 V",
-        "retry 1, temp=25, vin=5.5 V",
+        "step retry 1, temp=25, vin=5.5 V",
         "fixed=7",
         "",
     ]

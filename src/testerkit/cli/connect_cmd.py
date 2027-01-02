@@ -16,7 +16,7 @@ never confused at a call site.
 THE CONTRACT (must match the server exactly):
 
 * ``POST {url}/api/connect/authorize`` — body ``{hostname, machine_id,
-  platform, tk_version}``. 200 response: ``{device_code, user_code,
+  platform, testerkit_version}``. 200 response: ``{device_code, user_code,
   verification_uri, verification_uri_complete, expires_in, interval}``.
 * ``POST {url}/api/connect/token`` — body ``{device_code, grant_type:
   "urn:ietf:params:oauth:grant-type:device_code"}``. 400 responses:
@@ -90,7 +90,7 @@ def _authorize(url: str, *, timeout: float) -> dict:
         "hostname": socket.gethostname(),
         "machine_id": get_or_create_machine_id(),
         "platform": platform.platform(),
-        "tk_version": __version__,
+        "testerkit_version": __version__,
     }
     status, body = _post_json(url, "/api/connect/authorize", payload, timeout=timeout)
     if status != 200:

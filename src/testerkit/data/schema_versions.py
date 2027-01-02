@@ -75,14 +75,14 @@ class SchemaStore(StrEnum):
 # matching entry here (do not hardcode the string at the write site).
 CURRENT_SCHEMA_VERSION: dict[SchemaStore, str] = {
     SchemaStore.RUNS: "0.3",
-    SchemaStore.EVENTS_ENVELOPE: "0.4",
-    SchemaStore.EVENT_CATALOG: "0.4",
+    SchemaStore.EVENTS_ENVELOPE: "0.5",
+    SchemaStore.EVENT_CATALOG: "0.5",
     SchemaStore.CHANNELS: "0.3",
     SchemaStore.FILES: "0.2",
 }
 
-# Older epochs a store still ships a read-time adapter for. Runs 0.2 and events 0.2 and 0.3 are
-# read through the adapters in ``data.old_names``, which register themselves; 0.1 is refused,
+# Older epochs a store still ships a read-time adapter for. Runs 0.2 and events 0.2 to 0.4
+# are read through the adapters in ``data.old_names``, which register themselves; 0.1 is refused,
 # with no adapter. Add an entry here, or call
 # ``register_adapter``, in the *same commit* its ``vN -> current`` adapter lands, so the whitelist
 # reader starts accepting that version exactly when it can transform it.

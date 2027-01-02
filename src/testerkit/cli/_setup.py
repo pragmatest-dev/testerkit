@@ -11,7 +11,7 @@ from pathlib import Path
 import click
 from pyvisa import rname
 
-from testerkit.cli._common import _format_instrument, load_or_exit
+from testerkit.cli._common import _echo_problem, _format_instrument, load_or_exit
 from testerkit.config_errors import ConfigError
 from testerkit.instruments.discovery import (
     FixtureDiscovery,
@@ -20,11 +20,10 @@ from testerkit.instruments.discovery import (
     get_protocol,
     list_protocols,
 )
-from testerkit.instruments.visa_library import visa_library_problem
 from testerkit.models.asset import Asset, AssetRole, InstrumentAsset, StationAsset
 from testerkit.models.catalog import InstrumentDefinition
 from testerkit.models.definition_files import SaveResult
-from testerkit.models.instrument import InstrumentInfo
+from testerkit.models.instrument import InstrumentInfo, SearchProblem
 from testerkit.models.station import StationInstrumentConfig
 from testerkit.store import (
     NEW_FILE,
@@ -147,9 +146,10 @@ def scan(
 ) -> list[tuple[str, InstrumentInfo]]:
     """Run the discovery plugins of *plugin_class*; the answering resources with their
     identity. *numbered* lists them 1, 2, ... so the operator can pick one."""
-    results = discover_and_identify(list(protocols) or None, plugin_class)
-    if "visa" in results and not results["visa"] and (problem := visa_library_problem()):
-        click.echo(f"  VISA: {problem}")
+    problems: dict[str, SearchProblem] = {}
+    results = discover_and_identify(list(protocols) or None, plugin_class, problems=problems)
+    for protocol, problem in problems.items():
+        _echo_problem(protocol, problem)
     # One entry per VISA address, however two plugins spell it; one that knows the identity
     # wins. Any other name means something only to its own plugin.
     found: dict[tuple[str, str], tuple[str, InstrumentInfo | None]] = {}
@@ -292,7 +292,7 @@ def _answer_for(
         else:
             kind = new_definition.type
             new_definition = None  # already planned for an earlier instrument of this model
-    cal_due = _ask_cal_due(label) if info.serial else None
+    cal_due = _ask_cal_due(label) if info.serial_number else None
     assert kind is not None
     return Answer(role, resource_name, definition_id, info, new_definition, kind, cal_due)
 
@@ -352,8 +352,12 @@ def _plan_copy_facts(
         stated = asset_roles.get(a.role, AssetRole()).resource_name
         if (current.resource_name if own_bench else stated) != a.resource_name:
             facts["resource_name"] = a.resource_name
-        if current.serial_number and a.info.serial and current.serial_number != a.info.serial:
-            facts["serial_number"] = a.info.serial
+        if (
+            current.serial_number
+            and a.info.serial_number
+            and current.serial_number != a.info.serial_number
+        ):
+            facts["serial_number"] = a.info.serial_number
         for key, value in facts.items():
             plan.lines.append(f"set {name} instruments.{a.role}.{key} {value}")
         if facts:
@@ -407,9 +411,9 @@ def plan_instrument_setup(
     plan.definitions = [a.new_definition for a in answers if a.new_definition is not None]
     plan.lines += [f"write instruments/{d.id}.yaml" for d in plan.definitions]
     for a in answers:
-        if a.cal_due is None or not a.info.serial:
+        if a.cal_due is None or not a.info.serial_number:
             continue
-        found = find_instrument_asset(a.definition, a.info.serial)
+        found = find_instrument_asset(a.definition, a.info.serial_number)
         if found is not None:
             loaded, version = load_asset_for_setup(found.id)
             found = loaded if isinstance(loaded, InstrumentAsset) else found
@@ -420,9 +424,9 @@ def plan_instrument_setup(
             found.model_copy(update={"cal_due": a.cal_due})
             if found is not None
             else InstrumentAsset(
-                id=asset_file_stem(a.definition, a.info.serial),
+                id=asset_file_stem(a.definition, a.info.serial_number),
                 instrument=a.definition,
-                serial_number=a.info.serial,
+                serial_number=a.info.serial_number,
                 cal_due=a.cal_due,
             )
         )

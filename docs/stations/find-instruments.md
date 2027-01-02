@@ -85,7 +85,7 @@ VISA: Network instruments that use HiSLIP were not searched for: pyvisa-py needs
 
 `No instruments found` means that a backend searched and listed nothing. That also happens when the search fails, and the scan doesn't say so. For VISA, check the power, the cable and the network, and look for the instrument in the VISA library's own tool.
 
-`testerkit discover --json` writes these lines to standard error, and standard output holds the results alone. The HTTP API and the MCP tool give them under `problems`, by backend name, with `searched` `false` when the backend did not search.
+`testerkit station setup` prints the same lines. `testerkit discover --json` writes these lines to standard error, and standard output holds the results alone. The HTTP API and the MCP tool give them under `problems`, by backend name, with `searched` `false` when the backend did not search.
 
 If you know an instrument's address, you don't need the scan. Write the address in the station file, then connect with [`testerkit station check`](set-up-a-station.md#station-check).
 

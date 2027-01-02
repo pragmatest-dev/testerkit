@@ -43,6 +43,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed in the Grafana dashboards
 
+- **Asset Utilization** names the instrument in its panels of activity, sessions and recent operations ([#466](https://github.com/pragmatest-dev/testerkit/issues/466)). Before, the name was empty for a connection or a reservation. The column **method**, which only the calls of 0.7 filled, is gone. Run `testerkit grafana setup` again.
 - **First-Pass Yield Over Time** is the first-pass yield, as `testerkit metrics yield` counts it ([#134](https://github.com/pragmatest-dev/testerkit/issues/134), Y420). It was the share of runs that passed, so the line on an existing dashboard changes once `testerkit grafana setup` has run again.
 - The number that was called **Overall Yield** is **Pass Rate**, and **Yield by hostname and station definition** is **Pass rate by hostname and station definition**. Both count the runs that passed, failed or errored.
 - Choosing a phase, part, station, event type or instrument at the top of a dashboard filters its panels; before, they showed an error. Each pie shows one slice for each row.
@@ -60,6 +61,26 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- **Breaking:** the last saved names and answers that said one thing in two ways have one name ([#466](https://github.com/pragmatest-dev/testerkit/issues/466)):
+
+  | Where | Old | New |
+  |---|---|---|
+  | events `step.*` | `retry` | `step_retry` |
+  | events `vector.*`, `measurement.recorded` and `output.recorded` | `retry` | `vector_retry`; `output.recorded` has `step_retry` too |
+  | the CSV and JSON export and the CSV report | `retry`, the attempt of the step or of the vector | `step_retry` and `vector_retry` |
+  | events `route.closed` and `route.opened` | `connection_name` | `fixture_connection` |
+  | events `instrument.connected`, `.disconnected`, `.identity_verified`, `.reserved` and `.released`, and the table of `testerkit events` | `role` | `instrument_role` |
+  | the step of a paused run, over HTTP and MCP | `retry`, the attempt of the vector or of the step | `step_retry` and `vector_retry` |
+  | `ParquetBackend.get_vectors` | `retry` | `vector_retry` |
+  | the unit in the JSON export and in `testerkit show -f json` | `uut.serial` | `uut.serial_number` |
+  | event `instrument.identity_verified`, in `expected` and `actual` | `serial` | `serial_number` |
+  | the answers of `testerkit discover --json`, the HTTP API and the MCP tool, and `InstrumentInfo` in Python | `serial` | `serial_number` |
+  | filter of events: HTTP, MCP, Python and `testerkit events` | `role`, `--role` | `instrument_role`, `--instrument-role` |
+  | answers about matching, requirements and capabilities | `part_id`, `station_id`, `fixture_id` | `part_definition`, `station_definition`, `fixture_definition` |
+  | a channel in `testerkit channels`, the HTTP API and MCP | `last_updated` | `last_updated_at` |
+
+  Attempts count from 0, as before. Events saved by 0.7.0 or newer are read under the new names, and the first start after the upgrade rebuilds the indexes of events and channels once. An old filter, option, field of `InstrumentInfo` or field of an event class is an error that gives the new name. The event types `instrument.set` and `instrument.configured`, which only runs from before 0.8.0 have, still open, but TesterKit has no code left that writes one; `create_instrument_activity` in `testerkit.ui.components`, which showed them, is gone. The run page and VS Code say `step retry` or `vector retry`.
+- `testerkit station setup` and `testerkit fixture setup` print what the scan could not search or identify, as `testerkit discover` does ([#466](https://github.com/pragmatest-dev/testerkit/issues/466)).
 - A channel is one file for each writer and day, and samples are added to it while they are recorded ([#199](https://github.com/pragmatest-dev/testerkit/issues/199), Y450). Before, every write made a new file, up to one a second for each channel, which made the list of channels slow to build again. `testerkit forward` sends a file in parts while it grows, and `testerkit data prune` keeps a file that is still being written; `testerkit data promote` leaves channel and event files that are still being written in the project folder. The first start after the update builds the list of channels again.
 - The column of `testerkit metrics` that shows a part number, and the header of the pareto by part, are **Part number**.
 - Reading a channel that doesn't exist is a `404` over HTTP and an error over MCP, as for an unknown run; before, it was an empty answer.
@@ -323,7 +344,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - **Breaking:** Ppk converts readings and limits to the unit of the latest reading ([#329](https://github.com/pragmatest-dev/testerkit/issues/329)), in `testerkit metrics ppk`, the HTTP API, MCP, the Metrics page and `histogram()`. Before, readings in V and mV with limits of the same number went into one mean. A unit that doesn't convert has a row of its own. The table and the page have a new column `Unit`, and each result has `measurement_unit`.
 - **Breaking:** the CSV, JSON, HDF5 and TDMS exports hold the values that `observe` saved in a test without conditions ([#386](https://github.com/pragmatest-dev/testerkit/issues/386)). Before, they were missing. A file of the same run can now have more `output_` or `out_` columns, and in JSON and HDF5 a test without measurements has a vector for its values.
 - A second `observe` of a name in one test, vector or run, with another value, gives a warning ([#125](https://github.com/pragmatest-dev/testerkit/issues/125), Y338). The last value is kept, as before. **Breaking:** a project whose pytest settings turn warnings into errors now stops at that call. Use two names, or `stream` for many values.
-- **Breaking:** when a test loops over `vectors` and a pytest fixture's `params` or `pytest_generate_tests` repeat it, each repeat has vector indexes of its own and `retry` 0 ([#327](https://github.com/pragmatest-dev/testerkit/issues/327)). Two repeats of two vectors are vectors 0 to 3. Before, they were saved as retries of one another. A real retry still counts up. A test that calls `configure()` under the name of a fixture param before its loop also has one vector without readings for each repeat, which holds the param's value.
+- **Breaking:** when a test loops over `vectors` and a pytest fixture's `params` or `pytest_generate_tests` repeat it, each repeat has vector indexes of its own and `vector_retry` 0 ([#327](https://github.com/pragmatest-dev/testerkit/issues/327)). Two repeats of two vectors are vectors 0 to 3. Before, they were saved as retries of one another. A real retry still counts up. A test that calls `configure()` under the name of a fixture param before its loop also has one vector without readings for each repeat, which holds the param's value.
 - **Breaking:** a test class inside another test class is a step of the outer one, such as `TestOuter/TestInner/test_in`, and a failure in it fails the outer class ([#320](https://github.com/pragmatest-dev/testerkit/issues/320), Y75). Before, it was saved beside the outer class as `TestInner/test_in`, and the outer class could pass. A profile key or a saved view that names such a test by its path needs the new path.
 - `testerkit history`, and the same over MCP and HTTP, converts readings and limits to the unit of the reading it is about ([#328](https://github.com/pragmatest-dev/testerkit/issues/328)). Before, readings in V and mV were compared as if they had one unit. A reading in a unit that doesn't convert is named and left out of the numbers.
 - The sequence editor, also on a profile's tab, shows a limit with the comparator `NE` as `≠ 3.3 V` ([#330](https://github.com/pragmatest-dev/testerkit/issues/330)). Before, it showed `= 3.3 V`, the opposite. The judging was right.

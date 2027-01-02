@@ -110,7 +110,7 @@ class VisaInstrument(Instrument):
                 info = parse_idn(reply)
                 self.manufacturer = info.manufacturer
                 self.model = info.model
-                self.serial = info.serial
+                self.serial = info.serial_number
                 self.firmware = info.firmware
         except (OSError, ValueError, pyvisa.errors.VisaIOError):
             pass  # Identity fields remain None if query fails

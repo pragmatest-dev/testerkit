@@ -16,7 +16,7 @@ class TestParseIDN:
         info = parse_idn("Keysight,34465A,MY12345678,A.02.14")
         assert info.manufacturer == "Keysight"
         assert info.model == "34465A"
-        assert info.serial == "MY12345678"
+        assert info.serial_number == "MY12345678"
         assert info.firmware == "A.02.14"
 
     def test_empty_string(self):
@@ -27,14 +27,14 @@ class TestParseIDN:
         info = parse_idn("Rigol,DS1054Z")
         assert info.manufacturer == "Rigol"
         assert info.model == "DS1054Z"
-        assert info.serial is None
+        assert info.serial_number is None
         assert info.firmware is None
 
     def test_extra_whitespace(self):
         info = parse_idn(" Keysight , 34461A , SN001 , 1.0 ")
         assert info.manufacturer == "Keysight"
         assert info.model == "34461A"
-        assert info.serial == "SN001"
+        assert info.serial_number == "SN001"
         assert info.firmware == "1.0"
 
 

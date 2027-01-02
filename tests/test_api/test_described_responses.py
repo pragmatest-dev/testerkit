@@ -96,9 +96,15 @@ def test_every_answer_is_described(app: FastAPI) -> None:
 
 
 def test_a_plugin_that_reports_a_number_does_not_lose_the_scan() -> None:
-    row = {"resource_name": 7, "protocol": "x", "manufacturer": None, "model": "M", "serial": 42}
+    row = {
+        "resource_name": 7,
+        "protocol": "x",
+        "manufacturer": None,
+        "model": "M",
+        "serial_number": 42,
+    }
     found = DiscoveredResource.model_validate({**row, "type": None, "definition": None})
-    assert (found.resource_name, found.manufacturer, found.serial) == ("7", None, "42")
+    assert (found.resource_name, found.manufacturer, found.serial_number) == ("7", None, "42")
 
 
 def test_described_step_answers_have_no_file_path(app: FastAPI) -> None:

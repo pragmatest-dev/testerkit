@@ -65,6 +65,7 @@ from testerkit.data.events import (
 from testerkit.data.old_names import check_event_type, upgrade_event_table
 from testerkit.data.schema_versions import CURRENT_SCHEMA_VERSION, SchemaStore
 from testerkit.execution.step_timeout import held_step_timeout
+from testerkit.utils.renamed_keywords import renamed_keywords
 
 logger = logging.getLogger(__name__)
 
@@ -508,18 +509,19 @@ class EventLog:
         sub.open()
         self._subscribers.append(sub)
 
+    @renamed_keywords({"role": "instrument_role"})
     def events(
         self,
         *,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
     ) -> list[dict]:
         """Read events from this session's Arrow IPC file + buffer.
 
         Args:
             event_type: Filter by event_type (e.g. "channel.started").
-            role: Filter by instrument role (checks role,
-                  instrument_role, and channel_id prefix).
+            instrument_role: Only the events of the instrument with this role
+                (checks instrument_role and the channel_id prefix).
 
         Returns:
             List of event dicts, oldest first.
@@ -553,7 +555,7 @@ class EventLog:
                     evt = read_event_json(json_col[j].as_py())
                 except (ValueError, TypeError):
                     continue
-                if role and not event_matches_role(evt, role):
+                if instrument_role and not event_matches_role(evt, instrument_role):
                     continue
                 events.append(evt)
 
@@ -568,7 +570,7 @@ class EventLog:
                 evt = read_event_json(json_str)
             except (ValueError, TypeError):
                 continue
-            if role and not event_matches_role(evt, role):
+            if instrument_role and not event_matches_role(evt, instrument_role):
                 continue
             events.append(evt)
 

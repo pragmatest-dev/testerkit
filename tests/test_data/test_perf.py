@@ -251,7 +251,7 @@ class TestEventStorePayloadFilterPerf:
                 event_store.emit(
                     InstrumentConnected(
                         session_id=sid,
-                        role="dmm",
+                        instrument_role="dmm",
                         definition=f"dmm_{i}",
                         resource_name="GPIB::16",
                     )
@@ -260,7 +260,7 @@ class TestEventStorePayloadFilterPerf:
                 event_store.emit(_make_measurement(sid, i))
 
         def query_by_role():
-            return event_store.events(session_id=sid, role="dmm")
+            return event_store.events(session_id=sid, instrument_role="dmm")
 
         result = benchmark(query_by_role)
         assert 2_400 <= len(result) <= 2_600
@@ -322,7 +322,7 @@ class TestEventStoreTypedColumnPushdownPerf:
     def test_pushdown_role_dmm_10k(self, event_store: EventStore, benchmark):
         """Pushdown variant of ``test_query_by_role_10k``.
 
-        ``event_store.events(role=...)`` now ORs three typed columns
+        ``event_store.events(instrument_role=...)`` ORs two typed columns
         (``role``, ``instrument_role``, ``channel_id LIKE 'role.%'``)
         in SQL instead of pulling rows and running
         ``event_matches_role`` per row in Python.
@@ -335,7 +335,7 @@ class TestEventStoreTypedColumnPushdownPerf:
                 event_store.emit(
                     InstrumentConnected(
                         session_id=sid,
-                        role="dmm",
+                        instrument_role="dmm",
                         definition=f"dmm_{i}",
                         resource_name="GPIB::16",
                     )
@@ -344,7 +344,7 @@ class TestEventStoreTypedColumnPushdownPerf:
                 event_store.emit(_make_measurement(sid, i))
 
         def query_pushdown_role():
-            return event_store.events(session_id=sid, role="dmm")
+            return event_store.events(session_id=sid, instrument_role="dmm")
 
         result = benchmark(query_pushdown_role)
         assert 2_400 <= len(result) <= 2_600

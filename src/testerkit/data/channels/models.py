@@ -352,7 +352,7 @@ class SessionStream(NamedTuple):
     session_id: str
     stream: StreamKey
     kind: ChannelKind | None
-    last_updated: datetime
+    last_updated_at: datetime
 
 
 class ChannelRecent(BaseModel):
@@ -361,7 +361,7 @@ class ChannelRecent(BaseModel):
 
     latest: Annotated[Any, SPELLED] = None
     samples: Annotated[list[Any], SPELLED] = Field(default_factory=list)
-    last_updated: str | None = None
+    last_updated_at: str | None = None
 
 
 class ChannelWithRecent(ChannelDescriptor):

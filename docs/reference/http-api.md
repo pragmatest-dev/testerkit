@@ -108,7 +108,7 @@ Match part requirements to station capabilities.
 | <a id="part_definition"></a>`part_definition` | query | string | required |  | Part to check: its file name in `parts/` without `.yaml`. |
 | <a id="station_definition"></a>`station_definition` | query | string |  |  | Check only this station, in detail: its file name in `stations/` without `.yaml`. |
 
-Returns: an object with `id`, `name`, `location`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`, `notes`, `compatible`, `matches` or an object with `part_id`, `stations`.
+Returns: an object with `id`, `name`, `location`, `coverage`, `satisfied`, `total`, `missing`, `problems`, `unchecked`, `notes`, `compatible`, `matches` or an object with `part_definition`, `stations`.
 
 ### `POST /api/new/{entity_type}`
 
@@ -158,7 +158,7 @@ Get required capabilities for a part.
 |---|---|---|---|---|---|
 | <a id="get-apipartspart_idrequirements-part_id"></a>`part_id` | path | string | required |  | Name of the file in `parts/` without `.yaml`. |
 
-Returns: an object with `part_id`, `requirements`.
+Returns: an object with `part_definition`, `requirements`.
 
 ### `GET /api/profiles`
 
@@ -255,7 +255,7 @@ Get capabilities provided by a station.
 |---|---|---|---|---|---|
 | <a id="get-apistationsstation_idcapabilities-station_id"></a>`station_id` | path | string | required |  | Name of the file in `stations/` without `.yaml`. |
 
-Returns: an object with `station_id`, `capabilities`.
+Returns: an object with `station_definition`, `capabilities`.
 
 ### `GET /api/validate`
 
@@ -499,7 +499,7 @@ Query events from the event store.
 |---|---|---|---|---|---|
 | <a id="get-apievents-session_id"></a>`session_id` | query | string |  |  | Only events of this session, by its full id. |
 | <a id="event_type"></a>`event_type` | query | string |  | `channel.checkpointed`, `channel.ended`, `channel.started`, `file.checkpointed`, `file.ended`, `file.started`, `instrument.configured`, `instrument.connected`, `instrument.disconnected`, `instrument.identity_verified`, `instrument.released`, `instrument.reserved`, `instrument.set`, `measurement.recorded`, `output.recorded`, `prompt.answer_offered`, `prompt.answered`, `prompt.opened`, `route.closed`, `route.opened`, `run.ended`, `run.materialized`, `run.started`, `session.ended`, `session.started`, `site.ended`, `site.started`, `step.ended`, `step.started`, `steps.discovered`, `sync.arrived`, `sync.released`, `vector.ended`, `vector.started`, `warning.raised` | Only events of this type, such as `session.started`. |
-| <a id="role"></a>`role` | query | string |  |  | Only events of the instrument with this role. |
+| <a id="get-apievents-instrument_role"></a>`instrument_role` | query | string |  |  | Only events of the instrument with this role. |
 | <a id="get-apievents-since"></a>`since` | query | string |  |  | Only events after this time, as an ISO 8601 time. |
 | <a id="get-apievents-limit"></a>`limit` | query | integer | `100` |  | How many entries the answer has at most; the newest ones are given. |
 | <a id="get-apievents-cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
@@ -744,7 +744,7 @@ See [Launch requests](../runs/launch-requests.md).
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | <a id="fieldref-name"></a>`name` | str | required | Name of the value. |
-| <a id="fieldref-role"></a>`role` | `input` or `output` or `measurement` | required | What the value is: an `input`, an `output` or a `measurement`. |
+| <a id="role"></a>`role` | `input` or `output` or `measurement` | required | What the value is: an `input`, an `output` or a `measurement`. |
 | <a id="value_type"></a>`value_type` | str or None |  | Type of the value, needed only when one name has values of several types. |
 
 ### `InputSetCell`

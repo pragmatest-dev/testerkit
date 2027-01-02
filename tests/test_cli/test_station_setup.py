@@ -32,11 +32,11 @@ class _FakeFixtureScan(FixtureDiscovery):
         return ["JIG::1"]
 
     def get_info(self, resource_name: str) -> InstrumentInfo | None:
-        return InstrumentInfo(manufacturer="Jig Co", model="J1", serial="J-1")
+        return InstrumentInfo(manufacturer="Jig Co", model="J1", serial_number="J-1")
 
 
-_PSU = InstrumentInfo(manufacturer="Acme", model="PSU-1", serial="S1")
-_DMM = InstrumentInfo(manufacturer="Acme", model="DMM-9", serial="S2")
+_PSU = InstrumentInfo(manufacturer="Acme", model="PSU-1", serial_number="S1")
+_DMM = InstrumentInfo(manufacturer="Acme", model="DMM-9", serial_number="S2")
 
 
 @pytest.fixture(autouse=True)

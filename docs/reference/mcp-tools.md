@@ -170,9 +170,9 @@ Query events from the event store.
 |---|---|---|---|---|
 | <a id="cursor"></a>`cursor` | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
 | <a id="event_type"></a>`event_type` | string |  | `channel.checkpointed`, `channel.ended`, `channel.started`, `file.checkpointed`, `file.ended`, `file.started`, `instrument.configured`, `instrument.connected`, `instrument.disconnected`, `instrument.identity_verified`, `instrument.released`, `instrument.reserved`, `instrument.set`, `measurement.recorded`, `output.recorded`, `prompt.answer_offered`, `prompt.answered`, `prompt.opened`, `route.closed`, `route.opened`, `run.ended`, `run.materialized`, `run.started`, `session.ended`, `session.started`, `site.ended`, `site.started`, `step.ended`, `step.started`, `steps.discovered`, `sync.arrived`, `sync.released`, `vector.ended`, `vector.started`, `warning.raised` | Only events of this type, such as `session.started`. |
+| <a id="testerkit_events-instrument_role"></a>`instrument_role` | string |  |  | Only events of the instrument with this role. |
 | <a id="limit"></a>`limit` | integer | `100` |  | How many entries the answer has at most; the newest ones are given. |
 | <a id="testerkit_events-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
-| <a id="role"></a>`role` | string |  |  | Only events of the instrument with this role. |
 | <a id="testerkit_events-session_id"></a>`session_id` | string |  |  | Only events of this session, by its full id. |
 | <a id="since"></a>`since` | string |  |  | Only events after this time, as an ISO 8601 time. |
 | <a id="until"></a>`until` | string |  |  | Only events up to this time, itself included, as an ISO 8601 time; a date includes that day. |

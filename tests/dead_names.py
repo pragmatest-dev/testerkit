@@ -63,6 +63,17 @@ RENAMED_NAMES: dict[str, re.Pattern[str]] = {
     "removed command 'service restart' (now 'service stop')": re.compile(
         r"testerkit service restart\b"
     ),
+    "renamed filter of events (now 'instrument_role')": re.compile(
+        r"testerkit events\b[^\n`]*--role(?![\w-])"
+        r"|\b(?:station|store|event_store)\.(?:events|on_event)\([^)]*(?<!\w)role="
+    ),
+    "renamed field of an instrument's identity (now 'serial_number')": re.compile(
+        r"\bInstrumentInfo\([^)]*(?<!\w)serial="
+    ),
+    "renamed time of a channel (now 'last_updated_at')": re.compile(r"(?<!\w)last_updated\b"),
+    "renamed field of the request of connect (now 'testerkit_version')": re.compile(
+        r"\btk_version\b"
+    ),
 }
 
 DEAD_NAMES: dict[str, re.Pattern[str]] = {

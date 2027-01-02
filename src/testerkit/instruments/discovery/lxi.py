@@ -137,7 +137,7 @@ def _parse_identification_xml(xml_bytes: bytes) -> InstrumentInfo | None:
     return InstrumentInfo(
         manufacturer=_find("Manufacturer"),
         model=_find("Model"),
-        serial=_find("SerialNumber"),
+        serial_number=_find("SerialNumber"),
         firmware=_find("FirmwareRevision"),
     )
 

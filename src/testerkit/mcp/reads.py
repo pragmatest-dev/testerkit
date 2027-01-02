@@ -175,7 +175,7 @@ def open_url(
 def events(
     session_id: EventSession = None,
     event_type: EventType = None,
-    role: EventRole = None,
+    instrument_role: EventRole = None,
     since: EventSince = None,
     limit: Limit = 100,
     project: ProjectFolder = None,
@@ -183,7 +183,9 @@ def events(
     until: EventUntil = None,
 ) -> dict[str, Any]:
     """Query events from the event store."""
-    return _tools().events_tool(session_id, event_type, role, since, limit, project, cursor, until)
+    return _tools().events_tool(
+        session_id, event_type, instrument_role, since, limit, project, cursor, until
+    )
 
 
 def sessions(

@@ -15,6 +15,7 @@ from testerkit.analysis.measurement_facets import (
 from testerkit.client import RunBuilder, TesterKitClient
 from testerkit.config_errors import ConfigError
 from testerkit.data.models import UUT, RunSummary, TestRun
+from testerkit.models.instrument import InstrumentInfo
 from testerkit.queries import MeasurementsQuery, RunsQuery, StepsQuery
 
 _FILTERS = {
@@ -109,6 +110,7 @@ def test_the_results_client_names_the_new_keyword(old: str, new: str) -> None:
         (TestRun, "profile", "profile_id"),
         (RunSummary, "test_run_id", "run_id"),
         (RunSummary, "operator", "operator_id"),
+        (InstrumentInfo, "serial", "serial_number"),
     ],
 )
 def test_an_old_field_names_the_new_one(model: type, old: str, new: str) -> None:

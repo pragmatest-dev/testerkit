@@ -1802,7 +1802,7 @@ class ChannelStore:
         batch = stamp_wiring(batch, wiring, key.site_index)
         self._notify_batch(channel_id, batch)
 
-        # Keep the registry row's last_updated fresh for a live (low-rate) channel
+        # Keep the registry row's last_updated_at fresh for a live (low-rate) channel
         # whose single segment hasn't closed yet for the scan to pick up. The row
         # was established by do_put's absorb_descriptor; one host per session, so
         # (channel, session) keys the bump.

@@ -35,13 +35,13 @@ class _FakeEventStore:
         callback: Callable[[dict], None],
         *,
         event_type: str | None = None,
-        role: str | None = None,
+        instrument_role: str | None = None,
         session_id: Any = None,
         run_id: Any = None,
         since: Any = None,
         replay: str = "matching",
     ) -> Callable[[], None]:
-        _ = role, session_id
+        _ = instrument_role, session_id
         self.replays.append(replay)
         self.sinces.append(since)
         if replay == "matching" and since is not None:

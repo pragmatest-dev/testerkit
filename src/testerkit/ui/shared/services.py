@@ -269,7 +269,7 @@ def get_compatible_stations_for_part(
     matches = matching_service.find_compatible_stations(part, stations)
     return [
         {
-            "id": m.station_id,
+            "id": m.station_definition,
             "name": m.station_name,
             "location": m.station_name,
             "notes": m.match_result.notes,
@@ -290,7 +290,7 @@ def get_partial_stations_for_part(part_id: str) -> list[dict]:
     partial_matches = matching_service.find_partial_stations(part)
     return [
         {
-            "id": m.station_id,
+            "id": m.station_definition,
             "name": m.station_name,
             "location": m.location,
             "coverage": m.coverage_pct,
@@ -2044,7 +2044,7 @@ def query_events(
     *,
     session_id: str | None = None,
     event_type: str | None = None,
-    role: str | None = None,
+    instrument_role: str | None = None,
     since: str | None = None,
     limit: int = 100,
 ) -> dict[str, Any]:
@@ -2058,7 +2058,7 @@ def query_events(
     return events_query(
         session_id,
         event_type,
-        role,
+        instrument_role,
         since,
         limit,
         with_total=False,

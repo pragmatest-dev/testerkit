@@ -228,7 +228,9 @@ def test_a_report_can_name_the_instruments_and_say_they_were_mocked(bench: _Benc
     assert all(i["mocked"] for instruments in used.values() for i in instruments)
     report = load_run_data(bench.debug)
     assert {i["role"] for i in report.instruments} == {"dmm", "psu"}
-    glitch = [(m["retry"], m["value"]) for m in report.measurements if m["step_name"] == "glitch"]
+    glitch = [
+        (m["step_retry"], m["value"]) for m in report.measurements if m["step_name"] == "glitch"
+    ]
     assert glitch == [(1, 3.3)]  # one reading, not one per attempt
 
 

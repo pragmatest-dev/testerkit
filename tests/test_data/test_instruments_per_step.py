@@ -34,7 +34,7 @@ def _build_acc(run_id, session_id):
         InstrumentConnected(
             session_id=session_id,
             run_id=run_id,
-            role="dmm",
+            instrument_role="dmm",
             definition="dmm-001",
             resource_name="GPIB::16",
             manufacturer="Keithley",
@@ -47,7 +47,7 @@ def _build_acc(run_id, session_id):
         InstrumentConnected(
             session_id=session_id,
             run_id=run_id,
-            role="psu",
+            instrument_role="psu",
             definition="psu-001",
             resource_name="GPIB::5",
             manufacturer="Keysight",
@@ -69,7 +69,7 @@ class TestInstrumentsPerStep:
             InstrumentReserved(
                 session_id=session_id,
                 run_id=run_id,
-                role="dmm",
+                instrument_role="dmm",
                 resource_name="GPIB::16",
                 waited_seconds=0.0,
                 step_index=1,
@@ -193,7 +193,7 @@ class TestInstrumentsPerStep:
             InstrumentReserved(
                 session_id=session_id,
                 run_id=run_id,
-                role="dmm",
+                instrument_role="dmm",
                 resource_name="GPIB::16",
                 waited_seconds=0.0,
                 step_index=1,
@@ -219,7 +219,7 @@ class TestInstrumentsPerStep:
                 step_index=1,
                 step_path="test_sweep",
                 vector_index=0,
-                retry=0,
+                vector_retry=0,
             )
         )
         acc.on_event(
@@ -243,7 +243,7 @@ class TestInstrumentsPerStep:
                 step_index=1,
                 step_path="test_sweep",
                 vector_index=0,
-                retry=0,
+                vector_retry=0,
                 outcome="passed",
             )
         )
@@ -255,7 +255,7 @@ class TestInstrumentsPerStep:
                 step_index=1,
                 step_path="test_sweep",
                 vector_index=1,
-                retry=0,
+                vector_retry=0,
             )
         )
         acc.on_event(
@@ -279,7 +279,7 @@ class TestInstrumentsPerStep:
                 step_index=1,
                 step_path="test_sweep",
                 vector_index=1,
-                retry=0,
+                vector_retry=0,
                 outcome="passed",
             )
         )
@@ -332,7 +332,7 @@ class TestInstrumentsPerStep:
             InstrumentConnected(
                 session_id=session_id,
                 run_id=run_id,
-                role="dmm",
+                instrument_role="dmm",
                 definition="mock-dmm-001",
                 resource_name="mock://dmm",
                 mocked=True,
@@ -342,7 +342,7 @@ class TestInstrumentsPerStep:
             InstrumentReserved(
                 session_id=session_id,
                 run_id=run_id,
-                role="dmm",
+                instrument_role="dmm",
                 resource_name="mock://dmm",
                 waited_seconds=0.0,
                 step_index=0,

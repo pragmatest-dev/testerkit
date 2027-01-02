@@ -662,7 +662,7 @@ def _step(kind: str, name: str, *, outer: int | None = None, retry: int = 0) -> 
         "step_name": name,
         "step_path": name,
         "vector_outer_index": outer,
-        "retry": retry,
+        "step_retry": retry,
     }
 
 

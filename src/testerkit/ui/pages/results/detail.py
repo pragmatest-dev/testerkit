@@ -29,6 +29,7 @@ from testerkit.data.measurement_text import (
 from testerkit.data.models import RunSummary
 from testerkit.data.outcome_colors import outcome_number_class
 from testerkit.data.run_ids import AmbiguousRunIdError, short_run_id
+from testerkit.data.step_names import retry_words
 from testerkit.execution.phase_policy import phase_label, rehearsal_line
 from testerkit.execution.sites import site_label
 from testerkit.ui.components.artifact_grid import (
@@ -1277,7 +1278,7 @@ def _with_inputs(rows: list[dict]) -> list[dict]:
                 differing.add((step, name))
             digits[step, name] = _digits_apart([v[0] for v in values if v is not None])
     for row in rows:
-        retry = [f"retry {row['retry']}"] if row["retry"] else []
+        retry = [row["retry"]] if row["retry"] else []
         step, values = row["step"], row.pop("values")
         words = {
             name: " ".join(filter(None, (format_number(value, precision=digits[step, name]), unit)))
@@ -1404,7 +1405,7 @@ def _build_meas_rows(
         return {
             "saved_by": label,
             "step": step,
-            "retry": (m.get("step_retry") or 0) + (m.get("vector_retry") or 0),
+            "retry": retry_words(m.get("step_retry"), m.get("vector_retry")),
             "values": {
                 name: (v, units.get(input_key(m, name)))
                 for name, v in (m.get("inputs") or {}).items()

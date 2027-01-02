@@ -819,7 +819,7 @@ class RouteManager:
         from testerkit.data.events import RouteClosed
 
         kwargs: dict[str, Any] = {
-            "connection_name": connection_name,
+            "fixture_connection": connection_name,
             "switch_role": route.switch_role,
             "channels": route.channels,
         }
@@ -834,7 +834,7 @@ class RouteManager:
         from testerkit.data.events import RouteOpened
 
         kwargs: dict[str, Any] = {
-            "connection_name": connection_name,
+            "fixture_connection": connection_name,
             "switch_role": route.switch_role,
             "channels": route.channels,
         }

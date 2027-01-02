@@ -485,7 +485,7 @@ def test_shared_folder_tests_do_not_glob_run_files():
         pytest.fail("Look the run file up in the index, do not glob the folder:\n" + msg)
 
 
-_SUBSCRIPTION_BOUNDS = {"replay", "event_type", "role", "session_id", "run_id", "since"}
+_SUBSCRIPTION_BOUNDS = {"replay", "event_type", "instrument_role", "session_id", "run_id", "since"}
 
 
 def test_ui_event_subscriptions_are_bounded():
@@ -493,7 +493,7 @@ def test_ui_event_subscriptions_are_bounded():
 
     ``on_event`` / ``ui_subscribe`` default to ``replay="matching"``: with no
     filter that replays the whole events table into the UI process. A UI call
-    must pass ``replay=`` or at least one filter (event_type, role, session_id,
+    must pass ``replay=`` or at least one filter (event_type, instrument_role, session_id,
     run_id, since).
     """
     import ast

@@ -333,7 +333,7 @@ Write an event to its session's log and push it to DuckDB.
 
 #### `EventStore.events`
 
-`EventStore.events(*, session_id: UUID | None = None, run_id: UUID | None = None, event_type: str | None = None, role: str | None = None, since: datetime | str | None = None, until: str | None = None, until_event_number: int | None = None, limit: int | None = None, run_id_prefix: str | None = None, session_id_prefix: str | None = None, flush: bool = True) → list[dict]`
+`EventStore.events(*, session_id: UUID | None = None, run_id: UUID | None = None, event_type: str | None = None, instrument_role: str | None = None, since: datetime | str | None = None, until: str | None = None, until_event_number: int | None = None, limit: int | None = None, run_id_prefix: str | None = None, session_id_prefix: str | None = None, flush: bool = True) → list[dict]`
 
 Query events from the DuckDB index via Flight.
 
@@ -387,7 +387,7 @@ Have the events service read the event files at *paths* into its index now.
 
 #### `EventStore.on_event`
 
-`EventStore.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, role: str | None = None, session_id: UUID | None = None, run_id: UUID | None = None, since: datetime | str | None = None, replay: str = 'matching') → Callable[[], None]`
+`EventStore.on_event(callback: Callable[[dict], None], *, event_type: str | None = None, instrument_role: str | None = None, session_id: UUID | None = None, run_id: UUID | None = None, since: datetime | str | None = None, replay: str = 'matching') → Callable[[], None]`
 
 Catch-up subscription.
 

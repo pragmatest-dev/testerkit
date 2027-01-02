@@ -38,7 +38,7 @@ def emit_instrument_events(
         event = InstrumentConnected(
             session_id=logger._session_id,
             run_id=logger.test_run.run_id,
-            role=role,
+            instrument_role=role,
             definition=rec.definition,
             driver=rec.driver,
             resource_name=rec.resource_name,

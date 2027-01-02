@@ -490,7 +490,7 @@ def test_setup_checks_every_file_before_it_writes_the_first(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     found = [
-        (name, InstrumentInfo(manufacturer="Acme", model=model, serial=serial))
+        (name, InstrumentInfo(manufacturer="Acme", model=model, serial_number=serial))
         for name, model, serial in (("R1", "PSU-1", "S1"), ("R2", "DMM-1", ""))
     ]
     monkeypatch.setattr("testerkit.cli.station.scan", lambda *a, **k: found)
@@ -558,7 +558,7 @@ def test_setup_checks_that_every_file_is_writable_and_names_what_it_wrote(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    info = InstrumentInfo(manufacturer="Acme", model="DMM-1", serial="S1")
+    info = InstrumentInfo(manufacturer="Acme", model="DMM-1", serial_number="S1")
     monkeypatch.setattr("testerkit.cli.station.scan", lambda *a, **k: [("R", info)])
     station = tmp_path / "stations" / "b.yaml"
     station.parent.mkdir()
@@ -593,7 +593,7 @@ def test_a_new_definition_does_not_edit_a_file_that_appears(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    info = InstrumentInfo(manufacturer="Acme", model="DMM-1", serial="")
+    info = InstrumentInfo(manufacturer="Acme", model="DMM-1", serial_number="")
     monkeypatch.setattr("testerkit.cli.station.scan", lambda *a, **k: [("R", info)])
     station = tmp_path / "stations" / "b.yaml"
     definition = tmp_path / "instruments" / "acme_dmm_1.yaml"

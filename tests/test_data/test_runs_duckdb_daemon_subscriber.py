@@ -291,7 +291,7 @@ class TestLiveRunVisibility:
         step = {"session_id": session_id, "run_id": run_id, "step_name": "flaky", "step_index": 0}
         store.emit(StepStarted(**step, step_path="flaky"))
         store.emit(StepEnded(**step, step_path="flaky", outcome="errored"))
-        store.emit(StepStarted(**step, step_path="flaky", retry=1))
+        store.emit(StepStarted(**step, step_path="flaky", step_retry=1))
         store.flush()
 
         row = _wait_for_run(str(run_id), predicate=lambda r: r.num_steps == 2)

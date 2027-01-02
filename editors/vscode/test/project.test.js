@@ -552,7 +552,7 @@ test('Copilot is told of TesterKit\'s tools once there is a project to ask', asy
 
 test('the Step view shows what the paused step is working with', async () => {
   const paused = {
-    step: 'test_rail', section: 'setup', vector_index: 2, retry: 1,
+    step: 'test_rail', section: 'setup', vector_index: 2, step_retry: 0, vector_retry: 1,
     inputs: [{ name: 'load', value: 0.5, unit: 'A' }],
     limits: [{ name: 'rail', limit: { low: 3.2, high: 3.4, unit: 'V' }, note: null }, { name: 'ripple', limit: null, note: 'no limit' }],
     outputs: [{ name: 'temperature', value: 24.5, unit: 'degC' }, { name: 'trace', value: 'channel://scope/1', unit: null }],
@@ -572,9 +572,11 @@ test('the Step view shows what the paused step is working with', async () => {
     ['Inputs', ['load 0.5 A']],
     ['Limits', ['rail 3.2 to 3.4 V', 'ripple no limit']],
     ['Outputs', ['temperature 24.5 degC', 'trace in Channels']],
-    ['Vector', '2'], ['Retry', '1'], ['Connection', 'VOUT · dmm 1'],
+    ['Vector', '2'], ['Vector retry', '1'], ['Connection', 'VOUT · dmm 1'],
     ['Station', 'bench · mocked: dmm, psu'], ['Part', 'board'], ['Profile', 'dev'], ['Section', 'setup'],
   ]);
+  const again = await show(answer(JSON.stringify({ ...paused, step_retry: 2, vector_retry: null })));
+  assert.deepEqual(again.find(([label]) => label.includes('retry')), ['Step retry', '2']);
   assert.equal(project.step.view.description, 'test_rail');
   assert.equal(state.contexts['testerkit.paused'], true);
 

@@ -121,7 +121,7 @@ def _registry_row(channel: str = "ch0", session: str = "s1", **over: Any) -> dic
         "instrument_resource_name": "GPIB::1",
         "unit": "V",
         "first_seen_at": T0,
-        "last_updated": T0,
+        "last_updated_at": T0,
     }
     row.update(over)
     return row
