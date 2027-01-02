@@ -68,7 +68,7 @@ testerkit data prune --store runs --older-than 90d --refused
 
 A deleted run also leaves the list.
 
-This deletes run files. A run that was never saved has no file, so `--refused` doesn't delete it. `prune` keeps its events, files and signals and names the two commands: `testerkit runs --refused` lists the runs that could not be saved, and `testerkit runs add-again` tries to save them.
+This deletes run files. A run that was never saved has no file, so `--refused` doesn't delete it. `prune` keeps its events, files and channels and names the two commands: `testerkit runs --refused` lists the runs that could not be saved, and `testerkit runs add-again` tries to save them.
 
 ## Trying again
 

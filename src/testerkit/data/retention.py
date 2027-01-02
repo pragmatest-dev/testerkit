@@ -63,7 +63,7 @@ FORWARD_UNREAD_PREFIX = "unread:"
 # aside in a log beside the sent list.
 _FORWARD_WATERMARKS_NAME = "_forward_watermarks.json"
 _FORWARD_CONFLICTS_NAME = "_forward_conflicts.jsonl"
-# Beside the signals list: the numbers below a stream's sent number that did not arrive, files
+# Beside the channels list: the numbers below a stream's sent number that did not arrive, files
 # that could not be read when their turn came (``skipped``) and files the server did not take
 # when they were sent later (``dropped``). A file of its own, because an earlier version
 # rewrites the list with its own fields only.
@@ -79,7 +79,7 @@ FORWARD_RUNS_MARK = "run_files"
 # TesterKit 0.7 searched only the local folder for files and recorded that under "files", so a
 # configured files backend is searched in full once under a name of its own.
 FORWARD_FILES_MARK = "stored_files"
-# Earlier versions dropped signal streams from the sent list and recorded the watermark under
+# Earlier versions dropped channel streams from the sent list and recorded the watermark under
 # "channels", so one pass reads every date folder once and completes the list.
 FORWARD_CHANNELS_MARK = "listed_channels"
 FORWARD_STORES = (
@@ -165,10 +165,10 @@ KEPT_EVENTS_UNCONFIRMED = (
 KEPT_EVENTS_BEING_WRITTEN = "they hold a file that is still being written"
 KEPT_EVENTS_WAITING = "they hold events that `testerkit forward` has not sent"
 
-# Why `data prune` keeps a file or a signal file older than the cutoff, where uploading is set up.
+# Why `data prune` keeps a file or a channel file older than the cutoff, where uploading is set up.
 KEPT_NOT_SENT = "`testerkit forward` has not sent them"
 KEPT_HALF_WRITTEN = "they cannot be read to their end (still being written, or damaged)"
-# For event folders, files and signal files alike.
+# For event folders, files and channel files alike.
 KEPT_RUN_NOT_SAVED = "they are from a run that has no saved run file"
 KEPT_NOT_KNOWN = (
     "the events service could not say whether they are from a run that is not saved; "
@@ -536,7 +536,7 @@ class PruneNotes:
     # Event date folders older than the cutoff that were kept, by reason: one path for each, the
     # file that keeps it or the folder itself.
     kept_event_folders: dict[str, list[Path]] = field(default_factory=dict)
-    # Files and signal files older than the cutoff that were kept, by reason.
+    # Files and channel files older than the cutoff that were kept, by reason.
     kept_files: dict[str, list[Path]] = field(default_factory=dict)
     kept_channels: dict[str, list[Path]] = field(default_factory=dict)
 
@@ -626,7 +626,7 @@ def read_passed_over(data_dir: Path) -> ChannelsPassedOver | None:
 
 
 class _SentChannels:
-    """The signal files on the uploader's sent list. Nothing else counts as sent.
+    """The channel files on the uploader's sent list. Nothing else counts as sent.
 
     The list holds, for each stream, the number up to which it was sent; the numbers below it
     that did not arrive are in ``FORWARD_PASSED_OVER_NAME``.
@@ -667,7 +667,7 @@ class _SentChannels:
 
 
 def _read_to_its_end(segment: Path) -> bool:
-    """Whether the signal file is finished and all of it reads."""
+    """Whether the channel file is finished and all of it reads."""
     try:
         over = header_says_may_be_written(segment) is False  # before the read
         found = read_append(segment)
@@ -699,7 +699,7 @@ def _prune_channels_ref_aware(
     (``materialize_channel_refs``), which duplicated referenced data into FileStore.
     Returns the segment files removed (a now-empty date dir is removed too).
 
-    Where signals go to a server (:func:`_goes_to_server`), a segment is also kept unless it can be
+    Where channels go to a server (:func:`_goes_to_server`), a segment is also kept unless it can be
     read to its end and the uploader has sent it; ``notes`` lists those by reason.
 
     The links are read from the run files in both run folders. A run file that cannot be

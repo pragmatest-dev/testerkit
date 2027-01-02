@@ -1411,7 +1411,7 @@ def _forward_stream(
 
 
 class _ChannelsRecord:
-    """The signals list and what did not arrive, saved while a pass runs: the streams' workers
+    """The channels list and what did not arrive, saved while a pass runs: the streams' workers
     report to it. A long first pass saves about every ``_CURSOR_SAVE_INTERVAL_S``, so that a
     bench switched off before it ends goes on from there."""
 
@@ -1419,13 +1419,13 @@ class _ChannelsRecord:
         self._cursor_path = cursor_path
         stored_cursor = _load_channels_cursor(cursor_path)
         read = read_passed_over(channels_dir.parent)
-        # Notes that can't be read are never written over: ``data prune`` keeps all signals
+        # Notes that can't be read are never written over: ``data prune`` keeps all channels
         # while they are so.
         self._notes_path = cursor_path.with_name(FORWARD_PASSED_OVER_NAME)
         self._write_notes = read is not None
         if read is None and self._notes_path not in _UNREADABLE_NOTES_LOGGED:
             _UNREADABLE_NOTES_LOGGED.add(self._notes_path)
-            log.warning("can't read %s; `data prune` keeps all signals", self._notes_path)
+            log.warning("can't read %s; `data prune` keeps all channels", self._notes_path)
         notes = read or ChannelsPassedOver(skipped={}, dropped={})
         stored = stored_cursor, notes
         self._stored_cursor = stored_cursor

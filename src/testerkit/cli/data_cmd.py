@@ -199,8 +199,8 @@ def data_prune(
     run file cannot be read, files and channels pruning delete nothing and name that run,
     because the data it uses is unknown.
 
-    A bench that uploads also keeps files and signals that ``testerkit forward`` has not sent,
-    and a signal file that cannot be read to its end, and prints how many and why.
+    A bench that uploads also keeps files and channels that ``testerkit forward`` has not sent,
+    and a channel file that cannot be read to its end, and prints how many and why.
     """
     from testerkit.data._flight_errors import FlightPermanentError
     from testerkit.data._run_refusals import (
@@ -266,7 +266,7 @@ def data_prune(
         for path in folders:
             name = f"{path.parent.name}/{path.name}" if path.suffix else f"{path.name}/"
             click.echo(f"  {name}")
-    for what, by_reason in (("file", notes.kept_files), ("signal file", notes.kept_channels)):
+    for what, by_reason in (("file", notes.kept_files), ("channel file", notes.kept_channels)):
         for reason, paths in by_reason.items():
             click.echo(f"Kept {len(paths)} {what}(s) older than {older_than}: {reason}.")
     kept_for = {*notes.kept_event_folders, *notes.kept_files, *notes.kept_channels}
