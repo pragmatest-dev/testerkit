@@ -23,6 +23,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 - `channels.query` for a name that no channel has warns `No channel named "..."`, and `EventStore.events` for an event type that doesn't exist warns `No event type named "..."` ([#160](https://github.com/pragmatest-dev/testerkit/issues/160), Y432). The answer stays empty.
 - `channels.query(start=, end=)` and the `since=` of `EventStore.events`, `sessions` and `on_event` also take a time as text, such as `"2026-12-24"`; without an offset it is UTC ([#160](https://github.com/pragmatest-dev/testerkit/issues/160)).
 - `prompt` with a name that no marker declares shows the marker to write ([#160](https://github.com/pragmatest-dev/testerkit/issues/160)).
+- The top bar of the operator UI shows the git branch of the project. When it changes under unsaved changes, it turns amber, the editor names both branches, and **Save** says which branch the changes go to ([Another git branch](docs/operator-ui/editing.md#another-git-branch)). Before, they were saved on the other branch without a word.
+- An open list of stations, parts, fixtures, instruments, tests, sequences or profiles is drawn again when a file of the project changes, with its filter, sorting and page kept.
 - Fixtures `inputs`, `outputs`, `configure` and `run`: the parts of `context` of the same name (Y395).
 
 ### Fixed

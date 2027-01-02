@@ -11,6 +11,7 @@ from typing import Any
 from nicegui import app, background_tasks, context, run, ui
 
 from testerkit.editing import Workspace
+from testerkit.ui.shared import branch
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,9 @@ async def lost_changes() -> bool:
 
 
 def mark_unsaved(unsaved: bool) -> None:
-    """Tell the browser whether closing the tab would lose changes."""
+    """Tell the browser whether closing the tab would lose changes, and remember the branch
+    they were started on."""
+    branch.note_unsaved(unsaved)
     change = "setItem('tkUnsaved','1')" if unsaved else "removeItem('tkUnsaved')"
     ui.run_javascript(f"sessionStorage.{change}")
 

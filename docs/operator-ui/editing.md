@@ -44,6 +44,12 @@ A file that you edit elsewhere and that has no unsaved changes is read again whe
 
 A file with unsaved changes keeps them. A line says that it changed on disk, and **Save** is refused until you press **Read it again**. That drops your unsaved changes to the file, after you confirm. Some changes go into two files at once, such as renaming a step that a profile also sets. Such a change is dropped from both, and the question names the other file. Your other changes are kept.
 
+## Another git branch
+
+The top bar of every page shows the git branch of the project, or the commit when no branch is checked out. It is only shown: switch with git or your code editor, and the page follows within a few seconds. A project without git shows nothing there.
+
+If the branch changes while you have unsaved changes, they are kept. The branch turns amber and a line names both branches. **Save** then says which branch you started on, and its button names the one that is written to, such as **Save on new-bench**. Switch back and the notice goes away.
+
 ## Refused values
 
 An editor does not take a [value that can never be right](../configuration/validation.md#refused-values) as you type it, and says what is wrong and what to write. A file that already holds one opens, shows the field and the message, and lets you change it. It can be saved once every file you changed loads.
