@@ -21,6 +21,8 @@ Ctrl+C in that terminal stops the server and the runs started from it.
 
 ![The operator UI: the sidebar with the groups of screens, a running test and the bell at the top right, and the Dashboard](../_assets/operator-ui/tour.png)
 
+The top bar shows the project's [git branch](editing.md#another-git-branch) beside the name. The lists of stations, parts, fixtures, instruments, tests, sequences and profiles follow the project's files: an open list is drawn again when a file changes, and keeps your filter and sorting.
+
 The top right shows what goes on now. While tests of the project run, wherever they were started, their number is there, such as **2 running**. A click lists them, those that wait for an answer first. The bell beside it lists the open questions.
 
 The sidebar has these groups:

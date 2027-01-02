@@ -36,6 +36,7 @@ from testerkit.ui.shared.components import (
     with_row_keys,
 )
 from testerkit.ui.shared.layout import create_layout
+from testerkit.ui.shared.live_files import follow_files
 from testerkit.ui.shared.services import (
     asset_definition_problems,
     instrument_assets_with_provenance,
@@ -55,36 +56,40 @@ _FILTER_TO_PROVENANCE = {
 def instruments_page(filter: str = "All", status: str = ""):
     """Instruments listing — Catalog (types) + Inventory (assets) tabs."""
     create_layout("Instruments")
+    follow_files(page_layout(), _draw, filter=filter, status=status)
+
+
+def _draw(filter: str = "All", status: str = "") -> None:
+    """Read the files and draw the list; again when a file changed."""
 
     active_filter = filter if filter in _FILTER_OPTIONS else "All"
     problems_only = problems_filter_active(status)
     catalog_scan = scan_catalog_entries()
     asset_scan = scan_assets(skip_broken_definitions=True)
 
-    with page_layout():
-        page_header(
-            "Instruments",
-            icon="precision_manufacturing",
-            actions=[("New", "add", _new_instrument)],
-            problems=HeaderProblems(
-                total=len(catalog_scan.problems) + len(asset_scan.problems),
-                active=problems_only,
-                on_click=lambda: ui.navigate.to(
-                    problems_toggle_url(
-                        "/instruments", problems_only=problems_only, filter=active_filter
-                    )
-                ),
+    page_header(
+        "Instruments",
+        icon="precision_manufacturing",
+        actions=[("New", "add", _new_instrument)],
+        problems=HeaderProblems(
+            total=len(catalog_scan.problems) + len(asset_scan.problems),
+            active=problems_only,
+            on_click=lambda: ui.navigate.to(
+                problems_toggle_url(
+                    "/instruments", problems_only=problems_only, filter=active_filter
+                )
             ),
-        )
+        ),
+    )
 
-        with ui.tabs().classes("w-full") as tabs:
-            catalog_tab = ui.tab("Catalog", icon="menu_book")
-            inventory_tab = ui.tab("Inventory", icon="inventory_2")
-        with ui.tab_panels(tabs, value=catalog_tab).classes("w-full"):
-            with ui.tab_panel(catalog_tab):
-                _render_catalog_tab(catalog_scan, problems_only)
-            with ui.tab_panel(inventory_tab):
-                _render_inventory_tab(active_filter, asset_scan, problems_only)
+    with ui.tabs().classes("w-full") as tabs:
+        catalog_tab = ui.tab("Catalog", icon="menu_book")
+        inventory_tab = ui.tab("Inventory", icon="inventory_2")
+    with ui.tab_panels(tabs, value=catalog_tab).classes("w-full"):
+        with ui.tab_panel(catalog_tab):
+            _render_catalog_tab(catalog_scan, problems_only)
+        with ui.tab_panel(inventory_tab):
+            _render_inventory_tab(active_filter, asset_scan, problems_only)
 
 
 def _new_instrument() -> None:

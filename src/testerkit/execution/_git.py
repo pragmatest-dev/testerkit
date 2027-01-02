@@ -147,6 +147,19 @@ def get_git_branch(cwd: Path | str | None = None) -> str | None:
     return None
 
 
+def get_git_checkout(cwd: Path | str | None = None) -> str | None:
+    """What is checked out at *cwd*, in words: the branch, or ``commit <short hash>`` when no
+    branch is. ``None`` without git. Also right before the first commit."""
+    try:
+        branch = _run_git("symbolic-ref", "--short", "-q", "HEAD", cwd=cwd)
+        if branch.returncode == 0:
+            return branch.stdout.strip() or None
+        commit = _run_git("rev-parse", "--short", "HEAD", cwd=cwd)
+        return f"commit {commit.stdout.strip()}" if commit.returncode == 0 else None
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+
+
 def get_git_remote(cwd: Path | str | None = None) -> str | None:
     """Get the URL of the ``origin`` remote, or None if not configured.
 

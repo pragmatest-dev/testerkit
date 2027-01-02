@@ -45,7 +45,7 @@ async def test_the_lists_are_drawn_again_only_when_they_change(
     runs: list[tuple[str, str]] = []
     reads: list[int] = []
     cleared: list[ui.element] = []
-    timer, clear = layout._Timer, ui.element.clear
+    timer, clear = layout.PageTimer, ui.element.clear
 
     def read() -> list[dict[str, Any]]:
         reads.append(1)
@@ -56,7 +56,7 @@ async def test_the_lists_are_drawn_again_only_when_they_change(
         clear(element)
 
     monkeypatch.setattr(layout.run, "io_bound", _read_directly)
-    monkeypatch.setattr(layout, "_Timer", lambda _seconds, callback: timer(0.01, callback))
+    monkeypatch.setattr(layout, "PageTimer", lambda _seconds, callback: timer(0.01, callback))
     monkeypatch.setattr(layout, "_get_pending_prompts", read)
     monkeypatch.setattr(layout, "_read_running_runs", lambda: list(runs))
     monkeypatch.setattr(layout, "prompts_ready", lambda: True)

@@ -73,14 +73,14 @@ async def test_the_header_shows_running_tests_only_while_they_run(
 ) -> None:
     running = [("r1", "s1"), ("r2", "s2")]
     reads: list[list[str]] = []
-    timer = layout._Timer
+    timer = layout.PageTimer
 
     def sites(run_ids: list[str]) -> list[LaunchSite]:
         reads.append(run_ids)
         return [_site(r, f"SN-{r}") for r in run_ids]
 
     monkeypatch.setattr(layout.run, "io_bound", _read_directly)
-    monkeypatch.setattr(layout, "_Timer", lambda _seconds, callback: timer(0.01, callback))
+    monkeypatch.setattr(layout, "PageTimer", lambda _seconds, callback: timer(0.01, callback))
     monkeypatch.setattr(layout, "get_runner", lambda: SimpleNamespace(runs={}))
     monkeypatch.setattr(layout, "_read_running_runs", lambda: list(running))
     monkeypatch.setattr(layout, "_read_running_sites", sites)

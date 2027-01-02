@@ -77,6 +77,12 @@ body.body--dark{
   .nicegui-content:has(>.testerkit-page){padding:0}
   .testerkit-time,.q-table,.testerkit-stat,.nicegui-badge,.q-field__native{font-variant-numeric:tabular-nums}
   .testerkit-title{font:600 16px/1.4 var(--tk-font-title);letter-spacing:-.01em;color:var(--tk-text)}
+  /* The git branch beside the title; amber while unsaved changes belong to another branch. */
+  .testerkit-branch{display:flex;flex-wrap:nowrap;align-items:center;gap:6px;min-width:0;padding:3px 9px;border:1px solid var(--tk-line);border-radius:6px;font:500 13px/1.3 var(--tk-font-code);color:var(--tk-text)}
+  .testerkit-title{flex:none}
+  .testerkit-branch svg{flex:none;display:block}
+  .testerkit-branch-name{min-width:0;max-width:32ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .testerkit-branch-moved{border-color:var(--tk-warn);background:var(--tk-warn-soft)}
   .testerkit-stat{font:600 20px/1.25 var(--tk-font-title);letter-spacing:-.015em}
   .font-mono,.nicegui-log{font-family:var(--tk-font-code)}
 

@@ -19,6 +19,7 @@ from testerkit.ui.shared.components import (
     with_row_keys,
 )
 from testerkit.ui.shared.layout import create_layout
+from testerkit.ui.shared.live_files import follow_files
 from testerkit.ui.shared.services import discover_profiles
 
 
@@ -58,91 +59,93 @@ def profiles_page(status: str = ""):
     pattern doesn't apply here yet.
     """
     create_layout("Profiles")
+    follow_files(page_layout(), _draw, status=status)
+
+
+def _draw(status: str = "") -> None:
+    """Read the files and draw the list; again when a file changed."""
 
     scan = scan_profiles()
     rows_data = discover_profiles(scan)
     problems_only = problems_filter_active(status)
 
-    with page_layout():
-        sequences = [s.id for s in list_sequences_response().sequences]
-        page_header(
-            "Profiles",
-            icon="layers",
-            badge=count_text(len(rows_data), "profile"),
-            problems=HeaderProblems(
-                total=len(scan.problems),
-                active=problems_only,
-                on_click=lambda: ui.navigate.to(
-                    problems_toggle_url("/profiles", problems_only=problems_only)
-                ),
+    sequences = [s.id for s in list_sequences_response().sequences]
+    page_header(
+        "Profiles",
+        icon="layers",
+        badge=count_text(len(rows_data), "profile"),
+        problems=HeaderProblems(
+            total=len(scan.problems),
+            active=problems_only,
+            on_click=lambda: ui.navigate.to(
+                problems_toggle_url("/profiles", problems_only=problems_only)
             ),
-            testid="profiles-header",
-            actions=[("New", "add", lambda: _ask_the_sequence(sequences))],
-            unusable="" if sequences else _NO_SEQUENCE,
-        )
+        ),
+        testid="profiles-header",
+        actions=[("New", "add", lambda: _ask_the_sequence(sequences))],
+        unusable="" if sequences else _NO_SEQUENCE,
+    )
 
-        if not rows_data and not scan.problems:
-            with ui.card().classes("w-full p-6 text-center"):
-                ui.icon("layers").classes("text-4xl text-line-strong")
-                ui.label("No profiles configured.").classes("text-muted mt-2")
-                ui.label("Press New, or add profiles/<name>.yaml.").classes("text-sm text-muted")
-            return
+    if not rows_data and not scan.problems:
+        with ui.card().classes("w-full p-6 text-center"):
+            ui.icon("layers").classes("text-4xl text-line-strong")
+            ui.label("No profiles configured.").classes("text-muted mt-2")
+            ui.label("Press New, or add profiles/<name>.yaml.").classes("text-sm text-muted")
+        return
 
-        columns = [
-            {"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True},
-            {
-                "name": "test_phase",
-                "label": "Phase",
-                "field": "test_phase",
-                "align": "left",
-                "sortable": True,
-            },
-            {
-                "name": "sequence",
-                "label": "Sequence",
-                "field": "sequence",
-                "align": "left",
-                "sortable": True,
-            },
-            {
-                "name": "stations",
-                "label": "Stations",
-                "field": "stations",
-                "align": "left",
-                "sortable": True,
-            },
-            {"name": "fixture", "label": "Fixture", "field": "fixture", "align": "left"},
-            {
-                "name": "steps_count",
-                "label": "Steps",
-                "field": "steps_count",
-                "align": "right",
-                "sortable": True,
-            },
-        ]
-        columns = with_problem_columns(
-            columns, status_field="status", has_problems=bool(scan.problems)
-        )
-        problem_rows = problem_table_rows(
-            scan.problems, columns, status_field="status", id_field="name"
-        )
-        rows = [
-            {
-                "status": "ok",
-                "name": r.name,
-                "test_phase": r.test_phase or "—",
-                "sequence": r.sequence or "—",
-                "stations": r.stations or "—",
-                "fixture": r.fixture or "—",
-                "steps_count": r.steps_count,
-            }
-            for r in rows_data
-        ]
-        table = data_table(
-            columns=columns,
-            rows=with_row_keys(problem_rows if problems_only else problem_rows + rows, "name"),
-            row_key="row_key",
-            on_row_click=lambda r: ui.navigate.to(f"/profiles/{r['name']}"),
-        )
-        table.props('data-testid="profiles-table"')
-        status_cell_slot(table, "status")
+    columns = [
+        {"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True},
+        {
+            "name": "test_phase",
+            "label": "Phase",
+            "field": "test_phase",
+            "align": "left",
+            "sortable": True,
+        },
+        {
+            "name": "sequence",
+            "label": "Sequence",
+            "field": "sequence",
+            "align": "left",
+            "sortable": True,
+        },
+        {
+            "name": "stations",
+            "label": "Stations",
+            "field": "stations",
+            "align": "left",
+            "sortable": True,
+        },
+        {"name": "fixture", "label": "Fixture", "field": "fixture", "align": "left"},
+        {
+            "name": "steps_count",
+            "label": "Steps",
+            "field": "steps_count",
+            "align": "right",
+            "sortable": True,
+        },
+    ]
+    columns = with_problem_columns(columns, status_field="status", has_problems=bool(scan.problems))
+    problem_rows = problem_table_rows(
+        scan.problems, columns, status_field="status", id_field="name"
+    )
+    rows = [
+        {
+            "status": "ok",
+            "name": r.name,
+            "test_phase": r.test_phase or "—",
+            "sequence": r.sequence or "—",
+            "stations": r.stations or "—",
+            "fixture": r.fixture or "—",
+            "steps_count": r.steps_count,
+        }
+        for r in rows_data
+    ]
+    table = data_table(
+        columns=columns,
+        rows=with_row_keys(problem_rows if problems_only else problem_rows + rows, "name"),
+        row_key="row_key",
+        on_row_click=lambda r: ui.navigate.to(f"/profiles/{r['name']}"),
+    )
+    table.props('data-testid="profiles-table"')
+    status_cell_slot(table, "status")
