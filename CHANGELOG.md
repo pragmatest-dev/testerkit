@@ -59,6 +59,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Changed
 
+- A signal is one file for each writer and day, and samples are added to it while they are recorded ([#199](https://github.com/pragmatest-dev/testerkit/issues/199), Y450). Before, every write made a new file, up to one a second for each signal, which made the list of signals slow to build again. `testerkit forward` sends a file in parts while it grows, and `testerkit data prune` keeps a file that is still being written. The first start after the update builds the list of signals again.
 - The column of `testerkit metrics` that shows a part number, and the header of the pareto by part, are **Part number**.
 - Reading a channel that doesn't exist is a `404` over HTTP and an error over MCP, as for an unknown run; before, it was an empty answer.
 - **Breaking:** a scan for instruments over HTTP is `POST /api/discover` ([#441](https://github.com/pragmatest-dev/testerkit/issues/441), Y429); a `GET` is a `405`.

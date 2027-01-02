@@ -109,7 +109,7 @@ for the ones a test uses.
 ```
 data/
 ├── events/{date}/{session_id}-{pid}.arrow      # SessionStarted, ChannelStarted, etc.
-└── channels/{date}/dmm_voltage_{session_short}.arrow   # the samples
+└── channels/{date}/dmm.voltage~{wiring}_{session}-{writer}_{n}.arrow   # the samples
 ```
 
 ChannelStore files are session-scoped. Two concurrent script runs

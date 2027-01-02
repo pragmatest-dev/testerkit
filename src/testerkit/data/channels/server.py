@@ -142,7 +142,7 @@ def _make_put_hook(store: ChannelStore):  # type: ignore[no-untyped-def]
         if table.num_rows == 0:
             return None
         if SEGMENT_PATH_COLUMN in table.column_names:
-            # The writer's notify: segment(s) just closed — index them now.
+            # The writer's notify: a file grew or ended — index what is new.
             if store._index is not None:
                 for path in table.column(SEGMENT_PATH_COLUMN).to_pylist():
                     store._index.ingest_segment(path)

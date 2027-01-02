@@ -10,16 +10,19 @@ Channel segments and file blobs forward by DEFAULT (``--no-channels`` / ``--no-f
 skip; docs/22 Part B). Both use the same store-and-forward shape as events (durable local
 cursor, advance only on a server-accepted POST).
 
-Channels forward in BATCHES per stream (one channel in one session): a stream's closed
-segment files are coalesced, in numeric sequence order, into one POST once they hold at
-least ``--channel-flush-bytes`` or the oldest is ``--channel-flush-age-seconds`` seconds old (or on
-``--once``). The cursor is a per-stream sequence high-water mark. Events hold each writer's
+Channels forward in BATCHES per stream (one channel in one session): what a stream's files
+hold and the server does not is sent, in numeric sequence order, into one POST once it is at
+least ``--channel-flush-bytes`` or its oldest part is ``--channel-flush-age-seconds`` seconds old
+(or on ``--once``). A file is sent as far as it is written, while it still grows. The cursor
+holds per stream the highest file number that is finished and all sent, and how far into the
+next file was sent. Events hold each writer's
 pending rows until ``--event-flush-bytes`` / ``--event-flush-age-seconds`` the same way. Dedup is
 SERVER-side by per-stream offset high-water mark (events by writer ``event_offset``,
 channels by ``sample_offset``): the server keeps only rows above what it already holds, so
 a resend or a re-chunked batch lands each row once. The one rule the bench owes it is to
 send each stream's rows in ascending offset order and never skip ahead. A channel batch's
-``rel_path`` is a range name (``{date}/{channel}[~{wiring}]_{session8}_{lo}-{hi}.arrow``); only
+``rel_path`` is a range name, the stream and the first and last ``sample_offset`` sent
+(``{date}/{channel}[~{wiring}]_{session8}-{writer8}_{lo}-{hi}.arrow``); only
 pre-offset segments (null ``sample_offset``) are sent one file per POST under their real
 ``rel_path``. File blobs dedup server-side by URI.
 
@@ -75,6 +78,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from testerkit.cli.metrics import _renamed
 from testerkit.cli.root import main
 from testerkit.data._accumulator_pool import AccumulatorPool
+from testerkit.data._append_file import (
+    PROCESS_KEY,
+    AppendRead,
+    append_finished,
+    header_says_may_be_written,
+    read_to_its_end,
+)
 from testerkit.data._catalog_keys import CONTENT_FOLDER
 from testerkit.data._index_epoch import (
     UnreadableRunFolder,
@@ -199,8 +209,9 @@ _DEFAULT_EVENT_FLUSH_AGE_SECONDS = 60.0
 # Streams forwarded in parallel (each stream stays strictly serial).
 _CURSOR_SAVE_INTERVAL_S = 60.0
 _CHANNEL_WORKERS = 4
-# A segment file unreadable for longer than this, with later files behind it, is a torn
-# crash remnant: skip it (loudly) rather than block its stream forever.
+# A channel file of which nothing can be read (no header yet, or a cut-off TesterKit 0.7
+# file) for longer than this, with later files behind it, is a crash remnant: skip it
+# (loudly) rather than block its stream forever.
 _UNREADABLE_SKIP_S = 600.0
 
 log = logging.getLogger("testerkit.forward")
@@ -329,7 +340,9 @@ def _channels_window(
     mark = str(_load_json(marks_path)[FORWARD_CHANNELS_MARK])
     passed = read_passed_over(channels_dir.parent)
     skipped = passed.skipped if passed else {}
-    waiting = (channels_dir / stream.split("/")[0] for stream in skipped)
+    # And those of files sent in part: a file grows and ends without its folder changing.
+    partly = _load_channels_cursor(cursor_path).positions if use_cursor else {}
+    waiting = (channels_dir / stream.split("/")[0] for stream in [*skipped, *partly])
     written = written_date_folders([channels_dir], mark)
     return _Window(sorted({*window.folders, *written, *(f for f in waiting if f.is_dir())}))
 
@@ -417,11 +430,14 @@ def _save_cursor(path: Path, cursor: dict[str, int]) -> None:
 
 class ChannelsCursor(BaseModel):
     """The channels forward cursor: per stream
-    (``{date}/{channel}[~{wiring}]_{session8}[-{writer8}]``), the highest local file number
-    already accepted by the server. A stream absent from the map starts from the first file."""
+    (``{date}/{channel}[~{wiring}]_{session8}[-{writer8}]``), in ``streams`` the highest local
+    file number that is finished and all accepted by the server (``-1``: none), and in
+    ``positions`` the byte position up to which the next file was accepted. A stream absent
+    from ``streams`` starts from the first file."""
 
     version: Literal[2] = 2
     streams: dict[str, int] = Field(default_factory=dict)
+    positions: dict[str, int] = Field(default_factory=dict)
 
 
 def _migrate_v1_channels_cursor(sent: list[str]) -> ChannelsCursor:
@@ -459,7 +475,7 @@ def _load_channels_cursor(path: Path) -> ChannelsCursor:
     """Load the channels cursor, migrating a v1 ``{"sent": [...]}`` file on the fly. A
     missing or unreadable file is an empty cursor."""
     kept = _load_parsed(path, "channels", _parse_channels_cursor)
-    return ChannelsCursor(streams=dict(kept.streams))
+    return ChannelsCursor(streams=dict(kept.streams), positions=dict(kept.positions))
 
 
 def _save_channels_cursor(path: Path, cursor: ChannelsCursor) -> None:
@@ -1012,7 +1028,9 @@ def _channel_wire_table(segment: ChannelSegment) -> pa.Table:
     # can read value_type/units at ingest — single-sourced with the local index.
     meta = table.schema.metadata
     if meta:
-        wire = wire.replace_schema_metadata(without_record_fields(meta))
+        # The writing process is the local file's own, not the server's.
+        meta = {k: v for k, v in without_record_fields(meta).items() if k != PROCESS_KEY}
+        wire = wire.replace_schema_metadata(meta)
     return wire
 
 
@@ -1047,24 +1065,27 @@ def _post_channel_segment(
 
 @dataclass
 class _ChannelBatch:
-    """One POST's worth of a stream: the files read (in sequence order), the last
-    sequence consumed (including empty and skipped files) and whether it is a lone
-    pre-offset file."""
+    """One POST's worth of a stream: what was read of its files (in sequence order), where
+    the stream stands once it is sent (``hi_seq`` and ``position``, as in the cursor) and
+    whether it is a lone pre-offset file."""
 
     files: list[ChannelFile] = field(default_factory=list)
     tables: list[pa.Table] = field(default_factory=list)
     hi_seq: int | None = None
+    position: int = 0
     legacy: bool = False
-    skipped: list[int] = field(default_factory=list)  # unreadable, passed over
+    skipped: list[int] = field(default_factory=list)  # not all readable, passed over
+    torn: list[str] = field(default_factory=list)  # finished, and not readable to the end
     blocked: int | None = None  # unreadable, waited for
 
 
 @dataclass
 class _StreamOutcome:
-    """What one stream's worker did: the new high-water mark, counts, and the error (if
-    any) that stopped it. Progress before an error is kept."""
+    """What one stream's worker did: the new high-water mark and position, counts, and the
+    error (if any) that stopped it. Progress before an error is kept."""
 
     hwm: int
+    position: int = 0
     files: int = 0
     posts: int = 0
     rows: int = 0
@@ -1093,35 +1114,80 @@ def _pending_files(files: list[ChannelFile], hwm: int) -> list[ChannelFile]:
     return files[bisect.bisect_right(files, hwm, key=lambda f: f.seq) :]
 
 
+def _resume_at(pending: list[ChannelFile], hwm: int, position: int) -> int:
+    """Where to read the first pending file from: the cursor's position when it is that
+    file's, else the start."""
+    first = pending[0]
+    return position if first.seq == hwm + 1 and position <= first.size else 0
+
+
 def _stream_due(
-    pending: list[ChannelFile], *, policy: ForwardBatchPolicy, now: float, flush_all: bool
+    pending: list[ChannelFile],
+    *,
+    position: int,
+    policy: ForwardBatchPolicy,
+    now: float,
+    flush_all: bool,
 ) -> bool:
-    """A stream is due on ``--once``, when its oldest pending file's mtime is at least
-    ``channel_flush_age_seconds`` old, or when its pending files total at least
-    ``channel_flush_bytes`` (decided from stat, without opening any file)."""
+    """A stream is due on ``--once``, when what it has not sent is at least
+    ``channel_flush_bytes``, or when the oldest of it is ``channel_flush_age_seconds`` old.
+
+    The age is that of the first pending file when it has not been written to for that long
+    (no file is opened); else of the oldest sample past ``position``, by its ``received_at``."""
     if not pending:
         return False
-    if flush_all or now - pending[0].mtime >= policy.channel_flush_age_seconds:
+    age = policy.channel_flush_age_seconds
+    if flush_all or now - pending[0].mtime >= age:
         return True
-    return sum(f.size for f in pending) >= policy.channel_flush_bytes
+    if sum(f.size for f in pending) - position >= policy.channel_flush_bytes:
+        return True
+    found = read_channel_file(pending[0], position, max_bytes=1)  # its first batch
+    if found is None or not found.batches or "received_at" not in found.schema.names:
+        return False
+    oldest = found.batches[0].column("received_at")[0].as_py()
+    return oldest is not None and now - oldest.timestamp() >= age
+
+
+def _read_pending(
+    file: ChannelFile, start: int, max_bytes: int | None = None
+) -> tuple[AppendRead, bool, bool] | None:
+    """What *file* holds past ``start``, whether it is finished, and whether that is all of
+    it. ``None`` when nothing of it can be taken: no complete header, a TesterKit 0.7 file
+    that is not all there, or the system cannot read it."""
+    try:
+        may_be_written = header_says_may_be_written(file.path)  # before the read
+        found = read_channel_file(file, start, max_bytes=max_bytes)
+        if found is None:
+            return None
+        finished = append_finished(file.path, found, may_be_written)
+        whole = read_to_its_end(file.path, found)
+    except OSError:
+        return None
+    if not finished and PROCESS_KEY not in (found.schema.metadata or {}):
+        return None
+    return found, finished, whole
 
 
 def _assemble_channel_batch(
-    pending: list[ChannelFile], *, max_bytes: int, now: float
+    pending: list[ChannelFile], *, position: int, max_bytes: int, now: float
 ) -> _ChannelBatch:
-    """Read ``pending`` files in sequence order into one batch of about ``max_bytes``.
+    """Read ``pending`` files in sequence order, the first from ``position``, into one batch
+    of about ``max_bytes``. It ends where a file that still grows has no further complete
+    batch.
 
-    Stops at the first unreadable file (it is almost always the newest, mid-flush, and
-    skipping it would let a higher offset overtake it). Only a file unreadable for over
-    ``_UNREADABLE_SKIP_S`` with later files behind it is skipped, with a warning. A
-    pre-offset file travels alone: it ends the batch before it, or is the whole batch.
-    A batch also ends where the values change type, from integers to floats, so that each
-    batch has one type."""
+    A finished file that cannot be read to its end gives what can be read and is noted.
+    Stops at the first file of which nothing can be read (almost always the newest, just
+    created, and skipping it would let a higher offset overtake it). Only such a file that
+    is over ``_UNREADABLE_SKIP_S`` old with later files behind it is skipped, with a
+    warning. A pre-offset file travels alone: it ends the batch before it, or is the whole
+    batch. A batch also ends where the values change type, from integers to floats, so that
+    each batch has one type."""
     batch = _ChannelBatch()
     size = 0
     for i, f in enumerate(pending):
-        table = read_channel_file(f)
-        if table is None:
+        start = position if i == 0 else 0
+        read = _read_pending(f, start, max_bytes - size)
+        if read is None:
             if now - f.mtime > _UNREADABLE_SKIP_S and i + 1 < len(pending):
                 log.warning(
                     "skipping channel segment %s: unreadable for over %d s (torn or corrupt)",
@@ -1132,21 +1198,39 @@ def _assemble_channel_batch(
                 continue
             batch.blocked = f.seq
             break
-        if table.num_rows == 0:
-            batch.hi_seq = f.seq
-            continue
-        if not _has_sample_offsets(table):
-            if batch.files:
-                break
-            batch.files, batch.tables, batch.hi_seq, batch.legacy = [f], [table], f.seq, True
+        found, finished, whole = read
+        # Of a file that still grows, no more than it held when it was listed: a pass ends.
+        there = len(found.batches) if finished else bisect.bisect_right(found.offsets, f.size)
+        take = there
+        if PROCESS_KEY in (found.schema.metadata or {}):
+            full = start + max_bytes - size
+            take = min(there, bisect.bisect_left(found.offsets, full) + 1)
+        consumed = finished and take == len(found.batches)
+        if not consumed and not take:
             break
-        if batch.tables and _value_column_type(table) != _value_column_type(batch.tables[-1]):
+        table = pa.Table.from_batches(found.batches[:take], schema=found.schema)
+        legacy = table.num_rows > 0 and not _has_sample_offsets(table)
+        if legacy and batch.files:
             break
-        batch.files.append(f)
-        batch.tables.append(table)
-        batch.hi_seq = f.seq
-        size += f.size
-        if size >= max_bytes:
+        if (
+            table.num_rows
+            and batch.tables
+            and _value_column_type(table) != _value_column_type(batch.tables[-1])
+        ):
+            break
+        if consumed:
+            batch.hi_seq, batch.position = f.seq, 0
+            if not whole:
+                batch.skipped.append(f.seq)
+                batch.torn.append(f.rel_path)
+        else:
+            batch.hi_seq, batch.position = f.seq - 1, found.offsets[take - 1]
+        if table.num_rows:
+            batch.files.append(f)
+            batch.tables.append(table)
+            batch.legacy = legacy
+            size += f.size if consumed and not start else found.offsets[take - 1] - start
+        if legacy or not consumed or size >= max_bytes:
             break
     return batch
 
@@ -1155,9 +1239,9 @@ def _post_channel_batch(
     batch: _ChannelBatch, *, url: str, token: str, timeout: float
 ) -> tuple[dict, int]:
     """POST one assembled batch; returns ``(response, rows_sent)``. A chained batch goes
-    under the range name ``{stream}_{lo:06d}-{hi:06d}.arrow``; a pre-offset file goes
-    under its own ``rel_path``."""
-    first, last = batch.files[0], batch.files[-1]
+    under the range name ``{stream}_{lo:06d}-{hi:06d}.arrow``, its first and last
+    ``sample_offset``; a pre-offset file goes under its own ``rel_path``."""
+    first = batch.files[0]
     wires = [
         _channel_wire_table(ChannelSegment(f.channel_id, f.rel_path, t))
         for f, t in zip(batch.files, batch.tables, strict=True)
@@ -1166,7 +1250,8 @@ def _post_channel_batch(
     if batch.legacy:
         rel_path = first.rel_path
     else:
-        rel_path = f"{first.stream}_{first.seq:06d}-{last.seq:06d}.arrow"
+        offsets = wire.column("sample_offset")
+        rel_path = f"{first.stream}_{offsets[0].as_py():06d}-{offsets[-1].as_py():06d}.arrow"
     disp = _post_channel_segment(
         url, token, first.channel_id, wire, rel_path=rel_path, timeout=timeout
     )
@@ -1187,9 +1272,10 @@ def _send_skipped(
     for f in files:
         if f.seq not in out.skipped or f.seq > out.hwm:
             continue
-        table = read_channel_file(f)
-        if table is None:
+        read = _read_pending(f, 0)
+        if read is None or not (read[1] and read[2]):  # finished, and all of it
             continue
+        table = read[0].table()
         if table.num_rows:
             legacy = not _has_sample_offsets(table)
             batch = _ChannelBatch(files=[f], tables=[table], hi_seq=f.seq, legacy=legacy)
@@ -1207,6 +1293,7 @@ def _send_skipped(
 def _forward_stream(
     files: list[ChannelFile],
     hwm: int,
+    position: int,
     *,
     url: str,
     token: str,
@@ -1225,29 +1312,41 @@ def _forward_stream(
 
     A file passed over is noted (``note_skipped``) before the POST that passes it: a process
     that ends before it hears the answer must still know of it."""
-    out = _StreamOutcome(hwm=hwm, skipped=set(skipped), dropped=set(dropped))
+    out = _StreamOutcome(hwm=hwm, position=position, skipped=set(skipped), dropped=set(dropped))
     try:
         _send_skipped(files, out, url=url, token=token, timeout=timeout, progress=progress)
         while True:
             now = clock()
             pending = _pending_files(files, out.hwm)
-            if not _stream_due(pending, policy=policy, now=now, flush_all=flush_all):
+            if not pending:
                 break
-            batch = _assemble_channel_batch(pending, max_bytes=policy.channel_flush_bytes, now=now)
+            start = _resume_at(pending, out.hwm, out.position)
+            if not _stream_due(
+                pending, position=start, policy=policy, now=now, flush_all=flush_all
+            ):
+                break
+            batch = _assemble_channel_batch(
+                pending, position=start, max_bytes=policy.channel_flush_bytes, now=now
+            )
             if batch.blocked is not None:
                 out.skipped.add(batch.blocked)  # its folder is read again until it is sent
-            if batch.hi_seq is None:
-                break  # blocked at an unreadable first file; retry next pass
-            passed = {seq for seq in batch.skipped if seq < batch.hi_seq}
+            if batch.hi_seq is None or (batch.hi_seq, batch.position) == (out.hwm, start):
+                break  # nothing more to read now; retry next pass
+            passed = {seq for seq in batch.skipped if seq <= batch.hi_seq}
             if passed - out.skipped:
                 out.skipped |= passed
+                for rel_path in batch.torn:
+                    log.warning(
+                        "channel file %s cannot be read to its end; what can be read is sent",
+                        rel_path,
+                    )
                 note_skipped(passed)
             if batch.files:
                 disp, _ = _post_channel_batch(batch, url=url, token=token, timeout=timeout)
                 out.posts += 1
                 out.files += len(batch.files)
                 out.rows += disp.get("row_count") or 0
-                sent = {f.seq for f in batch.files}
+                sent = {f.seq for f in batch.files} - set(batch.skipped)
                 # A noted file among them: the server does not say which rows it dropped.
                 noted = sent & (out.skipped | out.dropped)
                 out.skipped -= sent
@@ -1255,7 +1354,7 @@ def _forward_stream(
                     out.dropped |= noted
                 else:
                     out.dropped -= noted
-            out.hwm = batch.hi_seq
+            out.hwm, out.position = batch.hi_seq, batch.position
             progress(out)
     except Exception as exc:  # noqa: BLE001 — returned, then re-raised after the cursor save
         out.error = exc
@@ -1288,7 +1387,8 @@ class _ChannelsRecord:
         keys = [*stored[0].streams, *stored[1].skipped, *stored[1].dropped]
         dates = _existing_dates(channels_dir, {k.split("/")[0] for k in keys})
         self.cursor = ChannelsCursor(
-            streams={k: v for k, v in stored[0].streams.items() if k.split("/")[0] in dates}
+            streams={k: v for k, v in stored[0].streams.items() if k.split("/")[0] in dates},
+            positions={k: v for k, v in stored[0].positions.items() if k.split("/")[0] in dates},
         )
         self.passed = ChannelsPassedOver(
             skipped={k: v for k, v in stored[1].skipped.items() if k.split("/")[0] in dates},
@@ -1304,8 +1404,12 @@ class _ChannelsRecord:
 
     def progress(self, stream: str, out: _StreamOutcome) -> None:
         with self._lock:
-            if out.hwm >= 0 or out.skipped:  # a blocked stream is listed too
+            if out.hwm >= 0 or out.position or out.skipped:  # a blocked stream is listed too
                 self.cursor.streams[stream] = out.hwm
+            if out.position:
+                self.cursor.positions[stream] = out.position
+            else:
+                self.cursor.positions.pop(stream, None)
             for record, seqs in (
                 (self.passed.skipped, out.skipped),
                 (self.passed.dropped, out.dropped),
@@ -1351,14 +1455,14 @@ def _forward_channels_once(  # noqa: PLR0913
     """Forward due channel streams: batched, in numeric sequence order, up to
     ``_CHANNEL_WORKERS`` streams in parallel, each stream strictly serial.
 
-    A stream (one channel in one session) is due when its pending segment files total
-    ``policy.channel_flush_bytes``, or the oldest was written ``policy.channel_flush_age_seconds``
-    ago, or ``flush_all`` (``--once``). Each batch is one POST. Exactly-once is the
+    A stream (one channel in one session) is due when what it has not sent is
+    ``policy.channel_flush_bytes``, or the oldest of it is ``policy.channel_flush_age_seconds``
+    old, or ``flush_all`` (``--once``). Each batch is one POST. Exactly-once is the
     server's per-stream ``sample_offset`` high-water mark; the one rule owed to it is that
     a stream's rows arrive in ascending order, which the serial per-stream loop and the
     stop-at-first-unreadable-file rule guarantee.
 
-    The cursor (``{stream: last_seq}``) is saved ONCE per pass, after every stream's
+    The cursor (:class:`ChannelsCursor`) is saved ONCE per pass, after every stream's
     worker returns — including on the error path, for the streams that made progress. A
     crash replays at most one pass of batches and the server drops the overlap. A failed
     stream stops for this pass only; the first error is re-raised for the caller's
@@ -1374,7 +1478,7 @@ def _forward_channels_once(  # noqa: PLR0913
     check = window is None or window.folders is None
     streams = scanner.streams(channels_dir, window.folders if window else None)
     now = clock()
-    work: list[tuple[str, list[ChannelFile], int, set[int], set[int]]] = []
+    work: list[tuple[str, list[ChannelFile], int, int, set[int], set[int]]] = []
     for stream, files in streams.items():
         hwm = cursor.streams.get(stream, -1)
         skipped = set(passed.skipped.get(stream, ()))
@@ -1383,14 +1487,25 @@ def _forward_channels_once(  # noqa: PLR0913
             skipped, dropped = skipped | dropped, set()
         again = any(seq <= hwm for seq in skipped)
         pending = _pending_files(files, hwm)
-        if again or _stream_due(pending, policy=policy, now=now, flush_all=flush_all):
-            work.append((stream, files, hwm, skipped, dropped))
+        position = cursor.positions.get(stream, 0)
+        due = pending and _stream_due(
+            pending,
+            position=_resume_at(pending, hwm, position),
+            policy=policy,
+            now=now,
+            flush_all=flush_all,
+        )
+        if again or due:
+            work.append((stream, files, hwm, position, skipped, dropped))
 
-    def send(item: tuple[str, list[ChannelFile], int, set[int], set[int]]) -> _StreamOutcome:
-        stream, files, hwm, skipped, dropped = item
+    def send(
+        item: tuple[str, list[ChannelFile], int, int, set[int], set[int]],
+    ) -> _StreamOutcome:
+        stream, files, hwm, position, skipped, dropped = item
         return _forward_stream(
             files,
             hwm,
+            position,
             url=url,
             token=token,
             timeout=timeout,

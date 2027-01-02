@@ -57,8 +57,8 @@ def test_two_writers_of_one_stream_keep_all_their_samples(
     for store, base in ((first, 0.0), (second, 100.0)):
         stem = f"vout_{session8}-{store.writer_key[:8]}_"
         files = [p for p in _files(tmp_path) if p.name.startswith(stem)]
-        assert sorted(p.name for p in files) == sorted(f"{stem}{n}.arrow" for n in range(4))
-        tables = [_read(p) for p in sorted(files, key=lambda p: int(p.stem.rsplit("_", 1)[1]))]
+        assert [p.name for p in files] == [f"{stem}0.arrow"]
+        tables = [_read(p) for p in files]
         assert {t.schema.metadata[WRITER_KEY_METADATA] for t in tables} == {
             store.writer_key.encode()
         }
@@ -123,7 +123,6 @@ def test_each_file_goes_in_the_folder_of_its_day_and_never_back(
     assert [(p.parent.name, p.stem.rsplit("_", 1)[1]) for p in _files(tmp_path)] == [
         ("2027-03-01", "0"),
         ("2027-03-02", "1"),
-        ("2027-03-02", "2"),
     ]
 
 

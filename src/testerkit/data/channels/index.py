@@ -18,7 +18,6 @@ read filters by a ``session_id`` query parameter, never an instance field.
 from __future__ import annotations
 
 import contextlib
-import errno
 import hashlib
 import json
 import logging
@@ -33,10 +32,16 @@ from typing import Any
 import duckdb
 import pyarrow as pa
 import pyarrow.compute as pc
-import pyarrow.ipc as ipc
 
 from testerkit.config_errors import warn
 from testerkit.data import _index_epoch
+from testerkit.data._append_file import (
+    PROCESS_KEY,
+    append_finished,
+    header_says_may_be_written,
+    read_append,
+    read_to_its_end,
+)
 from testerkit.data._catalog_keys import (
     CHANNEL_SAMPLE_KEY,
     SAMPLE_WIRING_COL,
@@ -102,12 +107,16 @@ _GROUP_BYTES = 20_000_000
 
 @dataclass(frozen=True)
 class _Segment:
-    """One segment read and converted, waiting to be written."""
+    """What one read of a file found, converted, waiting to be written."""
 
     path: Path
     desc: ChannelDescriptor | None
     newest: datetime | None  # its latest received_at
     rows: pa.Table
+    start: int  # the byte position read from; 0 is the start of the file
+    end: int  # where the next read starts
+    finished: bool  # the file will not grow
+    more: bool  # the file holds batches past ``end`` that were left for the next read
 
 
 def _to_utc(dt: datetime | None) -> datetime | None:
@@ -348,13 +357,13 @@ class ChannelIndex:
     # ---- lifecycle ----
 
     def open(self, *, scan: bool = True) -> None:
-        """Open the on-disk index and fold in segments closed since last run.
+        """Open the on-disk index and fold in what was written since last run.
 
         The index is a persistent, content-addressed derived cache
         (``_index.<fp>.duckdb`` in the channels dir, see "Derived-index
         versioning" above): it survives a service restart and is brought
-        current by an **incremental** scan — only segments not already in the
-        ``_ingested`` ledger are read (vs. the old wipe-and-rebuild-from-all
+        current by an **incremental** scan — only what the ``_ingested`` ledger does
+        not hold yet is read (vs. the old wipe-and-rebuild-from-all
         on every start). Producer IPC files remain the durable truth. A
         schema/read-path change forks a NEW fingerprinted file instead of
         mutating this one in place; the cold-start scan below repopulates it
@@ -435,13 +444,12 @@ class ChannelIndex:
         conn.execute(f"CREATE TABLE IF NOT EXISTS channel_index ({columns_ddl})")
         for name, sql_type in ChannelIndex._CHANNEL_INDEX_COLUMNS:
             conn.execute(f"ALTER TABLE channel_index ADD COLUMN IF NOT EXISTS {name} {sql_type}")
-        # Ledger of ingested segments — keyed on path alone. A channel
-        # segment is written exactly once (one batch, then closed
-        # immutable), so a path that's already recorded never needs
-        # re-reading. (Events key on (path, mtime, size) because its IPC
-        # files grow; channel segments don't.)
+        # Ledger of ingested files, one row for each path. A channel file grows:
+        # ``byte_offset`` is where the next read of it starts, ``row_count`` the rows taken
+        # from it so far, and a ``finished`` file will not grow and is not read again.
         conn.execute(
-            "CREATE TABLE IF NOT EXISTS _ingested (path VARCHAR PRIMARY KEY, row_count BIGINT)"
+            "CREATE TABLE IF NOT EXISTS _ingested (path VARCHAR PRIMARY KEY, row_count BIGINT, "
+            "byte_offset BIGINT NOT NULL DEFAULT 0, finished BOOLEAN NOT NULL DEFAULT false)"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_channel_index_cid_recv "
@@ -489,23 +497,33 @@ class ChannelIndex:
     # ---- segment scanning ----
 
     def _ingest_segment(self, arrow_file: Path) -> bool:
-        """Read one closed segment into the index (idempotent via the ledger).
+        """Read one file from its start into the index (idempotent via the ledger).
 
-        Returns True when the segment is now in the index. A torn / still-open or
-        schema-refused segment is left out of the ledger so a later pass re-reads it.
+        Returns True when what it holds is now in the index. A file with nothing to read
+        yet, or refused for its schema, is left out of the ledger so a later pass re-reads it.
         """
         segment = self._read_segment(arrow_file)
         return segment is not None and self._write_segments([segment])
 
-    def _ingest_segments(self, files: list[Path]) -> dict[Path, str]:
+    def _ingest_segments(
+        self, files: list[Path], starts: dict[Path, int] | None = None
+    ) -> dict[Path, str]:
         """Ingest ``files`` in order, in groups, with the result of one at a time. Returns
-        the files the system did not let it read, each with the system's reason."""
+        the files the system did not let it read, each with the system's reason.
+
+        ``starts`` is given for files the index already holds a part of, with the byte
+        position to read each from: they are not counted in the build's progress."""
         unreadable: dict[Path, str] = {}
         group: list[_Segment] = []
         held = 0
         for arrow_file in files:
             try:
-                segment = self._read_segment(arrow_file)
+                segment = self._read_segment(arrow_file, starts[arrow_file] if starts else 0)
+                # A long file is read in parts, each written before the next is read.
+                while segment is not None and segment.more:
+                    self._write_segments([*group, segment])
+                    group, held = [], 0
+                    segment = self._read_segment(arrow_file, segment.end)
             except OSError as exc:
                 unreadable[arrow_file] = os.strerror(exc.errno) if exc.errno else str(exc)
                 self.build.look()
@@ -513,7 +531,8 @@ class ChannelIndex:
             except Exception:
                 self._write_segments(group)  # the files before it are indexed
                 raise
-            self.build.advance(1)
+            if starts is None:
+                self.build.advance(1)
             if segment is None:
                 continue
             size = segment.rows.nbytes
@@ -525,23 +544,36 @@ class ChannelIndex:
         self._write_segments(group)
         return unreadable
 
-    def _read_segment(self, arrow_file: Path) -> _Segment | None:
-        """Read and convert one segment, writing nothing. ``None`` for a file that is
-        left out: not a segment, gone, torn / still open, refused, or not convertible.
-        Raises when the system cannot read it (permissions, disk, open files)."""
+    def _read_segment(self, arrow_file: Path, start: int = 0) -> _Segment | None:
+        """Read and convert what a file holds past byte ``start``, writing nothing. ``None``
+        for a file with nothing to write: not a channel file, gone, no complete batch yet,
+        refused, or not convertible. Raises when the system cannot read it (permissions,
+        disk, open files)."""
         m = SEGMENT_STEM_RE.match(arrow_file.stem)
         if not m:
             return None
         path_str = str(arrow_file)
+        damaged = f"Channel segment not read, cut off or damaged: {path_str}"
         try:
-            reader = ipc.open_stream(pa.OSFile(path_str, "rb"))
-            table = reader.read_all()
-        except (pa.ArrowInvalid, OSError) as exc:
-            # pyarrow's OSError for a cut-off body has no errno; the system's has one.
-            if isinstance(exc, OSError) and exc.errno not in (None, errno.ENOENT):
-                raise
-            warn(f"Channel segment not read, cut off or damaged: {path_str}: {exc}", stacklevel=2)
+            may_be_written = header_says_may_be_written(arrow_file)  # before the read
+            found = read_append(arrow_file, start, _GROUP_BYTES)
+            if found is None:
+                warn(damaged, stacklevel=2)
+                return None
+            finished = append_finished(arrow_file, found, may_be_written)
+            if PROCESS_KEY not in (found.schema.metadata or {}):
+                # Written by TesterKit 0.7 in one go: read whole, or not at all.
+                if not finished:
+                    warn(damaged, stacklevel=2)
+                    return None
+            elif not finished and not found.batches:
+                return None  # nothing new in a file that still grows
+            if finished and not read_to_its_end(arrow_file, found):
+                warn(damaged, stacklevel=2)  # its writer is gone: what can be read is kept
+        except FileNotFoundError:
+            warn(damaged, stacklevel=2)
             return None
+        table = found.table()
         try:
             try:
                 adapter = dispatch(
@@ -575,7 +607,7 @@ class ChannelIndex:
                 raise
             warn(f"Channel segment skipped, {path_str}: {exc}", stacklevel=2)
             return None
-        return _Segment(arrow_file, desc, newest, rows)
+        return _Segment(arrow_file, desc, newest, rows, start, found.offset, finished, found.cut)
 
     def _write_segments(self, group: list[_Segment]) -> bool:
         """Write ``group``; True when all of it is in the index. A group that fails on a
@@ -612,17 +644,23 @@ class ChannelIndex:
         for (stream, session_id), ts in newest.items():
             self.bump_last_updated(stream, session_id, ts)
         with self._index_lock:
-            # The writer's notify and the catch-up scan can read one segment at once.
-            seen = _index_epoch.known_paths(
-                self._index_db, "_ingested", [str(s.path) for s in group]
+            # The writer's notify and the catch-up scan can read one file at once: a read is
+            # taken only when it starts where the ledger says the next one does.
+            stored = _index_epoch.ledger_rows(
+                self._index_db,
+                "_ingested",
+                [str(s.path) for s in group],
+                "byte_offset, finished",
             )
-            new = [s for s in group if str(s.path) not in seen]
+            new = [s for s in group if stored.get(str(s.path), (0, False)) == (s.start, False)]
             if not new:
                 return
             ledger = pa.table(
                 {
                     "path": pa.array([str(s.path) for s in new], pa.string()),
                     "row_count": pa.array([s.rows.num_rows for s in new], pa.int64()),
+                    "byte_offset": pa.array([s.end for s in new], pa.int64()),
+                    "finished": pa.array([s.finished for s in new], pa.bool_()),
                 }
             )
             self._index_db.register("_incoming", pa.concat_tables([s.rows for s in new]))
@@ -635,8 +673,11 @@ class ChannelIndex:
                         f"SELECT {self._INDEX_COLUMN_NAMES} FROM _incoming"
                     )
                     self._index_db.execute(
-                        "INSERT OR IGNORE INTO _ingested (path, row_count) "
-                        "SELECT path, row_count FROM _incoming_ledger"
+                        "INSERT INTO _ingested (path, row_count, byte_offset, finished) "
+                        "SELECT path, row_count, byte_offset, finished FROM _incoming_ledger "
+                        "ON CONFLICT (path) DO UPDATE SET "
+                        "row_count = _ingested.row_count + excluded.row_count, "
+                        "byte_offset = excluded.byte_offset, finished = excluded.finished"
                     )
                     self._index_db.execute("COMMIT")
                 except BaseException:
@@ -649,27 +690,57 @@ class ChannelIndex:
                 self._index_db.unregister("_incoming_ledger")
 
     def ingest_segment(self, path: str | Path) -> None:
-        """The writer's notify: a segment just closed. Fold it into the index at once
-        and drop the live-overlay copies of its samples (the combined view never has
+        """The writer's notify: a file grew or ended. Fold what is new into the index at
+        once and drop the live-overlay copies of its samples (the combined view never has
         a gap: a live row is deleted only once the index holds the same sample).
 
-        A segment the system cannot read is logged and left to the catch-up scan: raised
+        A file the system cannot read is logged and left to the catch-up scan: raised
         to the writer, it would close the writer's streams."""
         if self._index_db is None:
             return
         arrow_file = Path(path)
         with self._index_lock:
-            seen = _index_epoch.known_paths(self._index_db, "_ingested", [str(arrow_file)])
-        if not seen:
+            stored = _index_epoch.ledger_rows(
+                self._index_db, "_ingested", [str(arrow_file)], "byte_offset, finished"
+            )
+        start, finished = stored.get(str(arrow_file), (0, False))
+        more = not finished
+        while more:
             try:
-                segment = self._read_segment(arrow_file)
+                segment = self._read_segment(arrow_file, start)
             except OSError as exc:
                 why = os.strerror(exc.errno) if exc.errno else str(exc)
                 self._report_unreadable(arrow_file, why)
                 return
             if segment is None or not self._write_segments([segment]):
                 return
+            start, more = segment.end, segment.more
         self.trim_live()
+
+    def _open_files_to_read(self, read_now: set[Path]) -> tuple[dict[Path, int], dict[Path, str]]:
+        """The files the ledger does not hold as finished that have something to read, each
+        with its byte position, and those the system did not let it look at. Found through
+        the ledger, whatever their folder: a writer that is idle, or one that ended without
+        ending its file. A file is read when it has grown, or when its writer is gone."""
+        assert self._index_db is not None
+        with self._index_lock:
+            rows = self._index_db.execute(
+                "SELECT path, byte_offset FROM _ingested WHERE NOT finished"
+            ).fetchall()
+        starts: dict[Path, int] = {}
+        unreadable: dict[Path, str] = {}
+        for name, offset in rows:
+            path = Path(name)
+            if path in read_now:
+                continue
+            try:
+                if path.stat().st_size > offset or header_says_may_be_written(path) is False:
+                    starts[path] = offset
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                unreadable[path] = os.strerror(exc.errno) if exc.errno else str(exc)
+        return starts, unreadable
 
     def _report_unreadable(self, path: Path, why: str) -> None:
         """Log *path* as not read by the system, once until it is read again."""
@@ -706,12 +777,13 @@ class ChannelIndex:
             )
 
     def _scan_disk(self) -> None:
-        """Catch-up scan for segments whose notify was lost (daemon down).
+        """Catch-up scan for what a lost notify left unread (daemon down).
 
         Reads the date folders from the scan watermark (one day back) forward, and those
         written since (a session that goes on for days writes into the folder of its first
         day) — or every folder once for an index with no watermark — and ingests the segments
-        the ledger does not hold. The ledger is probed per path, never loaded whole.
+        the ledger does not hold. The ledger is probed per path, never loaded whole. The
+        files it holds as unfinished are read on from their byte position.
 
         A segment the system cannot read is passed, and the watermark does not pass its
         folder, so every later scan tries it again. The service's log names it when it
@@ -765,6 +837,9 @@ class ChannelIndex:
                     )
                 if len(held) == len(files):  # else the next scan tries the rest again
                     self._listed_at[folder] = changed[folder]
+        starts, not_looked = self._open_files_to_read(set(looked))
+        unreadable |= not_looked | self._ingest_segments(list(starts), starts)
+        looked += starts
         self.trim_live()
         self.build.cannot_read(_named(unreadable))
         for path, why in unreadable.items():

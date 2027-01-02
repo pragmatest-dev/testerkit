@@ -576,7 +576,7 @@ _FILE_ACCESS_ALLOWED: dict[str, str] = {
     "data/run_store.py": "reads one run file by path from the index",
     "data/read_models.py": "reads one run file by path",
     "data/event_log.py": "reads back this writer's own segment by path",
-    "data/channels/store.py": "reads back this process's own closed segments by path",
+    "data/_append_file.py": "looks for a file's next number, by name",
     "data/_event_reader.py": "tails one session's event file by path",
     "data/schema_migrate.py": "reads one file by path",
     "sbom.py": "reads one run file by path",

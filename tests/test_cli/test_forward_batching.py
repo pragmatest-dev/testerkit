@@ -146,7 +146,7 @@ def test_age_trigger_sends_one_range_named_batch(tmp_path: Path, server: FakeSer
     result = _run(ch, tmp_path / "c.json")
 
     assert result == {"segments": 3, "posts": 1, "rows": 6}
-    assert server.objects == [("v", f"{_stream('v')}_000000-000002.arrow", [0, 1, 2, 3, 4, 5])]
+    assert server.objects == [("v", f"{_stream('v')}_000000-000005.arrow", [0, 1, 2, 3, 4, 5])]
     assert forward_cmd._load_channels_cursor(tmp_path / "c.json").streams == {_stream("v"): 2}
 
 
@@ -319,7 +319,7 @@ def test_v1_cursor_then_pass_resumes_after_the_hwm(tmp_path: Path, server: FakeS
 
     assert server.stored("v") == [2, 3]
     saved = json.loads(cursor.read_text())
-    assert saved == {"version": 2, "streams": {_stream("v"): 3}}
+    assert saved == {"version": 2, "streams": {_stream("v"): 3}, "positions": {}}
 
 
 def test_cursor_is_saved_once_per_pass_and_pruned(
@@ -394,7 +394,7 @@ def test_lost_response_then_growth_resumes_without_gap_or_duplicate(
     cursor = tmp_path / "c.json"
     for seq in range(3):
         _write_seg(ch, "v", seq, [seq * 2, seq * 2 + 1], mtime=T0 - 100)
-    server.fail_after_commit = {"_000000-000002"}  # server commits, bench never hears
+    server.fail_after_commit = {"_000000-000005"}  # server commits, bench never hears
 
     with pytest.raises(OSError):
         _run(ch, cursor)

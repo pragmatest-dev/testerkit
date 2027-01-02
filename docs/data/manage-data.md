@@ -86,6 +86,8 @@ Without `--dry-run`, the data is deleted. `--store` is required:
 
 A [prompt's picture](files.md#files-kept-once) is never deleted, whatever its age. A part file that a stopped save of such a picture left is deleted once it is a day old, whatever `--older-than` says. Other part files age out like any other file.
 
+A signal file that a program can still add to is kept, whatever its age; `prune` says that it is still being written. One whose program ended without closing it ages out like any other.
+
 Files and signals go first and runs last. What only the deleted runs linked to is therefore deleted the next time you prune. If a run file can't be read, files and signals are kept. If a run folder can't be read, a link in the runs folder leads nowhere, or `runs` or a date folder is a link to an empty folder, as with a disk that isn't connected, the command stops and deletes nothing.
 
 A run that started and has no saved run file, such as one whose file [could not be written](refused-runs.md), has only its events. `prune` keeps the event files that hold them, also when they were sent, and deletes the other event files of that day. The files and signals of that run's session are kept too, and the files of other sessions that its events link to. Where an event file cannot be read, for example because it is damaged, the files and signals of its session are kept, because the events may belong to such a run. `prune` then names the commands that [list such runs and try to save them](refused-runs.md):

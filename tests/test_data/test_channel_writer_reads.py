@@ -17,6 +17,7 @@ from testerkit.data.channels.window import dedup_on_sample_offset
 from testerkit.data.data_dir import channels_folder, resolve_data_dir
 from testerkit.mcp.tools import channels_query, list_stream_writers
 from testerkit.replication import parse_channel_segment_path, read_closed_channel_segments
+from tests.test_data.file_per_flush import file_per_flush  # noqa: F401 - the fixture
 
 
 def _write(data_dir: Path) -> tuple[list[ChannelStore], list[str]]:
@@ -89,6 +90,7 @@ def test_the_same_position_of_two_writers_is_two_samples(writer: bool) -> None:
     assert dedup_on_sample_offset(pa.table(columns)).num_rows == (2 if writer else 1)
 
 
+@pytest.mark.usefixtures("file_per_flush")
 def test_files_are_ordered_by_their_number_and_each_writer_is_a_stream(tmp_path: Path) -> None:
     (first, second), _ = _write(tmp_path)  # 9 files each: 12 samples in one, then 8
     for store in (first, second):

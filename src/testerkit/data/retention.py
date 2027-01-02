@@ -16,12 +16,18 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pyarrow as pa
-import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 from filelock import FileLock
 from pydantic import BaseModel
 
 from testerkit.config_errors import warn
+from testerkit.data._append_file import (
+    append_file_may_be_written,
+    append_finished,
+    header_says_may_be_written,
+    read_append,
+    read_to_its_end,
+)
 from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME
 from testerkit.data._events_prune import prune_events_index
 from testerkit.data._index_epoch import all_run_files, run_files, runs_scan_roots
@@ -654,12 +660,17 @@ class _SentChannels:
 
 
 def _read_to_its_end(segment: Path) -> bool:
+    """Whether the signal file is finished and all of it reads."""
     try:
-        with pa.OSFile(str(segment), "rb") as source:
-            ipc.open_stream(source).read_all()
-    except (OSError, pa.ArrowException):
+        may_be_written = header_says_may_be_written(segment)  # before the read
+        found = read_append(segment)
+        if found is None:
+            return False
+        if found.closed:
+            return True
+        return append_finished(segment, found, may_be_written) and read_to_its_end(segment, found)
+    except OSError:
         return False
-    return True
 
 
 def _prune_channels_ref_aware(
@@ -671,6 +682,9 @@ def _prune_channels_ref_aware(
     notes: PruneNotes | None = None,
 ) -> list[Path]:
     """Prune *unreferenced* channel segments older than *cutoff*; pin referenced ones.
+
+    A file its writer may still add to is kept; one whose writer ended without ending it is
+    finished, and ages out like any other.
 
     Reference-aware retention (the lakehouse VACUUM model): a channel slice a run
     references is evidence and is kept — its ``channel://`` ref stays valid, no
@@ -731,6 +745,10 @@ def _prune_channels_ref_aware(
             if why := _why_of_an_unsaved_run(unsaved, sess):
                 if notes is not None:
                     notes.kept_channels.setdefault(why, []).append(seg)
+                continue
+            if append_file_may_be_written(seg):  # its writer may go on into it
+                if notes is not None:
+                    notes.kept_channels.setdefault(KEPT_HALF_WRITTEN, []).append(seg)
                 continue
             if sent is not None:
                 reason = sent.why_kept(seg) if _read_to_its_end(seg) else KEPT_HALF_WRITTEN

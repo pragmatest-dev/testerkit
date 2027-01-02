@@ -1,12 +1,14 @@
 """Channel store — streaming Arrow IPC with live subscriptions.
 
 Producers write directly via write(). Stores data in per-channel Arrow IPC
-files with flexible per-channel schemas inferred from the first write.
+files, one growing file per stream and writer, with flexible per-channel schemas
+inferred from the first write.
 Supports live in-process subscriptions via on_channel().
 """
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import numbers
 import socket
@@ -30,7 +32,13 @@ import pyarrow.ipc as ipc
 from filelock import Timeout
 
 from testerkit.config_errors import warn
-from testerkit.data._append_file import AppendWriter, open_exclusive, utc_today
+from testerkit.data._append_file import (
+    AppendWriter,
+    _process_header,
+    open_exclusive,
+    read_append,
+    utc_today,
+)
 from testerkit.data._daemon_lifecycle import TesterKitUpdatedError
 from testerkit.data._ipc_writer import BufferedIPCWriter
 from testerkit.data._push_relay import PushRelay
@@ -107,10 +115,12 @@ def _instead_of_a_channel(value: Any) -> str:
 class _ChannelWriter(BufferedIPCWriter):
     """Manages streaming IPC output for a single channel.
 
-    Extends ``BufferedIPCWriter`` with segment rotation: after each flush
-    the current IPC file is closed (making it readable) and the next flush
-    writes to a new segment file, ``{date}/{stem}_{n}.arrow``. A file is created
-    exclusively: a taken name takes the next ``n``, so no file is ever overwritten.
+    Its files are ``{date}/{stem}_{n}.arrow``, append files (see
+    :mod:`testerkit.data._append_file`): each flush adds batches to one growing file, which
+    readers read as far as it is written. A file ends, with its end marker, when the writer
+    closes, before the first write after the UTC date changes, and when the values change
+    type or gain a field. After a write that failed it is left without the marker. A file is
+    created exclusively: a taken name takes the next ``n``, so no file is ever overwritten.
     """
 
     def __init__(
@@ -122,7 +132,7 @@ class _ChannelWriter(BufferedIPCWriter):
         stem: str,
         flush_threshold: int = 100,
         flush_interval: float = 1.0,
-        on_segment_closed: Callable[[Path], None] | None = None,
+        on_file_changed: Callable[[Path], None] | None = None,
     ) -> None:
         super().__init__(
             path=channels_dir,
@@ -132,7 +142,7 @@ class _ChannelWriter(BufferedIPCWriter):
         )
         self.channel_id = channel_id
         self.value_type = value_type
-        self._on_segment_closed = on_segment_closed
+        self._on_file_changed = on_file_changed
         self._channels_dir = channels_dir
         # One writer's files of one stream: ``{name}[~{wiring}]_{session8}-{writer8}``.
         self._stem = stem
@@ -141,8 +151,8 @@ class _ChannelWriter(BufferedIPCWriter):
         self._date = utc_today()
         self._closed_paths: list[Path] = []
         # Channels buffer whole RecordBatches (the columnar write core builds
-        # them) and flush+rotate once buffered rows reach the threshold — so
-        # per-sample writes accumulate into one segment instead of one file each,
+        # them) and write them once buffered rows reach the threshold — so
+        # per-sample writes accumulate into one write instead of one each,
         # while staying queryable in memory before the flush (the analogue of the
         # base's per-row dict buffer, which channels no longer use).
         self._pending_batches: list[pa.RecordBatch] = []
@@ -152,24 +162,27 @@ class _ChannelWriter(BufferedIPCWriter):
 
     @property
     def path(self) -> Path:
-        """The current segment, or the next one to be written once it was closed."""
+        """The current file, or the next one to be written once it ended."""
         return self._channels_dir / self._date / f"{self._stem}_{self._segment}.arrow"
 
     @property
     def all_paths(self) -> list[Path]:
-        """All closed segment paths (readable by ipc.open_stream)."""
-        return list(self._closed_paths)
+        """Every file this writer started: the ones it left and the open one."""
+        return [*self._closed_paths, *([self.path] if self._writer is not None else [])]
 
     def _ensure_writer(self) -> ipc.RecordBatchStreamWriter | AppendWriter:
         if self._closed:
             raise ValueError(f"the writer for {self.path} is closed")
+        today = utc_today()
+        if today > self._date:  # never back: a clock set back keeps the newest folder
+            self._end_segment()
+            self._date = today
         if self._writer is None:
-            today = utc_today()
-            if today > self._date:  # never back: a clock set back keeps the newest folder
-                self._date = today
+            metadata = {**(self._schema.metadata or {}), **_process_header()}
+            schema = self._schema.with_metadata(metadata)
             while self._writer is None:
                 try:
-                    self._writer = open_exclusive(self.path, self._schema)
+                    self._writer = open_exclusive(self.path, schema)
                 except FileExistsError:
                     if not self.path.exists():
                         raise  # not the file's name: a file where the folder should be
@@ -177,9 +190,9 @@ class _ChannelWriter(BufferedIPCWriter):
         return self._writer
 
     def append_batch(self, batch: pa.RecordBatch) -> pa.RecordBatch:
-        """Buffer a columnar batch; flush + rotate once buffered rows reach the
-        threshold (or the idle timer fires). Overrides the base's immediate write
-        so small blocks coalesce into segment-sized files instead of one each."""
+        """Buffer a columnar batch; write once buffered rows reach the threshold
+        (or the idle timer fires). Overrides the base's immediate write so small
+        blocks coalesce into one write instead of one each."""
         with self._lock:
             if self._closed:
                 self._warn_dropped(batch.num_rows)
@@ -195,18 +208,36 @@ class _ChannelWriter(BufferedIPCWriter):
         return batch
 
     def _flush_pending(self) -> None:
-        """Write buffered batches as one segment, then rotate. Caller holds lock."""
+        """Add the buffered batches to the file. Caller holds lock.
+
+        A write that fails leaves the file as it is, without its end marker: a part of the
+        batch can be in it. The batches not written stay buffered, and go into the next
+        file."""
         if not self._pending_batches:
             return
         self._cancel_timer()
         writer = self._ensure_writer()
-        for b in self._pending_batches:
-            writer.write_batch(b)
-        self._row_count += self._pending_rows
         flushed = self._pending_batches[-1]
-        self._pending_batches = []
-        self._pending_rows = 0
+        while self._pending_batches:
+            batch = self._pending_batches[0]
+            try:
+                writer.write_batch(batch)
+            except BaseException:
+                self._leave_file()
+                raise
+            del self._pending_batches[0]
+            self._pending_rows -= batch.num_rows
+            self._row_count += batch.num_rows
         self._on_flush(flushed)
+
+    def _leave_file(self) -> None:
+        """Release the file without ending it (lock held)."""
+        writer, self._writer = self._writer, None
+        self._closed_paths.append(self.path)
+        self._segment += 1
+        if isinstance(writer, AppendWriter):
+            with contextlib.suppress(*_WRITE_ERRORS):
+                writer.abandon()
 
     def can_take(self, value_type: str) -> bool:
         """Whether values of ``value_type`` can follow: the same type, or floats after
@@ -216,10 +247,11 @@ class _ChannelWriter(BufferedIPCWriter):
         )
 
     def continue_as(self, schema: pa.Schema, value_type: str) -> None:
-        """Close the current segment and write the next ones with ``schema``. The closed
-        segments keep the type they were written with."""
+        """End the current file and write the next ones with ``schema``. The ended
+        files keep the type they were written with."""
         with self._lock:
             self._flush_pending()
+            self._end_segment()
             self._schema = schema
             self.value_type = value_type
 
@@ -229,38 +261,46 @@ class _ChannelWriter(BufferedIPCWriter):
             self._timer = None
             self._flush_pending()
 
-    def pending_table(self) -> pa.Table | None:
-        """Buffered-but-unflushed rows as one table — for mid-session query."""
+    def read_tables(self) -> list[pa.Table]:
+        """What this writer holds: its files, then the batches not written yet. Under the
+        lock, so that no batch is in neither place, or in both."""
+        tables: list[pa.Table] = []
         with self._lock:
-            if not self._pending_batches:
-                return None
-            return pa.Table.from_batches(self._pending_batches)
+            for path in self.all_paths:
+                try:
+                    found = read_append(path)
+                except OSError:
+                    continue
+                if found is not None:
+                    tables.append(found.table())
+            if self._pending_batches:
+                tables.append(pa.Table.from_batches(self._pending_batches))
+        return tables
 
     def close(self) -> int:
-        """Flush pending batches, then close the open segment."""
+        """Flush pending batches, then end the open file."""
         with self._lock:
             self._cancel_timer()
             self._flush_pending()
             self._closed = True
-        if self._writer is not None:
-            try:
-                self._writer.close()
-            except _WRITE_ERRORS as exc:
-                warn(f"Failed to close IPC writer: {exc}", stacklevel=2)
-            self._writer = None
+            self._end_segment()
         return self._row_count
 
     def _on_flush(self, batch: pa.RecordBatch) -> None:
-        """Rotate: close this segment so it's readable, open next on demand."""
-        del batch  # rotation logic doesn't read the batch — only the parent's signature requires it
-        if self._writer is not None:
-            closed = self.path
-            self._closed_paths.append(closed)
-            self._writer.close()
-            self._writer = None
+        """The file grew: say so."""
+        del batch  # only the parent's signature requires it
+        if self._on_file_changed is not None:
+            self._on_file_changed(self.path)
+
+    def _end_segment(self) -> None:
+        """End the current file with its end marker; the next write opens the next one
+        (lock held)."""
+        path = self.path
+        if self._close_stream():
+            self._closed_paths.append(path)
             self._segment += 1
-            if self._on_segment_closed is not None:
-                self._on_segment_closed(closed)
+            if self._on_file_changed is not None:
+                self._on_file_changed(path)
 
 
 def _fit_floats(ints: pa.Array) -> bool:
@@ -561,13 +601,13 @@ class ChannelStore:
             stem,
             self._flush_threshold,
             self._options.writer_flush_interval_seconds,
-            on_segment_closed=self._announce_segment,
+            on_file_changed=self._announce_file,
         )
         self._writers[key] = writer
         return writer
 
-    def _announce_segment(self, path: Path) -> None:
-        """The writer's notify: tell the daemon a segment just closed so it indexes it
+    def _announce_file(self, path: Path) -> None:
+        """The writer's notify: tell the daemon a file grew or ended so it indexes it
         at once (and drops the live copies of its samples). Best-effort — a lost
         notify is caught by the daemon's watermark scan."""
         if self._flight_location is None:
@@ -1628,22 +1668,13 @@ class ChannelStore:
 
         tables: list[pa.Table] = []
 
-        # Closed segment files from the active writers (already readable)
+        # What the active writers hold: their files and the batches not written yet.
         # Skip if filtering to a different session
         writer_session = str(self._session_id)[:8] if writers else None
         include_writer = writers and (session_short is None or session_short == writer_session)
         if include_writer:
             for writer in writers:
-                for seg_path in writer.all_paths:
-                    try:
-                        seg_reader = ipc.open_stream(pa.OSFile(str(seg_path), "rb"))
-                        tables.append(seg_reader.read_all())
-                    except (pa.ArrowInvalid, OSError):
-                        pass
-                # Buffered-but-unflushed batches (read-after-write before the flush)
-                pending = writer.pending_table()
-                if pending is not None:
-                    tables.append(pending)
+                tables.extend(writer.read_tables())
 
         # History from other sessions is the derived index's to serve (the channels
         # daemon); an unindexed store answers only for what this process wrote.
@@ -1654,12 +1685,14 @@ class ChannelStore:
                 matched_streams += 1
                 for seg_path in own_paths:
                     try:
-                        file_table = ipc.open_stream(pa.OSFile(str(seg_path), "rb")).read_all()
-                        tables.append(file_table)
-                        if schema is None:
-                            schema = file_table.schema
-                    except (pa.ArrowInvalid, OSError):
-                        pass
+                        found = read_append(seg_path)
+                    except OSError:
+                        continue
+                    if found is None:
+                        continue
+                    tables.append(found.table())
+                    if schema is None:
+                        schema = found.schema
 
         if not tables:
             # Fallback schema for empty results
@@ -1958,7 +1991,7 @@ class ChannelStore:
                 )
         self._closed = True
 
-        # Close the segment writers first: each final segment announces itself to the
+        # Close the segment writers first: each file that ends announces itself to the
         # daemon (the notify) while the relay and Flight client are still up.
         for writer in self._writers.values():
             try:
