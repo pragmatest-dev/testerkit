@@ -166,6 +166,21 @@ def _exit_quietly(signum: int, frame: Any) -> None:  # noqa: ARG001
     os._exit(2)
 
 
+def _exit_after(seconds: float, end: Callable[[int], object]) -> None:
+    """Call *end* (``os._exit``) with exit code 2. ``time.sleep``, as a ``threading.Timer``
+    follows the wall clock on some Pythons (uv's on Linux): a clock set forward ended the run
+    too early."""
+    time.sleep(seconds)
+    end(2)
+
+
+def _join_until(thread: threading.Thread, deadline: float) -> None:
+    """Join *thread* until *deadline* on the monotonic clock; one ``join`` can return early when
+    the wall clock is set forward."""
+    while thread.is_alive() and (left := deadline - time.monotonic()) > 0:
+        thread.join(left)
+
+
 class StopSignals:
     """The stop handlers of one pytest session; also the plugin that tracks what it is doing.
 
@@ -602,9 +617,7 @@ class StopSignals:
                 self.end_children()  # type: ignore[misc]
             except BaseException:  # noqa: BLE001, S110 - the run still ends
                 pass
-        timer = threading.Timer(self._grace, os._exit, args=(2,))
-        timer.daemon = True
-        timer.start()
+        threading.Thread(target=_exit_after, args=(self._grace, os._exit), daemon=True).start()
         self._disconnect_all()
         # The main thread may be closing the session itself; it then ends the run its own way.
         if not held and not self.ending.acquire(blocking=False):
@@ -632,7 +645,7 @@ class StopSignals:
             thread.start()
         deadline = time.monotonic() + self._grace * 0.6
         for thread in threads:
-            thread.join(max(deadline - time.monotonic(), 0.0))
+            _join_until(thread, deadline)
 
     # -- output: one writer thread, newest line wins -------------------------------------------
 

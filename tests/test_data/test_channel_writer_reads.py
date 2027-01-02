@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pyarrow as pa
@@ -11,7 +16,7 @@ import pytest
 from testerkit.data.backends.parquet import load_ref
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient
-from testerkit.data.channels.models import WRITER_KEY_METADATA
+from testerkit.data.channels.models import WRITER_KEY_METADATA, ChannelSample
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.channels.window import dedup_on_sample_offset
 from testerkit.data.data_dir import channels_folder, resolve_data_dir
@@ -144,3 +149,38 @@ def test_http_and_mcp_rows_name_their_writer() -> None:
         for client in clients:
             client.close()
         service.close()
+
+
+def test_a_query_waits_for_the_rows_another_query_is_moving(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two queries at once: the second answered without the newest samples while the first
+    had taken them from the buffer and not yet put them into the index."""
+    store = ChannelStore(tmp_path, uuid4(), index=True)
+    store.open()
+    try:
+        index = store._index
+        assert index is not None
+        moving, go_on = threading.Event(), threading.Event()
+        insert = index._insert_index_rows
+
+        def slow_insert(rows: list[dict[str, Any]], table: str) -> None:
+            moving.set()
+            assert go_on.wait(10)
+            insert(rows, table)
+
+        sample = ChannelSample(
+            channel_id="vout", received_at=datetime.now(UTC), value=1.5, session_id="s"
+        )
+        index.extend_pending([index.index_row("vout", sample, "")])
+        monkeypatch.setattr(index, "_insert_index_rows", slow_insert)
+        with ThreadPoolExecutor(2) as pool:
+            first = pool.submit(index.sql_arrow, "SELECT value FROM live.channel_live")
+            assert moving.wait(10)
+            second = pool.submit(index.sql_arrow, "SELECT value FROM live.channel_live")
+            time.sleep(0.2)
+            assert not second.done()
+            go_on.set()
+            assert first.result(10).num_rows == second.result(10).num_rows == 1
+    finally:
+        store.close()

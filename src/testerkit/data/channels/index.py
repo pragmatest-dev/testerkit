@@ -326,6 +326,8 @@ class ChannelIndex:
         self._index_lock = threading.Lock()
         self._pending: list[dict[str, Any]] = []
         self._pending_lock = threading.Lock()
+        # Held from taking the pending rows until they are in the index.
+        self._flush_lock = threading.Lock()
         self._pending_threshold = 100
         self._scan_stop = threading.Event()
         self._scan_thread: threading.Thread | None = None
@@ -1184,16 +1186,20 @@ class ChannelIndex:
             self._flush_pending()
 
     def _flush_pending(self) -> None:
-        """Move pending live rows into the index."""
-        with self._pending_lock:
-            if not self._pending:
-                return
-            pending = self._pending
-            self._pending = []
-        # Live rows land in the ephemeral overlay, NOT the durable index:
-        # their durable copy is the producer segment, folded into
-        # channel_index by the incremental scan on the next restart.
-        self._insert_index_rows(pending, "live.channel_live")
+        """Move pending live rows into the index.
+
+        On return, rows that another thread is moving are in it too: a query that did not
+        wait for them would miss them."""
+        with self._flush_lock:
+            with self._pending_lock:
+                if not self._pending:
+                    return
+                pending = self._pending
+                self._pending = []
+            # Live rows land in the ephemeral overlay, NOT the durable index:
+            # their durable copy is the producer segment, folded into
+            # channel_index by the incremental scan on the next restart.
+            self._insert_index_rows(pending, "live.channel_live")
 
     # ---- query ----
 

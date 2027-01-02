@@ -31,6 +31,8 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- The newest samples of a channel are in every answer: when two queries came at the same moment, one of them could miss them for an instant.
+- Ctrl-\ records the end of the run, and gives the instruments their full time to disconnect, also when the computer's clock is set forward meanwhile. Before, the process could end too early; the run was then recorded as aborted a little later.
 - A runs, events or channels service that starts again answers once it has read the files written to disk while none ran; before, the first answers could hold only a part ([#457](https://github.com/pragmatest-dev/testerkit/issues/457), [#454](https://github.com/pragmatest-dev/testerkit/issues/454), Y335).
 - Samples a `channels.stream` sink still holds are saved when the session ends before its block does ([#452](https://github.com/pragmatest-dev/testerkit/issues/452)). A write to a channel store that is closed raises `RuntimeError`; before, the samples were lost without a message. A block that a sink's timer could not save, such as text mixed with numbers, raises at the sink's next `write` or `close`.
 - Several processes of one session that record the same channel, such as the workers of a launched run with `-n`, each keep all their samples ([#198](https://github.com/pragmatest-dev/testerkit/issues/198)). Before, one overwrote the other's file. Each has its own files, and the Channels chart draws a line for each.
