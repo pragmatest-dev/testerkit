@@ -197,7 +197,12 @@ def test_a_run_writes_its_files_into_its_data_dir(
     )
     monkeypatch.setattr(plugin, "_build_run_config", lambda *_: {})
     monkeypatch.setattr(plugin, "phase_rules", lambda _: SimpleNamespace(committed=False))
-    for name in ("record_required_inputs", "_emit_run_start_events", "set_current_run_scope"):
+    for name in (
+        "record_required_inputs",
+        "_emit_run_start_events",
+        "set_current_run_scope",
+        "set_mock_refusal",
+    ):
         monkeypatch.setattr(plugin, name, lambda *_: None)
     no_warnings = SimpleNamespace(start=lambda _: None)
     monkeypatch.setattr(plugin.saved_warnings, "run_warnings_of", lambda _: no_warnings)

@@ -18,11 +18,12 @@ from pathlib import Path
 from typing import get_args
 
 import click
+from fastapi import FastAPI
 from fastmcp import Client
 from pydantic import BaseModel
 
 import testerkit
-from testerkit.api.app import create_app
+from testerkit.api.app import create_api_router, create_app
 from testerkit.cli import main
 from testerkit.data import events
 from testerkit.mcp.server import create_mcp_server
@@ -102,7 +103,10 @@ def _mcp_tools() -> list:
 
 @cache
 def _openapi() -> dict:
-    return create_app().openapi()
+    """Of an app of its own: a page test takes the API off NiceGUI's one app."""
+    app = FastAPI()
+    app.include_router(create_api_router())
+    return app.openapi()
 
 
 @cache
