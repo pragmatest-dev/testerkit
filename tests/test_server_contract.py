@@ -68,7 +68,12 @@ _SERVER_IMPORTED_SYMBOLS: dict[str, tuple[str, ...]] = {
         "file_blob_multipart",
     ),
     "testerkit.data._accumulator_pool": ("AccumulatorPool",),
-    "testerkit.data._catalog_keys": ("EVENTS_KEY", "FILES_KEY", "file_storage_key"),
+    "testerkit.data._catalog_keys": (
+        "CHANNEL_SAMPLE_KEY",
+        "EVENTS_KEY",
+        "FILES_KEY",
+        "file_storage_key",
+    ),
     "testerkit.data._index_epoch": ("all_run_files",),
     "testerkit.data._input_sets": ("parse_input_set", "set_label"),
     "testerkit.data._schema_keys": (
