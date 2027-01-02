@@ -8,6 +8,9 @@ on:
       - "ext-v*"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,7 +43,7 @@ jobs:
           done
       - run: npm test
         working-directory: editors/vscode
-      - run: npx --yes @vscode/vsce@4 package -o testerkit.vsix
+      - run: npx --yes @vscode/vsce@4.1.1 package -o testerkit.vsix
         working-directory: editors/vscode
       - uses: actions/upload-artifact@v4
         with:
@@ -65,7 +68,7 @@ jobs:
       # The Marketplace sometimes answers later than vsce waits, and has the version all the same.
       - run: |
           for wait in 15 30 60 120 0; do
-            npx --yes @vscode/vsce@4 publish --oidc --skip-duplicate --packagePath testerkit.vsix && exit 0
+            npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath testerkit.vsix && exit 0
             sleep "$wait"
           done
           exit 1
@@ -89,7 +92,7 @@ jobs:
         run: |
           test -n "$OVSX_PAT" || { echo "::error::The repository has no OVSX_TOKEN secret."; exit 1; }
           for wait in 15 30 60 120 0; do
-            npx --yes ovsx publish testerkit.vsix --skip-duplicate && exit 0
+            npx --yes ovsx@1.5.1 publish testerkit.vsix --skip-duplicate && exit 0
             sleep "$wait"
           done
           exit 1
