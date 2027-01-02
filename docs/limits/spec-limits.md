@@ -93,6 +93,8 @@ With a one-sided [comparator](comparators.md), the limit uses the matching end:
 
 Without a tolerance, `LE` uses the band's `high` and `GE` its `low`. The step is errored when the band states one end and not the one the comparator needs, and when it states only `nominal` and the comparator is `LE`, `LT`, `GE`, `GT`, `EQ` or `NE`.
 
+For a sequence step with a known part, `testerkit validate`, the sequence editor and the start of a run check the comparator at the planned conditions. For example, a step with `comparator: GE` can run at 25 °C if the band there gives a minimum. A band with only a maximum at 55 °C matters only if the step also runs there.
+
 ## Fixture requirement
 
 A [fixture](../fixtures/fixtures.md) file describes how the part's pins are wired to the instruments. **A spec limit doesn't need one.** The example has none, and its readings are saved without a pin.

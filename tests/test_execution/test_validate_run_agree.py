@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from testerkit.cli.validate import validate_project
+from testerkit.editing import Workspace
 from testerkit.mcp import tools
 from tests.test_execution.inner_run import run_pytest
 from tests.test_execution.test_sequence_run import INI
@@ -51,6 +52,10 @@ _SWEPT = _step(
     test="test_rail",
     more="    sweeps:\n      - {temp: [25, 55]}\n",
 )
+
+
+_MINIMUM = _SWEPT.replace("characteristic: rail", "characteristic: rail, comparator: GE")
+_HIGH_ONLY_AT_55 = _PART + "      - {when: {temp: 55}, high: 3.4}\n"
 
 
 _PROMPT = """\
@@ -180,6 +185,17 @@ _TWO_PARTS = {"parts/other.yaml": _PART.replace("when: {temp: 25}, ", "")}
     "files",
     [
         pytest.param(
+            {
+                "sequences/s.yaml": _MINIMUM.replace("[25, 55]", "[25]"),
+                "parts/psu.yaml": _HIGH_ONLY_AT_55,
+            },
+            id="unused-part-band-without-minimum",
+        ),
+        pytest.param(
+            {"sequences/s.yaml": _MINIMUM, "parts/psu.yaml": _HIGH_ONLY_AT_55, **_TWO_PARTS},
+            id="another-part-has-a-minimum",
+        ),
+        pytest.param(
             {"sequences/s.yaml": _SWEPT, **_TWO_PARTS}, id="another-part-holds-the-vector"
         ),
         pytest.param(
@@ -303,6 +319,22 @@ def test_a_wrong_param_of_the_default_profile_fails_the_profile_alone(tmp_path: 
     failed = [f.file for f in validate_project(tmp_path).files if f.errors]
 
     assert failed == ["profiles/p.yaml"]
+
+
+def test_comparator_needs_an_edge_before_the_first_step(pytester: pytest.Pytester) -> None:
+    pytester.makeini(INI + "pythonpath = .\n")
+    _project(pytester.path, {"sequences/s.yaml": _MINIMUM, "parts/psu.yaml": _HIGH_ONLY_AT_55})
+    problem = "comparator GE reads `low`, which the band of characteristic 'rail' does not state"
+
+    count, validated = _validated(pytester.path)
+    assert count == 1, validated
+    assert problem in validated
+    assert any(problem in p.problem for p in Workspace(pytester.path).problems())
+
+    result = run_pytest(pytester, "--sequence=s", "--station-definition=bench")
+    assert result.ret == pytest.ExitCode.INTERRUPTED, result.stdout.str()
+    result.assert_outcomes(errors=1)
+    assert problem in result.stdout.str()
 
 
 def test_an_unknown_characteristic_stops_the_run(pytester: pytest.Pytester) -> None:
