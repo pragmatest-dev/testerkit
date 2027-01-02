@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import queue
 import threading
+import time
 from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -21,6 +22,7 @@ from fastapi.testclient import TestClient
 
 from testerkit import channels
 from testerkit.api.app import create_api_router
+from testerkit.data._append_file import read_append
 from testerkit.data.channels import client as channel_client
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels import index as channel_index
@@ -42,6 +44,7 @@ from testerkit.data.channels.window import decode_value_column
 from testerkit.mcp.server import create_mcp_server
 from testerkit.mcp.tools import channels_query, channels_recent_query
 from testerkit.models.config_problem import is_problem
+from testerkit.models.data_options import ChannelOptions
 from testerkit.models.project import ProjectConfig
 
 
@@ -956,3 +959,127 @@ def test_one_segment_read_twice_is_indexed_once(tmp_path: Path):
         assert index.sql_arrow("SELECT value FROM channel_index").num_rows == 2
     finally:
         index.close()
+
+
+def _held_store(tmp_path: Path, **options: Any) -> ChannelStore:
+    """A store whose sinks flush only when a test makes them."""
+    options.setdefault("sink_flush_interval_seconds", 3600)
+    return ChannelStore(tmp_path, uuid4(), options=ChannelOptions(**options))
+
+
+def _saved(tmp_path: Path, name: str = "v") -> list[int]:
+    """The offsets in the channel's files, each of which must have its end marker."""
+    offsets: list[int] = []
+    for path in sorted((tmp_path / "channels").glob(f"*/{name}_*.arrow")):
+        found = read_append(path)
+        assert found is not None and found.closed
+        offsets += found.table().column("sample_offset").to_pylist()
+    return offsets
+
+
+def test_closing_the_store_saves_what_a_stream_holds(tmp_path: Path) -> None:
+    store = _held_store(tmp_path)
+    sink = channels._ChannelSink(store, "v")
+    for value in (1.0, 2.0, 3.0):
+        sink.write(value)
+
+    store.close()
+
+    assert _saved(tmp_path) == [0, 1, 2]
+    assert store.query("v").num_rows == 3
+    sink.close()
+    with pytest.raises(RuntimeError, match="sink for 'v' is closed"):
+        sink.write(4.0)
+
+
+def test_a_write_to_a_closed_store_is_refused(tmp_path: Path) -> None:
+    store = _held_store(tmp_path)
+    store.close()
+
+    with pytest.raises(RuntimeError, match="is closed: 1 sample of 'v' was not saved"):
+        store.write("v", 1.0)
+
+    assert not list((tmp_path / "channels").glob("*/*.arrow"))
+
+
+@pytest.mark.parametrize("through", ["sink", "write"])
+def test_a_write_racing_the_close_loses_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, through: str
+) -> None:
+    store = _held_store(tmp_path, sink_flush_rows=1)
+    store.write("v", 0.0)
+    taken, go = threading.Event(), threading.Event()
+    take = store._take_offsets
+
+    def take_and_wait(*args: Any, **kwargs: Any) -> list[int]:
+        offsets = take(*args, **kwargs)
+        taken.set()
+        assert go.wait(30)
+        return offsets
+
+    monkeypatch.setattr(store, "_take_offsets", take_and_wait)
+    sink = channels._ChannelSink(store, "v")
+    write = sink.write if through == "sink" else lambda value: store.write("v", value)
+    writer = threading.Thread(target=write, args=(1.0,), daemon=True)
+    writer.start()
+    assert taken.wait(30)
+    closer = threading.Thread(target=store.close, daemon=True)
+    closer.start()
+    closer.join(0.5)  # the close waits for the write
+    go.set()
+    writer.join(30)
+    closer.join(30)
+
+    assert _saved(tmp_path) == [0, 1]
+
+
+_REFUSED = (
+    r"Channel 'v': cannot store float and str values together\. 2 samples of 'v' were not saved\."
+)
+
+
+def _refused_in_the_timer(store: ChannelStore) -> Any:
+    sink = channels._ChannelSink(store, "v")
+    sink.write(1.0)
+    sink.write("x")
+    deadline = time.monotonic() + 30
+    while sink._refused is None:
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    return sink
+
+
+@pytest.mark.parametrize("at", ["write", "close"])
+def test_a_refused_flush_of_the_timer_is_raised_to_the_writer(tmp_path: Path, at: str) -> None:
+    store = _held_store(tmp_path, sink_flush_interval_seconds=0.05)
+    sink = _refused_in_the_timer(store)
+
+    with pytest.raises(ValueError, match=_REFUSED):
+        sink.write(2.0) if at == "write" else sink.close()
+
+    sink.close()  # said once
+    store.close()
+    assert _saved(tmp_path) == []
+
+
+@pytest.mark.parametrize("interval", [0.05, 3600])
+def test_a_refused_stream_does_not_keep_the_store_from_saving_the_rest(
+    tmp_path: Path, interval: float
+) -> None:
+    store = _held_store(tmp_path, sink_flush_interval_seconds=interval)
+    if interval < 1:
+        refused = _refused_in_the_timer(store)
+    else:
+        refused = channels._ChannelSink(store, "v")
+        refused.write(1.0)
+        refused.write("x")
+    good = channels._ChannelSink(store, "w")
+    good.write(1.0)
+    store.write("u", 1.0)
+
+    with pytest.warns(UserWarning, match="failed to write 'v': " + _REFUSED):
+        store.close()
+
+    assert _saved(tmp_path, "w") == [0] and _saved(tmp_path, "u") == [0]
+    assert store.closed
+    refused.close()

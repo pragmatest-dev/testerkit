@@ -75,7 +75,7 @@ Adds several samples at once. Each is a pair of the value and the time the instr
 
 `channels.stream(name: str, *, namespace: str | None = None, instrument_role: str = '', instrument_channel: str = '', uut_pin: str = '') → ContextManager[sink]`
 
-For a `with` block that adds many samples. The object it gives has `write(sample)`, `close()`, `channel_id` and `uri`. Samples are saved in groups, and the end of the block saves the rest. A write after that raises `RuntimeError`.
+For a `with` block that adds many samples. The object it gives has `write(sample)`, `close()`, `channel_id` and `uri`. Samples are saved in groups, and the end of the block saves the rest. If the session ends first, it saves the rest. A write after that raises `RuntimeError`.
 
 ## Channel reads
 
