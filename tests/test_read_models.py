@@ -1329,6 +1329,8 @@ def _synthetic_run(
     observed: dict[str, Any] | None = None,
     profile: str | None = None,
     run_rehearsal: bool | None = None,
+    project_name: str | None = None,
+    git_remote: str | None = None,
 ) -> tuple[Path, pa.Table]:
     """One real run Parquet (event pipeline, ``ParquetBackend`` on ``tmp_path`` — no daemon)
     holding exactly `measurements`: its path and the Arrow table read back from it. `outcome`
@@ -1346,6 +1348,8 @@ def _synthetic_run(
             **({"uut_lot_number": lot} if lot else {}),
             **({"profile_id": profile} if profile else {}),
             **({"uut_serial_number": serial} if serial is not None else {}),
+            **({"project_name": project_name} if project_name is not None else {}),
+            **({"git_remote": git_remote} if git_remote is not None else {}),
             "station_definition": bench,
             "sequence_id": sequence_id,
             "station_utc_offset_minutes": offset,

@@ -67,6 +67,7 @@ from testerkit.api.params import (
     FileSession,
     FileUri,
     FileUriFilter,
+    GitRemoteFilter,
     HistoryMeasurement,
     HostnameFilter,
     IdentityDefinition,
@@ -91,6 +92,7 @@ from testerkit.api.params import (
     PartFilter,
     PhaseFilter,
     ProfileFilter,
+    ProjectNameFilter,
     ReadingsOfUnit,
     RunId,
     RunsCursor,
@@ -639,13 +641,15 @@ def create_api_router() -> APIRouter:
         sequence_id: SequenceFilter = None,
         instrument_role: InstrumentRoleFilter = None,
         instrument_serial_number: InstrumentSerialFilter = None,
+        project_name: ProjectNameFilter = None,
+        git_remote: GitRemoteFilter = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
         cursor: RunsCursor = None,
     ):
-        """List test runs, newest first. Each filter but the two of the instruments, ``since``
-        and ``until`` is a run column, matched exactly; in ``uut_serial_number`` and the
-        instrument filters ``*`` stands for any characters.
+        """List test runs, newest first. Each filter but the two of the instruments, the two of
+        the project, ``since`` and ``until`` is a run column, matched exactly; in
+        ``uut_serial_number`` and the instrument filters ``*`` stands for any characters.
 
         A blank filter counts as not given."""
         from testerkit.mcp.tools import runs_query
@@ -665,6 +669,8 @@ def create_api_router() -> APIRouter:
             sequence_id=sequence_id,
             instrument_role=instrument_role,
             instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
+            git_remote=git_remote,
             since=since,
             until=until,
         )

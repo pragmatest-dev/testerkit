@@ -50,6 +50,17 @@ with RunsQuery() as runs:
     rows = runs.list_recent(instrument_role="dmm", instrument_serial_number="SN-DMM-001")
 ```
 
+### Project
+
+Projects that share a results folder share one list of runs. Ask for one of them by its name, by the address of its git repository, or both:
+
+```bash
+testerkit runs --project-name power-board
+testerkit runs --project-name power-board --git-remote git@github.com:acme/power-board.git
+```
+
+The name is the one in `testerkit.yaml`, without regard to capitals. The SSH and HTTPS forms of an address match, so worktrees and clones of one project are found together. With both options, a run that saved no address counts by its name. `--git-remote` without `--project-name` gives only the runs that saved no project name: runs of named projects are left out, also those of that repository. The [Results screen](../operator-ui/results.md) has a **Project** filter for the name.
+
 **Any start of the ID that only one run has is enough.** If several runs share it, you get an error that names two of them:
 
 ```text

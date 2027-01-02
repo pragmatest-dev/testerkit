@@ -192,6 +192,17 @@ def repository_address(url: str) -> str:
     return host + path.rstrip("/").removesuffix(".git")
 
 
+def in_repository(saved: str | None, remote: str | None, *, named: bool) -> bool:
+    """Whether a run that saved the address *saved* belongs to the repository at *remote*.
+
+    For a *named* project, a run that saved no address, and every run without a *remote*,
+    belongs too. A project without a name has only the address to find its runs by.
+    """
+    if not remote or not saved:
+        return named
+    return repository_address(saved) == repository_address(remote)
+
+
 def _git_repo_root(cwd: Path | str | None = None) -> Path | None:
     """Return the git repo root directory, or None if not in a repo."""
     try:

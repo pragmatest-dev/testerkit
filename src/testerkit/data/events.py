@@ -576,6 +576,9 @@ class RunEnded(EventBase):
 # version said ``failed``, which meant either that or a file it could not add.
 UNSAVED = "unsaved"
 KEEPS_RUN_OPEN = frozenset({UNSAVED, "failed"})
+# The key the replay adds to every event of a run whose save is being tried again. No event
+# field may have this name.
+SAVE_RETRIED = "_save_retried"
 
 
 class RunMaterialized(EventBase):

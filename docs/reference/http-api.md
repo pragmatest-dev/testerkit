@@ -312,6 +312,8 @@ List test runs, newest first.
 | <a id="sequence_id"></a>`sequence_id` | query | string |  |  | Only runs of this sequence. |
 | <a id="instrument_role"></a>`instrument_role` | query | string |  |  | Only runs that recorded an instrument under this role, such as `dmm`. |
 | <a id="instrument_serial_number"></a>`instrument_serial_number` | query | string |  |  | Only runs that recorded an instrument with this serial number; mocks are left out. |
+| <a id="project_name"></a>`project_name` | query | string |  |  | Only runs of the project with this name, without regard to capitals: the `name` in its `testerkit.yaml`. |
+| <a id="git_remote"></a>`git_remote` | query | string |  |  | Only runs of the repository at this address; without `project_name`, only those that saved no project name, so runs of named projects are left out. |
 | <a id="since"></a>`since` | query | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |
 | <a id="until"></a>`until` | query | string |  |  | Last day or time of the period, itself included, as ISO 8601; a date is the station's day. |
 | <a id="cursor"></a>`cursor` | query | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |

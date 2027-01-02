@@ -53,6 +53,7 @@ shape: `reference/data-models` and `reference/run-file`.
 ```bash
 testerkit runs --station-definition bench_01 --since 7d --json   # list / filter runs
 testerkit runs --uut-serial-number 'A-1*'                # one unit's runs; * = any characters
+testerkit runs --project-name power-board               # one project's runs, of a shared folder
 testerkit runs --instrument-role dmm --instrument-serial-number SN123   # units this meter tested
 testerkit show <run_id>                               # one run: outcome, steps, measurements
 testerkit show <run_id> --json                        # machine-readable, on standard output

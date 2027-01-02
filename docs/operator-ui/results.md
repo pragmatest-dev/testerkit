@@ -32,6 +32,7 @@ A click on a column heading sorts all runs, not only the page, and starts at pag
 
 The fields above the list narrow it:
 
+- **Project** offers the names of the projects that saved runs recorded; it starts with all of them. Choose one or more. A name matches without regard to capitals, and runs of a project without a name show only under all projects.
 - **Serial number** of the unit and **Instrument serial number** match the whole number; `*` stands for any characters (`A-1*`).
 - **Instrument role** offers the roles that saved runs recorded, such as `dmm`. With an instrument serial number too, one instrument has to match both. Mocks are left out.
 - **Since** and **Until** are the first and last day.

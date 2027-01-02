@@ -114,6 +114,7 @@ from testerkit.data.data_dir import events_folder
 from testerkit.data.duckdb_manager import DuckDBDaemonManager
 from testerkit.data.events import (
     KEEPS_RUN_OPEN,
+    SAVE_RETRIED,
     UNSAVED,
     RunEnded,
     RunMaterialized,
@@ -2393,8 +2394,8 @@ class RunSaver:
 
         A ``run.materialized`` that closes the run drops it. One that keeps the run open
         is replayed beside the run's events and only keeps it out of the live view, as does
-        the ``retry`` mark on those events (the saver drops the state itself when saving
-        fails)."""
+        the :data:`SAVE_RETRIED` mark on those events (the saver drops the state
+        itself when saving fails)."""
         rid = str(evt.get("run_id") or "")
         if evt.get("event_type") == "run.materialized":
             if rid and evt.get("materializer") in KEEPS_RUN_OPEN:
@@ -2404,7 +2405,7 @@ class RunSaver:
                 self._pool.unhide(rid)
                 self._changed()  # remove this run's inflight overlay rows
             return False
-        if rid and evt.get("retry"):
+        if rid and evt.get(SAVE_RETRIED):
             self._pool.hide(rid)
         if rid and evt.get("event_type") == "run.started":
             self._check_start(evt, rid)

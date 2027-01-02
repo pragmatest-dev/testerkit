@@ -12,6 +12,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Added
 
+- The run list can be asked for one project ([#462](https://github.com/pragmatest-dev/testerkit/issues/462)). `testerkit runs`, `GET /api/runs`, `testerkit_runs` and `RunsQuery` take `project_name` and `git_remote`, and the **Results** screen has a **Project** filter. A name matches without regard to capitals, and the SSH and HTTPS addresses of one repository match. With both, a run that saved no address counts by its name; `git_remote` without `project_name` gives only the runs that saved no project name: runs of named projects are left out.
 - Runs are found by serial number and by instrument ([#165](https://github.com/pragmatest-dev/testerkit/issues/165), Y424). `testerkit runs`, `GET /api/runs`, `testerkit_runs` and `RunsQuery` take `instrument_role` and `instrument_serial_number`, and the **Results** screen has fields for them, for the unit's serial number and for the dates. A value matches the whole number and `*` stands for any characters (`A-1*`), also in `uut_serial_number`. Upper and lower case differ, and the instrument filters leave out mocks.
 - A run's **Measurements** table has an **Inputs** column when the run has inputs, showing the ones that differ between the readings of a step, a retry first; hover shows all, and on a phone a tap does ([#436](https://github.com/pragmatest-dev/testerkit/issues/436)). The **Vectors** column of **Steps** counts a step's vectors, and the row of one vector names it after the step.
 - The **Results** table puts the runs of one launch with several sites under one line, which folds and opens all sites; it starts folded when every site passed or ended done ([#388](https://github.com/pragmatest-dev/testerkit/issues/388)).
@@ -29,6 +30,9 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
+- Runs saved with `TesterKitClient` record the project's name and its git commit, branch and repository address, as pytest runs do, so the project filters find them ([#462](https://github.com/pragmatest-dev/testerkit/issues/462)).
+- A run stays in the list of runs while a step is retried ([#460](https://github.com/pragmatest-dev/testerkit/issues/460)); before, it was missing from the retry until it ended.
+- An instrument no longer stays **In Use** on a page of your own after the process that connected it was killed ([#456](https://github.com/pragmatest-dev/testerkit/issues/456)).
 - The **Files** screen shows a file that is being written with `testerkit.files.stream` as live also when the screen is opened after it was started, and a file whose session ended while it was being written says **not closed**, there and on a run's page, whose **Files** tab reads the same list ([#360](https://github.com/pragmatest-dev/testerkit/issues/360)).
 - `observe(name, recording)` links what the test or vector recorded, not the whole channel of the session and not only one sample ([#126](https://github.com/pragmatest-dev/testerkit/issues/126), Y423). The link has `sample_offset` and `sample_count`; links saved before stay valid. A link to something recorded before the test stays as given.
 - A list of lists, such as `[[1, 2], [3, 4]]`, is saved as it is by `observe` and `channels.write`; before, the second list was read as the time between samples and the call failed. `([samples], seconds)` still gives the time.

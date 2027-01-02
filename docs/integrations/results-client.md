@@ -92,7 +92,7 @@ UserWarning: phase 'prodution' is not in testerkit.yaml: default policies apply 
 - **Limits come from the call only.** The limits in your sequences, profiles and parts are not used.
 - **A limit that can't judge a value is an error.** `verify("v_3v3", 5.0, nominal=3.3)` records the reading as `errored` and raises `ConfigError`. Write `low` or `high`, or add `comparator="EQ"` or `"NE"` to `nominal`. It is the same rule as for [`verify`](../reference/python-verbs.md#verify) in a test.
 - **There are no [events](../data/events.md).** `testerkit export` needs them and finds nothing for these runs. `testerkit show <run id> -f csv` works.
-- **The computer's name, the project and the git commit are left empty.**
+- **The project and the git commit come from the folder you start the script in.** Outside a TesterKit project the run has no project name, and outside a git repository no commit. The computer's name is always saved.
 
 ## Related pages
 

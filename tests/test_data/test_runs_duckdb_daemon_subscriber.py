@@ -278,6 +278,35 @@ class TestLiveRunVisibility:
             "is not firing or the watcher loop is missing the event."
         )
 
+    def test_a_retried_step_keeps_the_run_listed(self, aborted_run_cleanup):
+        """A step's ``retry`` is its attempt number and does not take the run off the list."""
+        store = EventStore()
+        with RunsQuery():
+            pass
+
+        session_id, run_id = uuid4(), uuid4()
+        _emit_session(store, session_id)
+        _emit_run_started(store, session_id=session_id, run_id=run_id, started_at=datetime.now(UTC))
+        aborted_run_cleanup.track(store, session_id, run_id)
+        step = {"session_id": session_id, "run_id": run_id, "step_name": "flaky", "step_index": 0}
+        store.emit(StepStarted(**step, step_path="flaky"))
+        store.emit(StepEnded(**step, step_path="flaky", outcome="errored"))
+        store.emit(StepStarted(**step, step_path="flaky", retry=1))
+        store.flush()
+
+        row = _wait_for_run(str(run_id), predicate=lambda r: r.num_steps == 2)
+
+        assert row is not None and row.ended_at is None
+        with RunsQuery() as q:
+            listed = q.list_recent(limit=500, include_incomplete=True)
+        assert str(run_id) in [r.run_id for r in listed]
+        with StepsQuery() as q:
+            attempts = q.list_for_run(str(run_id), include_incomplete=True)
+        assert [(a.outcome, a.ended_at is None) for a in attempts] == [
+            ("errored", False),
+            (None, True),
+        ]
+
     def test_default_query_excludes_in_flight_partial(self, aborted_run_cleanup):
         """``include_incomplete=False`` (default) filters out partial rows.
 
@@ -594,7 +623,7 @@ def test_a_swept_step_cut_off_after_an_earlier_call_is_aborted_with_every_readin
     rows = []
     while not rows and time.monotonic() < deadline:
         with StepsQuery() as q:
-            rows = q.list_for_run(str(run_id))
+            rows = q.list_for_run(str(run_id), include_incomplete=True)
         time.sleep(0.1)
     assert [(r.step_name, r.outcome, r.measurement_count) for r in rows] == [
         ("swept", "aborted", 2)

@@ -2417,6 +2417,8 @@ def runs_tool(
     sequence_id: str | None = None,
     instrument_role: str | None = None,
     instrument_serial_number: str | None = None,
+    project_name: str | None = None,
+    git_remote: str | None = None,
     since: str | None = None,
     until: str | None = None,
     cursor: str | None = None,
@@ -2438,6 +2440,8 @@ def runs_tool(
             exactly, as on ``GET /runs``.
         uut_serial_number, instrument_role, instrument_serial_number: Filters of ``list``: the
             whole number or role, ``*`` for any characters (``A-1*``).
+        project_name, git_remote: Filters of ``list``: the project, as on
+            :meth:`RunsQuery.list_recent`. ``project`` is the project's folder instead.
         since, until: Filters of ``list``: the first and last day or time of the period.
         cursor: The ``next_cursor`` of an earlier ``list``, for the runs that follow it.
         include_incomplete: For ``get``: also the steps that are running or have not started.
@@ -2454,6 +2458,8 @@ def runs_tool(
         "sequence_id": sequence_id,
         "instrument_role": instrument_role,
         "instrument_serial_number": instrument_serial_number,
+        "project_name": project_name,
+        "git_remote": git_remote,
         "since": since,
         "until": until,
     }
