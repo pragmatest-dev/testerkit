@@ -1399,10 +1399,10 @@ def multi_select_filter(
         # A space keeps the line, so that the table below does not move.
         return "\u00a0" if chosen else placeholder
 
-    def changed(e: events.ValueChangeEventArguments) -> None:
+    def changed(e: events.ValueChangeEventArguments) -> Any:
         chosen = list(e.value or [])
         sel.props(f'hint="{hint(chosen)}"')
-        on_change(chosen)
+        return on_change(chosen)  # NiceGUI awaits what an async callback gives
 
     sel = (
         ui.select(

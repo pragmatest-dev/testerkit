@@ -170,7 +170,7 @@ def test_the_csv_and_json_exports_say_which_file_a_reading_is_from(
         rows = list(reader)
     # Last of the fixed columns, so the others keep their names and places.
     assert columns[columns.index("run_rehearsal") + 1] == "step_target"
-    assert columns.index("step_target") == 23
+    assert columns.index("step_target") == 24
     assert {(row["step_target"], float(row["value"])) for row in rows} == {(a, 9.0), (b, 3.3)}
 
     (json_file,) = tmp_path.glob("*.json")

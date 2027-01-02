@@ -96,7 +96,7 @@ from testerkit.data.event_log import _IPC_SCHEMA, EVENT_LOG_SCHEMA_VERSION, read
 from testerkit.data.events import EVENT_CATALOG_VERSION
 from testerkit.data.files._backend import SIDECAR_SUFFIX, BlobBackend, files_place
 from testerkit.data.files.models import FileArtifactMetadata
-from testerkit.data.old_names import upgrade_channel_table
+from testerkit.data.old_names import upgrade_channel_table, upgrade_event_table
 
 #: The Arrow IPC schema of an event WAL segment (envelope columns + typed payload
 #: columns), carrying the two version stamps in its metadata. A replicated segment
@@ -399,7 +399,8 @@ def ingest_replicated(data_dir: Path, table: pa.Table) -> BatchDisposition:
 
     events_dir = events_folder(data_dir)
     events_dir.mkdir(parents=True, exist_ok=True)
-    stamped = _stamp_replicated(table)
+    # A computer with an older TesterKit sends the names its events were saved with.
+    stamped = _stamp_replicated(upgrade_event_table(table))
 
     # do_put first, WAL second. do_put returns the true inserted/deduped split
     # (the rows aren't in the index yet); writing the WAL first would let the
