@@ -370,11 +370,15 @@ part of the input set, not of the plan. A condition is one input value. *Why:* a
 `newer_format`, `damaged_file` (was `unreadable`), `not_saved` and `other` (was `not_stored`). The cause
 stays in `error`, as text for people, and its wording can change. The list on the Results page is headed
 "N runs are missing from this list"; its Reason column shows the cause itself for `other` and "Could not be
-saved: <cause>" for `not_saved`; the button says "Try again"; a full disk is named in plain words. The word
+saved: <cause>" for `not_saved`; the button says "Recover" (below); a full disk is named in plain words. The word
 "added" goes away on the page, in the commands and in the docs. A run listed because its real end could not
 be written is not missing: its reason says "Its real end could not be saved". Entries saved in the index under
 the old codes are renamed, or the index is rebuilt once. More exact codes or texts on what to do can come
-later. *Not built yet: "added" is still in the command and the HTTP API (#239).*
+later.
+*2027-01-02:* the command is `testerkit runs recover` (was `add-again`), the button **Recover** (was "Try again"), the
+HTTP address `POST /runs/refused/recover` with `recovered` and `still_missing`. *Why:* the owner asked of "try again":
+"What is being tried again?" The name says what you get, and `retry` already means running a step again. The owner on
+`recover`: "Is better than we started".
 
 **Y434 – A run's `project_name` is the name written in `testerkit.yaml`, and empty without one
 (2026-12-31);** lists show a dash. `testerkit init` still writes a name. Runs saved earlier keep their name.

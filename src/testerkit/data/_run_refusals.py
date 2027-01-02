@@ -43,7 +43,7 @@ from testerkit.data.schema_versions import SchemaStore
 
 # The command that tries refused runs again. One place, so its wording can be renamed
 # (Y218 165).
-TRY_AGAIN_COMMAND = "testerkit runs add-again"
+TRY_AGAIN_COMMAND = "testerkit runs recover"
 LIST_REFUSED_COMMAND = "testerkit runs --refused"
 # The ledger "path" of a run whose file could not be written: ``unsaved:<run id>``.
 UNSAVED_PREFIX = "unsaved:"

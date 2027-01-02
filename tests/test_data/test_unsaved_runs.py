@@ -256,7 +256,7 @@ def test_the_notice_says_the_events_are_still_there(
 
     assert bench.query().refused_files().notice_lines("data") == [
         "1 run in data could not be saved. `testerkit runs --refused` shows why; "
-        "`testerkit runs add-again` tries it again."
+        "`testerkit runs recover` tries it again."
     ]
 
 
@@ -444,7 +444,7 @@ def service(bench: _Bench, monkeypatch: pytest.MonkeyPatch) -> _Service:
     return found
 
 
-def test_add_again_saves_an_unsaved_run_and_adds_a_refused_file(
+def test_recover_saves_an_unsaved_run_and_adds_a_refused_file(
     bench: _Bench, service: _Service, unwritable: dict[str, str | None]
 ) -> None:
     other = _finished_run(bench.events, "SN-2")
@@ -461,9 +461,9 @@ def test_add_again_saves_an_unsaved_run_and_adds_a_refused_file(
     unwritable["cause"] = None
     bench.pool.dispatch(bench.events.events(run_id=UUID(run), event_type="run.started")[0])
 
-    result = refused_runs.try_adding_refused_runs_again()
+    result = refused_runs.recover_refused_runs()
 
-    assert (result.added, result.still_not_added, result.no_longer_on_disk) == (2, 0, 0)
+    assert (result.recovered, result.still_missing, result.no_longer_on_disk) == (2, 0, 0)
     assert bench.stored(run) == 1
     assert bench.stored(other) == 1
     assert len(bench.files()) == 2

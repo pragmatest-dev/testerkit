@@ -39,7 +39,7 @@ from testerkit.data.files.models import FileStream, ListingQuery
 from testerkit.data.measurement_text import last_attempts, step_status
 from testerkit.data.models import RunSummary, station_label
 from testerkit.data.ref import LinkNotice
-from testerkit.data.refused_runs import TryAddingAgainResult, try_adding_refused_runs_again
+from testerkit.data.refused_runs import RecoverResult, recover_refused_runs
 from testerkit.execution.phase_policy import policy_in_force
 from testerkit.execution.profiles import (
     RUN_COLUMN_OPTIONS,
@@ -1531,13 +1531,13 @@ def get_refused_runs() -> list[RefusedRun]:
         return q.refused_runs()
 
 
-def try_refused_runs_again() -> TryAddingAgainResult:
-    """Re-read every refused run file once (the /results "Try again" button).
+def recover_runs() -> RecoverResult:
+    """Re-read every refused run file once (the /results "Recover" button).
 
     The same service the HTTP route and the MCP action call.
     """
 
-    return try_adding_refused_runs_again()
+    return recover_refused_runs()
 
 
 def phase_options(

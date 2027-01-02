@@ -42,7 +42,7 @@ No test runs found.
 
 The first three lines are normal after an upgrade: TesterKit restarts the background service that lists the runs, and waits while it [builds the new index](../data/manage-data.md#index-rebuild). "The upgrade notes" are this page.
 
-These are refused runs: runs that this version can't show. `testerkit runs --refused` lists them with their serial numbers. They are missing from the metrics too, and [trying them again](../data/refused-runs.md#trying-again) doesn't help. **No command converts them.** `testerkit data prune` [keeps them](../data/manage-data.md#pruning) unless you add `--refused`. To look at them, install the old version in a virtual environment of its own, and use it in the project folder:
+These are refused runs: runs that this version can't show. `testerkit runs --refused` lists them with their serial numbers. They are missing from the metrics too, and [trying them again](../data/refused-runs.md#recover-refused-runs) doesn't help. **No command converts them.** `testerkit data prune` [keeps them](../data/manage-data.md#pruning) unless you add `--refused`. To look at them, install the old version in a virtual environment of its own, and use it in the project folder:
 
 ```bash
 python3 -m venv old-testerkit
@@ -167,6 +167,7 @@ An old name is an error, mostly one that gives the new name. Change your scripts
 | `testerkit dialogs list`, `answer` | `testerkit prompts list`, `answer` |
 | `testerkit prompts answer <id> --cancel` | `--stop` |
 | `TESTERKIT_USE_AUTO_ANSWERS=cancel` | `stop` |
+| `testerkit runs add-again` | `testerkit runs recover` |
 | `testerkit data prune --type` | `testerkit data prune --store`, now required |
 | `testerkit data index build --rebuild` | add `--store` |
 | `testerkit data index prune` | `testerkit data index clean`. `prune` now means only deleting data |
@@ -545,7 +546,7 @@ A sweep over numpy integers or `float32` values starts a new history once: older
 | `GET /api/metrics/summary`, `action="summary"` | `/api/metrics/yield`, `action="yield"` |
 | `/api/dialogs`, `.../respond`, `testerkit_dialogs` | `/api/prompts`, `.../answer`, `testerkit_prompts` |
 | `auto_confirm` in a launch request | `use_auto_answers` |
-| `testerkit_runs` action `try_adding_again` | `testerkit runs add-again` |
+| `testerkit_runs` action `try_adding_again` | `testerkit runs recover` |
 | `GET /api/discover` | `POST /api/discover` |
 | an empty answer for a channel that doesn't exist | `404`, and an error in MCP |
 

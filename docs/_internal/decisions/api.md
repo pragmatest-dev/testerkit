@@ -178,7 +178,7 @@ name, such as NI's `Dev1/port0/line0:7`, so they are not refused like `CH[1:4]` 
 
 **Y389 – An action that is rarely needed can be in the command line only (2026-12-30).** *Owner:* "infrequent
 stuff can go to cli". So the MCP tool `testerkit_runs` loses `try_adding_again` and only reads; it still lists
-the refused runs. `testerkit runs add-again`, the Results page and the HTTP API keep the action. *Why:* one rare
+the refused runs. `testerkit runs recover`, the Results page and the HTTP API keep the action. *Why:* one rare
 action that writes cost the whole tool its read-only mark, by which an assistant can tell that listing runs
 changes nothing. *Considered:* a tool of its own for the action. *Built with #224.*
 

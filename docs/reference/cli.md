@@ -436,7 +436,7 @@ See [Run lifecycle](../runs/run-lifecycle.md).
 
 ### `testerkit runs` (group)
 
-List recent test runs; the add-again command tries refused runs again.
+List recent test runs; the recover command tries to read or save refused runs again.
 
 See [Runs](../runs/runs.md).
 
@@ -464,9 +464,9 @@ See [Runs](../runs/runs.md).
 | `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not listed, not saved) with the reason for each. |
 | `--json` | `flag` | Output as JSON |
 
-#### `testerkit runs add-again`
+#### `testerkit runs recover`
 
-Try the refused runs again: one attempt at each refused run, then a line per run.
+Try once to read or save each refused run again, then print a line per run.
 
 | Argument / option | Type | Description |
 |---|---|---|

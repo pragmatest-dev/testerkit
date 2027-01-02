@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 from urllib.parse import quote, urlencode
 
-from nicegui import run, ui
+from nicegui import events, run, ui
 
 from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
@@ -1395,6 +1395,15 @@ def multi_select_filter(
     else:
         initial = list(value)
 
+    def hint(chosen: list[str]) -> str:
+        # A space keeps the line, so that the table below does not move.
+        return "\u00a0" if chosen else placeholder
+
+    def changed(e: events.ValueChangeEventArguments) -> None:
+        chosen = list(e.value or [])
+        sel.props(f'hint="{hint(chosen)}"')
+        on_change(chosen)
+
     sel = (
         ui.select(
             options,  # type: ignore[arg-type]
@@ -1402,10 +1411,10 @@ def multi_select_filter(
             value=initial,
             label=label,
             with_input=True,
-            on_change=lambda e: on_change(list(e.value or [])),
+            on_change=changed,
         )
-        .classes(classes)
-        .props(f'use-chips clearable hint="{placeholder}"')
+        .classes(f"testerkit-multi {classes}")
+        .props(f'use-chips clearable hint="{hint(initial)}"')
     )
     return sel
 

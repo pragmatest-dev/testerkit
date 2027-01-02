@@ -20,8 +20,8 @@ When runs are refused, `testerkit runs` prints a line for each cause under the l
 1 run in data was written by an older TesterKit (data format 0.1) and is not shown. It is still on disk. See the upgrade notes.
 1 run in data was written by a newer TesterKit (data format 0.3) and is not shown. It is still on disk. Upgrade TesterKit on this computer to see it.
 1 run file in data is damaged and cannot be opened. It is still on disk. `testerkit runs --refused` lists it.
-2 runs in data could not be listed. They are still on disk. `testerkit runs --refused` shows why; `testerkit runs add-again` tries them again.
-1 run in data could not be saved. `testerkit runs --refused` shows why; `testerkit runs add-again` tries it again.
+2 runs in data could not be listed. They are still on disk. `testerkit runs --refused` shows why; `testerkit runs recover` tries them again.
+1 run in data could not be saved. `testerkit runs --refused` shows why; `testerkit runs recover` tries it again.
 1 run is listed as aborted because its real end could not be saved.
 ```
 
@@ -34,10 +34,10 @@ When runs are refused, `testerkit runs` prints a line for each cause under the l
 | Reason in the list | What it means | What to do |
 |---|---|---|
 | `Older format` | An older TesterKit wrote the file in a format this version doesn't read. | See [Upgrades](../deployment/upgrades.md). |
-| `Newer format` | A newer TesterKit wrote the file, for example on another bench. | Upgrade TesterKit on this computer, then [try it again](#trying-again). |
-| `Damaged file` | The content is not a complete run file. | Replace the file with a good copy, if you have one, then [try it again](#trying-again). |
-| `Not listed` | The file could not be read or listed. The detail in `testerkit runs --refused` says why. | Remove the cause, then [try it again](#trying-again). |
-| `Not saved` | The run file could not be written, for example because the disk is full (the reason says so), a value doesn't fit in the file or one of the run's events can't be read. The detail in `testerkit runs --refused` says why. | Remove the cause, or upgrade TesterKit if the cause is in TesterKit, then [try it again](#trying-again). |
+| `Newer format` | A newer TesterKit wrote the file, for example on another bench. | Upgrade TesterKit on this computer, then [recover it](#recover-refused-runs). |
+| `Damaged file` | The content is not a complete run file. | Replace the file with a good copy, if you have one, then [recover it](#recover-refused-runs). |
+| `Not listed` | The file could not be read or listed. The detail in `testerkit runs --refused` says why. | Remove the cause, then [recover it](#recover-refused-runs). |
+| `Not saved` | The run file could not be written, for example because the disk is full (the reason says so), a value doesn't fit in the file or one of the run's events can't be read. The detail in `testerkit runs --refused` says why. | Remove the cause, or upgrade TesterKit if the cause is in TesterKit, then [recover it](#recover-refused-runs). |
 
 The detail for `Not listed` can be, with the path shortened:
 
@@ -50,7 +50,7 @@ TesterKit writes a run file only when it has all of the run's events. While the 
 
 A run that is not saved has no file, and is in no list or metric until it is saved. TesterKit writes it from the run's [events](events.md). It tries by itself when its [background service](background-services.md) for runs starts and connects to the one for events, for example after you upgraded TesterKit or restarted the computer and then ran a test.
 
-One case is in both places. A run that was saved as aborted, because TesterKit lost contact with the test, can get its real end later. If that can't be written, the run stays in your lists as aborted and is shown in the list of refused runs, with the reason **Its real end could not be saved** (`End not saved` in `testerkit runs --refused`). It is not counted as missing: the notice has its own line for it, and `add-again` and the HTTP API count it apart, as `end_not_saved`.
+One case is in both places. A run that was saved as aborted, because TesterKit lost contact with the test, can get its real end later. If that can't be written, the run stays in your lists as aborted and is shown in the list of refused runs, with the reason **Its real end could not be saved** (`End not saved` in `testerkit runs --refused`). It is not counted as missing: the notice has its own line for it, and `recover` and the HTTP API count it apart, as `end_not_saved`.
 
 Right after the service for events starts, it first reads its event files. A run that is tried in that time stays in the list, with that as its reason. Try it again a moment later.
 
@@ -68,14 +68,14 @@ testerkit data prune --store runs --older-than 90d --refused
 
 A deleted run also leaves the list.
 
-This deletes run files. A run that was never saved has no file, so `--refused` doesn't delete it. `prune` keeps its events, files and channels and names the two commands: `testerkit runs --refused` lists the runs that could not be saved, and `testerkit runs add-again` tries to save them.
+This deletes run files. A run that was never saved has no file, so `--refused` doesn't delete it. `prune` keeps its events, files and channels and names the two commands: `testerkit runs --refused` lists the runs that could not be saved, and `testerkit runs recover` tries to save them.
 
-## Trying again
+## Recover refused runs
 
-After you removed the cause, for example gave yourself permission to read the file, have TesterKit try the refused runs again. Click **Try again** under **Show runs** on the Results screen, or use the command:
+After you removed the cause, for example gave yourself permission to read the file, have TesterKit read or save the refused runs again. Click **Recover** under **Show runs** on the Results screen, or use the command:
 
 ```bash
-testerkit runs add-again
+testerkit runs recover
 ```
 
 ```text
@@ -87,7 +87,7 @@ bea87d45-9a16 SN003: still not shown: [runs] schema version '0.3': unsupported s
 1 now listed, 3 still not shown, 1 no longer on disk.
 ```
 
-"Try again" reads files, and writes the file of a run that is not saved. It doesn't repeat a test. You can use it as often as you like: a run that still can't be listed stays in the list of refused runs with its current reason.
+Recovering reads files, and writes the file of a run that is not saved. It doesn't repeat a test. You can use it as often as you like: a run that still can't be listed stays in the list of refused runs with its current reason.
 
 Programs have the same action in the [HTTP API](../reference/http-api.md). An AI assistant can list refused runs with the [MCP tool](../reference/mcp-tools.md) `testerkit_runs`, but the tool doesn't try them again.
 

@@ -334,11 +334,11 @@ List the runs the index could not show, with the reason each was refused.
 
 Returns: an object with `summary`, `runs`.
 
-### `POST /api/runs/refused/try-adding-again`
+### `POST /api/runs/refused/recover`
 
 Try every refused run once and report what happened to each.
 
-Returns: an object with `added`, `still_not_added`, `no_longer_on_disk`, `end_not_saved`, `runs`.
+Returns: an object with `recovered`, `still_missing`, `no_longer_on_disk`, `end_not_saved`, `runs`.
 
 ### `GET /api/runs/{run_id}`
 

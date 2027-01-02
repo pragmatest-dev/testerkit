@@ -201,10 +201,10 @@ from testerkit.data.read_models import (
 )
 from testerkit.data.ref import LinkNotice
 from testerkit.data.refused_runs import (
+    RecoverResult,
     RefusedRunsReport,
-    TryAddingAgainResult,
+    recover_refused_runs,
     refused_runs_report,
-    try_adding_refused_runs_again,
 )
 from testerkit.data.run_ids import AmbiguousRunIdError
 from testerkit.matching.service import MatchAllResponse, MatchSingleResponse
@@ -682,16 +682,16 @@ def create_api_router() -> APIRouter:
         return refused_runs_report(data_dir=data_dir)
 
     @router.post(
-        "/runs/refused/try-adding-again",
-        response_model=TryAddingAgainResult,
+        "/runs/refused/recover",
+        response_model=RecoverResult,
     )
-    def try_adding_refused_runs_again_route():
+    def recover_refused_runs_route():
         """Try every refused run once and report what happened to each.
 
         Re-reads refused run files and never deletes one; a run that was not saved is
         written again from its events.
         """
-        return try_adding_refused_runs_again(data_dir=data_dir)
+        return recover_refused_runs(data_dir=data_dir)
 
     @router.get("/runs/{run_id}", response_model=RunView)
     def get_run(

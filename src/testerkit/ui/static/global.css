@@ -91,6 +91,9 @@ body.body--dark :is(.mermaid, .testerkit-diagram, .mermaid-overlay) > svg { filt
 .testerkit-filters > .nicegui-label { margin-top: 10px; }
 .testerkit-filters .q-field--with-bottom { padding-bottom: 0; }
 .testerkit-filters .q-field__bottom { position: static; transform: none; min-height: 0; padding: 2px 2px 0; }
+/* One chosen value stays on the field's one line: the place to type takes what is left. */
+.testerkit-multi .q-field__native:not(:has(.q-chip ~ .q-chip)) { flex-wrap: nowrap; overflow: hidden; }
+.testerkit-multi .q-chip { margin: 0 4px 0 0; flex-shrink: 0; max-width: 100%; }
 /* A phone: two fields in a row. A field with long values has the class testerkit-wide. */
 @media (max-width: 599.98px) {
   .testerkit-filters > :is(.q-field, .testerkit-date-utc) { width: calc(50% - 6px) !important; min-width: 0; }

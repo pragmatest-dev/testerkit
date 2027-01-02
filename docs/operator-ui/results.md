@@ -24,7 +24,7 @@ The runs of one [launch](../fixtures/sites.md) with several sites stand together
 
 - A click on a row opens the [run page](run-page.md). The list doesn't show [warnings](../data/events.md#warnings); the run page does.
 - **Records per page** changes the length of the list.
-- If TesterKit couldn't read or save some runs, a notice is headed with how many are missing from the list and says why. **Show runs** lists them, and **Try again** repeats the attempt. See [Refused runs](../data/refused-runs.md).
+- If TesterKit couldn't read or save some runs, a notice is headed with how many are missing from the list and says why. **Show runs** lists them, and **Recover** tries to read or save them again. See [Refused runs](../data/refused-runs.md).
 
 A click on a column heading sorts all runs, not only the page, and starts at page 1. A second click reverses the order, and a third goes back to newest first. Text is ordered as the column shows it, without regard to capitals. Empty cells come last in both directions, so a run that hasn't ended is last under **Ended**. **Steps** doesn't sort. The address keeps the order.
 
