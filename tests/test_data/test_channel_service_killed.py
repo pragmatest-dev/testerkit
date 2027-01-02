@@ -1,4 +1,6 @@
-"""The channels service is killed during a session that has run for days (#454).
+"""The channels service is killed during a session that has run for days (#454): the older day
+folders are read. That a restarted index counts as built only after its scan is
+``test_index_wait.py``'s to show.
 
 The test needs a service of its own, which it kills: the shared one serves other tests.
 """
@@ -61,7 +63,7 @@ def test_samples_written_after_the_service_died_are_answered(
         write(10)  # the date has changed: a new file in today's folder
 
         assert len(list((channels / old_day).glob("v_*.arrow"))) == 1
-        assert answered() == 70  # this query starts a new service; its first answer is whole
+        assert answered() == 70  # this query starts a new service
 
         def pushes_to_the_new_one() -> bool:
             write(10)  # a failed push makes the store look the service up

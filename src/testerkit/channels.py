@@ -52,6 +52,7 @@ from testerkit.data.channels.models import (
     sample_schema,
     stream_key,
 )
+from testerkit.data.channels.store import also_saying
 from testerkit.data.channels.window import decode_value_column
 from testerkit.data.data_dir import channels_folder, resolve_data_dir
 from testerkit.data.models import as_time
@@ -301,12 +302,18 @@ class _ChannelSink:
         Raises what an earlier flush was refused with; *sample* is then not taken."""
         opts = self._store.options
         with self._lock:
-            if self._closed:  # under the lock: the store may be closing this sink
+            # under the lock: the store may be closing this sink
+            if self._closed or self._store.closed:
+                # A closed store refuses in its own words: a new sink would not help.
+                self._store.refuse_if_closed(self._channel_id, 1)
                 raise RuntimeError(
                     f"channel sink for {self._channel_id!r} is closed; opening a new "
                     "sink (or call channels.write) is required."
                 )
-            self._raise_refused()
+            try:
+                self._raise_refused()
+            except Exception as exc:
+                raise also_saying(exc, "The sample of this write was not saved either.") from exc
             self._buf.append(sample)
             self._store.add_waiting(self._key, 1)
             if len(self._buf) >= opts.sink_flush_rows:
@@ -322,7 +329,7 @@ class _ChannelSink:
             self._timer = None
             try:
                 self._flush_locked()
-            except (ValueError, TypeError, RuntimeError) as exc:  # nobody hears this thread
+            except Exception as exc:  # noqa: BLE001 - nobody hears this thread
                 self._refused = exc
 
     def _raise_refused(self) -> None:
@@ -445,8 +452,8 @@ def query(
 
 def index_built() -> bool:
     """Whether the channels index is built, without waiting for it. It stays true while a running
-    service only reads new files. A service that starts again is not built until it has read what
-    was written while none ran.
+    service only reads new files. A service that starts again is not built until it has read the
+    files written while none ran.
 
     Until then :func:`query` waits for it.
     """

@@ -241,6 +241,32 @@ def test_a_catch_up_of_a_grown_file_is_progress(
     index.close()
 
 
+def test_a_file_still_to_be_read_on_is_not_counted_as_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ChannelStore(tmp_path, uuid4(), flush_threshold=1)
+    store.open()
+    store.write("v", 0.0)
+    index = ChannelIndex(tmp_path / "channels")
+    index.open()
+    store.write("v", 1.0)  # the file the index holds a part of grows
+    store.close()
+    index.build = build = IndexBuild()
+    read, seen = index._read_segment, []
+
+    def reading(*args: Any) -> Any:
+        seen.append(build.status)
+        return read(*args)
+
+    monkeypatch.setattr(index, "_read_segment", reading)
+
+    index._scan_disk()
+
+    assert [(s.files_read, s.files_total) for s in seen] == [(0, 1)]
+    assert (build.status.files_read, build.status.files_total) == (1, 1)
+    index.close()
+
+
 def test_files_query_waits_for_the_whole_index(tmp_path: Path) -> None:
     store = FileStore(_data_dir=tmp_path)
     for name in ("a.bin", "b.bin"):

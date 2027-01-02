@@ -988,8 +988,35 @@ def test_closing_the_store_saves_what_a_stream_holds(tmp_path: Path) -> None:
     assert _saved(tmp_path) == [0, 1, 2]
     assert store.query("v").num_rows == 3
     sink.close()
-    with pytest.raises(RuntimeError, match="sink for 'v' is closed"):
-        sink.write(4.0)
+    for closed in (sink, channels._ChannelSink(store, "v")):
+        with pytest.raises(RuntimeError, match="is closed: 1 sample of 'v' was not saved"):
+            closed.write(4.0)
+
+
+def test_a_declare_on_a_closed_store_is_refused(tmp_path: Path) -> None:
+    store = _held_store(tmp_path)
+    store.close()
+
+    with pytest.raises(RuntimeError, match="is closed: 'v' was not declared"):
+        store.declare("v")
+
+
+@pytest.mark.parametrize("interval", [0.05, 3600])
+def test_any_failed_flush_of_a_stream_says_what_was_not_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interval: float
+) -> None:
+    def fail(*_args: Any, **_kwargs: Any) -> str:
+        raise OSError("no room")
+
+    store = _held_store(tmp_path, sink_flush_interval_seconds=interval)
+    monkeypatch.setattr(store, "_write_many", fail)
+    sink = channels._ChannelSink(store, "v")
+    sink.write(1.0)
+    if interval < 1:
+        _wait_for_refusal(sink)
+
+    with pytest.raises(OSError, match="no room. 1 sample of 'v' was not saved"):
+        sink.write(2.0) if interval < 1 else sink.close()
 
 
 def test_a_write_to_a_closed_store_is_refused(tmp_path: Path) -> None:
@@ -1042,11 +1069,15 @@ def _refused_in_the_timer(store: ChannelStore) -> Any:
     sink = channels._ChannelSink(store, "v")
     sink.write(1.0)
     sink.write("x")
-    deadline = time.monotonic() + 30
+    _wait_for_refusal(sink)
+    return sink
+
+
+def _wait_for_refusal(sink: Any) -> None:
+    deadline = time.monotonic() + 10
     while sink._refused is None:
         assert time.monotonic() < deadline
         time.sleep(0.01)
-    return sink
 
 
 @pytest.mark.parametrize("at", ["write", "close"])
@@ -1054,7 +1085,8 @@ def test_a_refused_flush_of_the_timer_is_raised_to_the_writer(tmp_path: Path, at
     store = _held_store(tmp_path, sink_flush_interval_seconds=0.05)
     sink = _refused_in_the_timer(store)
 
-    with pytest.raises(ValueError, match=_REFUSED):
+    also = " The sample of this write was not saved either" if at == "write" else "$"
+    with pytest.raises(ValueError, match=_REFUSED + also):
         sink.write(2.0) if at == "write" else sink.close()
 
     sink.close()  # said once

@@ -826,9 +826,10 @@ class ChannelIndex:
                 if self._listed_at.get(folder) != mtime:
                     changed[folder] = mtime
         reading = sorted({*folders, *changed})
-        self.build.listed(
-            total=sum(1 for f in reading for _ in self.build.finding(f.glob("*.arrow")))
-        )
+        listed = sum(1 for f in reading for _ in self.build.finding(f.glob("*.arrow")))
+        # Files the index holds a part of and has to read on are not read yet.
+        pending = set() if self.build.status.built else set(self._open_files_to_read(set())[0])
+        self.build.listed(total=listed + sum(p.parent not in reading for p in pending))
         unreadable: dict[Path, str] = {}
         looked: list[Path] = []
         for folder in reading:
@@ -838,8 +839,9 @@ class ChannelIndex:
                     self._index_db, "_ingested", [str(f) for f in files]
                 )
             new = [f for f in files if str(f) not in seen]
-            if len(files) > len(new):  # the segments the index already holds
-                self.build.advance(len(files) - len(new))
+            held = len(files) - len(new) - len(pending.intersection(files))
+            if held:  # the segments the index already holds
+                self.build.advance(held)
             looked += new
             unreadable |= self._ingest_segments(new)
             if unreadable:  # told to whoever waits for the rest of the build
@@ -855,6 +857,7 @@ class ChannelIndex:
         starts, not_looked = self._open_files_to_read(set(looked))
         unreadable |= not_looked | self._ingest_segments(list(starts), starts)
         looked += starts
+        self.build.advance(len(pending - unreadable.keys()))
         self.trim_live()
         self.build.cannot_read(_named(unreadable))
         for path, why in unreadable.items():

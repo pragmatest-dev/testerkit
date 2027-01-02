@@ -30,7 +30,7 @@ Pre-1.0 note: the public API is unstable. Breaking changes are possible in any
 
 ### Fixed
 
-- A runs, events or channels service that starts again answers once it has read what was written while none ran; before, the first answers could hold only a part ([#457](https://github.com/pragmatest-dev/testerkit/issues/457), [#454](https://github.com/pragmatest-dev/testerkit/issues/454), Y335).
+- A runs, events or channels service that starts again answers once it has read the files written to disk while none ran; before, the first answers could hold only a part ([#457](https://github.com/pragmatest-dev/testerkit/issues/457), [#454](https://github.com/pragmatest-dev/testerkit/issues/454), Y335).
 - Samples a `channels.stream` sink still holds are saved when the session ends before its block does ([#452](https://github.com/pragmatest-dev/testerkit/issues/452)). A write to a channel store that is closed raises `RuntimeError`; before, the samples were lost without a message. A block that a sink's timer could not save, such as text mixed with numbers, raises at the sink's next `write` or `close`.
 - Several processes of one session that record the same channel, such as the workers of a launched run with `-n`, each keep all their samples ([#198](https://github.com/pragmatest-dev/testerkit/issues/198)). Before, one overwrote the other's file. Each has its own files, and the Channels chart draws a line for each.
 - Runs saved with `TesterKitClient` record the project's name and its git commit, branch and repository address, as pytest runs do, so the project filters find them ([#462](https://github.com/pragmatest-dev/testerkit/issues/462)).

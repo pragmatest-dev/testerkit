@@ -357,6 +357,15 @@ def _finalize_channel_store(push_relay: PushRelay) -> None:
         pass
 
 
+def also_saying(exc: Exception, sentence: str) -> Exception:
+    """An error of the kind of *exc* whose message goes on with *sentence*."""
+    message = f"{str(exc).rstrip('.')}. {sentence}"
+    try:
+        return type(exc)(message)
+    except Exception:  # noqa: BLE001 - a kind that is not made from one message
+        return RuntimeError(message)
+
+
 def _not_saved(samples: int, channel_id: str) -> str:
     """What an error says of samples that were refused."""
     count = "1 sample" if samples == 1 else f"{samples} samples"
@@ -792,6 +801,7 @@ class ChannelStore:
             )
         key = stream_key(channel_id, instrument_role, instrument_channel, uut_pin, self._site_index)
         with self._storing(key) as started:
+            self.refuse_if_closed(channel_id, None)
             self._register(
                 channel_id,
                 unit=unit,
@@ -937,11 +947,13 @@ class ChannelStore:
                 uut_pin=key.uut_pin,
                 waiting=waiting,
             )
-        except ValueError as exc:
+        except Exception as exc:
             if not waiting[0]:
                 raise
             lost = _not_saved(waiting[0], key.channel_id)
-            raise ValueError(f"{str(exc).rstrip('.')}. {lost}.") from exc
+            if lost in str(exc):  # the closed store's own words
+                raise
+            raise also_saying(exc, f"{lost}.") from exc
         finally:
             if waiting[0]:  # refused: these samples get no offset
                 self.add_waiting(key, -waiting[0])
@@ -1056,7 +1068,7 @@ class ChannelStore:
                 + _instead_of_a_channel(first)
             )
 
-        self._refuse_if_closed(channel_id, len(values))  # before it opens anything
+        self.refuse_if_closed(channel_id, len(values))  # before it opens anything
 
         # Lazy daemon spin: the first real append opens the store (Flight serve +
         # push thread). Idempotent — a no-op for an already-open store.
@@ -1303,7 +1315,7 @@ class ChannelStore:
         try:
             with held_step_timeout(), self._write_locks.setdefault(key, threading.RLock()):
                 if samples:  # inside the lock: ``close`` takes it to end the stream's file
-                    self._refuse_if_closed(key.channel_id, samples)
+                    self.refuse_if_closed(key.channel_id, samples)
                 yield started
         finally:
             if self._event_log is not None:
@@ -1311,11 +1323,17 @@ class ChannelStore:
                     self._event_log.emit(event)
                     self._last_spine_emit = datetime.now(UTC)
 
-    def _refuse_if_closed(self, channel_id: str, samples: int) -> None:
+    def refuse_if_closed(self, channel_id: str, samples: int | None) -> None:
+        """Raise ``RuntimeError`` on a closed store. *samples* is what a write brought,
+        ``None`` for a declare."""
         if self._closed:
+            lost = (
+                f"'{channel_id}' was not declared"
+                if samples is None
+                else _not_saved(samples, channel_id)
+            )
             raise RuntimeError(
-                f"The channel store of session {str(self._session_id)[:8]} is closed: "
-                f"{_not_saved(samples, channel_id)}."
+                f"The channel store of session {str(self._session_id)[:8]} is closed: {lost}."
             )
 
     def add_sink(self, sink: Any) -> None:
