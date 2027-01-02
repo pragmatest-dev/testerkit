@@ -8,12 +8,14 @@ Hierarchical structure:
   └── steps/{step_path}/  (group attrs: step metadata)
       └── vectors/{idx}/  (group)
           └── measurements/{meas_name}  (scalar dataset, attrs)
+
+A ``/`` in a measurement's name is a ``.`` there; the attribute ``name`` has the name as given.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +39,7 @@ from testerkit.data.exporters._helpers import (
     PlainStepOutputs,
     StepEnds,
     group_paths,
+    names_beside,
     number_vectors,
     vector_values,
 )
@@ -68,6 +71,19 @@ def _h5_attr(val: Any) -> Any:
     if isinstance(val, (int, float, str, bool, bytes)):
         return val
     return json.dumps(spell_non_finite(val), default=str)
+
+
+def _dataset_names(measurement_names: Iterable[str]) -> dict[str, str]:
+    """The dataset of each measurement, the same in every vector of the file.
+
+    HDF5 reads a ``/`` as a folder and ``.`` as the folder itself, so a name with one of
+    them is written another way, and never as the name of another measurement."""
+    names = dict.fromkeys(measurement_names)
+    odd = {n: n.replace("/", ".") for n in names if "/" in n}
+    odd |= {n: "_" for n in names if n in ("", ".")}
+    plain = [n for n in names if n not in odd]
+    others = names_beside(plain, ("_" if v == "." else v for v in odd.values()))
+    return {n: n for n in plain} | dict(zip(odd, others, strict=True))
 
 
 # ── Event subscriber ────────────────────────────────────────────────
@@ -208,6 +224,7 @@ class Hdf5Subscriber(EventSubscriber):
             # Measurements → datasets
             numbered = number_vectors(self._plain.fill(self._measurements))
             values = vector_values(numbered)
+            dataset_names = _dataset_names(m.measurement_name for m in self._measurements)
             readings = LastReadings()
             for number, m in numbered:
                 grp = step_h5.get(m.step_index)
@@ -222,17 +239,13 @@ class Hdf5Subscriber(EventSubscriber):
                         vec_grp.attrs[attr_key] = _h5_attr(v)
 
                 meas_grp = vec_grp.require_group("measurements")
+                dataset = dataset_names[m.measurement_name]
                 if m.value is not None:
-                    ds = meas_grp.create_dataset(
-                        m.measurement_name,
-                        data=m.value,
-                    )
+                    ds = meas_grp.create_dataset(dataset, data=m.value)
                 else:
-                    ds = meas_grp.create_dataset(
-                        m.measurement_name,
-                        data=float("nan"),
-                    )
+                    ds = meas_grp.create_dataset(dataset, data=float("nan"))
                     ds.attrs["value_missing"] = True
+                ds.attrs["name"] = m.measurement_name
 
                 if m.unit:
                     ds.attrs["unit"] = m.unit
