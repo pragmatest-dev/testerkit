@@ -110,6 +110,10 @@ _CHOICES = (
 # The choice is kept in the browser. This runs in the head, before the body is drawn: a saved
 # dark is on the body from the first paint. With nothing saved, or a value that is none of the
 # three, it changes nothing and Light is marked.
+#
+# The VS Code extension shows a page in a frame and names the frame after the editor's theme. There
+# Device is the editor, and a page starts on it. The name stays while the user goes from page to
+# page; a message brings a new one when the theme changes.
 _CHOSEN = """<script>
 (() => {
   const key = 'testerkit-theme';
@@ -118,15 +122,18 @@ _CHOSEN = """<script>
     const saved = localStorage.getItem(key);
     if (__CHOICES__.includes(saved)) chosen = saved;
   } catch {}  // a browser that keeps nothing
-  const dark = () => chosen === 'dark' ||
-      (chosen === 'device' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const editors = ['testerkit-light', 'testerkit-dark'];
+  const inEditor = () => window !== parent && editors.includes(window.name);
+  if (inEditor()) chosen ||= 'device';
+  const dark = () => chosen === 'dark' || (chosen === 'device' && (inEditor()
+      ? window.name === 'testerkit-dark' : matchMedia('(prefers-color-scheme: dark)').matches));
   const mark = () => {
     const marked = document.body.dataset.tkTheme = chosen || 'light';
     document.querySelectorAll('[data-choice]').forEach(
         button => button.setAttribute('aria-pressed', button.dataset.choice === marked));
   };
   const apply = () => {
-    if (chosen) Quasar.Dark.set(chosen === 'device' ? 'auto' : chosen === 'dark');
+    if (chosen) Quasar.Dark.set(chosen === 'device' && !inEditor() ? 'auto' : dark());
   };
   const choose = choice => {
     chosen = choice;
@@ -135,6 +142,11 @@ _CHOSEN = """<script>
     mark();
   };
   window.tkTheme = {apply, choose};
+  addEventListener('message', event => {
+    if (event.source !== parent || !inEditor() || !editors.includes(event.data)) return;
+    window.name = event.data;
+    if (window.Quasar) apply();
+  });
   if (dark()) new MutationObserver((_, observer) => {
     if (!document.body) return;
     document.body.classList.add('body--dark');

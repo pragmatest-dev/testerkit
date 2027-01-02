@@ -1,5 +1,6 @@
 'use strict';
 const cp = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
@@ -137,6 +138,21 @@ function failedSteps(steps) {
   return failed.filter((name) => !failed.some((other) => other.startsWith(name + '/')));  // A call step: its own failed steps.
 }
 
+/** In a page's tab: names the frame after the editor's theme, which the page reads, and tells it of a change. */
+const FOLLOW_THEME = `
+  const frame = document.createElement('iframe');
+  const theme = () => 'testerkit-' + (/light$/.test(document.body.dataset.vscodeThemeKind) ? 'light' : 'dark');
+  function show(url, origin) {
+    frame.name = theme();
+    frame.src = url;
+    frame.style = 'border:0;width:100%;height:100%';
+    document.body.append(frame);  // After its name: a later one does not reach the page.
+    const tell = () => frame.contentWindow.postMessage(theme(), origin);
+    frame.onload = tell;  // A page that was still loading when the theme changed missed it.
+    new MutationObserver(tell)
+      .observe(document.body, { attributes: true, attributeFilter: ['data-vscode-theme-kind'] });
+  }
+`;
 /** A double-quoted YAML text. What JSON does not know of it stays as it is written. */
 const unescaped = (text) => { try { return JSON.parse(`"${text}"`); } catch (_) { return text; } };
 const number = (v) => (typeof v === 'number' ? String(Number(v.toPrecision(5))) : String(v ?? 'no value'));
@@ -1000,7 +1016,8 @@ class Project {
       const url = outside.toString(true).replace(/\/?$/, '/') + where;
       log('page: ' + url);
       // The time makes the text new: VS Code ignores the same text, and the user can have gone to another page in the tab.
-      panel.webview.html = `<!DOCTYPE html><!-- ${Date.now()} --><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${outside.scheme}://${outside.authority}; style-src 'unsafe-inline'"></head><body style="padding:0;margin:0;height:100vh;overflow:hidden"><iframe src="${url.replace(/"/g, '&quot;')}" style="border:0;width:100%;height:100%"></iframe></body></html>`;
+      const nonce = crypto.randomBytes(16).toString('hex');
+      panel.webview.html = `<!DOCTYPE html><!-- ${Date.now()} --><html><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${outside.scheme}://${outside.authority}; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'"></head><body style="padding:0;margin:0;height:100vh;overflow:hidden"><script nonce="${nonce}">${FOLLOW_THEME}show(${JSON.stringify(url).replace(/</g, '\\u003c')}, ${JSON.stringify(outside.scheme + '://' + outside.authority)});</script></body></html>`;
     } catch (e) {
       panel.dispose();
       vscode.window.showErrorMessage('The page did not open: ' + e.message);

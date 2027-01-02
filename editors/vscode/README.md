@@ -30,6 +30,7 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
 - **Step**, in the Run and Debug panel while a run is paused: the step's inputs, limits, outputs, station and part,
   also when the test does not take `context`. Drag it higher if you like; VS Code puts it last.
 - A run's page opens in a tab, like a file. Drag the tab to the side to see it next to your code.
+  Pages are light or dark as your VS Code theme is, unless you choose Light or Dark in the page.
 - **Testing view**: VS Code's own list shows the project's tests, or the steps of its default sequence. The extension turns
   on pytest for the `tests` folder in `.vscode/settings.json`, unless you chose a test setup there already. It needs the Python extension.
 - **AI assistants**: Copilot gets TesterKit's tools from the extension, in VS Code 1.101 or newer. **Set Up AI Assistant** adds

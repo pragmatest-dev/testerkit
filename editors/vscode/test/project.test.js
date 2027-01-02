@@ -4,6 +4,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { afterEach, beforeEach, test } = require('node:test');
 const { state, reset, window, debug } = require('./vscode');
 const { Project, activate, failedSteps, stepLines } = require('../extension');
@@ -598,6 +599,30 @@ test('a page opens as a tab where the user is, never in a split, and only once',
   state.panels[0].dispose();
   await project.openPage('Results', 'results');
   assert.deepEqual(tabs().slice(2), [['Results', -1, 1]], 'a closed one opens again');
+});
+
+test('a page is told the theme of VS Code, and of a change', async () => {
+  project.server = async () => 8000;
+  await project.openPage('Results', 'results?a="</script>');
+  const { html } = state.panels[0].webview;
+  const [, nonce, script] = html.match(/<script nonce="(\w+)">([^]*?)<\/script><\/body>/);
+  assert.ok(html.includes(`script-src 'nonce-${nonce}'`));
+  const told = [];
+  const frame = { contentWindow: { postMessage: (...message) => told.push(message) } };
+  const body = { dataset: { vscodeThemeKind: 'vscode-dark' }, append: (added) => assert.equal(added.name, 'testerkit-dark', 'named first') };
+  let changed;
+  vm.runInNewContext(script, {
+    document: { body, createElement: () => frame },
+    MutationObserver: class { constructor(then) { changed = then; } observe() {} },
+  });
+  assert.match(frame.src, /:8000\/results\?a="<\/script>$/);
+  for (const kind of ['vscode-light', 'vscode-high-contrast', 'vscode-high-contrast-light']) {
+    body.dataset.vscodeThemeKind = kind;
+    changed();
+  }
+  frame.onload();
+  assert.deepEqual(told.map(([name]) => name), ['testerkit-light', 'testerkit-dark', 'testerkit-light', 'testerkit-light'], 'also each page that loads');
+  assert.ok(told.every(([, origin]) => origin === 'http://outside'), 'only the page hears it');
 });
 
 test('a page that did not open leaves no tab, so the next click tries again', async () => {

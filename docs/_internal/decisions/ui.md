@@ -70,6 +70,11 @@ login, so the choice belongs to the browser, not the project; starting on Light 
 colours as it was. Rejected: starting on Device, which would turn such a page dark after an update, and a place in the
 top bar, for a control that is used rarely.
 
+**Y451 – In a VS Code tab, a page is light or dark as the VS Code theme is (2027-01-02).** There the switch of Y406
+starts on Device, and Device is the editor's theme, also when it changes. Light or Dark chosen in the page still wins,
+until VS Code closes: the page server gets a new address each time. In a browser Y406 stays as it is. *Why:* a light page in a dark editor is glaring, and the marks and lists of the
+extension follow the theme already.
+
 **Y419 – A run's page shows which inputs each reading was taken with (2026-12-31).** On a wide screen the
 Measurements table has an Inputs column, only when the run has inputs; on a phone the inputs stay beside the
 measurement's name. The line shows only the inputs that differ between the readings of that step, with a

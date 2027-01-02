@@ -6,6 +6,8 @@ read what the script says.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from nicegui import app, ui
 from nicegui.testing.user_simulation import user_simulation
@@ -53,7 +55,17 @@ def test_a_saved_dark_is_on_the_body_before_the_page_is_drawn() -> None:
 def test_device_follows_the_system() -> None:
     script = theme._chosen_script()
     assert "(prefers-color-scheme: dark)" in script
-    assert "chosen === 'device' ? 'auto'" in script  # Quasar's, which follows later changes
+    assert "!inEditor() ? 'auto'" in script  # Quasar's, which follows later changes
+
+
+def test_in_vs_code_device_is_the_editor_and_a_page_starts_on_it() -> None:
+    script = theme._chosen_script()
+    assert "if (inEditor()) chosen ||= 'device';" in script  # a saved choice wins
+    assert "window !== parent" in script  # a browser's own page never counts as one
+    assert "event.source !== parent" in script
+    extension = Path(__file__).parents[2] / "editors" / "vscode" / "extension.js"
+    assert "'testerkit-' +" in extension.read_text(encoding="utf-8")  # the names both sides use
+    assert "['testerkit-light', 'testerkit-dark']" in script
 
 
 def test_the_chosen_button_is_marked() -> None:
