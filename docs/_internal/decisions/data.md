@@ -380,3 +380,15 @@ later. *Not built yet: "added" is still in the command and the HTTP API (#239).*
 (2026-12-31);** lists show a dash. `testerkit init` still writes a name. Runs saved earlier keep their name.
 *Why:* a guessed name could differ between two copies of one project, and its runs were split under two names
 without a message.
+
+**Y450 – A channel stream is one growing file for each writer and UTC day (2027-01-01).** It ends when the
+stream closes and before the first write after the date changes (no midnight timer); floats after integers, a
+new record field, a failed write or a taken name take the next `n`. A new file has the `testerkit.process`
+header entry of event files (Y361) and ends with the end marker; channels and events share that code. Stored
+and sent names: the index ledger has `byte_offset` and `finished`; the forward cursor stays version 2 and gains
+`positions`, the byte up to which the next file was sent; a POST's range name holds the first and last
+`sample_offset` sent. A file without the header (TesterKit 0.7) is read when all of it reads. The forwarder
+sends a slow stream by the age of its oldest unsent sample. `data prune` keeps a file its writer may still add
+to; one of a writer that is gone is finished and ages out. A file the system cannot read is retried, not taken
+as finished, for events too, until its writer has a later file. The events' 10,000-row cap stays (F3).
+*Why:* a file at every write made a cold index build of one station day take hours. *Decides #199 (F1, F2).*
