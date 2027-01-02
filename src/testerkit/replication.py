@@ -78,7 +78,7 @@ from testerkit.data import duckdb_manager
 from testerkit.data._append_file import (
     AppendRead,
     append_finished,
-    header_says_may_be_written,
+    has_later_file,
     read_append,
 )
 from testerkit.data._catalog_keys import CONTENT_FOLDER, FILE_URI_SCHEME
@@ -478,7 +478,7 @@ def read_closed_channel_segments(
 
     The sanctioned direct reader of channel files for forwarding — the channels analogue
     of :func:`read_segments`. A file is finished when it ended with its end marker, or its
-    writer is gone; one that may still grow is left for a later call. A file of TesterKit
+    writer has a later one; any other is left for a later call. A file of TesterKit
     0.7, which was written and closed at once, is finished when all of it reads.
 
     A file with no rows is left out. Channel ids that don't match the expected filename
@@ -493,9 +493,9 @@ def read_closed_channel_segments(
         if not m:
             continue
         try:
-            may_be_written = header_says_may_be_written(seg)  # before the read
+            over = has_later_file(seg)  # before the read
             found = read_append(seg)
-            if found is None or not append_finished(seg, found, may_be_written):
+            if found is None or not append_finished(seg, found, over):
                 continue
         except OSError:
             continue  # the system cannot read it now: a later call tries again

@@ -82,7 +82,7 @@ from testerkit.data._append_file import (
     PROCESS_KEY,
     AppendRead,
     append_finished,
-    header_says_may_be_written,
+    has_later_file,
     read_to_its_end,
 )
 from testerkit.data._catalog_keys import CONTENT_FOLDER
@@ -1158,11 +1158,11 @@ def _read_pending(
     Raises:
         OSError: the system cannot read the file.
     """
-    may_be_written = header_says_may_be_written(file.path)  # before the read
+    over = has_later_file(file.path)  # before the read
     found = read_channel_file(file, start, max_bytes=max_bytes)
     if found is None:
         return None
-    finished = append_finished(file.path, found, may_be_written)
+    finished = append_finished(file.path, found, over)
     whole = read_to_its_end(file.path, found)
     if not finished and PROCESS_KEY not in (found.schema.metadata or {}):
         return None

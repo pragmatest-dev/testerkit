@@ -243,26 +243,29 @@ def header_says_may_be_written(path: Path, schema: pa.Schema | None = None) -> b
     try:
         process = _header_process(schema, path)
     except ValueError:
-        return not _has_later_file(path)
+        return not has_later_file(path)
     if process is None:
         return None
-    return not _has_later_file(path) and _may_be_writer(process.pid, path)
+    return not has_later_file(path) and _may_be_writer(process.pid, path)
 
 
-def append_finished(path: Path, found: AppendRead, may_be_written: bool | None) -> bool:
-    """Whether nothing more will be written to *path*, of which *found* was read.
+def append_finished(path: Path, found: AppendRead, over: bool) -> bool:
+    """Whether nothing more will be written to the channel file *path*, of which *found* was
+    read: it ended with its end marker, or its writer has a later file. That the writer's
+    process looks gone is not enough: the test can be wrong (a clock set forward, a process
+    on another computer or in a container), and what it wrote later would never be read.
 
-    *may_be_written* is :func:`header_says_may_be_written` as it was **before** that read:
-    asked afterwards, a writer that ended in between would leave batches unread in a file
-    taken as finished. A file without the process entry was written and closed at once
-    (TesterKit 0.7), so it is finished when all of it was read.
+    *over* is :func:`has_later_file` as it was **before** that read: asked afterwards, a
+    writer that moved on in between would leave batches unread in a file taken as finished.
+    A file without the process entry was written and closed at once (TesterKit 0.7), so it
+    is finished when all of it was read.
     """
     if found.closed:
         return True
     if found.cut:
         return False
     if PROCESS_KEY in (found.schema.metadata or {}):
-        return may_be_written is False
+        return over
     return bool(found.batches) and read_to_its_end(path, found)
 
 
@@ -278,12 +281,12 @@ def append_file_may_be_written(path: Path) -> bool:
     again. A file without the process entry gives ``False``.
     """
     try:
+        if header_says_may_be_written(path) is not True:
+            return False  # by the header alone: no batch of it is read
         found = read_append(path)
-        if found is None or found.closed:
-            return False
-        return header_says_may_be_written(path, found.schema) is True
+        return found is not None and not found.closed
     except OSError:
-        return not _has_later_file(path)
+        return not has_later_file(path)
 
 
 def _file_number(path: Path) -> tuple[str, int] | None:
@@ -292,7 +295,7 @@ def _file_number(path: Path) -> tuple[str, int] | None:
     return (stem, int(number)) if stem and number.isdigit() else None
 
 
-def _has_later_file(path: Path) -> bool:
+def has_later_file(path: Path) -> bool:
     """Whether the writer of ``path``, a ``{stem}_{n}.arrow`` file, has started the next one,
     in this date folder or a later one."""
     if (named := _file_number(path)) is None:

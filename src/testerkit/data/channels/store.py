@@ -8,6 +8,7 @@ Supports live in-process subscriptions via on_channel().
 
 from __future__ import annotations
 
+import bisect
 import contextlib
 import logging
 import numbers
@@ -218,6 +219,9 @@ class _ChannelWriter(BufferedIPCWriter):
         if not self._pending_batches:
             return
         self._cancel_timer()
+        # One batch for each flush: it is in the file whole, or still buffered.
+        combined = pa.Table.from_batches(self._pending_batches).combine_chunks().to_batches()
+        self._pending_batches = combined or self._pending_batches[-1:]
         writer = self._ensure_writer()
         flushed = self._pending_batches[-1]
         while self._pending_batches:
@@ -272,19 +276,29 @@ class _ChannelWriter(BufferedIPCWriter):
             self._flush_pending()
 
     def read_tables(self) -> list[pa.Table]:
-        """What this writer holds: its files, then the batches not written yet. Under the
-        lock, so that no batch is in neither place, or in both."""
-        tables: list[pa.Table] = []
+        """What this writer holds: its files, then the batches not written yet. The lock is
+        held only to note which files there are, how far the open one is written and what is
+        buffered, so a long read holds up no write; what is written meanwhile is left out."""
         with self._lock:
-            for path in self.all_paths:
-                try:
-                    found = read_append(path)
-                except OSError:
-                    continue
-                if found is not None:
-                    tables.append(found.table())
-            if self._pending_batches:
-                tables.append(pa.Table.from_batches(self._pending_batches))
+            ends: list[tuple[Path, int | None]] = [(path, None) for path in self._closed_paths]
+            if self._writer is not None:
+                with contextlib.suppress(OSError):
+                    ends.append((self.path, self.path.stat().st_size))
+            pending = list(self._pending_batches)
+        tables: list[pa.Table] = []
+        for path, end in ends:
+            try:
+                found = read_append(path)
+            except OSError:
+                continue
+            if found is None:
+                continue
+            batches = found.batches
+            if end is not None:
+                batches = batches[: bisect.bisect_right(found.offsets, end)]
+            tables.append(pa.Table.from_batches(batches, schema=found.schema))
+        if pending:
+            tables.append(pa.Table.from_batches(pending))
         return tables
 
     def close(self) -> int:

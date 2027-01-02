@@ -171,7 +171,7 @@ def test_a_large_file_is_cut_between_batches(
     _write(store, 0, 300)
     store.close()
     _forward(data, policy=ForwardBatchPolicy(channel_flush_bytes=1))
-    assert server.ranges == [f"{n:06d}-{n + 49:06d}" for n in range(0, 300, 50)]
+    assert server.ranges == [f"{n:06d}-{n + 99:06d}" for n in range(0, 300, 100)]  # 100 a write
     assert server.stored == list(range(300))
     assert _cursor(data).positions == {}
 
@@ -223,30 +223,68 @@ def test_a_new_day_and_floats_are_each_sent(
     store.close()
 
 
-def test_a_crashed_writers_torn_file_is_sent_as_far_as_it_reads(
-    data: Path, server: Server, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
+def _dead_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """New files name a process that is not running."""
     gone = WritingProcess(pid=999_999_999, started_at=datetime.now(UTC))
     header = {PROCESS_KEY: gone.model_dump_json().encode()}
     monkeypatch.setattr(store_module, "_process_header", lambda: header)
-    store = ChannelStore(data, uuid4(), flush_threshold=100)
-    store.open()
-    _write(store, 0, 100)
-    (path,) = (data / "channels").glob("*/*.arrow")
-    with path.open("ab") as f:
-        f.write(b"\xff\xff\xff\xff\x40\x01\x00\x00half")
 
+
+def test_a_writer_judged_gone_is_not_left_behind(
+    data: Path, store: ChannelStore, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _dead_process(monkeypatch)
+    _write(store, 0, 100)
+    _forward(data)
+    ((stream, hwm),) = _cursor(data).streams.items()
+    assert hwm == -1 and _cursor(data).positions[stream] > 0
+    _write(store, 100, 100)
+    _forward(data)
+    assert server.stored == list(range(200))
+    store.close()
+    _forward(data)
+    assert _cursor(data).streams == {stream: 0}
+
+
+def test_a_torn_file_with_a_later_one_is_sent_as_far_as_it_reads(
+    data: Path,
+    store: ChannelStore,
+    server: Server,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _write(store, 0, 100)
+    _tear(store, 100, monkeypatch)
     with caplog.at_level("WARNING", logger="testerkit.forward"):
         _forward(data)
         _forward(data)
 
-    assert server.ranges == ["000000-000099"]
-    assert server.stored == list(range(100))
+    assert server.stored == list(range(200))
     said = [r for r in caplog.records if "cannot be read to its end" in r.getMessage()]
     assert len(said) == 1
-    assert list(_cursor(data).streams.values()) == [0]
+    assert list(_cursor(data).streams.values()) == [0]  # the later file is still open
     passed = (data / "channels" / "_forward_passed_over.json").read_text()
     assert list(json.loads(passed)["skipped"].values()) == [[0]]
+
+
+def test_prune_deletes_a_dead_writers_file_once_all_of_it_is_sent(
+    data: Path, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (data / "events").mkdir()
+    (data / "events" / "_forward_watermarks.json").write_text('{"events": "2026-01-01"}')
+    old = (date.today() - timedelta(days=60)).isoformat()
+    monkeypatch.setattr(store_module, "utc_today", lambda: old)
+    _dead_process(monkeypatch)
+    store = ChannelStore(data, uuid4(), flush_threshold=100)
+    store.open()
+    _write(store, 0, 100)
+    (path,) = (data / "channels").glob("*/*.arrow")
+
+    notes = PruneNotes()
+    assert prune_all(data, "30d", data_types=("channels",), notes=notes)["channels"] == []
+    assert notes.kept_channels == {KEPT_NOT_SENT: [path]}
+    _forward(data)
+    assert prune_all(data, "30d", data_types=("channels",))["channels"] == [path]
 
 
 def test_prune_keeps_a_partly_sent_file_and_deletes_one_all_sent(
@@ -275,13 +313,14 @@ def test_prune_keeps_a_partly_sent_file_and_deletes_one_all_sent(
 
 def test_batches_are_read_from_a_byte_position(data: Path, store: ChannelStore) -> None:
     _write(store, 0, 100)
+    _write(store, 100, 100)
     ((file,),) = replication.ChannelScanner().streams(data / "channels").values()
     whole = replication.read_channel_file(file)
     assert whole is not None
     rest = replication.read_channel_file(file, whole.offsets[0])
     assert rest is not None
-    assert rest.table().column("sample_offset").to_pylist() == list(range(50, 100))
-    assert pa.concat_tables([whole.table().slice(50)]).equals(rest.table())
+    assert rest.table().column("sample_offset").to_pylist() == list(range(100, 200))
+    assert pa.concat_tables([whole.table().slice(100)]).equals(rest.table())
 
 
 def test_the_folder_of_a_file_sent_in_part_is_read_again(

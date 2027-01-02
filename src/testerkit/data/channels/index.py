@@ -38,6 +38,7 @@ from testerkit.data import _index_epoch
 from testerkit.data._append_file import (
     PROCESS_KEY,
     append_finished,
+    has_later_file,
     header_says_may_be_written,
     read_append,
     read_to_its_end,
@@ -555,12 +556,12 @@ class ChannelIndex:
         path_str = str(arrow_file)
         damaged = f"Channel segment not read, cut off or damaged: {path_str}"
         try:
-            may_be_written = header_says_may_be_written(arrow_file)  # before the read
+            over = has_later_file(arrow_file)  # before the read
             found = read_append(arrow_file, start, _GROUP_BYTES)
             if found is None:
                 warn(damaged, stacklevel=2)
                 return None
-            finished = append_finished(arrow_file, found, may_be_written)
+            finished = append_finished(arrow_file, found, over)
             if PROCESS_KEY not in (found.schema.metadata or {}):
                 # Written by TesterKit 0.7 in one go: read whole, or not at all.
                 if not finished:
@@ -568,7 +569,11 @@ class ChannelIndex:
                     return None
             elif not finished and not found.batches:
                 return None  # nothing new in a file that still grows
-            if finished and not read_to_its_end(arrow_file, found):
+            if (
+                not found.cut
+                and not read_to_its_end(arrow_file, found)
+                and (finished or header_says_may_be_written(arrow_file, found.schema) is False)
+            ):
                 warn(damaged, stacklevel=2)  # its writer is gone: what can be read is kept
         except FileNotFoundError:
             warn(damaged, stacklevel=2)
@@ -721,7 +726,7 @@ class ChannelIndex:
         """The files the ledger does not hold as finished that have something to read, each
         with its byte position, and those the system did not let it look at. Found through
         the ledger, whatever their folder: a writer that is idle, or one that ended without
-        ending its file. A file is read when it has grown, or when its writer is gone."""
+        ending its file. A file is read when it has grown, or when its writer has a later one."""
         assert self._index_db is not None
         with self._index_lock:
             rows = self._index_db.execute(
@@ -735,7 +740,7 @@ class ChannelIndex:
             if path in read_now:
                 continue
             try:
-                if path.stat().st_size > offset or header_says_may_be_written(path) is False:
+                if path.stat().st_size > offset or has_later_file(path):
                     starts[path] = offset
             except FileNotFoundError:
                 gone.append(name)  # deleted: not looked at again

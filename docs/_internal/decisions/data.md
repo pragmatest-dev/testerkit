@@ -389,6 +389,13 @@ and sent names: the index ledger has `byte_offset` and `finished`; the forward c
 `positions`, the byte up to which the next file was sent; a POST's range name holds the first and last
 `sample_offset` sent. A file without the header (TesterKit 0.7) is read when all of it reads. The forwarder
 sends a slow stream by the age of its oldest unsent sample. `data prune` keeps a file its writer may still add
-to; one of a writer that is gone is finished and ages out. A file the system cannot read is retried, not taken
-as finished, for events too, until its writer has a later file. The events' 10,000-row cap stays (F3).
+to; one of a writer that is gone ages out. A file the system cannot read is retried, not taken
+as finished, for events too, until its writer has a later file.
+How Y361 applies to channels: only the end marker or a later file of the writer ends a channel file for good.
+When the writer's process looks gone, what is there is read, but the file is not marked finished: the index
+reads it again once it is larger than `byte_offset`, and the forwarder stays at its end. `data prune` still goes
+by the process, as for events, and takes a file sent to its end as sent. *Why:* the process test can be wrong (a
+clock set forward, a forwarder in a container), and what the writer added later would never be read. Each flush
+is one batch, a query holds the writer's lock only to note what there is to read, and `data promote` leaves a
+file that may still be written where it is, channels and events alike. The events' 10,000-row cap stays (F3).
 *Why:* a file at every write made a cold index build of one station day take hours. *Decides #199 (F1, F2).*

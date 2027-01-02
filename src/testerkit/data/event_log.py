@@ -35,10 +35,10 @@ from testerkit.data._append_file import (
 from testerkit.data._append_file import (
     AppendWriter,
     _file_number,
-    _has_later_file,
     _header_process,
     _may_be_writer,
     _process_header,
+    has_later_file,
     header_says_may_be_written,
     open_exclusive,
     read_append,
@@ -191,7 +191,7 @@ def event_file_may_be_written(path: Path) -> bool:
                 return not found.closed and answer
     except OSError:
         if not _EVENT_FILE_STEM.fullmatch(path.stem) and _file_number(path) is not None:
-            return not _has_later_file(path)
+            return not has_later_file(path)
     match = _EVENT_FILE_STEM.fullmatch(path.stem)
     if match is None or not _may_be_writer(int(match["pid"]), path):
         return False

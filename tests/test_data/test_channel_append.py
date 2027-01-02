@@ -119,7 +119,7 @@ def _crashed_writer(data_dir: Path, session: UUID) -> Path:
     return path
 
 
-def test_a_crashed_writers_file_is_finished_as_far_as_it_got(
+def test_a_crashed_writers_file_is_read_as_far_as_it_got(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     session = uuid4()
@@ -130,10 +130,9 @@ def test_a_crashed_writers_file_is_finished_as_far_as_it_got(
     with pytest.warns(UserWarning, match="cut off or damaged"):
         index.open()
     assert _offsets(index) == [0, 1, 2]
-    assert _ledger(index) == [("0.arrow", 3, True)]
+    assert _ledger(index) == [("0.arrow", 3, False)]  # read, and not finished for good
     index.close()
-    (segment,) = read_closed_channel_segments(project / "channels", set())
-    assert segment.table.column("sample_offset").to_pylist() == [0, 1, 2]
+    assert read_closed_channel_segments(project / "channels", set()) == []
 
     again = _store(project, session_id=session, flush_threshold=1)
     again.write("vout", 9.0)
@@ -155,9 +154,11 @@ def test_a_reused_process_id_is_not_the_writer(
     (path,) = _files(tmp_path)
     monkeypatch.setattr(_append_file, "_may_be_writer", lambda pid, path: False)
     assert not append_file_may_be_written(path)
+    # not enough to take the file as finished: it can be a writer after all
+    assert read_closed_channel_segments(tmp_path / "channels", set()) == []
+    store.close()
     (segment,) = read_closed_channel_segments(tmp_path / "channels", set())
     assert segment.table.num_rows == 1
-    store.close()
 
 
 def test_the_same_writer_opening_the_stream_again_takes_the_next_number(tmp_path: Path) -> None:
@@ -501,6 +502,102 @@ def test_a_later_file_is_looked_for_from_the_files_own_day_on(tmp_path: Path) ->
 
     first = touch("2027-03-02", 0)
     earlier = touch("2027-03-01", 1)
-    assert not _append_file._has_later_file(first)
+    assert not _append_file.has_later_file(first)
     earlier.rename(touch("2027-03-03", 1))
-    assert _append_file._has_later_file(first)
+    assert _append_file.has_later_file(first)
+
+
+def _dead_process(patched: pytest.MonkeyPatch) -> None:
+    """New files name a process that is not running, though their writer goes on: what a
+    clock set forward, or a look from another computer, makes of a live writer."""
+    gone = WritingProcess(pid=999_999_999, started_at=datetime.now(UTC))
+    header = {PROCESS_KEY: gone.model_dump_json().encode()}
+    patched.setattr(store_module, "_process_header", lambda: header)
+
+
+def test_a_writer_judged_gone_has_what_it_writes_later_indexed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, index: ChannelIndex
+) -> None:
+    _dead_process(monkeypatch)
+    store = _store(tmp_path, flush_threshold=1)
+    store.write("vout", 0.0)
+    index._scan_disk()
+    assert _ledger(index) == [("0.arrow", 1, False)]
+    store.write("vout", 1.0)
+    index._scan_disk()
+    assert _offsets(index) == [0, 1]
+    store.close()
+    index._scan_disk()
+    assert _ledger(index) == [("0.arrow", 2, True)]
+
+
+def test_a_flush_is_one_batch_also_when_its_write_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store(tmp_path, flush_threshold=4)
+
+    def write(first: int) -> None:
+        store.write_many("vout", [float(first), float(first + 1)])
+
+    write(0)
+    write(2)
+    write(4)
+    real = AppendWriter.write_batch
+
+    def torn(self: AppendWriter, batch: pa.RecordBatch) -> None:
+        self._sink.write(b"\xff\xff\xff\xff\x40\x01\x00\x00half")
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(AppendWriter, "write_batch", torn)
+    with pytest.raises(OSError):
+        write(6)
+    monkeypatch.setattr(AppendWriter, "write_batch", real)
+    write(8)
+    store.close()
+
+    found = [read_append(path) for path in _files(tmp_path)]
+    values = [[b.column("value").to_pylist() for b in f.batches] for f in found if f]
+    assert values == [[[0.0, 1.0, 2.0, 3.0]], [[4.0, 5.0, 6.0, 7.0, 8.0, 9.0]]]
+
+
+def test_a_write_does_not_wait_for_a_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = _store(tmp_path, flush_threshold=1)
+    store.write("vout", 0.0)
+    store.write("vout", 1.0)
+    reading, written = threading.Event(), threading.Event()
+    real = store_module.read_append
+
+    def waiting(path: Path, *args):
+        reading.set()
+        written.wait(10)
+        return real(path, *args)
+
+    monkeypatch.setattr(store_module, "read_append", waiting)
+    (writer,) = store._writers.values()
+    tables: list[pa.Table] = []
+    reader = threading.Thread(target=lambda: tables.extend(writer.read_tables()))
+    reader.start()
+    assert reading.wait(5)
+    other = threading.Thread(target=lambda: store.write("vout", 2.0))
+    other.start()
+    other.join(5)
+    held = other.is_alive()
+    written.set()
+    reader.join(5)
+    other.join(5)
+    store.close()
+    assert not held
+    # what was written while it read is left out
+    assert [v for t in tables for v in t.column("sample_offset").to_pylist()] == [0, 1]
+
+
+def test_the_may_be_written_check_reads_no_batch_of_a_dead_writers_file(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _crashed_writer(project, uuid4())
+
+    def read(*args, **kwargs):
+        raise AssertionError("the file was read")
+
+    monkeypatch.setattr(_append_file, "read_append", read)
+    assert not append_file_may_be_written(path)

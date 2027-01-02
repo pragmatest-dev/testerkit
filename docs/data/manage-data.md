@@ -57,7 +57,7 @@ Copied 1 run parquet(s) + 2 event file(s) + 0 channel segment(s) + 2 stored file
 Updated testerkit.yaml: removed `data_dir` override.
 ```
 
-The next run is saved in the shared folder. Runs made with the example files of `testerkit init` are left out unless you add `--include-starter`. The old folder is not deleted. Check `testerkit runs` before you delete it yourself: runs that were left out exist only there.
+The next run is saved in the shared folder. Runs made with the example files of `testerkit init` are left out unless you add `--include-starter`. So is a signal or event file that a program is still writing; `promote` says how many, and why. The old folder is not deleted. Check `testerkit runs` before you delete it yourself: runs that were left out exist only there.
 
 ## Pruning
 

@@ -636,6 +636,7 @@ class _SentChannels:
         folder = channels_folder(data_dir)
         cursor = _read_json(folder / _FORWARD_CURSOR_NAME)
         self._streams: dict = cursor.get("streams") or {}
+        self._positions: dict = cursor.get("positions") or {}
         self._paths = set(cursor.get("sent") or [])  # the list in its older form
         passed = read_passed_over(data_dir)
         self._notes_unreadable = passed is None
@@ -656,19 +657,25 @@ class _SentChannels:
         if (stream, seq) in self._dropped:
             return KEPT_NOT_TAKEN
         listed = seq <= self._streams.get(stream, -1) and (stream, seq) not in self._skipped
+        # The uploader stays at the end of a file its writer left without ending it.
+        listed = listed or (
+            seq == self._streams.get(stream, -1) + 1
+            and (stream, seq) not in self._skipped
+            and self._positions.get(stream, 0) >= segment.stat().st_size
+        )
         return None if listed or f"{day}/{segment.name}" in self._paths else KEPT_NOT_SENT
 
 
 def _read_to_its_end(segment: Path) -> bool:
     """Whether the signal file is finished and all of it reads."""
     try:
-        may_be_written = header_says_may_be_written(segment)  # before the read
+        over = header_says_may_be_written(segment) is False  # before the read
         found = read_append(segment)
         if found is None:
             return False
         if found.closed:
             return True
-        return append_finished(segment, found, may_be_written) and read_to_its_end(segment, found)
+        return append_finished(segment, found, over) and read_to_its_end(segment, found)
     except OSError:
         return False
 
