@@ -318,7 +318,7 @@ The **Live Run** page of `testerkit serve` is gone: a run's page, under **Result
 
 ### Channel files and links
 
-A [channel file](../reference/channels-schema.md#file-name) is now named `{name}_{session}-{writer}_{n}.arrow`, with `n` from 0; 0.7 named it `{name}_{session}.arrow`, then `_001`. A program that picks files by name has to change. A `channel://` link ends with `writer_key`. Files and links saved by 0.7 are still read.
+A [channel file](../reference/channels-schema.md#file-name) is now named `{name}_{session}-{writer}_{n}.arrow`, with `n` from 0; 0.7 named it `{name}_{session}.arrow`, then `_001`. A program that picks files by name has to change. A `channel://` link ends with `writer_key`. Files and links saved by 0.7 are still read. If you go back to 0.7.x, it doesn't see the channel files that 0.8.0 wrote.
 
 ### Same file, different behaviour
 

@@ -1891,6 +1891,19 @@ def _matching_streams(
     )
 
 
+def list_stream_writers(
+    channel_id: str, *, data_dir: Path | None = None
+) -> list[tuple[str, str, str]]:
+    """Every ``(session_id, wiring tag, writer_key)`` that stored a sample of the name."""
+    from testerkit.data.channels.client import channel_query_client
+
+    base = data_dir if data_dir else _resolve_data_dir(None)
+    if not (channels_folder(base)).exists():
+        return []
+    with channel_query_client(channels_folder(base)) as client:
+        return client.stream_writers(channel_id)
+
+
 def list_stream_kinds(channel_id: str, *, data_dir: Path | None = None) -> list[SessionStream]:
     """What each session wrote on each stream of the name."""
     from testerkit.data.channels.client import channel_query_client
@@ -1949,7 +1962,8 @@ def channels_query(
             launch; ``""`` for streams outside one.
         kind: Only the samples of one kind: ``number``, ``bool``, ``text``, ``list`` or
             ``dict``.
-        writer_key: Only the samples of one writer, named as in each row's ``writer_key``.
+        writer_key: Only the samples of one writer, named as in each row's ``writer_key``;
+            ``""`` for the samples TesterKit 0.7 wrote.
         data_dir: Explicit results directory (takes precedence).
     """
     try:

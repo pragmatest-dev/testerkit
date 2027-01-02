@@ -19,7 +19,7 @@ A click on a row opens the signal's page, with its details, a chart and a table 
 | **closed** | The recording ended. |
 | **idle** | No sample in the last few seconds, and the page didn't see the recording start. It may still be going on. |
 
-**Time** and **Offset** set the X axis. **Offset** is the number of the sample, counted from the start of each session, which lays several recordings over each other. A chart of one stream has a line for each session. When several processes of one session wrote the signal, such as the workers of a launched run with `-n`, each has its own line: the second and later ones are named with 8 characters of the writer's ID after the session. A chart of one stream with several lines doesn't add new samples by itself; the table does, and reloading the page draws them. After eight lines the colours repeat, and those lines are dashed.
+**Time** and **Offset** set the X axis. **Offset** is the number of the sample, counted from the start of each session, which lays several recordings over each other. A chart of one stream has a line for each session. When several processes of one session wrote the signal, such as the workers of a launched run with `-n`, each has its own line, named with 8 characters of the writer's ID after the session. After eight lines the colours repeat, and those lines are dashed.
 
 ## Filters
 

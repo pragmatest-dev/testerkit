@@ -426,20 +426,21 @@ def ingest_replicated(data_dir: Path, table: pa.Table) -> BatchDisposition:
 # Channel segments — read-only forwarding surface (docs/22 Part B)            #
 # --------------------------------------------------------------------------- #
 
-# Segment filename convention: ``{channel_id}[~{wiring}]_{session_short}[_NNN].arrow``
-# (see ``ChannelStore._ensure_writer`` / ``_ChannelWriter.path``), parsed by
+# Segment filename convention: ``{channel_id}[~{wiring}]_{session8}-{writer8}_{n}.arrow``
+# (see ``ChannelStore._ensure_writer`` / ``_ChannelWriter.path``; TesterKit 0.7 files
+# have no ``-{writer8}``, and their first file no ``_{n}``), parsed by
 # ``SEGMENT_STEM_RE`` — the one pattern shared with the index and retention.
 # channel_id may itself contain ``_``, so the name group only works because the
-# filename is anchored on the trailing 8-hex-char session_short (+ optional
-# zero-padded rotation suffix); ``~`` never appears in a name.
+# filename is anchored on the trailing 8-hex-char session and writer (+ optional
+# file number); ``~`` never appears in a name.
 
 
 def _segment_order(seg: Path) -> tuple[str, str, int]:
     """Sort key for a channel segment file: (day dir, stream stem, NUMERIC
-    sequence). The first segment has no suffix (sequence 0) and later ones are
-    ``_001`` … ``_999``, ``_1000`` …; a plain string sort puts ``_1000`` before
-    ``_101``, and the server's per-stream high-water mark would then drop
-    ``_101``–``_999`` as already seen."""
+    file number). Numbers are not zero-padded (``_2``, ``_10``; a TesterKit 0.7
+    first file has none: 0), so a plain string sort puts ``_10`` before ``_2``,
+    and the server's per-stream high-water mark would then drop ``_2``–``_9`` as
+    already seen."""
     m = SEGMENT_STEM_RE.match(seg.stem)
     if not m:
         return (seg.parent.name, seg.stem, 0)
@@ -508,11 +509,12 @@ def read_closed_channel_segments(
 
 def parse_channel_segment_path(rel_path: str) -> tuple[str, str, int] | None:
     """Split a channel segment's ``rel_path``
-    (``{date}/{channel}[~{wiring}]_{session8}[_NNN].arrow``)
-    into ``(channel_id, stream, seq)``. ``stream`` is ``{date}/{channel}[~{wiring}]_{session8}`` —
-    one stream (a channel read through one wiring) in one session on one day, which is one
-    ingest chain on the server. ``seq`` is
-    the numeric rotation suffix (the first file has none: 0). ``None`` for a path that does
+    (``{date}/{channel}[~{wiring}]_{session8}[-{writer8}][_{n}].arrow``)
+    into ``(channel_id, stream, seq)``. ``stream`` is
+    ``{date}/{channel}[~{wiring}]_{session8}[-{writer8}]`` — one stream (a channel read
+    through one wiring) of one writer in one session on one day, which is one ingest chain
+    on the server. ``seq`` is
+    the file number (a 0.7 first file has none: 0). ``None`` for a path that does
     not follow the convention."""
     path = PurePosixPath(rel_path)
     m = SEGMENT_STEM_RE.match(path.stem)

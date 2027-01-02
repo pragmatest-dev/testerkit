@@ -44,7 +44,9 @@ from pathlib import Path
 
 import pyarrow as pa
 
-path = sorted(Path("data/channels").glob("*/dmm.dc_voltage*.arrow"))[0]
+# The first file of the earliest day: by date, then by file number (`_10` comes after `_2`).
+files = Path("data/channels").glob("*/dmm.dc_voltage*-*_*.arrow")
+path = min(files, key=lambda p: (p.parent.name, int(p.stem.rsplit("_", 1)[1])))
 
 with pa.ipc.open_stream(path) as reader:
     table = reader.read_all()

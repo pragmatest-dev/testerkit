@@ -296,7 +296,8 @@ class ChannelClient:
                 belongs to) and ``writer_key`` — what a reader that stitches history
                 to a live tail keys its seam by. Off, the columns are dropped.
             writer_key: Read only what one writer (one producing process) stored,
-                named by the first 8 characters of its id; ``None`` reads every writer.
+                named by the first 8 characters of its id (``""`` is the data TesterKit 0.7
+                wrote); ``None`` reads every writer.
             kind: Read only the samples of the sessions that wrote this kind
                 (see :class:`ChannelKind`); ``None`` reads every kind.
         """
@@ -337,6 +338,17 @@ class ChannelClient:
             if info.startswith(CHANNEL_TYPE_ERROR):
                 raise ChannelTypeError(info[len(CHANNEL_TYPE_ERROR) :].decode()) from exc
             raise
+
+    def stream_writers(self, channel_id: str) -> list[tuple[str, str, str]]:
+        """Every ``(session_id, wiring tag, writer_key)`` that stored a sample of the
+        name, from all stored and live rows."""
+        self._wait_for_index()
+        ticket = flight.Ticket(f"{CHANNELS_FLIGHT_DB}\0__writers__:{channel_id}".encode())
+        table = self._client.do_get(ticket, options=call_options()).read_all()
+        return [
+            (row["session_id"] or "", row["wiring"] or "", row["writer_key"] or "")
+            for row in table.to_pylist()
+        ]
 
     def channel_registry(self) -> pa.Table:
         """Fetch the service's registry rows: one version row per stream (a channel

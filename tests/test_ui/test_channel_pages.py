@@ -24,6 +24,7 @@ from testerkit.data.channels.models import (
     batch_row_to_sample,
     samples_to_batch,
 )
+from testerkit.ui.pages.channels import detail
 from testerkit.ui.pages.channels import list as list_page
 from testerkit.ui.pages.channels.detail import (
     _append_live_samples,
@@ -115,6 +116,7 @@ class TestHelpers:
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(services, "list_stream_writers", lambda channel_id: [])
     return tmp_path
 
 
@@ -511,7 +513,7 @@ async def test_each_writer_of_a_session_has_its_own_line(
         monkeypatch.setattr(detail_page(), "lookup_session_label", lambda sid: ("unit 1", True))
         await user.open(f"/channels/v_sense?x_mode={x_mode}")
         series = await _chart_series(user)
-    assert [s["name"] for s in series] == ["unit 1", f"unit 1 {_W2}"]
+    assert [s["name"] for s in series] == [f"unit 1 {_W1}", f"unit 1 {_W2}"]
     assert [[p[1] for p in s["data"]] for s in series] == [[1.0, 2.0], [10.0, 20.0]]
 
 
@@ -558,16 +560,16 @@ async def test_a_second_writer_of_one_stream_of_several_has_its_own_line(
         await user.open("/channels/v_sense?x_mode=offset")
         series = await _chart_series(user)
     assert [s["name"] for s in series] == [
-        "v_sense · TP1",
         "v_sense · TP2",
+        f"v_sense · TP1 {_W1}",
         f"v_sense · TP1 {_W2}",
     ]
-    assert [[p[1] for p in s["data"]] for s in series] == [[1.0], [5.0], [10.0]]
+    assert [[p[1] for p in s["data"]] for s in series] == [[5.0], [1.0], [10.0]]
 
 
 def test_a_live_second_writer_gets_its_own_series_on_a_multi_stream_chart() -> None:
-    chart = _FakeChart({"series": [{"type": "line", "name": "a", "data": []}]})
-    writers = {("aaaa", ""): [_W1]}
+    chart = _FakeChart({"series": [{"type": "line", "name": f"a {_W1}", "data": []}]})
+    writers = {("aaaa", ""): [_W1, _W2]}
     for value, writer in ((1.0, _W1), (2.0, _W2), (3.0, _W2), (4.0, _W1)):
         _append_live_samples(
             chart,  # type: ignore[arg-type]
@@ -578,7 +580,7 @@ def test_a_live_second_writer_gets_its_own_series_on_a_multi_stream_chart() -> N
             writers=writers,
         )
     series = chart.options["series"]
-    assert [s["name"] for s in series] == ["a", f"a {_W2}"]
+    assert [s["name"] for s in series] == [f"a {_W1}", f"a {_W2}"]
     assert [[p[1] for p in s["data"]] for s in series] == [[1.0, 4.0], [2.0, 3.0]]
 
 
@@ -617,4 +619,92 @@ async def test_a_second_writer_that_starts_while_the_page_is_open_gets_its_own_l
             if len(series) == 2:
                 break
             await asyncio.sleep(0.1)
-    assert [s["name"] for s in series] == ["unit 1", f"unit 1 {_W2}"]
+    assert [s["name"] for s in series] == [f"unit 1 {_W1}", f"unit 1 {_W2}"]
+
+
+def _wrote(*writers: str) -> list[tuple[str, str, str]]:
+    tag = _stream("TP1").stream_key.tag
+    return [("s1", tag, writer) for writer in writers]
+
+
+@pytest.mark.parametrize(
+    ("x_mode", "history", "sparse"),
+    [
+        ("time", _writer_rows(_W1, [1.0, 2.0]) + _writer_rows(_W2, [10.0]), False),
+        ("offset", _writer_rows(_W1, [1.0, 2.0]) + _writer_rows(_W2, [10.0]), False),
+        # the reduced history holds no sample of the second writer
+        ("time", _writer_rows(_W1, [1.0, 2.0]), True),
+        ("offset", _writer_rows(_W1, [1.0, 2.0]), True),
+    ],
+)
+async def test_live_samples_go_to_their_writers_line_without_a_reload(
+    project: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    x_mode: str,
+    history: list[dict[str, object]],
+    sparse: bool,
+) -> None:
+    stream = _stream("TP1")
+    reads: list[str] = []
+
+    def _query(channel_id: str, **kw: object) -> ChannelQueryResult:
+        reads.append(channel_id)
+        return ChannelQueryResult(channel_id=channel_id, data=list(history))
+
+    monkeypatch.setattr(services, "list_channels", lambda: [stream])
+    monkeypatch.setattr(services, "query_channel", _query)
+    monkeypatch.setattr(services, "list_stream_writers", lambda channel_id: _wrote(_W1, _W2))
+    monkeypatch.setattr(
+        services,
+        "list_stream_kinds",
+        lambda channel_id: [SessionStream("s1", stream.stream_key, stream.kind, datetime.now(UTC))],
+    )
+    async with user_simulation(main_file=_MAIN) as user:
+        monkeypatch.setattr(detail_page(), "lookup_session_label", lambda sid: ("unit 1", True))
+        await user.open(f"/channels/v_sense?x_mode={x_mode}")
+        series = await _chart_series(user)
+        assert series[0]["name"] == f"unit 1 {_W1}"
+        assert len(series) == (1 if sparse else 2)
+        with user:
+            for writer, value, offset in ((_W2, 20.0, 7), (_W1, 3.0, 8)):
+                ui_channel_data("v_sense").emit(
+                    _live(stream.stream_key.tag, value, offset).model_copy(
+                        update={
+                            "session_id": "s1",
+                            "writer_key": writer,
+                            "received_at": datetime.now(UTC),
+                        }
+                    )
+                )
+        await asyncio.sleep(0.8)
+        series = await _chart_series(user)
+    assert [s["name"] for s in series] == [f"unit 1 {_W1}", f"unit 1 {_W2}"]
+    assert [p[1] for p in series[0]["data"]] == [1.0, 2.0, 3.0]
+    assert [p[1] for p in series[1]["data"]] == ([20.0] if sparse else [10.0, 20.0])
+    if x_mode == "offset":
+        assert series[1]["data"][-1] == [7, 20.0]
+    assert len(reads) == 1
+
+
+def test_live_arrays_go_to_their_writers_line_on_the_offset_axis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(detail, "lookup_session_label", lambda sid: ("unit 1", True))
+    chart = _FakeChart({"series": [{"name": f"unit 1 {_W1}", "data": [[0, 1.0]]}]})
+    sample = _live("aaaa", 0.0).model_copy(
+        update={"session_id": "s1", "writer_key": _W2, "value": [5.0, 6.0]}
+    )
+    for _ in range(2):
+        detail._append_live_samples(
+            chart,  # type: ignore[arg-type]
+            [sample],
+            {"aaaa": 0},
+            {"aaaa": "a"},
+            multi=False,
+            x_mode="offset",
+            writers={("aaaa", "s1"): [_W1, _W2]},
+        )
+    series = chart.options["series"]
+    assert [s["name"] for s in series] == [f"unit 1 {_W1}", f"unit 1 {_W2}"]
+    assert series[0]["data"] == [[0, 1.0]]
+    assert series[1]["data"] == [[0, 5.0], [1, 6.0], [2, 5.0], [3, 6.0]]

@@ -314,7 +314,8 @@ ChannelWriter = Annotated[
     Field(
         description=(
             "Only samples of one writer (one producing process): the first 8 characters of the "
-            "writer id stored in the file, as in each sample's `writer_key`."
+            "writer id stored in the file, as in each sample's `writer_key`; an empty text "
+            "selects samples TesterKit 0.7 wrote."
         )
     ),
 ]

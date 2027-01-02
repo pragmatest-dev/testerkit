@@ -1587,7 +1587,8 @@ class ChannelStore:
             keep_wiring: Keep each row's ``wiring`` tag and ``writer_key`` columns
                 (indexed service only; the live/history seam keys by them).
             writer_key: Read only what one writer (one producing process) stored,
-                named by the first 8 characters of its id; ``None`` reads every writer.
+                named by the first 8 characters of its id (``""`` is the data TesterKit 0.7
+                wrote); ``None`` reads every writer.
             kind: Read only the samples of the sessions that wrote this kind
                 (see :class:`ChannelKind`); ``None`` reads every kind.
         """
@@ -1611,7 +1612,7 @@ class ChannelStore:
         session_short = session_id[:8] if session_id else None
         wiring = wiring or WiringFilter()
         # An unindexed store holds only its own writer's samples.
-        own = not writer_key or writer_key[:8] == self._writer_key[:8]
+        own = writer_key is None or writer_key[:8] == self._writer_key[:8]
 
         def _matches(key: StreamKey) -> bool:
             if not own or key.channel_id != channel_id or not wiring.matches(key):
@@ -1714,6 +1715,13 @@ class ChannelStore:
             return self._index.query_registry()
         cols = ChannelIndex._REGISTRY_COLUMNS.split(",")
         return pa.table({c.strip(): [] for c in cols})
+
+    def stream_writers(self, channel_id: str) -> pa.Table:
+        """The writers of a name, per session and wiring (empty off the indexed
+        service; see :meth:`ChannelIndex.stream_writers`)."""
+        if self._index is not None:
+            return self._index.stream_writers(channel_id)
+        return pa.table({"session_id": [], "wiring": [], "writer_key": []})
 
     def sql(self, statement: str) -> pa.Table:
         """Run a read-only SQL statement over the service's index (see

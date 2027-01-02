@@ -160,7 +160,7 @@ Query channel data from the streaming channel store.
 | <a id="testerkit_channels-session_id"></a>`session_id` | string |  |  | Only samples of this session. |
 | <a id="site_index"></a>`site_index` | integer or string |  |  | Only samples of the site with this number in a run with several sites (the first is 0); an empty text selects samples from outside one. |
 | <a id="uut_pin"></a>`uut_pin` | string |  |  | Only samples read at this pin of the unit; an empty text selects samples without a pin. |
-| <a id="writer_key"></a>`writer_key` | string |  |  | Only samples of one writer (one producing process): the first 8 characters of the writer id stored in the file, as in each sample's `writer_key`. |
+| <a id="writer_key"></a>`writer_key` | string |  |  | Only samples of one writer (one producing process): the first 8 characters of the writer id stored in the file, as in each sample's `writer_key`; an empty text selects samples TesterKit 0.7 wrote. |
 
 ### `testerkit_events`
 

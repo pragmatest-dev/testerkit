@@ -11,10 +11,11 @@ import pytest
 from testerkit.data.backends.parquet import load_ref
 from testerkit.data.channels import flight_manager
 from testerkit.data.channels.client import ChannelClient
+from testerkit.data.channels.models import WRITER_KEY_METADATA
 from testerkit.data.channels.store import ChannelStore
 from testerkit.data.channels.window import dedup_on_sample_offset
 from testerkit.data.data_dir import channels_folder, resolve_data_dir
-from testerkit.mcp.tools import channels_query
+from testerkit.mcp.tools import channels_query, list_stream_writers
 from testerkit.replication import parse_channel_segment_path, read_closed_channel_segments
 
 
@@ -54,6 +55,28 @@ def test_a_reader_keeps_both_writers_and_links_name_one(tmp_path: Path) -> None:
         # a link without a writer, as TesterKit 0.7 wrote it, reads every writer
         every = load_ref(one.split("&writer_key=")[0], channel_store=reader)
         assert sorted(every.column("value").to_pylist()) == [3.0, 103.0]
+    finally:
+        reader.close()
+
+
+def test_an_empty_writer_filter_reads_only_the_data_with_no_writer(tmp_path: Path) -> None:
+    """A file with no writer in its metadata, named the new way or not, is writer ``""``,
+    as TesterKit 0.7 data; ``writer_key=""`` reads those rows and no filter reads all."""
+    (first, second), _ = _write(tmp_path)
+    for path in (tmp_path / "channels").glob(f"*/*-{first.writer_key[:8]}_*.arrow"):
+        table = pa.ipc.open_stream(pa.BufferReader(path.read_bytes())).read_all()
+        metadata = {k: v for k, v in table.schema.metadata.items() if k != WRITER_KEY_METADATA}
+        with pa.ipc.new_stream(path, table.schema.with_metadata(metadata)) as out:
+            out.write_table(table.replace_schema_metadata(metadata))
+    reader = ChannelStore(tmp_path, uuid4(), index=True)
+    reader.open()
+    try:
+        assert reader.query("vout").num_rows == 40
+        old = reader.query("vout", writer_key="")
+        assert sorted(old.column("value").to_pylist()) == [float(i) for i in range(20)]
+        assert reader.query("vout", writer_key="", last_n=3).num_rows == 3
+        writers = reader.stream_writers("vout").column("writer_key").to_pylist()
+        assert sorted(writers) == sorted(["", second.writer_key])
     finally:
         reader.close()
 
@@ -111,6 +134,9 @@ def test_http_and_mcp_rows_name_their_writer() -> None:
         one = channels_query(name, writer_key=rows[0]["writer_key"], data_dir=data_dir)["data"]
         assert one == [rows[0]]
         assert "wiring" not in rows[0]
+        assert not channels_query(name, writer_key="", data_dir=data_dir).get("data")
+        wrote = list_stream_writers(name, data_dir=data_dir)
+        assert {(sid, w[:8]) for sid, _tag, w in wrote} == {(session, w) for w in writers}
     finally:
         for client in clients:
             client.close()

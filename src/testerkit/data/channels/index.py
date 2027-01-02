@@ -561,7 +561,7 @@ class ChannelIndex:
             # tag as new files of that wiring.
             wiring = desc.stream_key.tag if desc is not None else (m["wiring"] or "")
             named = (table.schema.metadata or {}).get(WRITER_KEY_METADATA)
-            writer_key = named.decode() if named else (m["writer"] or "")
+            writer_key = named.decode() if named else ""
             newest = None
             if desc is not None and "received_at" in table.column_names:
                 received = table.column("received_at").to_pylist()
@@ -682,7 +682,8 @@ class ChannelIndex:
     def trim_live(self) -> None:
         """Delete live-overlay rows the durable index already holds.
 
-        Keyed on the sample identity (channel, wiring, session, sample_offset) — the same
+        Keyed on the sample identity (channel, wiring, session, writer_key,
+        sample_offset) — the same
         key the query dedups on — and bounded to the index rows no older than the
         oldest live row, so the cost follows the overlay, not the history.
         """
@@ -932,6 +933,23 @@ class ChannelIndex:
                 ],
             )
 
+    def stream_writers(self, channel_id: str) -> pa.Table:
+        """Every ``(session_id, wiring, writer_key)`` that stored a sample of the name.
+
+        Read from all stored and live rows, never a reduced window, so a writer with few
+        samples is in it too.
+        """
+        columns = f"session_id, {SAMPLE_WIRING_COL}, {SAMPLE_WRITER_COL}"
+        if self._index_db is None:
+            return pa.table({c: [] for c in columns.split(", ")})
+        self._flush_pending()
+        result = self._cursor().sql(
+            f"SELECT {columns} FROM channel_index WHERE channel_id = ? "
+            f"UNION SELECT {columns} FROM live.channel_live WHERE channel_id = ?",
+            params=[channel_id, channel_id],
+        )
+        return result.to_arrow_reader().read_all()
+
     def query_registry(self) -> pa.Table:
         """All ``(hostname, channel, session)`` registry version rows.
 
@@ -1100,7 +1118,8 @@ class ChannelIndex:
         """At-rest query served from the warm index (∪ pending buffer).
 
         ``wiring`` narrows a name to some of its streams (see :class:`WiringFilter`),
-        ``writer_key`` to one writer (its first 8 characters). ``keep_wiring`` keeps the
+        ``writer_key`` to one writer (its first 8 characters;
+        ``""`` is the data TesterKit 0.7 wrote). ``keep_wiring`` keeps the
         per-row ``wiring`` and ``writer_key`` columns the dedup keys by; they are dropped
         otherwise. ``kind`` keeps the samples of the sessions whose registry
         row has that kind.
@@ -1161,7 +1180,7 @@ class ChannelIndex:
             sql.append("AND left(session_id, 8) = left(?, 8)")
             params.append(session_id)
         writer_sql = f"AND left({SAMPLE_WRITER_COL}, 8) = left(?, 8)"
-        if writer_key:
+        if writer_key is not None:
             sql.append(writer_sql)
             params.append(writer_key)
         start_utc = _to_utc(start)
@@ -1189,7 +1208,7 @@ class ChannelIndex:
             if stream_sql:
                 overlay_sql += f" {stream_sql}"
                 overlay_params.extend(stream_params)
-            if writer_key:
+            if writer_key is not None:
                 overlay_sql += f" {writer_sql}"
                 overlay_params.append(writer_key)
             overlay = cur.execute(overlay_sql, overlay_params).fetchall()

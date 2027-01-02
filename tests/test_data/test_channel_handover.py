@@ -96,6 +96,27 @@ def test_handover_returns_every_sample_exactly_once(tmp_path: Path) -> None:
     index.close()
 
 
+def test_trimming_one_writers_rows_keeps_the_other_writers(tmp_path: Path) -> None:
+    sid, segment = _segment(tmp_path, [0.0, 1.0, 2.0])
+    held = ipc.open_stream(str(segment)).read_all()
+    stamps = dict(enumerate(held.column("received_at").to_pylist()))
+    stored = held.schema.metadata[WRITER_KEY_METADATA].decode()
+    shutil.move(segment, segment.with_name("held.arrow"))
+
+    index = ChannelStore(tmp_path, uuid4(), index=True)
+    index.open()
+    # two writers of one session, both at positions 0..2
+    _live(index, sid, range(3), stamps, stored)
+    _live(index, sid, range(3), stamps, str(uuid4()))
+    shutil.move(segment.with_name("held.arrow"), segment)
+    assert index._index is not None
+    index._index.ingest_segment(segment)  # only the first writer's file
+    index._index.trim_live()
+    assert _overlay_rows(index) == 3
+    assert len(_values(index)) == 6
+    index.close()
+
+
 def test_a_live_row_is_never_trimmed_before_the_index_has_it(tmp_path: Path) -> None:
     index = ChannelStore(tmp_path, uuid4(), index=True)
     index.open()

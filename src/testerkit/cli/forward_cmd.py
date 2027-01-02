@@ -416,9 +416,9 @@ def _save_cursor(path: Path, cursor: dict[str, int]) -> None:
 
 
 class ChannelsCursor(BaseModel):
-    """The channels forward cursor: per stream (``{date}/{channel}[~{wiring}]_{session8}``), the
-    highest local segment sequence number already accepted by the server. A stream absent
-    from the map starts from the first file."""
+    """The channels forward cursor: per stream
+    (``{date}/{channel}[~{wiring}]_{session8}[-{writer8}]``), the highest local file number
+    already accepted by the server. A stream absent from the map starts from the first file."""
 
     version: Literal[2] = 2
     streams: dict[str, int] = Field(default_factory=dict)
