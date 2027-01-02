@@ -14,13 +14,15 @@ program yet. If you use it there, check first that **Stop** runs your cleanup, w
   with the reading and its limit. Rehearsals don't count.
   It is collapsed while nothing does.
 - **Project**: sequences, profiles, parts, stations, fixtures and instruments.
-- **Runs**: the 10 latest runs, newest first, with their steps and readings, updated while a run is in progress. **All Runs**
-  opens the Results page, which lists every run.
+- **Runs**: the project's 10 latest runs, newest first, with their steps and readings, updated while a run is in progress.
+  **All Runs** opens the Results page, which lists the runs of every project in the same results folder.
+  A project is known by its `name` in `testerkit.yaml` and its git repository. Worktrees and branches are the same project.
 - **Run sequence**, **Run step** and **Debug** above the lines of a sequence file. Debug stops at breakpoints in
   tests and drivers; Stop ends the step and runs the sequence's cleanup. It needs the Python Debugger extension.
 - **Stop**, in the Run section while a run started here is going: the step ends and the cleanup runs. Pressing it again never
   skips the cleanup.
 - **Each step's last result** beside it in the sequence file: passed or failed, the reading, the unit and the time.
+  A result from another git branch names it, such as `passed on new-bench`.
 - **Rerun failed**, above a sequence whose last run failed and on a failed run: only the failed steps, on the same unit,
   site, profile, phase, fixture and station. A rehearsal is rerun as a rehearsal. Setup and cleanup run too.
 - **A run that does not start** (a phase that requires every step, or a file that does not load) tells you so. When only the

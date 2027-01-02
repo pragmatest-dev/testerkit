@@ -9,6 +9,7 @@ const assistants = require('./assistants');
 const setup = require('./setup');
 
 const RUN_POLL_MS = 2000;
+const GIT_RETRY_MS = 30000;  // After git did not answer, or there was no repository.
 const MARK_RUNS = 10;
 const LISTED_RUNS = 10;  // The Results page has the rest.
 const PYTEST_INTERRUPTED = 2;  // pytest's exit code for a stopped run, and for files that do not load
@@ -136,6 +137,8 @@ function failedSteps(steps) {
   return failed.filter((name) => !failed.some((other) => other.startsWith(name + '/')));  // A call step: its own failed steps.
 }
 
+/** A double-quoted YAML text. What JSON does not know of it stays as it is written. */
+const unescaped = (text) => { try { return JSON.parse(`"${text}"`); } catch (_) { return text; } };
 const number = (v) => (typeof v === 'number' ? String(Number(v.toPrecision(5))) : String(v ?? 'no value'));
 
 function limitText(m) {
@@ -151,6 +154,11 @@ function when(iso) {
   const today = at.toDateString() === new Date().toDateString();
   const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return today ? time : at.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + time;
+}
+
+/** When a file was last written; null when there is none. */
+function modified(file) {
+  try { return fs.statSync(file).mtimeMs; } catch (_) { return null; }
 }
 
 class Project {
@@ -171,6 +179,8 @@ class Project {
     this.pages = new Map();  // The open tabs: page address to tab.
     this.stepRows = [];
     this.lastRuns = '';
+    this.asked = '';  // Whose runs they are.
+    this.git = null;  // The project's repository.
     this.chosen = context.workspaceState.get('next', {});
     this.next = new Tree('testerkit.next', () => this.nextItems());
     this.attention = new Tree('testerkit.attention', () => this.attentionItems());
@@ -218,7 +228,22 @@ class Project {
     });
   }
 
-  async refresh() {
+  /** Reads the project again, one reading at a time: a change meanwhile is read at the end, so the newest stays. */
+  refresh() {
+    this.again = true;
+    this.refreshing ||= (async () => {
+      try {
+        while (this.again && !this.closed) {
+          this.again = false;
+          await this.read();
+        }
+      } finally { this.refreshing = null; }
+    })();
+    return this.refreshing;
+  }
+
+  async read() {
+    this.gitStale = true;
     this.readDefaults();
     this.project.refresh();
     this.next.refresh();
@@ -227,10 +252,12 @@ class Project {
         this.validate(),
         ...KINDS.map(([kind]) => this.call('testerkit_project', { action: 'list', type: kind })),
       ]);
+      if (this.closed) return;
       this.problems = checked.files.filter((f) => f.errors.length);
       KINDS.forEach(([kind], i) => { this.lists[kind] = lists[i][kind + 's']; });
       this.unavailable = null;
     } catch (e) {
+      if (this.closed) return;
       log(e.stack || e.message);
       this.unavailable = e.message;
       vscode.commands.executeCommand('setContext', 'testerkit.ready', false);
@@ -244,12 +271,49 @@ class Project {
 
   /** The project file's `default_…` lines, to show what a run uses when nothing is chosen. */
   readDefaults() {
+    const written = this.written();
+    const text = fs.readFileSync(path.join(this.root, 'testerkit.yaml'), 'utf8').replace(/^\uFEFF/, '');  // Windows PowerShell writes that mark.
     this.defaults = {};
-    const text = fs.readFileSync(path.join(this.root, 'testerkit.yaml'), 'utf8');
-    for (const m of text.matchAll(/^(name|default_\w+|mock_instruments):[ \t]*["']?([^"'#\n]*?)["']?[ \t]*(?:#.*)?$/gm)) {
-      this.defaults[m[1]] = m[2];
+    this.readAt = written;
+    for (const [, key, double, single, plain] of text.matchAll(/^["']?(name|data_dir|default_\w+|mock_instruments)["']?[ \t]*:(?=\s|$)[ \t]*(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\n]|'')*)'|([^\s"'#].*?)?)[ \t]*(?:[ \t]#.*)?$/gm)) {
+      this.defaults[key] = (double === undefined ? undefined : unescaped(double)) ?? single?.replace(/''/g, "'") ?? plain ?? '';
     }
     this.project.view.description = this.defaults.name;
+  }
+
+  /** When the project file was last written. */
+  written() { return modified(path.join(this.root, 'testerkit.yaml')); }
+
+  /** Reads what a run saves of the repository, as TesterKit does: without the variables that name another one. */
+  async readGit() {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith('GIT_')));
+    // null: git was too slow, which says nothing about the repository.
+    const git = (...args) => new Promise((resolve) => {
+      cp.execFile('git', args, { cwd: this.root, env, windowsHide: true, timeout: 5000 }, (error, stdout) => resolve(error ? (error.killed ? null : '') : stdout.trim()));
+    });
+    const [remote, places] = await Promise.all([git('remote', 'get-url', 'origin'), git('rev-parse', '--absolute-git-dir', '--git-path', 'config')]);
+    if (this.git?.config && (remote === null || places === null)) return { ...this.git, again: Date.now() + GIT_RETRY_MS };
+    const [folder, config] = (places || '').split(/\r?\n/);
+    const settings = config && path.resolve(this.root, config);
+    return { remote: remote || '', folder, config: settings, changed: modified(settings), again: remote === null || !config ? Date.now() + GIT_RETRY_MS : Infinity };
+  }
+
+  /** The branch that is checked out: '' for none, null when that is not known. Read at every poll, so without starting git. */
+  branch() {
+    try {
+      const [, name] = fs.readFileSync(path.resolve(this.root, this.git.folder, 'HEAD'), 'utf8').match(/^ref: refs\/heads\/(.+)$/m) || [];
+      return name === '.invalid' ? null : name || '';  // What git writes when it keeps its branches in another format.
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /** What tells this project's runs from those of other projects with the same results folder. Worktrees and branches are one project. */
+  ownRuns() {
+    return {
+      ...(this.defaults.name && { project_name: this.defaults.name }),
+      ...(this.git.remote && { git_remote: this.git.remote }),
+    };
   }
 
   /** What the next run uses. The profile names its own sequence. */
@@ -514,16 +578,26 @@ class Project {
 
   async poll() {
     if (this.unavailable) return;
-    const { runs } = await this.call('testerkit_runs', { action: 'list', limit: 100 });
-    const now = JSON.stringify(runs);
+    const written = this.written();
+    if (written && written !== this.readAt) this.readDefaults();
+    if (!this.git || this.gitStale || Date.now() > this.git.again || this.git.changed !== modified(this.git.config)) {
+      this.gitStale = false;
+      this.git = await this.readGit();
+    }
+    const own = this.ownRuns();
+    const asked = JSON.stringify([own, this.defaults.data_dir]);
+    const { runs } = await this.call('testerkit_runs', { action: 'list', limit: 100, ...own });
+    const now = JSON.stringify([asked, this.branch(), runs]);
     // Last, so an empty list is not called empty while it is being filled.
     const ready = () => vscode.commands.executeCommand('setContext', 'testerkit.ready', true);
     if (now === this.lastRuns) {
       ready();
       return;
     }
-    const first = !this.lastRuns;
+    const first = !this.lastRuns || asked !== this.asked;  // Runs of another name or folder are not news.
     this.lastRuns = now;
+    this.asked = asked;
+    this.tree.view.message = !Object.keys(own).length ? 'These are the runs of every project, because this one has no name. Set name in testerkit.yaml.' : undefined;
     // Told once per run that ended since the last check, also when it started and ended between two.
     const ended = new Set(this.runs.filter((r) => r.ended_at).map((r) => r.run_id));
     this.runs = runs;
@@ -721,6 +795,7 @@ class Project {
     if (!editor.document.uri.fsPath.startsWith(folder)) return;
     const lines = stepLines(editor.document.getText().split('\n'));
     const found = await this.lastResults(sequenceId(editor.document.uri.fsPath), lines.filter(Boolean));
+    const branch = this.branch();
     const marks = Object.fromEntries(Object.keys(this.marks).map((kind) => [kind, []]));
     lines.forEach((name, line) => {
       const last = found.get(name);
@@ -729,7 +804,9 @@ class Project {
       const word = status(step, run.ended_at);
       const bad = BAD.has(word);
       const mocked = own.some((s) => s.instruments.some((i) => i.mocked));
-      const text = [word + (mocked ? ' (mocked)' : ''), bad && this.failure({ steps: own }), run.uut_serial_number,
+      const ranOn = run.git_branch?.replace(/^heads\//, '');  // git's own word for a branch that shares its name with a tag.
+      const elsewhere = ranOn && branch !== null && ranOn !== branch ? ' on ' + ranOn : '';
+      const text = [word + (mocked ? ' (mocked)' : '') + elsewhere, bad && this.failure({ steps: own }), run.uut_serial_number,
         when(run.started_at)].filter(Boolean).join(' · ');
       const kind = word === 'running' ? word : MARKS[word] || 'other';
       marks[kind].push({
@@ -932,6 +1009,7 @@ class Project {
   /** Reads the project and follows its runs, with the Python it uses now. */
   async open() {
     this.close();
+    this.closed = false;
     await this.refresh();
     let polling = false;
     const poll = async () => {
@@ -945,6 +1023,7 @@ class Project {
   }
 
   close() {
+    this.closed = true;
     clearInterval(this.timer);
     this.bar.hide();
     this.mcp?.dispose();
@@ -1166,18 +1245,20 @@ async function activate(context) {
       },
     }));
 
-    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '{testerkit.yaml,{sequences,profiles,parts,stations,fixtures,instruments}/**/*.{yaml,yml}}'));
     let soon;
     let typing;
     context.subscriptions.push(
       vscode.window.onDidChangeVisibleTextEditors(() => project.markAll()),
       vscode.workspace.onDidChangeTextDocument(() => { clearTimeout(typing); typing = setTimeout(() => project.markAll(), 300); }),
     );
-    const changed = () => { clearTimeout(soon); soon = setTimeout(() => project.refresh(), 300); };
-    watcher.onDidChange(changed);
-    watcher.onDidCreate(changed);
-    watcher.onDidDelete(changed);
-    context.subscriptions.push(watcher);
+    const changed = () => { clearTimeout(soon); soon = setTimeout(() => project.refresh().catch((e) => log(e.message)), 300); };
+    // Several patterns: VS Code never matches one with braces inside braces. Of a new folder with files in it, it names only the folder.
+    const kinds = `{${KINDS.map(([kind]) => kind + 's').join(',')}}`;
+    for (const files of ['testerkit.yaml', kinds, kinds + '/**/*.{yaml,yml}']) {
+      const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, files));
+      for (const event of [watcher.onDidChange, watcher.onDidCreate, watcher.onDidDelete]) event(changed);
+      context.subscriptions.push(watcher);
+    }
   };
 
   // TesterKit can also arrive from a terminal: the project file, its environment, or another choice of Python.

@@ -13,7 +13,7 @@ class TreeItem { constructor(label, collapsibleState) { this.label = label; this
 class Task { constructor(definition, scope, name, source, execution) { Object.assign(this, { definition, name, source, execution }); } }
 class ProcessExecution { constructor(process, args, options) { Object.assign(this, { process, args, options }); } }
 
-const state = { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], panels: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {}, started: new Emitter(), ended: new Emitter() };
+const state = { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], panels: [], watched: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {}, started: new Emitter(), ended: new Emitter() };
 const say = (kind) => async (text, ...rest) => {
   state.shown.push({ kind, text, buttons: rest.filter((r) => typeof r === 'string'), options: rest.find((r) => typeof r === 'object') });
   return state.answers.shift();
@@ -47,7 +47,11 @@ const vscode = {
       update: async (key, value) => { state.settings[key] = value; },
     }),
     get workspaceFolders() { return state.folders; }, onDidChangeConfiguration() {}, onDidChangeWorkspaceFolders() {}, onDidChangeTextDocument() {},
-    createFileSystemWatcher: () => ({ onDidCreate() {}, onDidChange() {}, onDidDelete() {}, dispose() {} }),
+    createFileSystemWatcher: (pattern) => {
+      const [made, changed, gone] = [new Emitter(), new Emitter(), new Emitter()];
+      state.watched.push({ pattern: pattern.args[1], made, changed, gone });
+      return { onDidCreate: made.event, onDidChange: changed.event, onDidDelete: gone.event, dispose() {} };
+    },
   },
   lm: { registerMcpServerDefinitionProvider: (id, provider) => { state.providers[id] = provider; } },
   languages: { registerCodeLensProvider() {} },
@@ -58,4 +62,4 @@ const vscode = {
 const load = Module._load;
 Module._load = (request, ...rest) => (request === 'vscode' ? vscode : load(request, ...rest));
 
-module.exports = { state, reset() { Object.assign(state, { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], panels: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {} }); vscode.window.terminals = []; delete vscode.debug.activeStackItem; }, window: vscode.window, debug: vscode.debug };
+module.exports = { state, reset() { Object.assign(state, { settings: {}, answers: [], shown: [], contexts: {}, tasks: [], panels: [], watched: [], installed: [], app: 'Visual Studio Code', folders: [], providers: {} }); vscode.window.terminals = []; delete vscode.debug.activeStackItem; }, window: vscode.window, debug: vscode.debug };
