@@ -349,6 +349,26 @@ SerialFilter = Annotated[
     str | None,
     Field(description=f"Only runs of the unit with this serial number. {_STAR}"),
 ]
+ProjectNameFilter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs of the project with this name, without regard to capitals: the `name` "
+            "in its `testerkit.yaml`."
+        )
+    ),
+]
+GitRemoteFilter = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Only runs of the repository at this address; without `project_name`, only those "
+            "that saved no project name, so runs of named projects are left out. The SSH and "
+            "HTTPS forms of one repository match. With `project_name`, a run that saved no "
+            "address counts by its name."
+        )
+    ),
+]
 InstrumentRoleFilter = Annotated[
     str | None,
     Field(

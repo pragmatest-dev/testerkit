@@ -10,6 +10,7 @@ import click
 from pydantic import TypeAdapter, ValidationError
 
 from testerkit.api.params import (
+    GitRemoteFilter,
     HostnameFilter,
     InstrumentRoleFilter,
     InstrumentSerialFilter,
@@ -19,6 +20,7 @@ from testerkit.api.params import (
     PartFilter,
     PhaseFilter,
     ProfileFilter,
+    ProjectNameFilter,
     RunsCursor,
     SequenceFilter,
     SerialFilter,
@@ -94,6 +96,8 @@ _RUN_FILTERS = (
     "sequence_id",
     "instrument_role",
     "instrument_serial_number",
+    "project_name",
+    "git_remote",
 )
 
 # ``ctx.meta`` key carrying ``testerkit runs --data-dir X`` to its subcommands.
@@ -150,6 +154,8 @@ _GROUP_DATA_DIR = "testerkit.runs.data_dir"
 )
 @click.option("--profile-id", default=None, help=help_of(ProfileFilter))
 @click.option("--sequence-id", default=None, help=help_of(SequenceFilter))
+@click.option("--project-name", default=None, help=help_of(ProjectNameFilter))
+@click.option("--git-remote", default=None, help=help_of(GitRemoteFilter))
 @click.option(
     "--refused",
     is_flag=True,
@@ -178,6 +184,8 @@ def runs(
     outcome: str | None,
     profile_id: str | None,
     sequence_id: str | None,
+    project_name: str | None,
+    git_remote: str | None,
     refused: bool,
     as_json: bool,
 ):
@@ -242,6 +250,8 @@ def runs(
             outcome=outcome,
             profile_id=profile_id,
             sequence_id=sequence_id,
+            project_name=project_name,
+            git_remote=git_remote,
         )
         with RunsQuery(_data_dir=data_dir) as q:
             notice = q.refused_files().notice_lines(display_data_dir(data_dir))

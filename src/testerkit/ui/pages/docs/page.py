@@ -29,7 +29,7 @@ def _create_docs_layout(address: str):
     """Create docs layout with breadcrumb in header."""
     sidebar = written_sidebar(DOCS_DIR)
     topic = topic_of(sidebar, address)
-    from testerkit.ui.shared.layout import create_sidebar, sidebar_button
+    from testerkit.ui.shared.layout import branch_label, create_sidebar, sidebar_button
 
     # Right-side TOC styles + populator script.
     # Styles live in <head>; script in <body> (after DOM exists).
@@ -256,6 +256,7 @@ def _create_docs_layout(address: str):
     with ui.header().classes("testerkit-header bg-surface border-b border-line"):
         with ui.row().classes("gap-2 text-sm items-center"):
             sidebar_button(drawer)
+            branch_label()
             ui.link("Docs", "/docs").classes("text-muted hover:text-accent")
             if topic:
                 entries = [e for e in topic.walk() if e.address]

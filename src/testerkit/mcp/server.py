@@ -77,10 +77,11 @@ try:
 except ImportError:  # FastMCP 4 has it only here; FastMCP 2 has it only in the submodule
     from fastmcp.tools import ToolResult  # type: ignore[attr-defined, no-redef]
 
-from testerkit.api.models import InlineSequence, PromptAnswerRequest
+from testerkit.api.models import InlineSequence, InputValue, PromptAnswerRequest
 from testerkit.api.params import (
     SITE_IS_SITE_INDEX,
     EntityTypeText,
+    GitRemoteFilter,
     HostnameFilter,
     IncludeIncomplete,
     InstrumentRoleFilter,
@@ -99,6 +100,7 @@ from testerkit.api.params import (
     ProfileFilter,
     ProjectActionText,
     ProjectFolder,
+    ProjectNameFilter,
     PromptRun,
     PromptSession,
     Protocols,
@@ -789,10 +791,11 @@ def create_mcp_server() -> FastMCP:
             ),
         ] = False,
         inputs: Annotated[
-            dict[str, str] | None,
+            dict[str, InputValue] | None,
             Field(
                 description=(
-                    "Answers to the project's `required_inputs`, by name; these are not asked."
+                    "Answers to the project's `required_inputs`, by name, as text or a number; "
+                    "these are not asked."
                 )
             ),
         ] = None,
@@ -1112,6 +1115,8 @@ def create_mcp_server() -> FastMCP:
         sequence_id: SequenceFilter = None,
         instrument_role: InstrumentRoleFilter = None,
         instrument_serial_number: InstrumentSerialFilter = None,
+        project_name: ProjectNameFilter = None,
+        git_remote: GitRemoteFilter = None,
         since: MetricsSince = None,
         until: MetricsUntil = None,
         cursor: RunsCursor = None,
@@ -1143,6 +1148,8 @@ def create_mcp_server() -> FastMCP:
                 sequence_id=sequence_id,
                 instrument_role=instrument_role,
                 instrument_serial_number=instrument_serial_number,
+                project_name=project_name,
+                git_remote=git_remote,
                 since=since,
                 until=until,
                 cursor=cursor,

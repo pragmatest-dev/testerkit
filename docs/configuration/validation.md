@@ -73,6 +73,7 @@ Besides the settings, it checks what the files refer to. For example:
 - a fixture connection that states a `net` states the [net](../parts/pins.md#nets) of its pin
 - a `characteristic` that a step's limit names is one the part has
 - the values a step sweeps are all inside the bands of the characteristic that its limit reads
+- at each planned point, the selected band supplies the value the step's [comparator](../limits/spec-limits.md) needs
 - a `callable` limit that a step calls names a function that its module has, when one module file in the project has that name and it imports; the command imports it to see
 - a param that a sequence declares and nothing uses is a `warning:`
 - a name in a capability's `channels` or a characteristic's `pins` that looks like a range, such as `CH1:4` or `CH1-CH4`, is a `warning:`: it is read as one name, and the line gives the list to write for several (a list of more than eight names shows the first two and the last)

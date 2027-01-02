@@ -135,6 +135,12 @@ def any_running(paths: list[Path]) -> bool | None:
     return None if unknown or not paths else False
 
 
+def session_running(events_dir: Path, session_id: str) -> bool | None:
+    """Whether a process that runs *session_id* is alive on this machine; ``None`` when no
+    lock here can tell."""
+    return any_running(recorded_members(events_dir).get(session_id, []))
+
+
 def forget_members(paths: list[Path]) -> None:
     """Remove the lock files of an ended session's dead members."""
     for path in paths:

@@ -188,6 +188,17 @@ def test_inputs_are_listed_by_their_own_names() -> None:
         LaunchRequest(started_by="agent", inputs={"cable": "14"}, relayed=["inputs"])
 
 
+@pytest.mark.parametrize("value", [True, None, [1], {"a": 1}])
+def test_an_input_is_text_or_a_number(value: Any) -> None:
+    assert LaunchRequest(inputs={"ambient": 23.4, "slot": 3, "cable": "14"}).inputs == {
+        "ambient": 23.4,
+        "slot": 3,
+        "cable": "14",
+    }
+    with pytest.raises(ValueError, match="inputs.ambient"):
+        LaunchRequest.model_validate({"inputs": {"ambient": value}})
+
+
 def test_a_persons_start_cannot_have_the_list() -> None:
     with pytest.raises(ValueError, match="only for a run that an agent starts"):
         LaunchRequest(relayed=[])
@@ -248,3 +259,13 @@ def test_the_status_gives_the_refusal_and_the_warning(
     assert status is not None and status.warning == warning
     assert status.message is not None
     assert "policy 'require_real_hardware': mocks are on" in status.message
+
+
+def test_the_mcp_tool_takes_the_same_input_values_as_the_launch_request() -> None:
+    def kinds(inputs: dict[str, Any]) -> set[str]:
+        (values,) = [kind for kind in inputs["anyOf"] if kind["type"] == "object"]
+        return {kind["type"] for kind in values["additionalProperties"]["anyOf"]}
+
+    tool = _listed_tools()["testerkit_run"]["inputSchema"]["properties"]["inputs"]
+    request = LaunchRequest.model_json_schema()["properties"]["inputs"]
+    assert kinds(tool) == kinds(request) == {"string", "integer", "number"}

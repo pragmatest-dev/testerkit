@@ -25,6 +25,7 @@ from testerkit.api.runner import served_project_root
 from testerkit.config_errors import ConfigError
 from testerkit.data._flight_errors import FlightQueryError
 from testerkit.data._json_numbers import nested_text
+from testerkit.data._session_members import session_running
 from testerkit.data.channels.models import WiringFilter
 from testerkit.data.data_dir import resolve_data_dir
 from testerkit.data.index_wait import IndexStatus, indexes_being_built
@@ -2175,6 +2176,26 @@ def config_error_card(problems: list[ConfigProblem]) -> None:
 _CONNECT_ERRORS = (ResourceInUse, ReservationError, OSError, RuntimeError, ValueError, KeyError)
 
 
+_GONE_CHECK_SECONDS = 2.0
+
+
+def _gone_sessions(event_store: Any, session_ids: set[str]) -> set[str]:
+    """Those of *session_ids* that hold nothing any more: every process that ran it is dead,
+    or, with no process on record here, its end is in the events."""
+    gone: set[str] = set()
+    for session_id in session_ids:
+        try:
+            running = session_running(event_store.events_dir, session_id)
+            if running is False or (
+                running is None
+                and event_store.events(session_id=uuid.UUID(session_id), event_type="session.ended")
+            ):
+                gone.add(session_id)
+        except (FlightQueryError, OSError, ValueError) as exc:
+            logger.debug("Cannot tell whether session %s is over: %s", session_id, exc)
+    return gone
+
+
 class InstrumentToggle:
     """Connect/disconnect button for an instrument role.
 
@@ -2230,6 +2251,19 @@ class InstrumentToggle:
                     unsub_ended()
 
                 self._unsub = _unsub_both
+                # A process that was killed sends no end for its session.
+                ui.timer(_GONE_CHECK_SECONDS, self._forget_gone_sessions)
+
+    async def _forget_gone_sessions(self) -> None:
+        """Free the button of the sessions that are over without having said so."""
+        if not self._other_sessions:
+            return
+        gone = await run.io_bound(
+            _gone_sessions, self._station.event_store, set(self._other_sessions)
+        )
+        if gone and self._other_sessions & gone:
+            self._other_sessions -= gone
+            self._sync()
 
     def _on_instrument_event(self, evt: dict) -> None:
         et = evt.get("event_type", "")

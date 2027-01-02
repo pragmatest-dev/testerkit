@@ -50,7 +50,7 @@ from testerkit.data._flight_query import (
 from testerkit.data._sql_helpers import sql_escape as _sql_escape
 from testerkit.data.data_dir import events_folder, resolve_data_dir
 from testerkit.data.event_log import EventLog
-from testerkit.data.events import KEEPS_RUN_OPEN, EventBase
+from testerkit.data.events import KEEPS_RUN_OPEN, SAVE_RETRIED, EventBase
 from testerkit.data.index_wait import (
     SCREEN,
     IndexNotReadyError,
@@ -836,7 +836,7 @@ class EventStore:
             if e.get("event_type") == "run.materialized" and e.get("materializer") in KEEPS_RUN_OPEN
         }
         return [
-            {**e, "retry": True} if e.get("run_id") in retried else e
+            {**e, SAVE_RETRIED: True} if e.get("run_id") in retried else e
             for e in events
             if e.get("event_type") != "run.materialized" or e.get("materializer") in KEEPS_RUN_OPEN
         ]

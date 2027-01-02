@@ -13,6 +13,7 @@ from nicegui import ui
 from testerkit.ui.editor.values import count_text
 from testerkit.ui.shared.components import data_table, format_datetime, page_header, page_layout
 from testerkit.ui.shared.layout import create_layout
+from testerkit.ui.shared.live_files import follow_files
 from testerkit.ui.shared.services import (
     TestModuleRow,
     module_test_key,
@@ -26,34 +27,38 @@ from testerkit.ui.shared.services import (
 def tests_page():
     """Flat list of test modules grouped by directory."""
     create_layout("Tests")
+    follow_files(page_layout(), _draw)
+
+
+def _draw() -> None:
+    """Read the files and draw the list; again when a file changed."""
 
     modules = walk_test_files()
     stats_by_path = step_path_stats()
     orphans = observed_only_step_paths(modules)
 
-    with page_layout():
-        page_header("Tests", icon="science", badge=count_text(len(modules), "file"))
+    page_header("Tests", icon="science", badge=count_text(len(modules), "file"))
 
-        if not modules and not orphans:
-            with ui.card().classes("w-full p-6 text-center"):
-                ui.icon("science").classes("text-4xl text-line-strong")
-                ui.label("No test files found.").classes("text-muted mt-2")
-                ui.label("Add test_*.py files under tests/.").classes("text-sm text-muted")
-            return
+    if not modules and not orphans:
+        with ui.card().classes("w-full p-6 text-center"):
+            ui.icon("science").classes("text-4xl text-line-strong")
+            ui.label("No test files found.").classes("text-muted mt-2")
+            ui.label("Add test_*.py files under tests/.").classes("text-sm text-muted")
+        return
 
-        # Group by directory, preserve sorted order
-        groups: dict[str, list[TestModuleRow]] = defaultdict(list)
-        for m in modules:
-            groups[m.directory].append(m)
+    # Group by directory, preserve sorted order
+    groups: dict[str, list[TestModuleRow]] = defaultdict(list)
+    for m in modules:
+        groups[m.directory].append(m)
 
-        with ui.element("div").classes("w-full").props('data-testid="tests-table"'):
-            for directory in sorted(groups.keys()):
-                _render_directory_header(directory)
-                for module in groups[directory]:
-                    _render_module_row(module, stats_by_path)
+    with ui.element("div").classes("w-full").props('data-testid="tests-table"'):
+        for directory in sorted(groups.keys()):
+            _render_directory_header(directory)
+            for module in groups[directory]:
+                _render_module_row(module, stats_by_path)
 
-        if orphans:
-            _render_orphans_section(orphans)
+    if orphans:
+        _render_orphans_section(orphans)
 
 
 def _render_directory_header(directory: str) -> None:

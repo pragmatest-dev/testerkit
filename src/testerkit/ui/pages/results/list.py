@@ -90,6 +90,7 @@ async def results_page(
     """Results listing — every run-level column the detail page shows."""
     create_layout("Test Results")
     asked_roles = request.query_params.getlist("instrument_role")
+    asked_projects = request.query_params.getlist("project_name")
 
     with page_layout():
         page_header("Test Results", icon="history")
@@ -181,6 +182,7 @@ async def results_page(
             """The filters as set, by the names the run query takes; empty ones left out."""
             given = {
                 "serial": (serial_input.value or "").strip(),
+                "project_name": list(project_filter.value or []),
                 "instrument_role": list(role_filter.value or []),
                 "instrument_serial_number": (instrument_input.value or "").strip(),
                 "since": since_filter.value,
@@ -309,6 +311,15 @@ async def results_page(
                 )
                 .classes("w-48")
                 .props("debounce=500 clearable")
+            )
+            projects = sorted({*options.get("project_name", []), *asked_projects}, key=str.lower)
+            project_filter = multi_select_filter(
+                "Project",
+                projects,
+                asked_projects,
+                on_change=_filter_changed,
+                classes="w-48",
+                placeholder="All projects",
             )
             roles = sorted({*options.get("instrument_role", []), *asked_roles})
             role_filter = multi_select_filter(

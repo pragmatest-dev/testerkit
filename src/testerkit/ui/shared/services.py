@@ -1441,6 +1441,7 @@ def get_recent_runs(
     serial: str | list[str] | None = None,
     instrument_role: str | list[str] | None = None,
     instrument_serial_number: str | list[str] | None = None,
+    project_name: str | list[str] | None = None,
 ) -> list[RunSummary]:
     """Return one page of recent runs as RunSummary rows.
 
@@ -1470,6 +1471,7 @@ def get_recent_runs(
         serial=serial,
         instrument_role=instrument_role,
         instrument_serial_number=instrument_serial_number,
+        project_name=project_name,
     )
 
 
@@ -1487,6 +1489,7 @@ def count_recent_runs(
     serial: str | list[str] | None = None,
     instrument_role: str | list[str] | None = None,
     instrument_serial_number: str | list[str] | None = None,
+    project_name: str | list[str] | None = None,
 ) -> int:
     """Total run count under the same filters as ``get_recent_runs``.
 
@@ -1508,6 +1511,7 @@ def count_recent_runs(
             uut_serial_number=serial,
             instrument_role=instrument_role,
             instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
             since=since,
             until=until,
         )
@@ -1556,7 +1560,7 @@ def get_runs_filter_options() -> dict[str, list[str]]:
     """Return distinct filter values for the /results filter strip.
 
     Keys: ``test_phase``, ``uut_part_number``, ``station_hostname``,
-    ``uut_lot_number``, ``instrument_role``. Each maps to the sorted distinct values
+    ``uut_lot_number``, ``instrument_role``, ``project_name``. Each maps to its distinct values
     present in the runs table — so the dropdowns only show options
     that have at least one matching run.
 
@@ -1922,6 +1926,7 @@ def list_all_runs(
     sort: tuple[str, bool] | None = None,
     instrument_role: str | list[str] | None = None,
     instrument_serial_number: str | list[str] | None = None,
+    project_name: str | list[str] | None = None,
 ) -> list[RunSummary]:
     """List a page of runs for cross-run views (UUT history etc.).
 
@@ -1951,6 +1956,7 @@ def list_all_runs(
             uut_serial_number=serial,
             instrument_role=instrument_role,
             instrument_serial_number=instrument_serial_number,
+            project_name=project_name,
             without_part=without_part,
             _sort=sort,
         )

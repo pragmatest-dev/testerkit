@@ -108,7 +108,7 @@ Start a run and return at once with `{run_id, status}`.
 | <a id="fixture_serial_number"></a>`fixture_serial_number` | string |  |  | Serial number of the fixture. |
 | <a id="inline_profile"></a>`inline_profile` | object |  |  | Whole profile given here in place of a file, with the keys of `profiles/<name>.yaml`. |
 | <a id="inline_sequence"></a>`inline_sequence` | object |  |  | Whole sequence given here in place of a file, with the keys of `sequences/<id>.yaml` without an id. |
-| <a id="inputs"></a>`inputs` | object |  |  | Answers to the project's `required_inputs`, by name; these are not asked. |
+| <a id="inputs"></a>`inputs` | object |  |  | Answers to the project's `required_inputs`, by name, as text or a number; these are not asked. |
 | <a id="keyword"></a>`keyword` | string |  |  | Only tests whose name fits this `pytest` expression, as with the option `-k`. |
 | <a id="mock_instruments"></a>`mock_instruments` | boolean |  |  | `true` runs with mocks in place of the instruments, `false` with real ones; left out, the profile or the project decides. |
 | <a id="no_sequence"></a>`no_sequence` | boolean | `false` |  | `true` runs without a sequence, for example to run a test that the project's `default_sequence` doesn't list. |
@@ -208,6 +208,7 @@ Query the runs table — denormalized run-level summaries, newest first.
 |---|---|---|---|---|
 | <a id="testerkit_runs-action"></a>`action` | string | `list` | `list`, `get`, `refused` | What to do; `refused` lists the runs that could not be shown. |
 | <a id="testerkit_runs-cursor"></a>`cursor` | string |  |  | The `next_cursor` of an earlier answer with the same filters, for the entries that follow it; left out, the newest. |
+| <a id="git_remote"></a>`git_remote` | string |  |  | Only runs of the repository at this address; without `project_name`, only those that saved no project name, so runs of named projects are left out. |
 | <a id="testerkit_runs-include_incomplete"></a>`include_incomplete` | boolean | `false` |  | Also gives the steps that are running or have not started. |
 | <a id="testerkit_runs-instrument_role"></a>`instrument_role` | string |  |  | Only runs that recorded an instrument under this role, such as `dmm`. |
 | <a id="instrument_serial_number"></a>`instrument_serial_number` | string |  |  | Only runs that recorded an instrument with this serial number; mocks are left out. |
@@ -215,6 +216,7 @@ Query the runs table — denormalized run-level summaries, newest first.
 | <a id="outcome"></a>`outcome` | object |  |  | Only runs with this result: `passed`, `failed`, `errored`, `skipped`, `done`, `terminated` or `aborted`. |
 | <a id="profile_id"></a>`profile_id` | string |  |  | Only runs with this test profile. |
 | <a id="testerkit_runs-project"></a>`project` | string |  |  | Folder of the project; left out, the project of the working folder. |
+| <a id="project_name"></a>`project_name` | string |  |  | Only runs of the project with this name, without regard to capitals: the `name` in its `testerkit.yaml`. |
 | <a id="testerkit_runs-run_id"></a>`run_id` | string |  |  | For `get`: the run's id, or a start of it that only one run has. |
 | <a id="sequence_id"></a>`sequence_id` | string |  |  | Only runs of this sequence. |
 | <a id="testerkit_runs-since"></a>`since` | string |  |  | First day or time of the period, as ISO 8601; a date is the station's day. |

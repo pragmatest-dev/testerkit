@@ -147,6 +147,19 @@ def get_git_branch(cwd: Path | str | None = None) -> str | None:
     return None
 
 
+def get_git_checkout(cwd: Path | str | None = None) -> str | None:
+    """What is checked out at *cwd*, in words: the branch, or ``commit <short hash>`` when no
+    branch is. ``None`` without git. Also right before the first commit."""
+    try:
+        branch = _run_git("symbolic-ref", "--short", "-q", "HEAD", cwd=cwd)
+        if branch.returncode == 0:
+            return branch.stdout.strip() or None
+        commit = _run_git("rev-parse", "--short", "HEAD", cwd=cwd)
+        return f"commit {commit.stdout.strip()}" if commit.returncode == 0 else None
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+
+
 def get_git_remote(cwd: Path | str | None = None) -> str | None:
     """Get the URL of the ``origin`` remote, or None if not configured.
 
@@ -177,6 +190,17 @@ def repository_address(url: str) -> str:
         match = re.match(r"^(?:[^/@]+@)?([^/:]{2,}):/*(.*)$", text)  # ``user@host:path``
         host, path = (match[1].lower(), "/" + match[2]) if match else ("", text)
     return host + path.rstrip("/").removesuffix(".git")
+
+
+def in_repository(saved: str | None, remote: str | None, *, named: bool) -> bool:
+    """Whether a run that saved the address *saved* belongs to the repository at *remote*.
+
+    For a *named* project, a run that saved no address, and every run without a *remote*,
+    belongs too. A project without a name has only the address to find its runs by.
+    """
+    if not remote or not saved:
+        return named
+    return repository_address(saved) == repository_address(remote)
 
 
 def _git_repo_root(cwd: Path | str | None = None) -> Path | None:

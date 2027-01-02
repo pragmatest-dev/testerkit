@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -38,6 +39,187 @@ beforeEach(() => {
   project.python = async () => '/env/bin/python';
   project.detail = async (run) => { project.details.set(run.run_id, details[run.run_id]); return details[run.run_id]; };
   project.call = async () => ({ runs: [...runs] });
+  project.readGit = async () => ({ remote: '', folder: path.join(root, 'git') });  // Starts no process.
+});
+
+const checkOut = (head) => { fs.mkdirSync(path.join(root, 'git'), { recursive: true }); fs.writeFileSync(path.join(root, 'git', 'HEAD'), head + '\n'); };
+const named = (line) => { fs.writeFileSync(path.join(root, 'testerkit.yaml'), line + '\n'); project.readDefaults(); };
+/** What stands beside the steps of `rail`. */
+async function marks(...names) {
+  const text = ['steps:', ...names.map((n) => `  - {name: ${n}, test: t.py::t}`)].join('\n');
+  const shown = [];
+  await project.mark({
+    document: { uri: { fsPath: path.join(root, 'sequences', 'rail.yaml') }, getText: () => text, lineCount: names.length + 1, lineAt: (line) => ({ range: line }) },
+    setDecorations: (_, ranges) => { for (const r of ranges) shown[r.range - 1] = r.renderOptions.after.contentText; },
+  });
+  return shown;
+}
+
+test('only the runs of this project are asked for, before the limit', async () => {
+  const asked = [];
+  project.call = async (tool, args) => { asked.push(args); return { runs: [] }; };
+  await project.poll();
+  project.readGit = async () => ({ remote: 'git@host:acme/board.git', folder: '' });
+  project.git = null;
+  await project.poll();
+  named('default_station: bench');
+  await project.poll();
+  const list = { action: 'list', limit: 100 };
+  assert.deepEqual(asked, [
+    { ...list, project_name: 'board' },
+    { ...list, project_name: 'board', git_remote: 'git@host:acme/board.git' },
+    { ...list, git_remote: 'git@host:acme/board.git' },
+  ]);
+  assert.equal(project.tree.view.message, undefined);
+});
+
+test('a project that nothing tells from others shows every run, and says so', async () => {
+  named('default_station: bench');
+  await project.poll();
+  assert.match(project.tree.view.message, /every project/);
+  named('name: board');
+  await project.poll();
+  assert.equal(project.tree.view.message, undefined);
+});
+
+test('the failures that come with a new project name are not announced', async () => {
+  await project.poll();
+  ran('OLD', 'failed', [step('a', 'failed')]);
+  named('name: other');
+  await project.poll();
+  assert.deepEqual(state.shown, []);
+  ran('NEW', 'failed', [step('a', 'failed')]);
+  await project.poll();
+  assert.match(state.shown[0].text, /^NEW failed/);
+});
+
+test('of two readings that overlap, the newer one stays', async () => {
+  const answers = [];
+  project.validate = () => new Promise((resolve) => answers.push(resolve));
+  const wait = () => new Promise(setImmediate);
+  const both = Promise.all([project.refresh(), project.refresh()]);
+  await wait();
+  project.refresh();
+  await wait();
+  assert.equal(answers.length, 1, 'one at a time');
+  answers[0]({ files: [{ file: 'a.yaml', errors: ['old'] }] });
+  while (answers.length < 2) await wait();
+  answers[1]({ files: [] });
+  await both;
+  assert.deepEqual(project.problems, []);
+  assert.equal(answers.length, 2, 'however many changes came meanwhile');
+});
+
+test('a changed file does not start a closed project', async () => {
+  let asked = 0;
+  project.validate = async () => { asked += 1; return { files: [] }; };
+  await project.refresh();
+  project.bar.hide = () => {};
+  project.close();
+  await project.refresh();
+  assert.equal(asked, 1);
+});
+
+test('an answer that comes after the project was closed changes nothing', async () => {
+  let fail;
+  project.validate = () => new Promise((_, reject) => { fail = reject; });
+  const reading = project.refresh();
+  await new Promise(setImmediate);
+  project.bar.hide = () => {};
+  project.close();
+  fail(new Error('TesterKit is being updated'));
+  await reading;
+  assert.ok(!project.unavailable);
+});
+
+test('a deleted project file leaves the project its name', async () => {
+  const asked = [];
+  project.call = async (tool, args) => { asked.push(args.project_name); return { runs: [] }; };
+  await project.poll();
+  fs.rmSync(path.join(root, 'testerkit.yaml'));
+  await assert.rejects(project.refresh());
+  await project.poll();
+  assert.deepEqual(asked, ['board', 'board']);
+});
+
+test('the failures of another results folder are not announced, also before the change is noticed', async () => {
+  await project.poll();
+  ran('OLD', 'failed', [step('a', 'failed')]);
+  const file = path.join(root, 'testerkit.yaml');
+  fs.writeFileSync(file, 'name: board\ndata_dir: ../shared\n');
+  fs.utimesSync(file, 1, 1);
+  await project.poll();
+  assert.deepEqual(state.shown, []);
+});
+
+test('worktrees of a repository have its address and their own branch', async () => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: root, env, stdio: 'ignore' });
+  delete project.readGit;  // The real one.
+  await project.poll();
+  const before = project.git.again;
+  const read = async (folder) => {
+    const there = new Project(folder, { asAbsolutePath: (p) => p, workspaceState: { get: (_, d) => d } });
+    there.git = await there.readGit();
+    return [there.git.remote, there.branch()];
+  };
+  assert.deepEqual(await read(root), ['', null], 'no repository');
+  git('init', '-b', 'main');
+  git('commit', '--allow-empty', '-m', 'x');
+  git('remote', 'add', 'origin', 'git@host:acme/board.git');
+  git('worktree', 'add', 'other', '-b', 'bench/new');
+  git('worktree', 'add', '--detach', 'loose');
+  process.env.GIT_DIR = '/nowhere';
+  try {
+    assert.deepEqual(await Promise.all(['', 'other', 'loose'].map((f) => read(path.join(root, f)))),
+      ['main', 'bench/new', ''].map((branch) => ['git@host:acme/board.git', branch]));
+  } finally { delete process.env.GIT_DIR; }
+  const asked = [];
+  project.call = async (tool, args) => { asked.push(args.git_remote); return { runs: [] }; };
+  assert.ok(before < Infinity, 'without a repository, git is asked again later');
+  project.git.again = 0;
+  await project.poll();
+  git('remote', 'set-url', 'origin', 'https://host/acme/new.git');
+  fs.utimesSync(path.join(root, '.git', 'config'), 1, 1);  // Two writes can fall into one tick of the clock.
+  await project.poll();
+  assert.deepEqual(asked, ['git@host:acme/board.git', 'https://host/acme/new.git'], 'a new address is noticed');
+});
+
+test('the project name is read as YAML has it', () => {
+  const name = (text) => { named('name: ' + text); return project.defaults.name; };
+  assert.deepEqual(
+    ['board  # the big one', '"R&D #2"', "'Bob''s board'", "Bob's board", 'R#2', '"a \\"b\\""', '"caf\\u00e9"', '# none', ''].map(name),
+    ['board', 'R&D #2', "Bob's board", "Bob's board", 'R#2', 'a "b"', 'caf\u00e9', '', ''],
+  );
+  for (const line of ['\uFEFFname: board', 'name : board', '"name": board']) {
+    named(line);
+    assert.equal(project.defaults.name, 'board', line);
+  }
+});
+
+test('a result from another branch names the branch', async () => {
+  ran('A', 'passed', [step('a', 'passed'), step('b', 'passed')], { git_branch: 'new-bench' });
+  ran('B', 'passed', [step('b', 'passed')], { git_branch: null });
+  checkOut('ref: refs/heads/main');
+  await project.poll();
+  assert.match((await marks('a', 'b'))[0], /^passed on new-bench · A/);
+  assert.match((await marks('a', 'b'))[1], /^passed · B/, 'a run that saved no branch claims none');
+  project.validate = async () => ({ files: [] });
+  const redrawing = project.refresh();
+  assert.match((await marks('a'))[0], /^passed on new-bench · A/, 'also while the project is read again');
+  await redrawing;
+  let drawn = 0;
+  project.markAll = () => { drawn += 1; };
+  checkOut('ref: refs/heads/new-bench');
+  await project.poll();
+  assert.equal(drawn, 1, 'a switch of branches draws the marks again');
+  assert.match((await marks('a'))[0], /^passed · A/);
+  runs[1].git_branch = 'heads/new-bench';  // What git calls it when a tag has the same name.
+  assert.match((await marks('a'))[0], /^passed · A/);
+  checkOut('0123456789abcdef');
+  assert.match((await marks('a'))[0], /^passed on new-bench · A/, 'no branch is checked out');
+  fs.rmSync(path.join(root, 'git'), { recursive: true });
+  assert.match((await marks('a'))[0], /^passed · A/, 'nobody knows which branch this is');
 });
 
 test('a failed unit needs attention until the whole sequence passes', async () => {
@@ -364,6 +546,8 @@ test('Copilot is told of TesterKit\'s tools once there is a project to ask', asy
   state.providers.testerkit.onDidChangeMcpServerDefinitions(ask);
   await starting;
   assert.deepEqual((await last).map((s) => s.command), ['/env/bin/testerkit']);
+  assert.ok(state.watched.some((w) => w.pattern.includes('sequences')));
+  for (const { pattern } of state.watched) assert.doesNotMatch(pattern, /\{[^}]*\{/, 'VS Code never matches braces inside braces');
 });
 
 test('the Step view shows what the paused step is working with', async () => {
@@ -396,6 +580,29 @@ test('the Step view shows what the paused step is working with', async () => {
 
   assert.deepEqual(await show(answer('')), [], 'nothing outside a step');
   assert.equal(state.contexts['testerkit.paused'], false);
+});
+
+test('a page opens as a tab where the user is, never in a split, and only once', async () => {
+  const tabs = () => state.panels.map((p) => [p.title, p.column, p.shown]);
+  project.server = async () => 8000;
+  await project.openPage('Results', 'results');
+  assert.deepEqual(tabs(), [['Results', -1, 1]]);
+  await project.openPage('SN-1', 'results/1');
+  const before = state.panels[0].webview.html;
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  await project.openPage('Results', 'results');
+  assert.notEqual(state.panels[0].webview.html, before, 'it loads its page again: the user can have left it in the tab');
+  assert.deepEqual(tabs(), [['Results', -1, 2], ['SN-1', -1, 1]], 'the open tab comes to the front');
+  state.panels[0].dispose();
+  await project.openPage('Results', 'results');
+  assert.deepEqual(tabs().slice(2), [['Results', -1, 1]], 'a closed one opens again');
+});
+
+test('a page that did not open leaves no tab, so the next click tries again', async () => {
+  project.server = async () => { throw new Error('no server'); };
+  await project.openPage('Results', 'results');
+  assert.equal(state.shown.at(-1).text, 'The page did not open: no server');
+  assert.equal(project.pages.size, 0);
 });
 
 test('the Step view reads only what TesterKit answers', () => {

@@ -36,6 +36,7 @@ from testerkit.ui.editor.hidden import PROJECT_FILE, Hidden, hidden_for
 from testerkit.ui.editor.keeping import keeping, redrawn
 from testerkit.ui.editor.references import unsaved_users, wire_key
 from testerkit.ui.editor.values import Refused, some
+from testerkit.ui.shared import branch
 from testerkit.ui.shared.components import config_error_card, push_url_state
 
 # Seconds; a link preview or curl fetches a page and never connects.
@@ -120,6 +121,7 @@ class EditorPage:
         self._list_sync: list[Callable[[], None]] = []
         self._panel_sync: list[Callable[[], None]] = []
         self._saving = False
+        self._branch_shown: tuple[str, str] | None = None
         self.pending = False
         """Whether a check is running, so what the last one found may be out of date."""
         self.on_disk: set[str] = set()
@@ -296,6 +298,8 @@ class EditorPage:
         if self.pending:
             self.checks.check()
         self.show_moved()
+        if here := branch.label():
+            here.on_change.append(self.focused)
         self.ready()
 
     def say_impossible(self) -> None:
@@ -389,6 +393,7 @@ class EditorPage:
         self.render()
         self.sync_column()
         session.mark_unsaved(bool(self.ws.changed()))
+        self._sync_branch()
         self.checks.check()
 
     # -- files changed outside --------------------------------------------------
@@ -427,8 +432,25 @@ class EditorPage:
         ui.navigate.to(self.url(self.id) if there else self.route)
         return True
 
+    def _branch_moved(self) -> tuple[str, str] | None:
+        here = branch.label()
+        return here.moved() if here else None
+
+    def _sync_branch(self) -> None:
+        """Show or take away the line about the branch after the unsaved changes changed."""
+        if self._branch_moved() != self._branch_shown:
+            self.show_moved()
+
     def show_moved(self) -> None:
+        self._branch_shown = self._branch_moved()
         with redrawn(self.frame.moved):
+            if self._branch_shown:
+                started, now = self._branch_shown
+                with el("div"):
+                    ui.label(
+                        f"The branch changed from {started} to {now}. "
+                        "Your unsaved changes are kept."
+                    )
             for note in self.file_notes():
                 with el("div").mark("file-note"):
                     said(self.hidden().text(note, wide=self.wide))
@@ -920,7 +942,12 @@ class EditorPage:
             elif any(not p.existed_before for p in self.problems):
                 self._list_problems()
             else:
-                save_dialog(files, lambda: self._write(files))
+                self._ask_save(files)
+
+    def _ask_save(self, files: list[FileDiff], *, changed: bool = False) -> None:
+        """Show the changes, and the branch they go to when it is not where they were started."""
+        moved = self._branch_moved()
+        save_dialog(files, lambda: self._write(files, moved), changed=changed, moved=moved)
 
     def _block(self, saving: bool) -> None:
         """No field takes anything while a save runs."""
@@ -928,14 +955,17 @@ class EditorPage:
         element = self.frame.element
         element.props(add="inert") if saving else element.props(remove="inert")
 
-    async def _write(self, shown: list[FileDiff]) -> None:
+    async def _write(self, shown: list[FileDiff], to: tuple[str, str] | None) -> None:
         with self.frame.element:  # what was clicked may be rebuilt on the way
+            if here := branch.label():
+                await here.look()  # what the page shows can be two seconds old
             if self._saving:
                 return
             files = self._diffs()
-            if files != shown:  # changed since the dialog opened: show it and ask again
+            # changed since the dialog opened, or another branch: show it and ask again
+            if files != shown or self._branch_moved() != to:
                 if files:
-                    save_dialog(files, lambda: self._write(files), changed=True)
+                    self._ask_save(files, changed=files != shown)
                 else:
                     self.frame.note.refused("Nothing changed, so there is nothing to save.")
                 return
@@ -958,6 +988,7 @@ class EditorPage:
                 count = len(written or [])
                 self.problems = [p for p in self.problems if p.existed_before]
                 session.mark_unsaved(bool(self.ws.changed()))
+                self._sync_branch()
                 self.frame.note.changed(
                     f"Saved {count} file{'' if count == 1 else 's'}", undo=False
                 )
@@ -984,6 +1015,7 @@ async def open_page(page: EditorPage, *, created: bool = False) -> None:
     fresh = not workspace.changed()
     if fresh:
         workspace.discard()  # nothing to keep: read the files as they are now
+        branch.note_unsaved(False)
     elif page.one_file:
         found = workspace.current_id(page.kind, page.id)
         if found and found != page.id:  # renamed, not saved yet: go where it is now

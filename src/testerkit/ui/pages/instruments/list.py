@@ -8,6 +8,7 @@ is intentionally not surfaced.
 """
 
 from typing import Any
+from urllib.parse import quote
 
 from nicegui import ui
 
@@ -35,6 +36,7 @@ from testerkit.ui.shared.components import (
     with_row_keys,
 )
 from testerkit.ui.shared.layout import create_layout
+from testerkit.ui.shared.live_files import follow_files
 from testerkit.ui.shared.services import (
     asset_definition_problems,
     instrument_assets_with_provenance,
@@ -54,36 +56,40 @@ _FILTER_TO_PROVENANCE = {
 def instruments_page(filter: str = "All", status: str = ""):
     """Instruments listing — Catalog (types) + Inventory (assets) tabs."""
     create_layout("Instruments")
+    follow_files(page_layout(), _draw, filter=filter, status=status)
+
+
+def _draw(filter: str = "All", status: str = "") -> None:
+    """Read the files and draw the list; again when a file changed."""
 
     active_filter = filter if filter in _FILTER_OPTIONS else "All"
     problems_only = problems_filter_active(status)
     catalog_scan = scan_catalog_entries()
     asset_scan = scan_assets(skip_broken_definitions=True)
 
-    with page_layout():
-        page_header(
-            "Instruments",
-            icon="precision_manufacturing",
-            actions=[("New", "add", _new_instrument)],
-            problems=HeaderProblems(
-                total=len(catalog_scan.problems) + len(asset_scan.problems),
-                active=problems_only,
-                on_click=lambda: ui.navigate.to(
-                    problems_toggle_url(
-                        "/instruments", problems_only=problems_only, filter=active_filter
-                    )
-                ),
+    page_header(
+        "Instruments",
+        icon="precision_manufacturing",
+        actions=[("New", "add", _new_instrument)],
+        problems=HeaderProblems(
+            total=len(catalog_scan.problems) + len(asset_scan.problems),
+            active=problems_only,
+            on_click=lambda: ui.navigate.to(
+                problems_toggle_url(
+                    "/instruments", problems_only=problems_only, filter=active_filter
+                )
             ),
-        )
+        ),
+    )
 
-        with ui.tabs().classes("w-full") as tabs:
-            catalog_tab = ui.tab("Catalog", icon="menu_book")
-            inventory_tab = ui.tab("Inventory", icon="inventory_2")
-        with ui.tab_panels(tabs, value=catalog_tab).classes("w-full"):
-            with ui.tab_panel(catalog_tab):
-                _render_catalog_tab(catalog_scan, problems_only)
-            with ui.tab_panel(inventory_tab):
-                _render_inventory_tab(active_filter, asset_scan, problems_only)
+    with ui.tabs().classes("w-full") as tabs:
+        catalog_tab = ui.tab("Catalog", icon="menu_book")
+        inventory_tab = ui.tab("Inventory", icon="inventory_2")
+    with ui.tab_panels(tabs, value=catalog_tab).classes("w-full"):
+        with ui.tab_panel(catalog_tab):
+            _render_catalog_tab(catalog_scan, problems_only)
+        with ui.tab_panel(inventory_tab):
+            _render_inventory_tab(active_filter, asset_scan, problems_only)
 
 
 def _new_instrument() -> None:
@@ -96,12 +102,7 @@ def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_onl
     Templates, not physical things — the merged-with-badge pattern
     doesn't fit here, so the Catalog tab keeps its original shape.
     """
-    instrument_types: list[InstrumentDefinition] = []
-    seen_types: set[str] = set()
-    for entry in scan.items:
-        if entry.type not in seen_types:
-            seen_types.add(entry.type)
-            instrument_types.append(entry)
+    instrument_types: list[InstrumentDefinition] = list(scan.items)
     if not instrument_types and not scan.problems:
         with ui.card().classes("w-full p-6 text-center"):
             ui.icon("precision_manufacturing").classes("text-4xl text-line-strong")
@@ -112,6 +113,7 @@ def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_onl
         return
 
     columns = [
+        {"name": "id", "label": "ID", "field": "id", "align": "left", "sortable": True},
         {"name": "type", "label": "Type", "field": "type", "align": "left", "sortable": True},
         {"name": "name", "label": "Name", "field": "name", "align": "left", "sortable": True},
         {"name": "description", "label": "Description", "field": "description", "align": "left"},
@@ -123,7 +125,7 @@ def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_onl
         },
     ]
     columns = with_problem_columns(columns, status_field="status", has_problems=bool(scan.problems))
-    rows = problem_table_rows(scan.problems, columns, status_field="status", id_field="type")
+    rows = problem_table_rows(scan.problems, columns, status_field="status", id_field="id")
     if problems_only:
         instrument_types = []
     for entry in instrument_types:
@@ -132,6 +134,7 @@ def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_onl
         )
         rows.append(
             {
+                "id": entry.id,
                 "type": entry.type,
                 "name": entry.name or "",
                 "description": entry.description or "",
@@ -141,9 +144,9 @@ def _render_catalog_tab(scan: DefinitionScan[InstrumentDefinition], problems_onl
         )
     table = data_table(
         columns=columns,
-        rows=with_row_keys(rows, "type"),
+        rows=with_row_keys(rows, "id"),
         row_key="row_key",
-        on_row_click=lambda r: ui.navigate.to(f"/instruments/{r['type']}"),
+        on_row_click=lambda r: ui.navigate.to(f"/instruments/{quote(str(r['id']))}"),
     )
     table.props('data-testid="instruments-catalog-table"')
     status_cell_slot(table, "status")

@@ -459,6 +459,8 @@ See [Runs](../runs/runs.md).
 | `--outcome` | `{passed, failed, skipped, errored, terminated, aborted, done}` | Only runs with this result: passed, failed, errored, skipped, done, terminated or aborted. |
 | `--profile-id` | `text` | Only runs with this test profile. |
 | `--sequence-id` | `text` | Only runs of this sequence. |
+| `--project-name` | `text` | Only runs of the project with this name, without regard to capitals: the name in its testerkit.yaml. |
+| `--git-remote` | `text` | Only runs of the repository at this address; without project_name, only those that saved no project name, so runs of named projects are left out. |
 | `--refused` | `flag` | List the runs the index could not show (older or newer format, damaged, not listed, not saved) with the reason for each. |
 | `--json` | `flag` | Output as JSON |
 
