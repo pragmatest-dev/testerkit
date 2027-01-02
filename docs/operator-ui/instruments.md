@@ -6,13 +6,13 @@ The Instruments screen shows the instrument models the project knows and the phy
 
 ## Contents
 
-**Catalog** lists the [definitions](../stations/instrument-definitions.md), the files in `instruments/` that describe a model. It has one row for each **Type**: when two files have the type `dmm`, only the first by file name is listed. `testerkit instrument list` prints all of them.
+**Catalog** lists the [definitions](../stations/instrument-definitions.md), the files in `instruments/` that describe a model. It has one row for each file, with the file's name as its **ID**, also when two files have the same **Type**.
 
 **Inventory** lists the [assets](../stations/assets.md), one for each physical instrument, with its serial number, **Cal Due**, **Cal Lab** and runs. [**Status**](tour.md#file-status) says whether it has a file in `assets/`; **Observed** is a serial number that a saved run used.
 
 ## Actions
 
-- Click a type in the catalog to see its **Capabilities**, and click one of those, told apart by its **Channels**, for its signals, conditions, controls and attributes with their values, accuracy and units. Or see its [**Versions**](versions.md). The tabs **SCPI Commands** and **Simulation** are always empty.
+- Click a row in the catalog to see its **Capabilities**, and click one of those, told apart by its **Channels**, for its signals, conditions, controls and attributes with their values, accuracy and units. Or see its [**Versions**](versions.md). The tabs **SCPI Commands** and **Simulation** are always empty.
 - Click a configured asset to see its calibration. **Linked Stations** are the stations with a role that uses the asset's definition, so another instrument of the same model may be the one connected there.
 
 - Click **New**, or **Edit** on a definition's page, to open the [instrument definition editor](instrument-editor.md).
