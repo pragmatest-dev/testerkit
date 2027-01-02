@@ -1535,7 +1535,7 @@ class ChannelStore:
             else:
                 value_type = "dict"
                 sample_value = normalized
-                # A zero-dimensional array is not a dict, and is kept as ``{"value": x}``.
+                # What has ``tolist`` but gives no list is kept as ``{"value": x}``.
                 record = value if isinstance(value, dict) else {"value": payload}
                 row = {**common, "value": record}
         elif isinstance(normalized, (bool, int, float, str)):

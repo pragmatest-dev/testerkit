@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.ipc as ipc
 import pytest
@@ -47,7 +48,7 @@ def _files(data_dir: Path) -> list[Path]:
     return sorted((data_dir / "channels").glob("*/*.arrow"))
 
 
-def _write(data_dir: Path, records: list[dict[str, Any]], many: bool) -> tuple[Any, pa.Table]:
+def _write(data_dir: Path, records: list[Any], many: bool) -> tuple[Any, pa.Table]:
     """Write *records*; what the writing process reads back, and the session it wrote as."""
     session = uuid4()
     store = ChannelStore(data_dir, session)
@@ -324,3 +325,37 @@ def test_two_streams_with_fields_in_another_order_are_read_together(tmp_path: Pa
     store.close()
 
     assert rows == [{"a": 1.0, "b": 2.0, "c": None}, {"a": 5.0, "b": 3.0, "c": 4.0}]
+
+
+@pytest.mark.parametrize("many", [False, True], ids=["write", "write_many"])
+@pytest.mark.parametrize("number", [3.0, 3, True], ids=["float", "int", "bool"])
+def test_a_zero_dimensional_array_is_a_number(tmp_path: Path, number: Any, many: bool) -> None:
+    session, direct = _write(tmp_path, [np.array(number), np.array(number)], many)
+
+    (path, *_) = _files(tmp_path)
+    schema = ipc.open_stream(path).read_all().schema
+    assert schema.field("value").type == pa.scalar(number).type
+    direct_rows = direct.to_pylist()
+    indexed = _indexed(tmp_path)
+    for rows in (direct_rows, indexed):
+        assert [(type(r["value"]), r["value"]) for r in rows] == [(type(number), number)] * 2
+        _assert_ours(rows, session)
+    forwarded = [
+        row
+        for segment in read_closed_channel_segments(tmp_path / "channels", sent=set())
+        for row in _channel_wire_table(segment).to_pylist()
+    ]
+    assert [(type(r["value"]), r["value"]) for r in forwarded] == [(type(number), number)] * 2
+    assert [json.dumps(r["value"]) for r in forwarded] == [json.dumps(number)] * 2
+    assert [r["sample_interval_seconds"] for r in forwarded] == [None, None]
+    _assert_ours(forwarded, session)
+
+
+def test_a_channel_of_numbers_takes_a_zero_dimensional_array(tmp_path: Path) -> None:
+    store = ChannelStore(tmp_path, uuid4())
+    store.write("r", 1.0)
+    store.write("r", np.array(3.0))
+    store.write_many("r", [np.array(4.0), 5.0])
+
+    assert store.query("r").column("value").to_pylist() == [1.0, 3.0, 4.0, 5.0]
+    store.close()

@@ -498,7 +498,10 @@ _PRIMITIVES = {bool, int, float, str, type(None)}
 
 
 def _plain(value: Any) -> Any:
-    """``value`` with numpy scalars, also inside lists and dicts, as Python values."""
+    """``value`` with numpy scalars, also inside lists and dicts, as Python values. A
+    zero-dimensional array is one scalar."""
+    if isinstance(value, np.ndarray) and value.ndim == 0:
+        value = value[()]
     if isinstance(value, np.generic):
         return value.item() if value.dtype.kind in "biufU" else value
     if isinstance(value, (list, tuple)):
